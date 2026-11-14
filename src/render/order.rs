@@ -616,7 +616,7 @@ thread_local! {
 /// Runs `job` on a long-lived thread whose stack holds the recursion of the paint order on big
 /// maps (a fresh thread each time costs about a millisecond). `None` when the thread cannot be
 /// started or the job panicked.
-fn on_big_stack<'a>(job: impl FnOnce() -> Vec<Item> + Send + 'a) -> Option<Vec<Item>> {
+pub(crate) fn on_big_stack<'a>(job: impl FnOnce() -> Vec<Item> + Send + 'a) -> Option<Vec<Item>> {
     let job: Box<dyn FnOnce() -> Vec<Item> + Send + 'a> = Box::new(job);
     // SAFETY: the job is dropped before this returns: a failed send hands it back, and a sent job
     // is consumed by the worker before it answers, or dropped while it unwinds before its answer

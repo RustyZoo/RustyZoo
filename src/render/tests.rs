@@ -1,4 +1,6 @@
-use super::order::{Glass, Item, Kind, Object, Scene, TankSpec, paint_order, project, sort_key};
+use super::order::{
+    Glass, Item, Kind, Object, Scene, TankSpec, on_big_stack, paint_order, project, sort_key,
+};
 use super::*;
 use crate::fixtures::Install;
 use crate::sprite::screen;
@@ -3960,4 +3962,12 @@ fn a_deep_paint_order_runs_on_the_big_stack_and_is_unchanged() {
             });
         assert_eq!(hash, 9_679_376_003_574_382_151);
     }
+}
+
+#[test]
+fn a_paint_order_job_that_panics_gives_none_and_the_next_one_runs() {
+    assert_eq!(on_big_stack(|| panic!("a broken job")), None);
+    let job = || vec![Item::Terrain(7)];
+    assert_eq!(on_big_stack(job), Some(job()));
+    assert_eq!(on_big_stack(job), Some(job()));
 }
