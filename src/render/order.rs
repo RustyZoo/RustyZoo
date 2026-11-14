@@ -9,6 +9,7 @@
 //! [`Item::Quarter`], [`Item::Under`], [`Item::Shadow`] and [`Item::Platform`].
 
 use std::collections::HashMap;
+use std::sync::mpsc::{Receiver, Sender, channel};
 
 use crate::zoo::Tile;
 
@@ -599,14 +600,60 @@ pub(crate) fn paint_order(scene: &Scene) -> Vec<Item> {
 
 /// The things to paint, back to front, for a whole map whose tile order is `tiles`.
 pub(crate) fn paint_order_with(scene: &Scene, tiles: &TileOrder) -> Vec<Item> {
-    // The recursion follows chains of tiles; give it room on big maps.
-    std::thread::scope(|s| {
-        std::thread::Builder::new()
-            .stack_size(256 << 20)
-            .spawn_scoped(s, || paint_order_here(scene, tiles))
-            .and_then(|handle| handle.join().map_err(|_| std::io::Error::other("panic")))
-            .unwrap_or_else(|_| paint_order_here(scene, tiles))
+    on_big_stack(|| paint_order_here(scene, tiles))
+        .unwrap_or_else(|| paint_order_here(scene, tiles))
+}
+
+/// A job of [`on_big_stack`], its borrows made `'static`.
+type Job = Box<dyn FnOnce() -> Vec<Item> + Send>;
+
+thread_local! {
+    /// The thread with a big stack that runs the paint orders of this thread, and its answers.
+    static WORKER: std::cell::RefCell<Option<(Sender<Job>, Receiver<Vec<Item>>)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `job` on a long-lived thread whose stack holds the recursion of the paint order on big
+/// maps (a fresh thread each time costs about a millisecond). `None` when the thread cannot be
+/// started or the job panicked.
+fn on_big_stack<'a>(job: impl FnOnce() -> Vec<Item> + Send + 'a) -> Option<Vec<Item>> {
+    let job: Box<dyn FnOnce() -> Vec<Item> + Send + 'a> = Box::new(job);
+    // SAFETY: the job is dropped before this returns: a failed send hands it back, and a sent job
+    // is consumed by the worker before it answers, or dropped while it unwinds before its answer
+    // channel closes; this waits for one of the two.
+    let job: Job = unsafe { std::mem::transmute(job) };
+    WORKER.with_borrow_mut(|worker| {
+        if worker.is_none() {
+            *worker = start_worker();
+        }
+        let (jobs, answers) = worker.as_ref()?;
+        if jobs.send(job).is_err() {
+            *worker = None;
+            return None;
+        }
+        let answer = answers.recv().ok();
+        if answer.is_none() {
+            *worker = None;
+        }
+        answer
     })
+}
+
+fn start_worker() -> Option<(Sender<Job>, Receiver<Vec<Item>>)> {
+    let (jobs, jobs_in) = channel::<Job>();
+    let (answers_out, answers) = channel();
+    std::thread::Builder::new()
+        .name("paint order".into())
+        .stack_size(256 << 20)
+        .spawn(move || {
+            for job in jobs_in {
+                if answers_out.send(job()).is_err() {
+                    break;
+                }
+            }
+        })
+        .ok()?;
+    Some((jobs, answers))
 }
 
 fn paint_order_here(scene: &Scene, tiles: &TileOrder) -> Vec<Item> {

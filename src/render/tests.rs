@@ -3923,3 +3923,41 @@ fn a_building_is_in_view_when_a_picture_of_it_meets_the_enlarged_window() {
     // Another entity, or none: never.
     assert!(!staged.in_view(9, (4, 4), (x, y), 0));
 }
+
+#[test]
+fn a_deep_paint_order_runs_on_the_big_stack_and_is_unchanged() {
+    // Nearly every edge of a long strip is a step: at rotation 1 the walk recurses about once per
+    // column, about 2000 levels, more than the stack of a test thread holds.
+    let (w, h) = (2048, 64);
+    let mut tiles = flat_map(w, h);
+    let mut seed = 12345u64;
+    let mut roll = || {
+        seed = seed
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (seed >> 33) % 100 < 99
+    };
+    for y in 0..h {
+        for x in 0..w {
+            if roll() && x + 1 < w {
+                step(&mut tiles, w, x, y, 2);
+            }
+            if roll() && y + 1 < h {
+                step(&mut tiles, w, x, y, 4);
+            }
+        }
+    }
+    let scene = Scene::new(w, h, 1, &tiles, vec![]);
+    // FNV-1a of the tile order, as painted before the order moved to a long-lived thread.
+    for _ in 0..2 {
+        let hash = paint_order(&scene)
+            .iter()
+            .fold(0xcbf2_9ce4_8422_2325u64, |h, item| {
+                let Item::Terrain(t) = item else {
+                    panic!("{item:?}")
+                };
+                (h ^ *t as u64).wrapping_mul(0x100_0000_01b3)
+            });
+        assert_eq!(hash, 9_679_376_003_574_382_151);
+    }
+}
