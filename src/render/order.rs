@@ -607,9 +607,12 @@ pub(crate) fn paint_order_with(scene: &Scene, tiles: &TileOrder) -> Vec<Item> {
 /// A job of [`on_big_stack`], its borrows made `'static`.
 type Job = Box<dyn FnOnce() -> Vec<Item> + Send>;
 
+/// The way to a worker of [`on_big_stack`]: its jobs, and its answers.
+type Worker = (Sender<Job>, Receiver<Vec<Item>>);
+
 thread_local! {
     /// The thread with a big stack that runs the paint orders of this thread, and its answers.
-    static WORKER: std::cell::RefCell<Option<(Sender<Job>, Receiver<Vec<Item>>)>> =
+    static WORKER: std::cell::RefCell<Option<Worker>> =
         const { std::cell::RefCell::new(None) };
 }
 
@@ -639,7 +642,7 @@ pub(crate) fn on_big_stack<'a>(job: impl FnOnce() -> Vec<Item> + Send + 'a) -> O
     })
 }
 
-fn start_worker() -> Option<(Sender<Job>, Receiver<Vec<Item>>)> {
+fn start_worker() -> Option<Worker> {
     let (jobs, jobs_in) = channel::<Job>();
     let (answers_out, answers) = channel();
     std::thread::Builder::new()
