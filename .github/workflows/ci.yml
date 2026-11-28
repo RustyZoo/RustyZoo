@@ -536,9 +536,22 @@ jobs:
       - name: Mask the game data folders in the logs
         run: |
           for path in /opt/gamedata "$ZT_DATA_DIR" "$ZT_DATA_DIR_FR"; do echo "::add-mask::$path"; done
-      # Jobs share /cache/rustup, so concurrent installs are serialised.
+      # Jobs share /cache/rustup, so concurrent installs are serialised; under the same lock the other toolchains
+      # are removed (none if the pinned channel cannot be read), and a cleanup error never fails the job.
       - name: Install the Rust toolchain from rust-toolchain.toml
-        run: flock /cache/rustup.lock rustup toolchain install --profile minimal
+        run: |
+          flock /cache/rustup.lock bash -c '
+            rustup toolchain install --profile minimal || exit 1
+            keep=$(sed -n "s/^channel *= *\"\([^\"]*\)\".*/\1/p" rust-toolchain.toml | head -n 1)
+            [ -n "$keep" ] || exit 0
+            for t in $(rustup toolchain list | awk "{print \$1}"); do
+              case $t in "$keep"|"$keep"-*) ;; *) rustup toolchain uninstall "$t" || true ;; esac
+            done'
+      # The runner keeps its workspace: a nearly full disk starts from a clean target/.
+      - name: Free the disk when it is low
+        run: |
+          free=$(df -Pk . | awk 'NR==2 {print int($4 / 1048576)}')
+          if [ "$free" -lt 20 ]; then echo "only $free GB free, removing target/"; rm -rf target; fi
       - run: cargo build --release
       # The English install, then the French one (French runs even after an English failure), each with its own
       # home, temp and user folders. Each check's status lines go to the job log as they end, prefixed `en:` or
@@ -578,6 +591,10 @@ jobs:
           install en "$ZT_DATA_DIR" --include-ignored || status=1
           install fr "$ZT_DATA_DIR_FR" --ignored || status=1
           exit "$status"
+      # The per-install homes stay after a failure, timeout or cancel.
+      - name: Remove the per-install homes
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/en" "$RUNNER_TEMP/fr"
 
   # The simulation is deterministic: the state hash of every map of the trials after 1000 steps (short
   # and long) is the same on the three systems, on 32-bit Windows and on ARM Linux and Windows, and no map
