@@ -641,6 +641,22 @@ mod tests {
     }
 
     #[test]
+    fn calendar_versions_compare_by_their_numbers() {
+        let order = [
+            "2026.11.0",
+            "2026.11.1",
+            "2026.11.10",
+            "2026.12.0",
+            "2027.1.0",
+        ];
+        for (i, a) in order.iter().enumerate() {
+            for b in &order[..i] {
+                assert!(newer(a, b) && !newer(b, a), "{a} {b}");
+            }
+        }
+    }
+
+    #[test]
     fn a_skipped_version_is_not_offered_again_but_a_later_one_is() {
         let pair = pair();
         let key = to_hex(pair.public_key().as_ref());
