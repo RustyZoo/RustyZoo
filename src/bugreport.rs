@@ -1,0 +1,162 @@
+//! Bug reports a player sends by hand from the game (F8): one Sentry envelope to the server of the
+//! crash reports ([`crate::crash`]), an info event with the text of the player, a user report with
+//! the text and the email, and, when the player ticked them, the last warnings of the game and the
+//! save of the zoo as attachments. Every text has its paths left out; nothing else of the player's
+//! files or of the game's goes out.
+//!
+//! Sending is an explicit act of the player, so there is no consent question beyond the form; a
+//! build without a server address, or `RUSTYZOO_NO_CRASH_REPORTS`, turns it off.
+
+use std::path::Path;
+
+use crate::crash::{self, Dsn, strip_paths};
+use crate::mcp::json::Json;
+
+/// The biggest save sent: a bigger one is left out, and the form says so.
+pub const SAVE_MAX: usize = 5 << 20;
+
+/// The longest text and email the form takes, in characters.
+pub const TEXT_MAX: usize = 4000;
+pub const EMAIL_MAX: usize = 120;
+
+/// What the player filled in.
+#[derive(Debug, Default)]
+pub struct Report {
+    pub text: String,
+    pub email: String,
+    /// The last warnings of the game, when the player ticked "Attach the log".
+    pub log: Option<Vec<String>>,
+    /// The save of the zoo as it is, when ticked and not over [`SAVE_MAX`].
+    pub save: Option<Vec<u8>>,
+}
+
+/// Why no report can be sent in this run, or `None` when one can.
+pub fn unavailable() -> Option<&'static str> {
+    if crash::disabled() {
+        Some("Reports are turned off (RUSTYZOO_NO_CRASH_REPORTS is set).")
+    } else if server().is_none() {
+        Some("Reports are off in this build.")
+    } else {
+        None
+    }
+}
+
+fn server() -> Option<Dsn> {
+    crash::DSN.and_then(Dsn::parse)
+}
+
+/// Whether `email` is empty or has an `@` with something on both sides and no space.
+pub fn email_ok(email: &str) -> bool {
+    let email = email.trim();
+    email.is_empty()
+        || email
+            .split_once('@')
+            .is_some_and(|(a, b)| !a.is_empty() && !b.is_empty() && !email.contains(' '))
+}
+
+/// What the form says about the save of `len` bytes: how big it is, or why it is not sent.
+pub fn save_note(len: Option<usize>) -> String {
+    match len {
+        None => "no save to send".into(),
+        Some(n) if n > SAVE_MAX => format!(
+            "{:.1} MB, over the {} MB limit: not sent",
+            n as f64 / 1e6,
+            SAVE_MAX >> 20
+        ),
+        Some(n) => format!("{:.1} MB", n as f64 / 1e6),
+    }
+}
+
+/// An attachment item: its header line and the bytes.
+fn attachment(out: &mut Vec<u8>, name: &str, kind: &str, bytes: &[u8]) {
+    let head = Json::obj([
+        ("type", Json::text("attachment")),
+        ("length", Json::Num(bytes.len() as f64)),
+        ("filename", Json::text(name)),
+        ("content_type", Json::text(kind)),
+        ("attachment_type", Json::text("event.attachment")),
+    ]);
+    out.extend_from_slice(format!("{head}\n").as_bytes());
+    out.extend_from_slice(bytes);
+    out.push(b'\n');
+}
+
+/// The envelope of `report`, with the paths of `roots` left out of every text.
+pub fn envelope(report: &Report, roots: &[String], event_id: &str, now: f64) -> Vec<u8> {
+    let clean = |s: &str| strip_paths(s, roots);
+    let (text, email) = (clean(report.text.trim()), report.email.trim());
+    let version = env!("CARGO_PKG_VERSION");
+    let build = crash::build();
+    let system = format!("{} {}", std::env::consts::OS, std::env::consts::ARCH);
+    let user = Json::Obj(match email {
+        "" => vec![],
+        email => vec![("email".into(), Json::text(email))],
+    });
+    let event = Json::obj([
+        ("event_id", Json::text(event_id)),
+        ("timestamp", Json::Num(now)),
+        ("platform", Json::text("native")),
+        ("level", Json::text("info")),
+        ("release", Json::text(format!("rustyzoo@{version}"))),
+        ("environment", Json::text(build)),
+        ("message", Json::text("Player bug report")),
+        // Each report is its own issue on the server, not one pile of the same message.
+        (
+            "fingerprint",
+            Json::Arr(vec![Json::text("player-bug-report"), Json::text(event_id)]),
+        ),
+        (
+            "tags",
+            Json::obj([
+                ("version", Json::text(version)),
+                ("system", Json::text(system)),
+                ("build", Json::text(build)),
+            ]),
+        ),
+        ("user", user),
+        ("extra", Json::obj([("report", Json::text(text.as_str()))])),
+    ]);
+    let feedback = Json::obj([
+        ("event_id", Json::text(event_id)),
+        ("name", Json::text("")),
+        ("email", Json::text(email)),
+        ("comments", Json::text(text)),
+    ]);
+    let item = |kind: &str| format!("{}\n", Json::obj([("type", Json::text(kind))]));
+    let header = Json::obj([("event_id", Json::text(event_id))]);
+    let mut out = format!(
+        "{header}\n{}{event}\n{}{feedback}\n",
+        item("event"),
+        item("user_report")
+    )
+    .into_bytes();
+    if let Some(log) = &report.log {
+        let lines: Vec<String> = log.iter().map(|l| clean(l)).collect();
+        let lines = if lines.is_empty() {
+            "(no warnings)".to_string()
+        } else {
+            lines.join("\n")
+        };
+        attachment(&mut out, "warnings.txt", "text/plain", lines.as_bytes());
+    }
+    if let Some(save) = report.save.as_deref().filter(|s| s.len() <= SAVE_MAX) {
+        attachment(&mut out, "zoo.zoo", "application/octet-stream", save);
+    }
+    out
+}
+
+/// Sends `report` to the server of this build and gives the event id. `install` is the game folder,
+/// one of the folders left out of the texts. Nothing is sent when [`unavailable`] says so.
+pub fn send(report: &Report, install: &Path) -> Result<String, String> {
+    if let Some(why) = unavailable() {
+        return Err(why.into());
+    }
+    let dsn = server().ok_or("Reports are off in this build.")?;
+    let id = crash::event_id();
+    let body = envelope(report, &crash::private_roots(install), &id, crash::now());
+    crash::post_envelope(&dsn, body)?;
+    Ok(id)
+}
+
+#[cfg(test)]
+mod tests;

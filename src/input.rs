@@ -54,6 +54,7 @@ pub fn interface_command(event: &Event) -> Option<Command> {
         Scancode::S => Key::S,
         Scancode::L => Key::L,
         Scancode::F1 => Key::F1,
+        Scancode::F8 => Key::F8,
         // The buttons of the main bar (input 10); typed, these letters come as characters.
         Scancode::B if ctrl => Key::B,
         Scancode::F if ctrl => Key::F,
@@ -343,6 +344,12 @@ mod tests {
             Some(Command::Key(Key::F1, true, false))
         );
         assert_eq!(press(Scancode::F1, Mod::LALTMOD), None);
+        // F8 opens the bug report form (an addition of RustyZoo, the original leaves it free).
+        assert_eq!(
+            press(Scancode::F8, Mod::NOMOD),
+            Some(Command::Key(Key::F8, false, false))
+        );
+        assert_eq!(press(Scancode::F8, Mod::LALTMOD), None);
         assert_eq!(press(Scancode::F2, Mod::NOMOD), None);
         // The buttons of the main bar need Ctrl; typed, the letters are characters.
         for (key, name) in [

@@ -37,6 +37,11 @@ pub const KEY: &str = "crashReports";
 
 static LOG: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
 
+/// The last warnings, oldest first.
+pub fn recent_log() -> Vec<String> {
+    LOG.lock().map(|log| log.iter().cloned().collect()).unwrap_or_default()
+}
+
 /// Prints a warning on the standard error, like `eprintln!`, and keeps it for the crash report.
 #[macro_export]
 macro_rules! logln {
@@ -249,7 +254,8 @@ pub fn envelope(report: &Report, roots: &[String], event_id: &str, now: f64) -> 
     )
 }
 
-fn event_id() -> String {
+/// A new random event id: 32 hexadecimal digits.
+pub fn event_id() -> String {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -260,7 +266,12 @@ fn event_id() -> String {
 
 /// Posts `body` to `url` over http or https, with these `Name: value` header lines, waiting at most
 /// `seconds` in all (0: no limit). Any status but 2xx is an error; a redirect is not followed.
-pub fn post(url: &str, headers: &[String], seconds: u32, body: &str) -> Result<(), String> {
+pub fn post(
+    url: &str,
+    headers: &[String],
+    seconds: u32,
+    body: impl AsRef<[u8]>,
+) -> Result<(), String> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global((seconds > 0).then(|| Duration::from_secs(seconds.into())))
         .max_redirects(0)
@@ -272,15 +283,15 @@ pub fn post(url: &str, headers: &[String], seconds: u32, body: &str) -> Result<(
         let (name, value) = line.split_once(':').ok_or("bad header line")?;
         request = request.header(name.trim(), value.trim());
     }
-    let response = request.send(body).map_err(|e| e.to_string())?;
+    let response = request.send(body.as_ref()).map_err(|e| e.to_string())?;
     match response.status() {
         status if status.is_success() => Ok(()),
         status => Err(format!("server answered {status}")),
     }
 }
 
-/// Posts a crash envelope to the server of `dsn`.
-fn post_envelope(dsn: &Dsn, body: &str) -> Result<(), String> {
+/// Posts an envelope to the server of `dsn`.
+pub fn post_envelope(dsn: &Dsn, body: impl AsRef<[u8]>) -> Result<(), String> {
     let headers = [
         "Content-Type: application/x-sentry-envelope".to_string(),
         format!(
@@ -434,7 +445,8 @@ fn report_pending() {
     );
 }
 
-fn now() -> f64 {
+/// The time now, in seconds since 1970.
+pub fn now() -> f64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0.0, |d| d.as_secs_f64())

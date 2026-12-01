@@ -8,6 +8,7 @@ pub mod award;
 pub mod behaviour;
 pub mod bitmap;
 pub mod build;
+pub mod bugreport;
 pub mod building;
 pub mod camera;
 pub mod cheat;
