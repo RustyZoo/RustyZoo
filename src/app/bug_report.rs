@@ -16,6 +16,11 @@ impl App<'_> {
         std::mem::take(&mut self.report_wanted)
     }
 
+    /// A quit request came while the form was open: the game ends as with the quit command.
+    pub fn quit_now(&mut self) {
+        self.quit = true;
+    }
+
     /// The game as it is saved, for the form's "Attach my current save".
     pub fn report_save(&mut self) -> Result<Vec<u8>, String> {
         self.saved_bytes()

@@ -349,10 +349,10 @@ fn open_log(file: Option<&str>, size: (u32, u32)) -> Result<Option<BufWriter<Fil
     Ok(Some(log))
 }
 
-/// Shows the bug report form when F8 asked for it, except in a scripted run, with the save of the
-/// game as it is when it can be saved: the game waits. Gives the milliseconds it took, which the
-/// game's clock must not count.
-fn report_bug(
+/// Shows the bug report form when F8 asked for it, except in a scripted run: the game waits. The
+/// save of the game is built only if the player sends it. Gives the milliseconds it took, which
+/// the game's clock must not count, and quits the game when a quit request came while the form was open.
+fn bug_form(
     app: &mut App,
     video: &sdl3::VideoSubsystem,
     pump: &mut EventPump,
@@ -361,12 +361,15 @@ fn report_bug(
     if scripted || !app.take_report_request() {
         return 0;
     }
-    let saved = app
-        .report_save()
-        .map_err(|e| rustyzoo::logln!("rustyzoo: warning: no save for the bug report: {e}"))
-        .ok();
+    let mut save = || {
+        (app.report_save())
+            .map_err(|e| rustyzoo::logln!("rustyzoo: warning: no save for the bug report: {e}"))
+            .ok()
+    };
     let from = sdl3::timer::ticks();
-    crate::report_form::show(video, pump, saved, install);
+    if crate::report_form::show(video, pump, &mut save, install) {
+        app.quit_now();
+    }
     sdl3::timer::ticks() - from
 }
 
@@ -566,7 +569,7 @@ pub fn run(
             None => false,
         };
         commands.clear();
-        start += report_bug(&mut app, &video, &mut pump, (vfs.root(), scripted));
+        start += bug_form(&mut app, &video, &mut pump, (vfs.root(), scripted));
         // A button of the options window may have switched them too.
         state.alternate = app.alternate_cursors();
         shown |= painted;

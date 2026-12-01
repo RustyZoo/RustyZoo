@@ -139,10 +139,6 @@ fn a_save_over_the_limit_is_left_out() {
         ..report()
     };
     assert_eq!(items(&envelope(&over, &[], "id", 0.0)).len(), 2);
-    assert!(save_note(Some(SAVE_MAX + 1)).contains("not sent"));
-    assert_eq!(save_note(Some(1_500_000)), "1.5 MB");
-    assert_eq!(save_note(None), "no save to send");
-    assert_eq!(save_note(Some(0)), "0.0 MB");
 }
 
 #[test]

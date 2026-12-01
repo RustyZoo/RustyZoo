@@ -560,6 +560,10 @@ fn f8_asks_for_the_bug_report_form_once_and_only_in_a_game() {
         if let Some(why) = off {
             assert_eq!(said(app), [format!("message {why}")]);
         }
+        // A quit request that came while the form was open ends the game.
+        assert!(!app.quit());
+        app.quit_now();
+        assert!(app.quit());
         let _ = now;
     });
 }

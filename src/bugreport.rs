@@ -9,7 +9,7 @@
 
 use std::path::Path;
 
-use crate::crash::{self, Dsn, strip_paths};
+use crate::crash::{self, Dsn, strip_paths, strip_paths_in_text};
 use crate::mcp::json::Json;
 
 /// The biggest save sent: a bigger one is left out, and the form says so.
@@ -26,7 +26,8 @@ pub struct Report {
     pub email: String,
     /// The last warnings of the game, when the player ticked "Attach the log".
     pub log: Option<Vec<String>>,
-    /// The save of the zoo as it is, when ticked and not over [`SAVE_MAX`].
+    /// The save of the zoo as it is, when ticked and not over [`SAVE_MAX`]; built when Send is
+    /// pressed.
     pub save: Option<Vec<u8>>,
 }
 
@@ -54,19 +55,6 @@ pub fn email_ok(email: &str) -> bool {
             .is_some_and(|(a, b)| !a.is_empty() && !b.is_empty() && !email.contains(' '))
 }
 
-/// What the form says about the save of `len` bytes: how big it is, or why it is not sent.
-pub fn save_note(len: Option<usize>) -> String {
-    match len {
-        None => "no save to send".into(),
-        Some(n) if n > SAVE_MAX => format!(
-            "{:.1} MB, over the {} MB limit: not sent",
-            n as f64 / 1e6,
-            SAVE_MAX >> 20
-        ),
-        Some(n) => format!("{:.1} MB", n as f64 / 1e6),
-    }
-}
-
 /// An attachment item: its header line and the bytes.
 fn attachment(out: &mut Vec<u8>, name: &str, kind: &str, bytes: &[u8]) {
     let head = Json::obj([
@@ -84,7 +72,10 @@ fn attachment(out: &mut Vec<u8>, name: &str, kind: &str, bytes: &[u8]) {
 /// The envelope of `report`, with the paths of `roots` left out of every text.
 pub fn envelope(report: &Report, roots: &[String], event_id: &str, now: f64) -> Vec<u8> {
     let clean = |s: &str| strip_paths(s, roots);
-    let (text, email) = (clean(report.text.trim()), report.email.trim());
+    let (text, email) = (
+        strip_paths_in_text(report.text.trim(), roots),
+        report.email.trim(),
+    );
     let version = env!("CARGO_PKG_VERSION");
     let build = crash::build();
     let system = format!("{} {}", std::env::consts::OS, std::env::consts::ARCH);

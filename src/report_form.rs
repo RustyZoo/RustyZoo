@@ -81,27 +81,22 @@ struct Form {
     focus: Field,
     log: bool,
     save: bool,
-    /// The save of the zoo as it is, when there is one.
-    saved: Option<Vec<u8>>,
+    /// The save was over [`SAVE_MAX`] at the last Send and is left out.
+    save_left_out: bool,
     status: Status,
 }
 
 impl Form {
-    fn new(saved: Option<Vec<u8>>) -> Form {
+    fn new() -> Form {
         Form {
             text: String::new(),
             email: String::new(),
             focus: Field::Text,
             log: false,
             save: false,
-            saved,
+            save_left_out: false,
             status: Status::Editing,
         }
-    }
-
-    /// Whether the save can be ticked: there is one and it is not too big.
-    fn saveable(&self) -> bool {
-        self.saved.as_ref().is_some_and(|s| s.len() <= SAVE_MAX)
     }
 
     fn busy(&self) -> bool {
@@ -165,25 +160,28 @@ impl Form {
             Some(Hit::Text) => self.focus = Field::Text,
             Some(Hit::Email) => self.focus = Field::Email,
             Some(Hit::Log) if !self.busy() => self.log = !self.log,
-            Some(Hit::Save) if !self.busy() && self.saveable() => self.save = !self.save,
+            Some(Hit::Save) if !self.busy() => self.save = !self.save,
             _ => {}
         }
         hit
     }
 
-    /// The report to send, or what to fix first.
-    fn report(&self) -> Result<Report, &'static str> {
+    /// The report to send, or what to fix first. `save` builds the save of the zoo and is called
+    /// only when the box is ticked; a save over [`SAVE_MAX`] is left out.
+    fn report(&mut self, save: impl FnOnce() -> Option<Vec<u8>>) -> Result<Report, &'static str> {
         if self.text.trim().is_empty() {
             return Err("Say what happened first.");
         }
         if !bugreport::email_ok(&self.email) {
             return Err("The email address does not look right.");
         }
+        let save = if self.save { save() } else { None };
+        self.save_left_out = save.as_ref().is_some_and(|s| s.len() > SAVE_MAX);
         Ok(Report {
             text: self.text.clone(),
             email: self.email.clone(),
             log: self.log.then(crash::recent_log),
-            save: self.saved.clone().filter(|_| self.save && self.saveable()),
+            save: save.filter(|s| s.len() <= SAVE_MAX),
         })
     }
 }
@@ -278,13 +276,13 @@ fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, form: &Form) {
             INK,
         ),
     );
-    let save = format!(
-        "Attach my current save ({})",
-        bugreport::save_note(form.saved.as_ref().map(Vec::len))
+    let save = format!("Attach my current save (up to {} MB)", SAVE_MAX >> 20);
+    checkbox(
+        fb,
+        fonts,
+        place(Hit::Save),
+        (save.as_bytes(), form.save, INK),
     );
-    let ink = if form.saveable() { INK } else { NOTE };
-    let on = form.save && form.saveable();
-    checkbox(fb, fonts, place(Hit::Save), (save.as_bytes(), on, ink));
     let notes = [
         "Sent to the RustyZoo team: your text, your email, the version of the game,",
         "your system and what you ticked. Folders of your computer are left out;",
@@ -313,6 +311,13 @@ fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, form: &Form) {
         Status::Editing => (String::new(), INK),
         Status::Fix(why) => (why.to_string(), RED),
         Status::Sending => ("Sending...".into(), LEAF[2]),
+        Status::Sent(id) if form.save_left_out => (
+            format!(
+                "Sent without the save, over {} MB. Report id: {id}",
+                SAVE_MAX >> 20
+            ),
+            LEAF[2],
+        ),
         Status::Sent(id) => (format!("Sent. Report id: {id}"), LEAF[2]),
         Status::Failed(why) => (format!("Not sent: {why} Nothing was sent."), RED),
     };
@@ -347,21 +352,46 @@ fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, form: &Form) {
     button(fb, &mut fonts.play, place(Hit::Send), b"Send", colours, ink);
 }
 
-/// Shows the form until it is closed. `saved` is the zoo as it is saved, when there is one;
-/// `install` is the game folder, a folder to leave out of the texts. A form that cannot open is a
-/// warning, and the game goes on.
-pub fn show(video: &VideoSubsystem, pump: &mut EventPump, saved: Option<Vec<u8>>, install: &Path) {
-    if let Err(e) = run(video, pump, saved, install) {
+/// Shows the form until it is closed. `save` builds the zoo as it is saved, when Send is pressed
+/// with the box ticked; `install` is the game folder, a folder to leave out of the texts. A form
+/// that cannot open is a warning, and the game goes on. Gives whether the game must quit: a quit
+/// request came while the form was open.
+pub fn show(
+    video: &VideoSubsystem,
+    pump: &mut EventPump,
+    save: &mut dyn FnMut() -> Option<Vec<u8>>,
+    install: &Path,
+) -> bool {
+    run(video, pump, save, install).unwrap_or_else(|e| {
         crash::log(format_args!("rustyzoo: warning: no bug report form: {e}"));
+        false
+    })
+}
+
+/// Whether `event` ends the form, and then whether it asks the game to quit: a quit request, or the
+/// close of the game's window (not of the form's, which `id` names, and which waits when `busy`).
+fn ends(event: &Event, id: u32, busy: bool) -> Option<bool> {
+    match event {
+        Event::Quit { .. } => Some(true),
+        Event::Window {
+            window_id,
+            win_event: WindowEvent::CloseRequested,
+            ..
+        } if *window_id != id => Some(true),
+        Event::Window {
+            win_event: WindowEvent::CloseRequested,
+            ..
+        } if !busy => Some(false),
+        _ => None,
     }
 }
 
 fn run(
     video: &VideoSubsystem,
     pump: &mut EventPump,
-    saved: Option<Vec<u8>>,
+    save: &mut dyn FnMut() -> Option<Vec<u8>>,
     install: &Path,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<bool, Box<dyn std::error::Error>> {
     let tall = (video.get_primary_display().ok())
         .and_then(|d| d.get_mode().ok())
         .is_some_and(|m| m.h >= 900);
@@ -379,7 +409,7 @@ fn run(
     texture.set_scale_mode(ScaleMode::Nearest);
     let mut fonts = Fonts::new();
     let mut picture = Framebuffer::new(W as u32, H as u32);
-    let mut form = Form::new(saved);
+    let mut form = Form::new();
     let sent: Arc<Mutex<Option<Result<String, String>>>> = Arc::new(Mutex::new(None));
     let install: PathBuf = install.to_path_buf();
     loop {
@@ -401,13 +431,10 @@ fn run(
         let Some(event) = pump.wait_event_timeout_ms(100) else {
             continue;
         };
+        if let Some(quit) = ends(&event, id, form.busy()) {
+            return Ok(quit);
+        }
         match event {
-            Event::Quit { .. } => return Ok(()),
-            Event::Window {
-                window_id,
-                win_event: WindowEvent::CloseRequested,
-                ..
-            } if window_id == id && !form.busy() => return Ok(()),
             Event::TextInput {
                 window_id, text, ..
             } if window_id == id => form.type_text(&text),
@@ -417,7 +444,7 @@ fn run(
                 keymod,
                 ..
             } if window_id == id => match key {
-                Scancode::Escape if !form.busy() => return Ok(()),
+                Scancode::Escape if !form.busy() => return Ok(false),
                 Scancode::Backspace => form.backspace(),
                 Scancode::Return | Scancode::KpEnter => form.enter(),
                 Scancode::Tab => form.tab(),
@@ -451,20 +478,22 @@ fn run(
                             ));
                         }
                     }
-                    Some(Hit::Cancel) if !form.busy() => return Ok(()),
-                    Some(Hit::Send) if !form.busy() && !form.done() => match form.report() {
-                        Err(why) => form.status = Status::Fix(why),
-                        Ok(report) => {
-                            form.status = Status::Sending;
-                            let (slot, install) = (Arc::clone(&sent), install.clone());
-                            std::thread::spawn(move || {
-                                let result = bugreport::send(&report, &install);
-                                if let Ok(mut slot) = slot.lock() {
-                                    *slot = Some(result);
-                                }
-                            });
+                    Some(Hit::Cancel) if !form.busy() => return Ok(false),
+                    Some(Hit::Send) if !form.busy() && !form.done() => {
+                        match form.report(&mut *save) {
+                            Err(why) => form.status = Status::Fix(why),
+                            Ok(report) => {
+                                form.status = Status::Sending;
+                                let (slot, install) = (Arc::clone(&sent), install.clone());
+                                std::thread::spawn(move || {
+                                    let result = bugreport::send(&report, &install);
+                                    if let Ok(mut slot) = slot.lock() {
+                                        *slot = Some(result);
+                                    }
+                                });
+                            }
                         }
-                    },
+                    }
                     _ => {}
                 }
             }

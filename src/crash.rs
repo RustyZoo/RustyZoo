@@ -157,6 +157,49 @@ const ROOT: char = '\u{1}';
 /// `/x`, `\\x`, `C:\x`) may hold spaces, so it runs to `: `, a quote, a bracket, a comma or the end
 /// of the line.
 pub fn strip_paths(text: &str, roots: &[String]) -> String {
+    strip(text, roots, false)
+}
+
+/// [`strip_paths`] for the free text of a player, where a path is followed by words: a path ends
+/// after its file name (a word with an extension), or at the end of the word when it is a known
+/// folder alone, and the words after it stay.
+pub fn strip_paths_in_text(text: &str, roots: &[String]) -> String {
+    strip(text, roots, true)
+}
+
+/// Whether `word` ends in a file extension (`a.zoo`, `a.zoo,`).
+fn has_extension(word: &[char]) -> bool {
+    let word: String = word.iter().collect();
+    let word = word.trim_end_matches(['.', ',', ';', '!', '?']);
+    word.rsplit_once('.').is_some_and(|(name, ext)| {
+        !name.is_empty()
+            && (1..=5).contains(&ext.len())
+            && ext.starts_with(|c: char| c.is_ascii_alphabetic())
+            && ext.chars().all(|c| c.is_ascii_alphanumeric())
+    })
+}
+
+/// Where the path of `chars` that starts at `from` ends, in free text: the end of the first word
+/// with an extension that follows a separator, or of the line.
+fn text_path_end(chars: &[char], from: usize) -> usize {
+    let line = (from..chars.len())
+        .find(|&j| chars[j] == '\n')
+        .unwrap_or(chars.len());
+    let mut start = from;
+    let mut seen_separator = false;
+    for j in from..=line {
+        if j == line || chars[j].is_whitespace() {
+            seen_separator |= chars[start..j].iter().any(|c| matches!(c, '/' | '\\'));
+            if seen_separator && has_extension(&chars[start..j]) {
+                return j;
+            }
+            start = j + 1;
+        }
+    }
+    line
+}
+
+fn strip(text: &str, roots: &[String], free: bool) -> String {
     let mut text = text.replace(ROOT, "");
     for root in roots {
         text = text.replace(root.as_str(), &ROOT.to_string());
@@ -171,13 +214,22 @@ pub fn strip_paths(text: &str, roots: &[String]) -> String {
             chars[i].is_ascii_alphabetic() && chars.get(i + 1) == Some(&':') && separator(i + 2);
         let rooted = separator(i) && chars.get(i + 1).is_some_and(|c| !c.is_whitespace());
         if chars[i] == ROOT || (starts && (rooted || drive)) {
-            let end = (i + 1..chars.len())
+            let mut end = (i + 1..chars.len())
                 .find(|&j| {
                     let c = chars[j];
                     let colon = c == ':' && chars.get(j + 1).is_none_or(|n| n.is_whitespace());
                     colon || c == '\n' || "\"'`),;>]}".contains(c)
                 })
                 .unwrap_or(chars.len());
+            if free {
+                // A folder alone (a space after it) ends there, else the path ends after its file.
+                let alone = chars[i] == ROOT && chars.get(i + 1).is_none_or(|c| c.is_whitespace());
+                end = if alone {
+                    i + 1
+                } else {
+                    end.min(text_path_end(&chars, i))
+                };
+            }
             let path: String = chars[i..end].iter().collect();
             let name = path.rsplit(['/', '\\']).next().unwrap_or_default();
             match name.find(".rs") {
@@ -292,6 +344,11 @@ pub fn post(
     }
 }
 
+/// Seconds to wait for the server: 10, and one more per 256 KB of the body.
+fn timeout(len: usize) -> u32 {
+    10 + u32::try_from(len >> 18).unwrap_or(u32::MAX - 10)
+}
+
 /// Posts an envelope to the server of `dsn`.
 pub fn post_envelope(dsn: &Dsn, body: impl AsRef<[u8]>) -> Result<(), String> {
     let headers = [
@@ -302,7 +359,7 @@ pub fn post_envelope(dsn: &Dsn, body: impl AsRef<[u8]>) -> Result<(), String> {
             env!("CARGO_PKG_VERSION")
         ),
     ];
-    post(&dsn.url, &headers, 10, body)
+    post(&dsn.url, &headers, timeout(body.as_ref().len()), body)
 }
 
 /// What to do with a report: nothing without a server address, send when the setting `key` says so,
@@ -508,6 +565,55 @@ mod tests {
             "a/b and 1/2 and src/app.rs:3"
         );
         assert_eq!(strip_paths("", &[]), "");
+    }
+
+    #[test]
+    fn the_wait_grows_with_the_body() {
+        assert_eq!(timeout(0), 10);
+        assert_eq!(timeout((256 << 10) - 1), 10);
+        assert_eq!(timeout(5 << 20), 30);
+        assert_eq!(timeout(usize::MAX), u32::MAX);
+    }
+
+    #[test]
+    fn rev1708_the_words_after_a_path_stay() {
+        let roots = vec!["/u/bob/My Games/Zoo".to_string()];
+        for (text, kept, secrets) in [
+            (
+                "loading /u/bob/My Games/Zoo/Saved Games/a.zoo and then the keepers froze",
+                "loading <path> and then the keepers froze",
+                &["bob", "My Games", "Saved", "a.zoo"][..],
+            ),
+            (
+                "in /u/bob/My Games/Zoo the zoo froze",
+                "in <path> the zoo froze",
+                &["bob", "Games"],
+            ),
+            (
+                "opened C:\\Games\\Ann Lee\\a b.zoo, then froze.\nnext /tmp/x/y.dat ok",
+                "opened <path>, then froze.\nnext <path> ok",
+                &["Ann", "Lee", "y.dat"],
+            ),
+            (
+                "see \"/x/My Zoo.zoo\" and (/y/z.zoo) it froze",
+                "see \"<path>\" and (<path>) it froze",
+                &["My Zoo", "z.zoo"],
+            ),
+            ("loading /u/zoos", "loading <path>", &["zoos"]),
+            ("a lone / stays", "a lone / stays", &[]),
+        ] {
+            let clean = strip_paths_in_text(text, &roots);
+            assert_eq!(clean, kept, "{text}");
+            for secret in secrets {
+                assert!(!clean.contains(secret), "{secret} in {clean}");
+            }
+        }
+        assert_eq!(strip_paths_in_text("", &[]), "");
+        // Crash reports still cut to the end of the line.
+        assert_eq!(
+            strip_paths("loading /u/bob/a.zoo and more", &[]),
+            "loading <path>"
+        );
     }
 
     #[test]
