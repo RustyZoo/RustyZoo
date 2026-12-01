@@ -24,6 +24,9 @@ pub(super) const ROW: i32 = 40;
 /// Extracts what the player accepted.
 pub(super) type Accept = Box<dyn FnOnce() -> Result<PathBuf, String> + Send>;
 
+/// The license text of an installer and what extracts its trial.
+type Read = Result<(String, Accept), String>;
+
 /// The steps that touch the network and the disk, for trial number `.0` of [`TRIALS`].
 #[derive(Clone, Copy)]
 pub(super) struct Steps {
@@ -31,7 +34,7 @@ pub(super) struct Steps {
     pub fetch: fn(usize, &Path, &AtomicU64) -> Result<PathBuf, String>,
     /// Reads the license of the installer (in the folder, at the path) and gives, with its text,
     /// what extracts the trial.
-    pub eula: fn(usize, &Path, &Path) -> Result<(String, Accept), String>,
+    pub eula: fn(usize, &Path, &Path) -> Read,
 }
 
 pub(super) const REAL: Steps = Steps {

@@ -23,6 +23,7 @@ use sdl3::event::{Event, WindowEvent};
 use sdl3::mouse::MouseButton;
 use sdl3::pixels::PixelFormat;
 use sdl3::render::ScaleMode;
+use sdl3::video::Window;
 
 mod draw;
 mod trial;
@@ -465,24 +466,10 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
             }
             Some(Hit::Browse) if !browsing => {
                 browsing = true;
-                let slot = Arc::clone(&picked);
-                show_open_folder_dialog(
+                browse(
                     state.folder.as_deref(),
-                    false,
-                    Some(canvas.window()),
-                    Box::new(move |result, _| {
-                        let folder = match result {
-                            Ok(dirs) => dirs.into_iter().next(),
-                            Err(DialogError::Canceled) => None,
-                            Err(e) => {
-                                eprintln!("rustyzoo: warning: no folder picker: {e}");
-                                None
-                            }
-                        };
-                        if let Ok(mut slot) = slot.lock() {
-                            *slot = Some(folder);
-                        }
-                    }),
+                    canvas.window(),
+                    Arc::clone(&picked),
                 );
             }
             Some(Hit::Answer(question, yes)) => state.answers[question] = Some(yes),
@@ -496,6 +483,29 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
             _ => {}
         }
     }
+}
+
+/// Opens the folder picker over `window`, near `from`; the folder picked (none when the picker was
+/// closed) lands in `slot`.
+fn browse(from: Option<&Path>, window: &Window, slot: Arc<Mutex<Option<Option<PathBuf>>>>) {
+    show_open_folder_dialog(
+        from,
+        false,
+        Some(window),
+        Box::new(move |result, _| {
+            let folder = match result {
+                Ok(dirs) => dirs.into_iter().next(),
+                Err(DialogError::Canceled) => None,
+                Err(e) => {
+                    eprintln!("rustyzoo: warning: no folder picker: {e}");
+                    None
+                }
+            };
+            if let Ok(mut slot) = slot.lock() {
+                *slot = Some(folder);
+            }
+        }),
+    );
 }
 
 /// The name of the language number `lcid`, by its primary language.
@@ -612,6 +622,43 @@ fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
         line(fb, (24, 139 + extra), (W - 25, 139 + extra), SAND[1]);
     }
 
+    paint_questions(fb, fonts, state);
+
+    button(
+        fb,
+        &mut fonts.bold,
+        place(Hit::Quit, n, extra),
+        b"Quit",
+        SAND,
+        INK,
+    );
+    if let Some(on) = state.updates {
+        checkbox(
+            fb,
+            fonts,
+            place(Hit::Updates, n, extra),
+            (UPDATES, on, CREAM),
+        );
+    }
+    let (colours, ink) = if state.playable() {
+        (LEAF, CREAM)
+    } else {
+        (GREY, [210, 210, 195])
+    };
+    button(
+        fb,
+        &mut fonts.play,
+        place(Hit::Play, n, extra),
+        b"Play",
+        colours,
+        ink,
+    );
+}
+
+/// The questions asked, each with its two radio buttons, and the privacy link.
+fn paint_questions(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
+    let asked = state.asked();
+    let (n, extra) = (asked.len(), state.extra());
     for (slot, &q) in asked.iter().enumerate() {
         let (question, note) = QUESTIONS[q];
         let y = 154 + extra + ROW * slot as i32;
@@ -655,36 +702,6 @@ fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
         let left = W - 25 - fonts.note.width(privacy);
         line(fb, (left, top + 15), (W - 25, top + 15), LINK);
     }
-
-    button(
-        fb,
-        &mut fonts.bold,
-        place(Hit::Quit, n, extra),
-        b"Quit",
-        SAND,
-        INK,
-    );
-    if let Some(on) = state.updates {
-        checkbox(
-            fb,
-            fonts,
-            place(Hit::Updates, n, extra),
-            (UPDATES, on, CREAM),
-        );
-    }
-    let (colours, ink) = if state.playable() {
-        (LEAF, CREAM)
-    } else {
-        (GREY, [210, 210, 195])
-    };
-    button(
-        fb,
-        &mut fonts.play,
-        place(Hit::Play, n, extra),
-        b"Play",
-        colours,
-        ink,
-    );
 }
 
 /// The page that offers a newer version, over the panel already drawn.

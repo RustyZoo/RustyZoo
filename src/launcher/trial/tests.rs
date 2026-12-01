@@ -34,7 +34,7 @@ fn stub_fetch(i: usize, dir: &Path, progress: &AtomicU64) -> Result<PathBuf, Str
 }
 
 /// A license of stub text; its extraction makes a folder that holds a game ini.
-fn stub_eula(i: usize, dir: &Path, installer: &Path) -> Result<(String, Accept), String> {
+fn stub_eula(i: usize, dir: &Path, installer: &Path) -> Read {
     assert!(installer.is_file());
     let target = dir.join(TRIALS[i].name);
     let make: Accept = Box::new(move || {
