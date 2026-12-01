@@ -1,4 +1,5 @@
 use super::*;
+use rustyzoo::text::Font;
 
 /// A folder below the system's temporary folder, removed on drop.
 struct Temp(PathBuf);
