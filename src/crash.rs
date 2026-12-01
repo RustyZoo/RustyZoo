@@ -572,7 +572,12 @@ mod tests {
         assert_eq!(timeout(0), 10);
         assert_eq!(timeout((256 << 10) - 1), 10);
         assert_eq!(timeout(5 << 20), 30);
-        assert_eq!(timeout(usize::MAX), u32::MAX);
+        let max = if cfg!(target_pointer_width = "64") {
+            u32::MAX
+        } else {
+            10 + (u32::MAX >> 18)
+        };
+        assert_eq!(timeout(usize::MAX), max);
     }
 
     #[test]
