@@ -34,7 +34,7 @@ pub(crate) enum ResKey {
 }
 
 impl ResKey {
-    fn is_name(&self, wanted: &str) -> bool {
+    pub(crate) fn is_name(&self, wanted: &str) -> bool {
         matches!(self, ResKey::Name(name) if name.eq_ignore_ascii_case(wanted))
     }
 }
@@ -319,7 +319,7 @@ pub(crate) mod tests {
         }
     }
 
-    fn sample() -> Vec<u8> {
+    pub(crate) fn sample() -> Vec<u8> {
         let mut tree = Vec::new();
         directory(&mut tree, 1, 1, &[(DIR | 160, DIR | 32), (6, DIR | 56)]); // 0
         directory(&mut tree, 1, 0, &[(DIR | 170, DIR | 80)]); // 32: TEXT
