@@ -765,6 +765,14 @@ mod tests {
     }
 
     #[test]
+    fn a_post_sends_bytes_that_are_not_text() {
+        let (url, server) = serve(Some("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"));
+        assert_eq!(post(&url, &[], 5, b"\xff\0abody!"), Ok(()));
+        let request = server.join().unwrap().to_lowercase();
+        assert!(request.contains("\r\ncontent-length: 8\r\n"), "{request}");
+    }
+
+    #[test]
     fn a_post_fails_on_a_500_and_on_a_bad_header_or_url() {
         let (url, server) = serve(Some("HTTP/1.1 500 Oops\r\nContent-Length: 0\r\n\r\n"));
         assert!(post(&url, &[], 5, "body!").unwrap_err().contains("500"));

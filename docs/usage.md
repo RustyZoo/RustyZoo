@@ -356,6 +356,10 @@ crashReports=1
 
 `cargo build --release --features crash-test` adds a way to try the report against a server: `RUSTYZOO_CRASH_TEST=1 rustyzoo run` panics at once. Normal builds have no such feature.
 
+## Bug reports
+
+F8 in a game (not Ctrl+F8; the original leaves the key free) opens a small form over the game, which waits: what happened (required, several lines), an email (optional, only to answer you) and two boxes, "Attach the log" (the last 20 warnings the game printed) and "Attach my current save" (the zoo as it is now, with its size; a save over 5 MB, or none, cannot be ticked), both unticked. The form says what goes out: the text, the email, the version, build and system, and what was ticked, with the folders of the player left out of the text and the log (as in the crash reports); never a game file, only the save when ticked. A link names the privacy policy, https://rustyzoo.com/privacy/. Send posts one Sentry envelope to the same server as the crash reports (an info event "Player bug report", a user report, the attachments ticked) and shows the report id, or the error and that nothing was sent; the game goes on. Builds without a server address say "Reports are off in this build." and `RUSTYZOO_NO_CRASH_REPORTS` set to any non-empty value says they are turned off; no question is asked, the form is the consent. Scripted runs never open the form.
+
 ## Start statistics
 
 At the start of a game in a window (not `--headless`, not a script, log, picture or seed run, not any other command), RustyZoo can send one anonymous event to the statistics server of the project. Builds made without its address and site (the environment variables `RUSTYZOO_STATS_URL` and `RUSTYZOO_STATS_WEBSITE` at build time) never ask and never send, and neither does a run with `RUSTYZOO_NO_CRASH_REPORTS` set to any non-empty value (the same switch as the crash reports).
