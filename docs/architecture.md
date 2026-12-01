@@ -15,7 +15,7 @@ SDL3 is used only there, built from source and linked statically.
 - `vfs`: read-only file system over the install folder's loose files and archives, searched as the game does.
 - `config`: reader of the game's INI-like files; every ini value is read through it.
 - `pe`: bounded reader for the resources of the game's DLLs.
-- `trials`: reads the free trial installers: `cab` (the CAB inside an installer, stored and LZX), `rtf` (RTF to plain text for the licence).
+- `trials`: the free trial installers: `cab` (the CAB inside an installer, stored and LZX), `rtf` (RTF to plain text for the licence), `fetch` (download, licence and extraction; the launcher drives it).
 - `strings`, `usertext`: the game's texts from the language libraries; the texts of user-created content.
 - `install`: finds the game folder when none is given: the remembered one, the usual install places, the registry.
 - `userdir`: the per-user folder: settings, saved games, the `zoo.ini` laid over the game's.
@@ -66,7 +66,7 @@ SDL3 is used only there, built from source and linked statically.
 ## Program and tools
 
 - `window` (SDL3 window and loop), `run` (headless scripted run), `boot` (start-up into the main menu).
-- `launcher`: the small window of a start without arguments: game folder and the start questions.
+- `launcher`: the small window of a start without arguments: game folder, the start questions, and the free trials to download when no game is found.
 - `update`: the signed-feed check and the self-update of an official build; the launcher offers it.
 - `cli`, `findcmd`, `simcmd`, `layout`, `textcmd`: the commands (see docs/usage.md); they print text or PNG files.
 - `mcp`: a Model Context Protocol server over stdio that drives a `sim::drive::Run`; a development aid.

@@ -1,4 +1,5 @@
 use super::*;
+use rustyzoo::text::Font;
 
 /// A folder below the system's temporary folder, removed on drop.
 struct Temp(PathBuf);
@@ -56,15 +57,15 @@ fn a_question_not_asked_neither_shows_nor_waits() {
     let state = State::new(state.folder, none, [false, false]);
     assert!(state.asked().is_empty() && state.playable());
     // No empty gap: the rest moves up, the first slot holds the one question.
-    assert_eq!(height(2), H);
-    assert_eq!(height(1), H - ROW);
-    assert_eq!(height(0), H - 2 * ROW);
-    assert_eq!(place(Hit::Play, 1)[3], place(Hit::Play, 2)[3] - ROW);
-    assert_eq!(hit(30, 188, &[1]), Some(Hit::Answer(1, true)));
-    assert_eq!(hit(30, 230, &[1]), None);
-    assert_eq!(hit(30, 150, &[]), None);
-    assert_eq!(hit(W - 50, 276 - 2 * ROW, &[]), None);
-    assert_eq!(hit(50, 310 - 2 * ROW, &[]), Some(Hit::Quit));
+    assert_eq!(height(2, 0), H);
+    assert_eq!(height(1, 0), H - ROW);
+    assert_eq!(height(0, 0), H - 2 * ROW);
+    assert_eq!(place(Hit::Play, 1, 0)[3], place(Hit::Play, 2, 0)[3] - ROW);
+    assert_eq!(hit(30, 188, &[1], 0), Some(Hit::Answer(1, true)));
+    assert_eq!(hit(30, 230, &[1], 0), None);
+    assert_eq!(hit(30, 150, &[], 0), None);
+    assert_eq!(hit(W - 50, 276 - 2 * ROW, &[], 0), None);
+    assert_eq!(hit(50, 310 - 2 * ROW, &[], 0), Some(Hit::Quit));
 }
 
 #[test]
@@ -119,40 +120,44 @@ fn play_keeps_the_folder_and_the_answers() {
 
 #[test]
 fn clicks_land_on_their_places() {
-    assert_eq!(hit(400, 97, &[0, 1]), Some(Hit::Browse));
-    assert_eq!(hit(30, 188, &[0, 1]), Some(Hit::Answer(0, true)));
-    assert_eq!(hit(100, 252, &[0, 1]), Some(Hit::Answer(1, false)));
-    assert_eq!(hit(50, 310, &[0, 1]), Some(Hit::Quit));
-    assert_eq!(hit(W - 30, 329, &[0, 1]), Some(Hit::Play));
-    assert_eq!(hit(W - 50, 276, &[0, 1]), Some(Hit::Privacy));
-    assert_eq!(hit(200, 200, &[0, 1]), None);
-    assert_eq!(hit(-1, -1, &[0, 1]), None);
-    assert_eq!(hit(i32::MAX, i32::MIN, &[0, 1]), None);
+    assert_eq!(hit(400, 97, &[0, 1], 0), Some(Hit::Browse));
+    assert_eq!(hit(30, 188, &[0, 1], 0), Some(Hit::Answer(0, true)));
+    assert_eq!(hit(100, 252, &[0, 1], 0), Some(Hit::Answer(1, false)));
+    assert_eq!(hit(50, 310, &[0, 1], 0), Some(Hit::Quit));
+    assert_eq!(hit(W - 30, 329, &[0, 1], 0), Some(Hit::Play));
+    assert_eq!(hit(W - 50, 276, &[0, 1], 0), Some(Hit::Privacy));
+    assert_eq!(hit(200, 200, &[0, 1], 0), None);
+    assert_eq!(hit(-1, -1, &[0, 1], 0), None);
+    assert_eq!(hit(i32::MAX, i32::MIN, &[0, 1], 0), None);
 }
 
 #[test]
 fn the_update_page_has_three_choices_and_the_box() {
     for n in 0..=2 {
         let at = |hit| {
-            let [l, t, r, b] = update_places(n).into_iter().find(|p| p.0 == hit).unwrap().1;
+            let [l, t, r, b] = update_places(n, 0)
+                .into_iter()
+                .find(|p| p.0 == hit)
+                .unwrap()
+                .1;
             ((l + r) / 2, (t + b) / 2)
         };
         for hit in [Hit::Skip, Hit::Later, Hit::Install, Hit::Updates] {
             let (x, y) = at(hit);
-            assert_eq!(update_hit(x, y, n), Some(hit), "{hit:?} with {n}");
+            assert_eq!(update_hit(x, y, n, 0), Some(hit), "{hit:?} with {n}");
         }
-        assert_eq!(update_hit(i32::MAX, i32::MIN, n), None);
-        assert_eq!(update_hit(-1, -1, n), None);
+        assert_eq!(update_hit(i32::MAX, i32::MIN, n, 0), None);
+        assert_eq!(update_hit(-1, -1, n, 0), None);
         // The buttons keep the place of Quit and Play, and do not overlap.
-        assert_eq!(update_places(n)[2].1, place(Hit::Play, n));
-        assert!(update_places(n)[0].1[2] < update_places(n)[1].1[0]);
-        assert!(update_places(n)[1].1[2] < update_places(n)[2].1[0]);
-        assert!(update_places(n)[3].1[3] < place(Hit::Quit, n)[1]);
+        assert_eq!(update_places(n, 0)[2].1, place(Hit::Play, n, 0));
+        assert!(update_places(n, 0)[0].1[2] < update_places(n, 0)[1].1[0]);
+        assert!(update_places(n, 0)[1].1[2] < update_places(n, 0)[2].1[0]);
+        assert!(update_places(n, 0)[3].1[3] < place(Hit::Quit, n, 0)[1]);
     }
     // On the launcher the box sits between Quit and Play, and moves up with them.
-    assert_eq!(hit(200, 315, &[0, 1]), Some(Hit::Updates));
-    assert_eq!(hit(200, 315 - ROW, &[1]), Some(Hit::Updates));
-    assert_eq!(hit(200, 315 - 2 * ROW, &[]), Some(Hit::Updates));
+    assert_eq!(hit(200, 315, &[0, 1], 0), Some(Hit::Updates));
+    assert_eq!(hit(200, 315 - ROW, &[1], 0), Some(Hit::Updates));
+    assert_eq!(hit(200, 315 - 2 * ROW, &[], 0), Some(Hit::Updates));
 }
 
 #[test]
@@ -165,7 +170,7 @@ fn the_update_page_and_the_box_are_drawn() {
     );
     let mut fonts = Fonts::new();
     let mut draw = |state: &State| {
-        let mut fb = Framebuffer::new(W as u32, height(0) as u32);
+        let mut fb = Framebuffer::new(W as u32, height(0, 0) as u32);
         paint(&mut fb, &mut fonts, state);
         fb.pixels
     };
@@ -203,7 +208,7 @@ fn languages_are_named_and_long_folders_cut_at_the_start() {
 
 /// The pixel at the middle of the dot of a radio button.
 fn dot(fb: &Framebuffer, question: usize, yes: bool, n: usize) -> [u8; 3] {
-    let [x, top, ..] = place(Hit::Answer(question, yes), n);
+    let [x, top, ..] = place(Hit::Answer(question, yes), n, 0);
     let at = ((top + 6) * W + x + 6) as usize * 4;
     fb.pixels[at..at + 3].try_into().unwrap()
 }
@@ -221,14 +226,14 @@ fn a_reopened_launcher_shows_every_answer_already_set() {
     state.updates = Some(false);
     assert!(state.playable());
     assert_eq!(status(&state), "Zoo Tycoon found (English)");
-    let mut fb = Framebuffer::new(W as u32, height(2) as u32);
+    let mut fb = Framebuffer::new(W as u32, height(2, 0) as u32);
     paint(&mut fb, &mut Fonts::new(), &state);
     let (on, off) = (LEAF[2], FIELD);
     assert_eq!(dot(&fb, 0, true, 2), on);
     assert_eq!(dot(&fb, 0, false, 2), off);
     assert_eq!(dot(&fb, 1, true, 2), off);
     assert_eq!(dot(&fb, 1, false, 2), on);
-    let mut other = Framebuffer::new(W as u32, height(2) as u32);
+    let mut other = Framebuffer::new(W as u32, height(2, 0) as u32);
     state.updates = Some(true);
     paint(&mut other, &mut Fonts::new(), &state);
     assert_ne!(fb.pixels, other.pixels);

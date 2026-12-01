@@ -130,7 +130,10 @@ fn extract_to_a_folder_recreates_subfolders() {
     );
     let dir = std::env::temp_dir().join(format!("rustyzoo-cab-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
-    assert_eq!(Cab::new(&cab).unwrap().extract_to(&dir).unwrap(), 2);
+    assert_eq!(
+        Cab::new(&cab).unwrap().extract_to(&dir, &|| false).unwrap(),
+        2
+    );
     assert_eq!(fs::read(dir.join("x.txt")).unwrap(), b"a");
     assert_eq!(fs::read(dir.join("d/e/y.txt")).unwrap(), b"bc");
     fs::remove_dir_all(&dir).unwrap();

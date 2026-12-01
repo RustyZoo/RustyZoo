@@ -1,5 +1,7 @@
 use std::collections::HashMap;
 use std::io::{Cursor, Read};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use ring::digest;
 
@@ -297,6 +299,91 @@ fn a_failing_second_download_leaves_the_first_alone() {
     };
     let got = fetch(&t, &dir.0, &get, &AtomicU64::new(0)).unwrap();
     assert_eq!(fs::read(got).unwrap(), b"installer");
+}
+
+#[test]
+fn a_cancelled_download_stops_between_chunks_and_leaves_no_part() {
+    struct Slow(Arc<AtomicBool>, usize);
+    impl Read for Slow {
+        fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+            self.0.store(true, Ordering::Relaxed);
+            self.1 += 1;
+            b[0] = 0;
+            Ok(1)
+        }
+    }
+    let dir = TempDir::new("trials-cancel");
+    let t = trial(b"installer", 9);
+    let flag = Arc::new(AtomicBool::new(false));
+    watch(flag.clone());
+    let tried = std::cell::Cell::new(0);
+    let get = |_: &str| -> Result<Box<dyn Read>, String> {
+        tried.set(tried.get() + 1);
+        Ok(Box::new(Slow(flag.clone(), 0)))
+    };
+    fetch(&t, &dir.0, &get, &AtomicU64::new(0)).unwrap_err();
+    assert_eq!(tried.get(), 1, "the mirror is not tried");
+    assert_eq!(fs::read_dir(dir.0.join("download")).unwrap().count(), 0);
+}
+
+#[test]
+fn a_cancelled_extraction_leaves_no_part_and_keeps_the_installer() {
+    let dir = TempDir::new("trials-cancel-extract");
+    let (t, a) = written(
+        &dir,
+        "a.exe",
+        &installer(&[(b"EULA.rtf", RTF), (b"zoo.ini", b"[x]")]),
+    );
+    let (_, licensed) = eula(&t, &a).unwrap();
+    watch(Arc::new(AtomicBool::new(true)));
+    extract(&t, &dir.0, licensed).unwrap_err();
+    assert!(!dir.0.join("t-trial").exists() && !dir.0.join("t-trial.part").exists());
+    assert!(a.exists());
+}
+
+#[test]
+fn tidy_removes_the_part_files_and_folders_only() {
+    let dir = TempDir::new("trials-tidy");
+    dir.write("download/t.1.0.part", b"x");
+    dir.write("download/t.exe", b"x");
+    dir.write("t.part/f", b"x");
+    dir.write("t/zoo.ini", b"x");
+    tidy(&dir.0);
+    assert!(!dir.0.join("download/t.1.0.part").exists() && !dir.0.join("t.part").exists());
+    assert!(dir.0.join("download/t.exe").exists() && dir.0.join("t/zoo.ini").exists());
+}
+
+#[test]
+fn a_verified_installer_kept_after_a_declined_license_is_not_downloaded_again() {
+    let dir = TempDir::new("trials-reuse");
+    let t = trial(b"installer", 9);
+    dir.write("download/t-trial.exe", b"installer");
+    let progress = AtomicU64::new(0);
+    let offline = |_: &str| -> Result<Box<dyn Read>, String> { Err("offline".into()) };
+    let got = fetch(&t, &dir.0, &offline, &progress).unwrap();
+    assert_eq!(got, dir.0.join("download/t-trial.exe"));
+    assert_eq!(progress.load(Ordering::Relaxed), 9);
+    // A file that does not match is downloaded again.
+    dir.write("download/t-trial.exe", b"installer?");
+    fetch(&t, &dir.0, &offline, &progress).unwrap_err();
+    let (got, _) = run(&t, &dir, &[(t.url, b"installer")]);
+    assert_eq!(fs::read(got.unwrap()).unwrap(), b"installer");
+}
+
+#[test]
+fn a_folder_the_engine_cannot_open_is_not_done_and_is_replaced() {
+    let dir = TempDir::new("trials-unusable");
+    let (t, a) = written(
+        &dir,
+        "a.exe",
+        &installer(&[(b"EULA.rtf", RTF), (b"zoo.ini", b"[x]")]),
+    );
+    dir.write("t-trial/foreign.txt", b"x");
+    assert!(!done(&dir.0, &t));
+    let (_, licensed) = eula(&t, &a).unwrap();
+    let target = extract(&t, &dir.0, licensed).unwrap();
+    assert!(target.join("zoo.ini").is_file() && !target.join("foreign.txt").exists());
+    assert!(done(&dir.0, &t));
 }
 
 /// The real download, license and extraction of the base trial: needs the network and the

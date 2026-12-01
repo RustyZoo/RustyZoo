@@ -16,13 +16,19 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use rustyzoo::text::{Font, Justify, Rect, Style, draw, to_cp1252};
+use rustyzoo::text::{Justify, to_cp1252};
 use rustyzoo::{Framebuffer, crash, install, stats, strings, update, userdir};
 use sdl3::dialog::{DialogError, show_open_folder_dialog};
 use sdl3::event::{Event, WindowEvent};
 use sdl3::mouse::MouseButton;
 use sdl3::pixels::PixelFormat;
 use sdl3::render::ScaleMode;
+use sdl3::video::Window;
+
+mod draw;
+mod trial;
+use draw::radio;
+pub(crate) use draw::{Fonts, bevel, button, checkbox, disc, fit, icon, line, write};
 
 /// The size of the drawing, shown twice as large; the height is for two questions.
 pub(crate) const W: i32 = 480;
@@ -72,10 +78,17 @@ enum Hit {
     Install,
     Later,
     Skip,
+    /// The button of a free trial, in the order of the trials.
+    Trial(usize),
+    /// The buttons of the license page.
+    Accept,
+    Decline,
 }
 
 /// Where each clickable thing is: left, top, right, bottom, inclusive.
-const PLACES: [(Hit, [i32; 4]); 9] = [
+const PLACES: [(Hit, [i32; 4]); 11] = [
+    (Hit::Trial(0), [24, 130, 236, 152]),
+    (Hit::Trial(1), [244, 130, 456, 152]),
     (Hit::Browse, [380, 86, 456, 108]),
     (Hit::Answer(0, true), [24, 182, 74, 194]),
     (Hit::Answer(0, false), [84, 182, 134, 194]),
@@ -87,29 +100,31 @@ const PLACES: [(Hit, [i32; 4]); 9] = [
     (Hit::Play, [W - 145, 300, W - 25, 330]),
 ];
 
-/// The height of the drawing with `n` questions.
-fn height(n: usize) -> i32 {
-    H - ROW * (2 - n.min(2) as i32)
+/// The height of the drawing with `n` questions and `extra` pixels for the trial buttons.
+fn height(n: usize, extra: i32) -> i32 {
+    H - ROW * (2 - n.min(2) as i32) + extra
 }
 
-/// Where `hit` is with `n` questions: the things under them move up when fewer are asked.
-fn place(hit: Hit, n: usize) -> [i32; 4] {
+/// Where `hit` is with `n` questions: the things under them move up when fewer are asked, and
+/// down by `extra` pixels when the trial buttons take a row.
+fn place(hit: Hit, n: usize, extra: i32) -> [i32; 4] {
     let [l, t, r, b] = PLACES
         .iter()
         .find(|(h, _)| *h == hit)
         .map_or([0; 4], |p| p.1);
     let up = if matches!(hit, Hit::Privacy | Hit::Quit | Hit::Play | Hit::Updates) {
-        H - height(n)
+        H - height(n, extra)
     } else {
-        0
+        -extra * i32::from(matches!(hit, Hit::Answer(..)))
     };
     [l, t - up, r, b - up]
 }
 
-/// What a click at (`x`, `y`) lands on when the questions `asked` (their numbers, in order) are shown.
-fn hit(x: i32, y: i32, asked: &[usize]) -> Option<Hit> {
+/// What a click at (`x`, `y`) lands on when the questions `asked` (their numbers, in order) are
+/// shown, with `extra` pixels for the trial buttons (none: they are not there).
+fn hit(x: i32, y: i32, asked: &[usize], extra: i32) -> Option<Hit> {
     PLACES.iter().find_map(|&(h, _)| {
-        let [l, t, r, b] = place(h, asked.len());
+        let [l, t, r, b] = place(h, asked.len(), extra);
         let inside = (l..=r).contains(&x) && (t..=b).contains(&y);
         match h {
             Hit::Answer(slot, yes) => asked
@@ -117,31 +132,32 @@ fn hit(x: i32, y: i32, asked: &[usize]) -> Option<Hit> {
                 .filter(|_| inside)
                 .map(|&q| Hit::Answer(q, yes)),
             Hit::Privacy if asked.is_empty() => None,
+            Hit::Trial(_) if extra == 0 => None,
             _ => inside.then_some(h),
         }
     })
 }
 
-/// Where the three choices of the update page are, and the box on it, with `n` questions.
-fn update_places(n: usize) -> [(Hit, [i32; 4]); 4] {
-    let [_, top, _, bottom] = place(Hit::Quit, n);
+/// Where the three choices of the update page are, and the box on it, with `n` questions and
+/// `extra` pixels of trial row.
+fn update_places(n: usize, extra: i32) -> [(Hit, [i32; 4]); 4] {
+    let [_, top, _, bottom] = place(Hit::Quit, n, extra);
     [
         (Hit::Skip, [24, top, 164, bottom]),
         (Hit::Later, [W - 270, top, W - 155, bottom]),
-        (Hit::Install, place(Hit::Play, n)),
+        (Hit::Install, place(Hit::Play, n, extra)),
         (Hit::Updates, [24, 138, 214, 158]),
     ]
 }
 
 /// What a click at (`x`, `y`) lands on in the update page.
-fn update_hit(x: i32, y: i32, n: usize) -> Option<Hit> {
-    update_places(n)
+fn update_hit(x: i32, y: i32, n: usize, extra: i32) -> Option<Hit> {
+    update_places(n, extra)
         .into_iter()
         .find_map(|(h, [l, t, r, b])| ((l..=r).contains(&x) && (t..=b).contains(&y)).then_some(h))
 }
 
 /// What the launcher shows and the player chose.
-#[derive(Debug)]
 struct State {
     folder: Option<PathBuf>,
     /// The language number of the install in `folder`, when the engine can open it.
@@ -157,6 +173,9 @@ struct State {
     note: Option<String>,
     /// An install is running: the window cannot be closed.
     busy: bool,
+    /// The free trials, offered in a row of their own while no usable folder was found.
+    trials: trial::Flow,
+    row: bool,
 }
 
 impl State {
@@ -170,8 +189,11 @@ impl State {
             offer: None,
             note: None,
             busy: false,
+            trials: trial::Flow::new(trial::REAL, None),
+            row: false,
         };
         state.set_folder(folder);
+        state.row = state.language.is_none();
         state
     }
 
@@ -181,6 +203,11 @@ impl State {
             .filter(|dir| install::usable(dir))
             .map(|dir| strings::Language::of(dir).number);
         self.folder = folder;
+    }
+
+    /// The extra height of the window: the row of trial buttons, reserved for the whole run.
+    fn extra(&self) -> i32 {
+        if self.row { trial::ROW } else { 0 }
     }
 
     /// The numbers of the questions shown, in order.
@@ -267,6 +294,7 @@ pub fn start(setup: bool) -> Option<Vec<OsString>> {
     let user = userdir::dir();
     let asks = [stats::asks(), crash::asks()];
     let mut state = State::new(install::find(), answers(user.as_deref()), asks);
+    state.trials = trial::Flow::new(trial::REAL, rustyzoo::trials::fetch::folder());
     state.updates = update::asked().then(|| update::enabled(user.as_deref()));
     state.offer = update::pending(user.as_deref());
     let main = setup || needed(state.folder.as_deref(), state.answers, asks);
@@ -312,7 +340,8 @@ fn finish(
 /// update page: Play keeps it, Quit leaves it as it was.
 fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box<dyn Error>> {
     let asked = state.asked();
-    let h = height(asked.len());
+    let (n, extra) = (asked.len(), state.extra());
+    let h = height(n, extra);
     let sdl = sdl3::init()?;
     let video = sdl.video()?;
     let mut window = video
@@ -344,6 +373,14 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                 }
             }
         }
+        if let Some(dir) = state.trials.poll() {
+            state.set_folder(Some(dir));
+        }
+        let body = &fonts.body;
+        state.trials.wrap(
+            trial::area(n, extra)[2] - trial::area(n, extra)[0] - 14,
+            |t| body.width(t),
+        );
         if let Some(folder) = picked.lock().ok().and_then(|mut slot| slot.take()) {
             browsing = false;
             if folder.is_some() {
@@ -374,16 +411,29 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                 y,
                 ..
             } => (x, y),
+            Event::MouseWheel { integer_y, .. } => {
+                let rows = trial::visible(&fonts.body, n, extra);
+                state.trials.scroll(integer_y.saturating_mul(-3), rows);
+                continue;
+            }
             _ => continue,
         };
         let (w, wh) = canvas.window().size();
         let at = |v: f32, size: u32, logical: i32| (v * logical as f32 / size.max(1) as f32) as i32;
         let (x, y) = (at(x, w, W), at(y, wh, h));
-        let clicked = match state.offer {
-            Some(_) => update_hit(x, y, asked.len()),
-            None => hit(x, y, &asked),
+        let clicked = match (&state.offer, &state.trials.license) {
+            (Some(_), _) => update_hit(x, y, n, extra),
+            (None, Some(_)) => trial::hit(x, y, n, extra),
+            (None, None) => hit(x, y, &asked, extra),
         };
         match clicked {
+            Some(Hit::Trial(i)) if state.language.is_none() => {
+                if let Some(dir) = state.trials.click(i) {
+                    state.set_folder(Some(dir));
+                }
+            }
+            Some(Hit::Accept) => state.trials.accept(),
+            Some(Hit::Decline) => state.trials.decline(),
             Some(Hit::Updates) if state.updates.is_some() => {
                 let on = !state.updates.unwrap_or(true);
                 state.updates = Some(on);
@@ -416,24 +466,10 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
             }
             Some(Hit::Browse) if !browsing => {
                 browsing = true;
-                let slot = Arc::clone(&picked);
-                show_open_folder_dialog(
+                browse(
                     state.folder.as_deref(),
-                    false,
-                    Some(canvas.window()),
-                    Box::new(move |result, _| {
-                        let folder = match result {
-                            Ok(dirs) => dirs.into_iter().next(),
-                            Err(DialogError::Canceled) => None,
-                            Err(e) => {
-                                eprintln!("rustyzoo: warning: no folder picker: {e}");
-                                None
-                            }
-                        };
-                        if let Ok(mut slot) = slot.lock() {
-                            *slot = Some(folder);
-                        }
-                    }),
+                    canvas.window(),
+                    Arc::clone(&picked),
                 );
             }
             Some(Hit::Answer(question, yes)) => state.answers[question] = Some(yes),
@@ -449,25 +485,27 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
     }
 }
 
-/// The fonts of the launcher, Liberation Sans at pixel sizes 22, 16, 13, 12 and 11.
-pub(crate) struct Fonts {
-    pub(crate) title: Font,
-    pub(crate) play: Font,
-    pub(crate) bold: Font,
-    pub(crate) body: Font,
-    pub(crate) note: Font,
-}
-
-impl Fonts {
-    pub(crate) fn new() -> Fonts {
-        Fonts {
-            title: Font::request("Arial Bold", "16"),
-            play: Font::request("Arial Bold", "12"),
-            bold: Font::request("Arial Bold", "10"),
-            body: Font::request("Arial", "9"),
-            note: Font::request("Arial", "8"),
-        }
-    }
+/// Opens the folder picker over `window`, near `from`; the folder picked (none when the picker was
+/// closed) lands in `slot`.
+fn browse(from: Option<&Path>, window: &Window, slot: Arc<Mutex<Option<Option<PathBuf>>>>) {
+    show_open_folder_dialog(
+        from,
+        false,
+        Some(window),
+        Box::new(move |result, _| {
+            let folder = match result {
+                Ok(dirs) => dirs.into_iter().next(),
+                Err(DialogError::Canceled) => None,
+                Err(e) => {
+                    eprintln!("rustyzoo: warning: no folder picker: {e}");
+                    None
+                }
+            };
+            if let Ok(mut slot) = slot.lock() {
+                *slot = Some(folder);
+            }
+        }),
+    );
 }
 
 /// The name of the language number `lcid`, by its primary language.
@@ -501,22 +539,10 @@ fn status(state: &State) -> String {
     }
 }
 
-/// `text` cut at the start to `width` pixels of `font`, with "..." in front when cut.
-pub(crate) fn fit(font: &Font, text: &str, width: i32) -> Vec<u8> {
-    let bytes = to_cp1252(text);
-    if font.width(&bytes) <= width {
-        return bytes;
-    }
-    (1..bytes.len())
-        .map(|cut| [b"...".as_slice(), &bytes[cut..]].concat())
-        .find(|short| font.width(short) <= width)
-        .unwrap_or_default()
-}
-
 fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
     let asked = state.asked();
-    let n = asked.len();
-    let h = height(n);
+    let (n, extra) = (asked.len(), state.extra());
+    let h = height(n, extra);
     bevel(fb, [0, 0, W - 1, h - 1], WOOD, 3);
     for y in (6..h - 6).step_by(7) {
         line(fb, (4, y), (W - 5, y + 2), GRAIN);
@@ -529,6 +555,10 @@ fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
     bevel(fb, [10, 58, W - 11, h - 50], SAND, 2);
     if let Some(offer) = &state.offer {
         paint_update(fb, fonts, state, offer);
+        return;
+    }
+    if let Some(license) = &state.trials.license {
+        trial::paint_license(fb, fonts, license, (n, extra));
         return;
     }
     write(
@@ -551,7 +581,7 @@ fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
     button(
         fb,
         &mut fonts.bold,
-        place(Hit::Browse, n),
+        place(Hit::Browse, n, extra),
         b"Browse...",
         SAND,
         INK,
@@ -584,14 +614,54 @@ fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
         ink,
         Justify::Left,
     );
+    if state.language.is_none() && state.row {
+        trial::paint_row(fb, fonts, &state.trials, n);
+    }
     if n > 0 {
-        line(fb, (24, 138), (W - 25, 138), SAND[2]);
-        line(fb, (24, 139), (W - 25, 139), SAND[1]);
+        line(fb, (24, 138 + extra), (W - 25, 138 + extra), SAND[2]);
+        line(fb, (24, 139 + extra), (W - 25, 139 + extra), SAND[1]);
     }
 
+    paint_questions(fb, fonts, state);
+
+    button(
+        fb,
+        &mut fonts.bold,
+        place(Hit::Quit, n, extra),
+        b"Quit",
+        SAND,
+        INK,
+    );
+    if let Some(on) = state.updates {
+        checkbox(
+            fb,
+            fonts,
+            place(Hit::Updates, n, extra),
+            (UPDATES, on, CREAM),
+        );
+    }
+    let (colours, ink) = if state.playable() {
+        (LEAF, CREAM)
+    } else {
+        (GREY, [210, 210, 195])
+    };
+    button(
+        fb,
+        &mut fonts.play,
+        place(Hit::Play, n, extra),
+        b"Play",
+        colours,
+        ink,
+    );
+}
+
+/// The questions asked, each with its two radio buttons, and the privacy link.
+fn paint_questions(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
+    let asked = state.asked();
+    let (n, extra) = (asked.len(), state.extra());
     for (slot, &q) in asked.iter().enumerate() {
         let (question, note) = QUESTIONS[q];
-        let y = 154 + ROW * slot as i32;
+        let y = 154 + extra + ROW * slot as i32;
         write(
             fb,
             (&mut fonts.bold, 24, W, y),
@@ -607,7 +677,7 @@ fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
             Justify::Left,
         );
         for yes in [true, false] {
-            let [x, top, ..] = place(Hit::Answer(slot, yes), n);
+            let [x, top, ..] = place(Hit::Answer(slot, yes), n, extra);
             radio(fb, x, top, state.answers[q] == Some(yes));
             let label: &[u8] = if yes { b"Yes" } else { b"No" };
             write(
@@ -621,7 +691,7 @@ fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
     }
     if n > 0 {
         let privacy = b"Privacy policy";
-        let top = place(Hit::Privacy, n)[1];
+        let top = place(Hit::Privacy, n, extra)[1];
         write(
             fb,
             (&mut fonts.note, 0, W - 25, top + 8),
@@ -632,29 +702,11 @@ fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
         let left = W - 25 - fonts.note.width(privacy);
         line(fb, (left, top + 15), (W - 25, top + 15), LINK);
     }
-
-    button(fb, &mut fonts.bold, place(Hit::Quit, n), b"Quit", SAND, INK);
-    if let Some(on) = state.updates {
-        checkbox(fb, fonts, place(Hit::Updates, n), (UPDATES, on, CREAM));
-    }
-    let (colours, ink) = if state.playable() {
-        (LEAF, CREAM)
-    } else {
-        (GREY, [210, 210, 195])
-    };
-    button(
-        fb,
-        &mut fonts.play,
-        place(Hit::Play, n),
-        b"Play",
-        colours,
-        ink,
-    );
 }
 
 /// The page that offers a newer version, over the panel already drawn.
 fn paint_update(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State, offer: &update::Offer) {
-    let n = state.asked().len();
+    let (n, extra) = (state.asked().len(), state.extra());
     let lines = [
         (
             &mut fonts.bold,
@@ -698,7 +750,7 @@ fn paint_update(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State, offer: &
         Justify::Left,
     );
     if let Some(on) = state.updates {
-        checkbox(fb, fonts, update_places(n)[3].1, (UPDATES, on, INK));
+        checkbox(fb, fonts, update_places(n, extra)[3].1, (UPDATES, on, INK));
     }
     let (plain, main) = if state.busy {
         ((GREY, [210, 210, 195]), (GREY, [210, 210, 195]))
@@ -711,7 +763,7 @@ fn paint_update(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State, offer: &
         (Hit::Install, b"Install", main),
     ];
     for (hit, text, (colours, ink)) in buttons {
-        let at = update_places(n)
+        let at = update_places(n, extra)
             .into_iter()
             .find(|p| p.0 == hit)
             .map_or([0; 4], |p| p.1);
@@ -725,156 +777,6 @@ fn paint_update(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State, offer: &
 }
 
 const UPDATES: &[u8] = b"Check for updates";
-
-/// A box with its `label`, ticked or not, in the rectangle `[l, t, r, b]`.
-pub(crate) fn checkbox(
-    fb: &mut Framebuffer,
-    fonts: &mut Fonts,
-    [l, t, _, b]: [i32; 4],
-    (label, on, ink): (&[u8], bool, Rgb),
-) {
-    let top = (t + b) / 2 - 6;
-    bevel(fb, [l, top, l + 12, top + 12], [FIELD, SAND[2], SAND[1]], 1);
-    if on {
-        line(fb, (l + 3, top + 6), (l + 5, top + 9), INK);
-        line(fb, (l + 5, top + 9), (l + 9, top + 3), INK);
-        line(fb, (l + 4, top + 6), (l + 6, top + 9), INK);
-        line(fb, (l + 6, top + 9), (l + 10, top + 3), INK);
-    }
-    let label_at = (&mut fonts.body, l + 20, W, top + 6);
-    write(fb, label_at, label, ink, Justify::Left);
-}
-
-pub(crate) fn set(fb: &mut Framebuffer, x: i32, y: i32, [r, g, b]: Rgb) {
-    let at = (y * W + x) as usize * 4;
-    if (0..W).contains(&x) && y >= 0 && at + 4 <= fb.pixels.len() {
-        fb.pixels[at..at + 4].copy_from_slice(&[r, g, b, 255]);
-    }
-}
-
-pub(crate) fn line(fb: &mut Framebuffer, (x0, y0): (i32, i32), (x1, y1): (i32, i32), colour: Rgb) {
-    let steps = (x1 - x0).abs().max((y1 - y0).abs()).max(1);
-    for i in 0..=steps {
-        let at = |a: i32, b: i32| a + ((b - a) * i * 2 + steps) / (steps * 2);
-        set(fb, at(x0, x1), at(y0, y1), colour);
-    }
-}
-
-/// A filled rectangle with `width` pixels of light top and left edges and dark bottom and right
-/// ones; `[face, light, dark]`.
-pub(crate) fn bevel(
-    fb: &mut Framebuffer,
-    [l, t, r, b]: [i32; 4],
-    [face, light, dark]: [Rgb; 3],
-    width: i32,
-) {
-    for y in t..=b {
-        for x in l..=r {
-            set(fb, x, y, face);
-        }
-    }
-    for i in 0..width {
-        line(fb, (l + i, t + i), (r - i, t + i), light);
-        line(fb, (l + i, t + i), (l + i, b - i), light);
-        line(fb, (l + i, b - i), (r - i, b - i), dark);
-        line(fb, (r - i, t + i), (r - i, b - i), dark);
-    }
-}
-
-pub(crate) fn button(
-    fb: &mut Framebuffer,
-    font: &mut Font,
-    [l, t, r, b]: [i32; 4],
-    text: &[u8],
-    colours: [Rgb; 3],
-    ink: Rgb,
-) {
-    let [l0, t0, r0, b0] = [l - 1, t - 1, r + 1, b + 1];
-    for (from, to) in [
-        ((l0, t0), (r0, t0)),
-        ((l0, b0), (r0, b0)),
-        ((l0, t0), (l0, b0)),
-        ((r0, t0), (r0, b0)),
-    ] {
-        line(fb, from, to, WOOD[2]);
-    }
-    bevel(fb, [l, t, r, b], colours, 2);
-    write(
-        fb,
-        (font, l, r + 1, (t + b) / 2),
-        text,
-        ink,
-        Justify::Center,
-    );
-}
-
-/// A disc of diameter `d` in the square at `(x, y)`, its edge in `edge`.
-pub(crate) fn disc(fb: &mut Framebuffer, x: i32, y: i32, d: i32, fill: Rgb, edge: Rgb) {
-    let r2 = d * d; // radius squared, in halves of a pixel squared times 4
-    for py in 0..d {
-        for px in 0..d {
-            let (dx, dy) = (2 * px + 1 - d, 2 * py + 1 - d);
-            let dist = dx * dx + dy * dy;
-            if dist <= r2 {
-                let rim = dist > (d - 2) * (d - 2);
-                set(fb, x + px, y + py, if rim { edge } else { fill });
-            }
-        }
-    }
-}
-
-fn radio(fb: &mut Framebuffer, x: i32, y: i32, on: bool) {
-    disc(fb, x, y, 13, FIELD, SAND[2]);
-    // The upper half of the rim is darker, as if sunk.
-    for py in 0..6 {
-        for px in 0..13 {
-            let (dx, dy) = (2 * px - 12, 2 * py - 12);
-            let dist = dx * dx + dy * dy;
-            if dist <= 169 && dist > 121 {
-                set(fb, x + px, y + py, WOOD[2]);
-            }
-        }
-    }
-    if on {
-        disc(fb, x + 3, y + 3, 7, LEAF[2], LEAF[2]);
-    }
-}
-
-/// The application icon with its top left corner at `(x, y)`, its transparent pixels left out.
-pub(crate) fn icon(fb: &mut Framebuffer, x: i32, y: i32) {
-    let Ok((side, rgba)) = crate::window::icon_pixels() else {
-        return;
-    };
-    for (n, p) in rgba.as_chunks::<4>().0.iter().enumerate() {
-        let (px, py) = ((n as u32 % side) as i32, (n as u32 / side) as i32);
-        if p[3] >= 128 {
-            set(fb, x + px, y + py, [p[0], p[1], p[2]]);
-        }
-    }
-}
-
-/// One line of `text` with `font`, between `left` and `right`, centred on the row `mid`.
-pub(crate) fn write(
-    fb: &mut Framebuffer,
-    (font, left, right, mid): (&mut Font, i32, i32, i32),
-    text: &[u8],
-    color: Rgb,
-    justify: Justify,
-) {
-    let top = mid - font.line_height() / 2;
-    let rect = Rect {
-        left,
-        top,
-        right,
-        bottom: top + font.line_height(),
-    };
-    let style = Style {
-        color,
-        justify,
-        shadow: false,
-    };
-    draw(fb, font, rect, text, &style);
-}
 
 #[cfg(test)]
 mod tests;
