@@ -7,6 +7,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use ring::digest;
+
 use super::{cab, rtf};
 use crate::update::{self, DOWNLOAD_SECONDS, Get};
 use crate::userdir;
@@ -55,28 +57,40 @@ pub fn done(dir: &Path, trial: &Trial) -> bool {
 }
 
 /// Downloads the installer of `trial` into `dir/download` and returns its path. The official URL
-/// comes first, then the mirror; a file that does not have the size and the SHA-256 of the table
-/// is deleted and counts as a failure. `progress` holds the bytes received so far.
+/// comes first, then the mirror. Each try goes to a `.part` file of its own and is renamed to
+/// `<name>.exe` only when it has the size and the SHA-256 of the table, so the final name only ever
+/// holds a verified file and two downloads of one trial never touch each other's bytes.
+/// `progress` holds the bytes received so far.
 pub fn fetch(trial: &Trial, dir: &Path, get: Get, progress: &AtomicU64) -> Result<PathBuf, String> {
+    static PARTS: AtomicU64 = AtomicU64::new(0);
     let want = update::hex(trial.sha256)
         .and_then(|v| <[u8; 32]>::try_from(v).ok())
         .ok_or("the table has a bad sha256")?;
-    let dest = dir.join("download").join(format!("{}.exe", trial.name));
-    fs::create_dir_all(dir.join("download")).map_err(|e| e.to_string())?;
+    let folder = dir.join("download");
+    let dest = folder.join(format!("{}.exe", trial.name));
+    fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
     let mut errors = Vec::new();
     for url in [trial.url, trial.mirror] {
         progress.store(0, Ordering::Relaxed);
-        let tried = update::download(get, url, &want, &dest, Some(progress)).and_then(|()| {
-            let got = fs::metadata(&dest).map_or(0, |m| m.len());
-            if got == trial.size {
-                return Ok(());
+        let part = folder.join(format!(
+            "{}.{}.{}.part",
+            trial.name,
+            std::process::id(),
+            PARTS.fetch_add(1, Ordering::Relaxed)
+        ));
+        let tried = update::download(get, url, &want, &part, Some(progress)).and_then(|()| {
+            let got = fs::metadata(&part).map_or(0, |m| m.len());
+            if got != trial.size {
+                return Err(format!("the file has {got} bytes, not {}", trial.size));
             }
-            let _ = fs::remove_file(&dest);
-            Err(format!("the file has {got} bytes, not {}", trial.size))
+            fs::rename(&part, &dest).map_err(|e| e.to_string())
         });
         match tried {
             Ok(()) => return Ok(dest),
-            Err(e) => errors.push(format!("{url}: {e}")),
+            Err(e) => {
+                let _ = fs::remove_file(&part);
+                errors.push(format!("{url}: {e}"));
+            }
         }
     }
     Err(errors.join("; "))
@@ -87,28 +101,53 @@ pub fn download(trial: &Trial, dir: &Path, progress: &AtomicU64) -> Result<PathB
     fetch(trial, dir, &update::http(DOWNLOAD_SECONDS, true), progress)
 }
 
-/// Reads the cabinet of the installer file and gives it to `with`.
+/// A verified installer whose license was read: only [`eula`] makes one, and [`extract`] takes it.
+pub struct Licensed {
+    path: PathBuf,
+    exe: Vec<u8>,
+}
+
+/// Whether `exe` has the size and the SHA-256 of the table.
+fn matches(trial: &Trial, exe: &[u8]) -> bool {
+    update::hex(trial.sha256).is_some_and(|w| digest::digest(&digest::SHA256, exe).as_ref() == w)
+        && exe.len() as u64 == trial.size
+}
+
+/// Reads the cabinet of the installer bytes and gives it to `with`.
 fn with_cab<T>(
-    installer: &Path,
+    exe: &[u8],
     with: impl FnOnce(&cab::Cab) -> Result<T, cab::CabError>,
 ) -> Result<T, String> {
-    let exe = fs::read(installer).map_err(|e| format!("{}: {e}", installer.display()))?;
-    let data = cab::from_installer(&exe).map_err(|e| e.to_string())?;
+    let data = cab::from_installer(exe).map_err(|e| e.to_string())?;
     let cab = cab::Cab::new(data).map_err(|e| e.to_string())?;
     with(&cab).map_err(|e| e.to_string())
 }
 
-/// The license text of a verified installer, as plain text.
-pub fn eula(installer: &Path) -> Result<String, String> {
-    with_cab(installer, |cab| {
-        cab.file(EULA).map(|rtf| rtf::to_text(&rtf))
-    })
+/// Reads the installer file once, checks it against the table and returns the license text, as
+/// plain text, with the token that [`extract`] needs once the player accepted it.
+pub fn eula(trial: &Trial, installer: &Path) -> Result<(String, Licensed), String> {
+    let exe = fs::read(installer).map_err(|e| format!("{}: {e}", installer.display()))?;
+    if !matches(trial, &exe) {
+        return Err(format!(
+            "{}: not the {} installer",
+            installer.display(),
+            trial.name
+        ));
+    }
+    let text = with_cab(&exe, |cab| cab.file(EULA).map(|rtf| rtf::to_text(&rtf)))?;
+    Ok((
+        text,
+        Licensed {
+            path: installer.to_path_buf(),
+            exe,
+        },
+    ))
 }
 
-/// Extracts a verified installer into `dir/<name>`, through `dir/<name>.part` so that a folder
-/// that exists is complete, and deletes the installer. A folder that already exists counts as
-/// done and nothing is read.
-pub fn extract(trial: &Trial, dir: &Path, installer: &Path) -> Result<PathBuf, String> {
+/// Extracts a licensed installer into `dir/<name>`, through `dir/<name>.part` so that a folder
+/// that exists is complete, and deletes the installer file. It checks the size and the SHA-256
+/// again. A folder that already exists counts as done and nothing is read.
+pub fn extract(trial: &Trial, dir: &Path, licensed: Licensed) -> Result<PathBuf, String> {
     let (target, part) = (
         dir.join(trial.name),
         dir.join(format!("{}.part", trial.name)),
@@ -116,8 +155,11 @@ pub fn extract(trial: &Trial, dir: &Path, installer: &Path) -> Result<PathBuf, S
     if target.is_dir() {
         return Ok(target);
     }
+    if !matches(trial, &licensed.exe) {
+        return Err(format!("not the {} installer", trial.name));
+    }
     let _ = fs::remove_dir_all(&part);
-    let made = with_cab(installer, |cab| cab.extract_to(&part)).and_then(|_| {
+    let made = with_cab(&licensed.exe, |cab| cab.extract_to(&part)).and_then(|_| {
         if !part.join("zoo.ini").is_file() && !part.join("zoodemo.ini").is_file() {
             return Err(format!("{}: no game ini in the installer", trial.name));
         }
@@ -127,7 +169,7 @@ pub fn extract(trial: &Trial, dir: &Path, installer: &Path) -> Result<PathBuf, S
         let _ = fs::remove_dir_all(&part);
         return Err(e);
     }
-    let _ = fs::remove_file(installer);
+    let _ = fs::remove_file(&licensed.path);
     Ok(target)
 }
 

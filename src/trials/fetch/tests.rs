@@ -117,34 +117,77 @@ fn installer(files: &[(&[u8], &[u8])]) -> Vec<u8> {
 
 const RTF: &[u8] = b"{\\rtf1 Terms of use.\\par}";
 
+/// Writes `a.exe` and returns the trial whose table has its size and hash.
+fn written(dir: &TempDir, name: &str, exe: &[u8]) -> (Trial, PathBuf) {
+    dir.write(name, exe);
+    (trial(exe, exe.len() as u64), dir.0.join(name))
+}
+
 #[test]
 fn the_license_is_read_as_text() {
     let dir = TempDir::new("trials-eula");
-    dir.write(
+    let (t, a) = written(
+        &dir,
         "a.exe",
         &installer(&[(b"EULA.rtf", RTF), (b"zoo.ini", b"[x]")]),
     );
-    assert_eq!(eula(&dir.0.join("a.exe")).unwrap().trim(), "Terms of use.");
-    dir.write("b.exe", &installer(&[(b"zoo.ini", b"[x]")]));
-    eula(&dir.0.join("b.exe")).unwrap_err();
-    dir.write("c.exe", b"not a PE file");
-    eula(&dir.0.join("c.exe")).unwrap_err();
-    eula(&dir.0.join("missing.exe")).unwrap_err();
+    assert_eq!(eula(&t, &a).unwrap().0.trim(), "Terms of use.");
+    let (t, b) = written(&dir, "b.exe", &installer(&[(b"zoo.ini", b"[x]")]));
+    eula(&t, &b).map(|_| ()).unwrap_err();
+    let (t, c) = written(&dir, "c.exe", b"not a PE file");
+    eula(&t, &c).map(|_| ()).unwrap_err();
+    eula(&t, &dir.0.join("missing.exe"))
+        .map(|_| ())
+        .unwrap_err();
+}
+
+#[test]
+fn a_file_that_is_not_the_table_installer_gives_no_license() {
+    let dir = TempDir::new("trials-eula-swap");
+    let (_, a) = written(
+        &dir,
+        "a.exe",
+        &installer(&[(b"EULA.rtf", RTF), (b"zoo.ini", b"[x]")]),
+    );
+    let other = trial(b"some other bytes", 16);
+    eula(&other, &a).map(|_| ()).unwrap_err();
+    // The right hash with the wrong size is refused too.
+    let exe = fs::read(&a).unwrap();
+    eula(&trial(&exe, 1), &a).map(|_| ()).unwrap_err();
+}
+
+#[test]
+fn extract_checks_the_installer_against_its_own_table_entry() {
+    let dir = TempDir::new("trials-extract-check");
+    let (t, a) = written(
+        &dir,
+        "a.exe",
+        &installer(&[(b"EULA.rtf", RTF), (b"zoo.ini", b"[x]")]),
+    );
+    let (_, licensed) = eula(&t, &a).unwrap();
+    extract(&trial(b"some other bytes", 16), &dir.0, licensed).unwrap_err();
+    assert!(!dir.0.join("t-trial").exists() && !dir.0.join("t-trial.part").exists());
+    assert!(a.exists());
 }
 
 #[test]
 fn the_installer_is_extracted_through_part_and_deleted() {
     let dir = TempDir::new("trials-extract");
-    dir.write(
+    let (t, a) = written(
+        &dir,
         "a.exe",
-        &installer(&[(b"zoo.ini", b"[x]"), (b"sub\\f.txt", b"f")]),
+        &installer(&[
+            (b"EULA.rtf", RTF),
+            (b"zoo.ini", b"[x]"),
+            (b"sub\\f.txt", b"f"),
+        ]),
     );
-    let t = trial(b"", 0);
-    let target = extract(&t, &dir.0, &dir.0.join("a.exe")).unwrap();
+    let (_, licensed) = eula(&t, &a).unwrap();
+    let target = extract(&t, &dir.0, licensed).unwrap();
     assert_eq!(target, dir.0.join("t-trial"));
     assert_eq!(fs::read(target.join("sub/f.txt")).unwrap(), b"f");
     assert!(!dir.0.join("t-trial.part").exists());
-    assert!(!dir.0.join("a.exe").exists());
+    assert!(!a.exists());
     assert!(done(&dir.0, &t));
 }
 
@@ -152,9 +195,13 @@ fn the_installer_is_extracted_through_part_and_deleted() {
 fn a_part_folder_left_by_an_earlier_run_is_replaced() {
     let dir = TempDir::new("trials-part");
     dir.write("t-trial.part/stale.txt", b"old");
-    dir.write("a.exe", &installer(&[(b"zoodemo.ini", b"[x]")]));
-    let t = trial(b"", 0);
-    let target = extract(&t, &dir.0, &dir.0.join("a.exe")).unwrap();
+    let (t, a) = written(
+        &dir,
+        "a.exe",
+        &installer(&[(b"EULA.rtf", RTF), (b"zoodemo.ini", b"[x]")]),
+    );
+    let (_, licensed) = eula(&t, &a).unwrap();
+    let target = extract(&t, &dir.0, licensed).unwrap();
     assert!(target.join("zoodemo.ini").is_file());
     assert!(!target.join("stale.txt").exists());
     assert!(!dir.0.join("t-trial.part").exists());
@@ -163,25 +210,93 @@ fn a_part_folder_left_by_an_earlier_run_is_replaced() {
 #[test]
 fn an_extracted_folder_counts_as_done_and_is_left_alone() {
     let dir = TempDir::new("trials-done");
+    let (t, a) = written(
+        &dir,
+        "a.exe",
+        &installer(&[(b"EULA.rtf", RTF), (b"zoo.ini", b"[x]")]),
+    );
+    let (_, licensed) = eula(&t, &a).unwrap();
     dir.write("t-trial/zoo.ini", b"mine");
-    let t = trial(b"", 0);
     assert!(done(&dir.0, &t));
-    // The installer is not even read.
-    let target = extract(&t, &dir.0, &dir.0.join("missing.exe")).unwrap();
+    let target = extract(&t, &dir.0, licensed).unwrap();
     assert_eq!(fs::read(target.join("zoo.ini")).unwrap(), b"mine");
 }
 
 #[test]
 fn a_bad_installer_leaves_no_folder() {
     let dir = TempDir::new("trials-bad");
-    let t = trial(b"", 0);
-    dir.write("a.exe", &installer(&[(b"other.txt", b"x")]));
-    extract(&t, &dir.0, &dir.0.join("a.exe")).unwrap_err();
-    dir.write("b.exe", b"junk");
-    extract(&t, &dir.0, &dir.0.join("b.exe")).unwrap_err();
+    let (t, a) = written(
+        &dir,
+        "a.exe",
+        &installer(&[(b"EULA.rtf", RTF), (b"other.txt", b"x")]),
+    );
+    let (_, licensed) = eula(&t, &a).unwrap();
+    extract(&t, &dir.0, licensed).unwrap_err();
     assert!(!dir.0.join("t-trial").exists() && !dir.0.join("t-trial.part").exists());
     // The installer stays for another try.
-    assert!(dir.0.join("a.exe").exists());
+    assert!(a.exists());
+}
+
+#[test]
+fn the_final_name_only_holds_a_verified_file() {
+    use std::sync::{Arc, atomic::AtomicBool};
+    struct Probe(Cursor<Vec<u8>>, PathBuf, Arc<AtomicBool>);
+    impl Read for Probe {
+        fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+            if self.1.exists() {
+                self.2.store(true, Ordering::Relaxed);
+            }
+            self.0.read(b)
+        }
+    }
+    let dir = TempDir::new("trials-final");
+    let t = trial(b"installer", 9);
+    let seen = Arc::new(AtomicBool::new(false));
+    let (path, flag) = (dir.0.join("download/t-trial.exe"), seen.clone());
+    let get = move |_: &str| -> Result<Box<dyn Read>, String> {
+        Ok(Box::new(Probe(
+            Cursor::new(b"installer".to_vec()),
+            path.clone(),
+            flag.clone(),
+        )))
+    };
+    fetch(&t, &dir.0, &get, &AtomicU64::new(0)).unwrap();
+    assert!(
+        !seen.load(Ordering::Relaxed),
+        "unverified bytes at the final name"
+    );
+    let left: Vec<_> = fs::read_dir(dir.0.join("download")).unwrap().collect();
+    assert_eq!(left.len(), 1);
+}
+
+#[test]
+fn a_failing_second_download_leaves_the_first_alone() {
+    struct Nested(Cursor<Vec<u8>>, Option<Box<dyn FnOnce()>>);
+    impl Read for Nested {
+        fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+            if let Some(f) = self.1.take() {
+                f();
+            }
+            self.0.read(b)
+        }
+    }
+    let dir = TempDir::new("trials-twice");
+    let t = trial(b"installer", 9);
+    let root = dir.0.clone();
+    let get = move |_: &str| -> Result<Box<dyn Read>, String> {
+        let root = root.clone();
+        let inner = move || {
+            let t2 = trial(b"installer", 9);
+            let bad = [(t2.url, &b"BAD"[..]), (t2.mirror, &b"BAD"[..])];
+            let _ = fetch(&t2, &root, &server(&bad), &AtomicU64::new(0));
+        };
+        Ok(Box::new(Nested(
+            Cursor::new(b"installer".to_vec()),
+            Some(Box::new(inner)),
+        )))
+    };
+    let got = fetch(&t, &dir.0, &get, &AtomicU64::new(0)).unwrap();
+    assert_eq!(fs::read(got).unwrap(), b"installer");
 }
 
 /// The real download, license and extraction of the base trial: needs the network and the
@@ -192,7 +307,8 @@ fn the_real_base_trial_downloads_and_extracts() {
     let dir = TempDir::new("trials-real");
     let t = &TRIALS[0];
     let installer = download(t, &dir.0, &AtomicU64::new(0)).unwrap();
-    assert!(!eula(&installer).unwrap().trim().is_empty());
-    let target = extract(t, &dir.0, &installer).unwrap();
+    let (text, licensed) = eula(t, &installer).unwrap();
+    assert!(!text.trim().is_empty());
+    let target = extract(t, &dir.0, licensed).unwrap();
     assert!(target.join("zoodemo.ini").is_file());
 }
