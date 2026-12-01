@@ -1,7 +1,8 @@
 //! The bug report form (F8 in a game): a small window over the game, drawn like the launcher, with
 //! what happened, an optional email and two boxes, the log and the save, unticked at first. It says
 //! what will be sent and where the privacy policy is; Send posts the report ([`bugreport`]) and
-//! shows the event id or the error. The game waits while the form is open and goes on after it.
+//! shows the event id or the error. The form is a modal child of the game's window ([`modal`]); the
+//! game waits while it is open, and is drawn again from time to time so that it does not look frozen.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -14,12 +15,15 @@ use sdl3::keyboard::Scancode;
 use sdl3::mouse::MouseButton;
 use sdl3::pixels::PixelFormat;
 use sdl3::render::ScaleMode;
+use sdl3::video::Window;
 use sdl3::{EventPump, VideoSubsystem};
 
 use crate::launcher::{
     CREAM, FIELD, Fonts, GRAIN, GREY, INK, LEAF, LINK, NOTE, RED, Rgb, SAND, W, WOOD, bevel,
     button, checkbox, fit, icon, line, write,
 };
+
+mod modal;
 
 const H: i32 = 400;
 
@@ -354,15 +358,18 @@ fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, form: &Form) {
 
 /// Shows the form until it is closed. `save` builds the zoo as it is saved, when Send is pressed
 /// with the box ticked; `install` is the game folder, a folder to leave out of the texts. A form
-/// that cannot open is a warning, and the game goes on. Gives whether the game must quit: a quit
-/// request came while the form was open.
+/// that cannot open is a warning, and the game goes on. The form is a modal child of `parent`, the
+/// game's window, and `redraw` draws the game again about ten times a second and when its window is
+/// exposed. Gives whether the game must quit: a quit request came while the form was open.
 pub fn show(
     video: &VideoSubsystem,
     pump: &mut EventPump,
+    parent: &Window,
+    redraw: &mut dyn FnMut(),
     save: &mut dyn FnMut() -> Option<Vec<u8>>,
     install: &Path,
 ) -> bool {
-    run(video, pump, save, install).unwrap_or_else(|e| {
+    run(video, pump, (parent, redraw), save, install).unwrap_or_else(|e| {
         crash::log(format_args!("rustyzoo: warning: no bug report form: {e}"));
         false
     })
@@ -389,6 +396,7 @@ fn ends(event: &Event, id: u32, busy: bool) -> Option<bool> {
 fn run(
     video: &VideoSubsystem,
     pump: &mut EventPump,
+    (parent, redraw): (&Window, &mut dyn FnMut()),
     save: &mut dyn FnMut() -> Option<Vec<u8>>,
     install: &Path,
 ) -> Result<bool, Box<dyn std::error::Error>> {
@@ -396,9 +404,16 @@ fn run(
         .and_then(|d| d.get_mode().ok())
         .is_some_and(|m| m.h >= 900);
     let scale = if tall { 2 } else { 1 };
-    let mut window = video
-        .window("Report a bug", W as u32 * scale, H as u32 * scale)
-        .build()?;
+    let size = (W as u32 * scale, H as u32 * scale);
+    let mut window = match modal::child(video, parent, "Report a bug", size) {
+        Ok(window) => window,
+        Err(e) => {
+            crash::log(format_args!(
+                "rustyzoo: warning: the bug report form is not modal: {e}"
+            ));
+            video.window("Report a bug", size.0, size.1).build()?
+        }
+    };
     crate::window::set_icon(&mut window);
     let id = window.id();
     // SAFETY: the window is open and owned by the canvas below until the end of this function.
@@ -429,8 +444,13 @@ fn run(
         canvas.copy(&texture, None, None)?;
         canvas.present();
         let Some(event) = pump.wait_event_timeout_ms(100) else {
+            redraw();
             continue;
         };
+        if matches!(&event, Event::Window { window_id, win_event: WindowEvent::Exposed, .. } if *window_id != id)
+        {
+            redraw();
+        }
         if let Some(quit) = ends(&event, id, form.busy()) {
             return Ok(quit);
         }

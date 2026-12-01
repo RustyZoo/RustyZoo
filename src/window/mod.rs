@@ -25,7 +25,6 @@ use std::cell::{Cell, RefCell};
 use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::mem::take;
-use std::path::Path;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -42,8 +41,8 @@ use rustyzoo::vfs::Vfs;
 use rustyzoo::zoo::Zoo;
 use sdl3::EventPump;
 use sdl3::pixels::PixelFormat;
-use sdl3::render::{ScaleMode, Texture};
-use sdl3::video::WindowFlags;
+use sdl3::render::{ScaleMode, Texture, TextureCreator};
+use sdl3::video::{WindowContext, WindowFlags};
 
 use crate::CliError;
 use crate::boot::{Booted, boot};
@@ -117,6 +116,32 @@ fn resize<'t>(
     };
     texture.set_scale_mode(ScaleMode::Nearest);
     screen.resize(video, want).then_some(texture)
+}
+
+/// What a button of the options window asked for: the other mode, and a size, for which the
+/// texture and the size are changed when the window took it (the game is told whether it did). The
+/// window is then fitted and the display told to the game.
+fn options<'t>(
+    app: &mut App,
+    (screen, state): (&mut Screen, &mut State),
+    commands: &mut Vec<Command>,
+    (video, textures): (&sdl3::VideoSubsystem, &'t TextureCreator<WindowContext>),
+    (texture, size): (&mut Texture<'t>, &mut (u32, u32)),
+) {
+    if let Some(on) = app.take_mode_request() {
+        switch(screen, state, commands, on, true);
+    }
+    if let Some(want) = app.take_size_request() {
+        let made = resize(screen, video, textures, want);
+        let ok = made.is_some();
+        if let Some(new) = made {
+            (*texture, *size) = (new, want);
+            state.exposed = true;
+        }
+        app.resized(want, ok);
+    }
+    screen.refit(video);
+    app.set_display(screen::desktop(video));
 }
 
 /// Writes the mode into the settings of the user folder (`[user] fullscreen`), which the next
@@ -352,11 +377,14 @@ fn open_log(file: Option<&str>, size: (u32, u32)) -> Result<Option<BufWriter<Fil
 /// Shows the bug report form when F8 asked for it, except in a scripted run: the game waits. The
 /// save of the game is built only if the player sends it. Gives the milliseconds it took, which
 /// the game's clock must not count, and quits the game when a quit request came while the form was open.
+/// A full screen game is a window while the form is open (a full screen window can cover its
+/// child, the way each system treats it), and is full screen again after it. The game is drawn
+/// again meanwhile, and its events are pumped by the form's loop.
 fn bug_form(
     app: &mut App,
-    video: &sdl3::VideoSubsystem,
-    pump: &mut EventPump,
-    (install, scripted): (&Path, bool),
+    (video, pump): (&sdl3::VideoSubsystem, &mut EventPump),
+    (screen, texture): (&mut Screen, &Texture),
+    (vfs, scripted): (&Vfs, bool),
 ) -> u64 {
     if scripted || !app.take_report_request() {
         return 0;
@@ -367,8 +395,25 @@ fn bug_form(
             .ok()
     };
     let from = sdl3::timer::ticks();
-    if crate::report_form::show(video, pump, &mut save, install) {
+    let full = screen.fullscreen && screen.request(false);
+    if full {
+        screen.canvas.window().sync();
+    }
+    // SAFETY: the clone shares the window's context and is dropped before the screen.
+    let parent = unsafe { sdl3::video::Window::from_ref(screen.canvas.window().context()) };
+    let mut warned = false;
+    let mut redraw = || {
+        if present(screen, texture).is_err() && !std::mem::replace(&mut warned, true) {
+            rustyzoo::logln!("rustyzoo: warning: the game is not drawn under the form");
+        }
+    };
+    if crate::report_form::show(video, pump, &parent, &mut redraw, &mut save, vfs.root()) {
         app.quit_now();
+    }
+    drop(parent);
+    if full {
+        screen.request(true);
+        screen.canvas.window().sync();
     }
     sdl3::timer::ticks() - from
 }
@@ -536,21 +581,14 @@ pub fn run(
             continue;
         }
         follow_mode(&mut screen, &mut state, &mut commands, &mut seen);
-        // A button of the options window asked for the other mode.
-        if let Some(on) = app.take_mode_request() {
-            switch(&mut screen, &mut state, &mut commands, on, true);
-        }
-        if let Some(want) = app.take_size_request() {
-            let made = resize(&mut screen, &video, &textures, want);
-            let ok = made.is_some();
-            if let Some(new) = made {
-                (texture, size) = (new, want);
-                state.exposed = true;
-            }
-            app.resized(want, ok);
-        }
-        screen.refit(&video);
-        app.set_display(screen::desktop(&video));
+        let all = (&video, &textures);
+        options(
+            &mut app,
+            (&mut screen, &mut state),
+            &mut commands,
+            all,
+            (&mut texture, &mut size),
+        );
         run_script(&mut script, pass, &mut screen, &mut state, &mut commands);
         if has_pointer {
             follow_pointer(&screen, &pump, &mut pointer, &mut commands)?;
@@ -569,7 +607,12 @@ pub fn run(
             None => false,
         };
         commands.clear();
-        start += bug_form(&mut app, &video, &mut pump, (vfs.root(), scripted));
+        start += bug_form(
+            &mut app,
+            (&video, &mut pump),
+            (&mut screen, &texture),
+            (vfs, scripted),
+        );
         // A button of the options window may have switched them too.
         state.alternate = app.alternate_cursors();
         shown |= painted;

@@ -191,3 +191,26 @@ fn the_text_wraps_at_spaces_then_anywhere() {
     assert_eq!(long.concat(), "m".repeat(60));
     assert_eq!(wrap(&font, "", 100), [""]);
 }
+
+// macOS requires SDL video on the main thread; test threads abort there.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn the_form_window_is_a_child_of_the_game_window() {
+    use sdl3::sys::video::SDL_GetWindowParent;
+    // Never a real display (the override beats a driver the environment names).
+    assert!(sdl3::hint::set_with_priority(
+        "SDL_VIDEO_DRIVER",
+        "dummy",
+        &sdl3::hint::Hint::Override
+    ));
+    let video = sdl3::init().unwrap().video().unwrap();
+    let game = video.window("game", 64, 48).build().unwrap();
+    let form = modal::child(&video, &game, "Report a bug", (80, 60)).unwrap();
+    // SAFETY: both windows are open.
+    assert_eq!(unsafe { SDL_GetWindowParent(form.raw()) }, game.raw());
+    // The dummy driver cannot make a window modal (the flag is kept for real displays): the
+    // parent, which the window system turns into the owner, is what shows here.
+    assert_eq!(form.size(), (80, 60));
+    // The game window is not a child of anything.
+    assert!(unsafe { SDL_GetWindowParent(game.raw()) }.is_null());
+}
