@@ -69,6 +69,11 @@ fn attachment(out: &mut Vec<u8>, name: &str, kind: &str, bytes: &[u8]) {
     out.push(b'\n');
 }
 
+/// The save of the zoo as the attachment `zoo.zoo`, which the server keeps for a crash to replay.
+pub(crate) fn attach_save(out: &mut Vec<u8>, save: &[u8]) {
+    attachment(out, "zoo.zoo", "application/octet-stream", save);
+}
+
 /// The envelope of `report`, with the paths of `roots` left out of every text.
 pub fn envelope(report: &Report, roots: &[String], event_id: &str, now: f64) -> Vec<u8> {
     let clean = |s: &str| strip_paths(s, roots);
@@ -131,7 +136,7 @@ pub fn envelope(report: &Report, roots: &[String], event_id: &str, now: f64) -> 
         attachment(&mut out, "warnings.txt", "text/plain", lines.as_bytes());
     }
     if let Some(save) = report.save.as_deref().filter(|s| s.len() <= SAVE_MAX) {
-        attachment(&mut out, "zoo.zoo", "application/octet-stream", save);
+        attach_save(&mut out, save);
     }
     out
 }
