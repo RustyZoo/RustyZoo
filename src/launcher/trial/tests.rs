@@ -151,6 +151,13 @@ fn a_trial_already_extracted_is_used_not_downloaded() {
     let tree = Temp::new("trial-have");
     let trials = tree.0.join("trials");
     std::fs::create_dir_all(trials.join("expansion-trial")).unwrap();
+    std::fs::write(
+        trials.join("expansion-trial/zoo.ini"),
+        b"[resource]\npath=.\n",
+    )
+    .unwrap();
+    // A folder the engine cannot open is not used.
+    std::fs::create_dir_all(trials.join("base-trial")).unwrap();
     let mut flow = Flow::new(STUBS, Some(trials.clone()));
     assert_eq!(flow.label(0), "Get the Zoo Tycoon trial");
     assert_eq!(flow.label(1), "Use the Marine Mania trial");
@@ -313,4 +320,43 @@ fn the_row_the_bar_and_the_license_page_are_drawn() {
     std::fs::write(game.join("zoo.ini"), b"[resource]\npath=.\n").unwrap();
     state.set_folder(Some(game));
     assert_ne!(plain, draw(&state));
+}
+
+#[test]
+fn dropping_the_flow_mid_download_leaves_no_part_file() {
+    fn stalled(i: usize, dir: &Path, _: &AtomicU64) -> Result<PathBuf, String> {
+        let folder = dir.join("download");
+        std::fs::create_dir_all(&folder).unwrap();
+        let part = folder.join(format!("{}.1.part", TRIALS[i].name));
+        std::fs::write(&part, b"half").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        let _ = std::fs::remove_file(&part);
+        Err("stalled".into())
+    }
+    let tree = Temp::new("review-close");
+    let trials = tree.0.join("trials");
+    let mut flow = Flow::new(
+        Steps {
+            fetch: stalled,
+            ..STUBS
+        },
+        Some(trials.clone()),
+    );
+    flow.click(0);
+    for _ in 0..500 {
+        if trials.join("download/base-trial.1.part").exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    let at = std::time::Instant::now();
+    drop(flow);
+    assert!(
+        at.elapsed().as_millis() < 1000,
+        "closing waits for the download"
+    );
+    let left: Vec<_> = std::fs::read_dir(trials.join("download"))
+        .map(|d| d.flatten().map(|e| e.file_name()).collect())
+        .unwrap_or_default();
+    assert!(left.is_empty(), "left behind: {left:?}");
 }

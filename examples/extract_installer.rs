@@ -18,7 +18,7 @@ fn main() -> ExitCode {
         .and_then(|bytes| {
             let cab = cab::from_installer(&bytes).map_err(|e| e.to_string())?;
             Cab::new(cab)
-                .and_then(|c| c.extract_to(Path::new(dir)))
+                .and_then(|c| c.extract_to(Path::new(dir), &|| false))
                 .map_err(|e| e.to_string())
         });
     match result {
