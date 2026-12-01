@@ -16,17 +16,21 @@ jobs:
   package:
     name: package (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         include:
-          # Ubuntu 22.04: the glibc baseline of the Linux builds.
-          - os: ubuntu-22.04
+          # The Linux builds run in an Ubuntu 22.04 container (glibc 2.35, their baseline) on a newer
+          # runner. The image is pinned by digest (the same one as ci.yml).
+          - os: ubuntu-24.04
+            container: ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
             system: linux
             arch: x86_64
             bin: target/release/rustyzoo
-          - os: ubuntu-22.04-arm
+          - os: ubuntu-24.04-arm
+            container: ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
             system: linux
             arch: aarch64
             bin: target/release/rustyzoo
@@ -61,6 +65,18 @@ jobs:
       # The public key of the update feed (a repository variable, not a secret). Unset: the build never updates.
       RUSTYZOO_UPDATE_KEY: ${{ vars.RUSTYZOO_UPDATE_KEY }}
     steps:
+      # The container is a bare Ubuntu: the tools the runner image has, and a non-interactive apt.
+      # It runs as root, so `sudo` is a shim for the install step below.
+      - name: Install the build tools in the container
+        if: matrix.container
+        run: |
+          echo "DEBIAN_FRONTEND=noninteractive" >> "$GITHUB_ENV"
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git build-essential cmake pkg-config
+          printf '#!/bin/sh\nexec "$@"\n' > /usr/local/bin/sudo
+          chmod +x /usr/local/bin/sudo
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -92,6 +108,12 @@ jobs:
             libthai-dev libusb-1.0-0-dev libpipewire-0.3-dev libwayland-dev libdecor-0-dev \
             liburing-dev desktop-file-utils appstream
 
+      - name: Install rustup in the container
+        if: matrix.container
+        run: |
+          curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
       # No cache: a release builds from scratch.
       - name: Install the Rust toolchain from rust-toolchain.toml
         run: rustup toolchain install --profile minimal
@@ -110,6 +132,12 @@ jobs:
           [ -s target/THIRD-PARTY-NOTICES.txt ]
 
       - run: cargo build --release
+
+      # The executable must not need a glibc symbol newer than 2.35, whatever the build machine has.
+      - name: Check the glibc baseline
+        if: matrix.container
+        run: ci/check-glibc.sh ${{ matrix.bin }} 2.35
+
       - run: cargo run --release -- window-smoke
 
       - name: Build the x86_64 slice and merge a universal binary
