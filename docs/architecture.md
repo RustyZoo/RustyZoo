@@ -15,6 +15,7 @@ SDL3 is used only there, built from source and linked statically.
 - `vfs`: read-only file system over the install folder's loose files and archives, searched as the game does.
 - `config`: reader of the game's INI-like files; every ini value is read through it.
 - `pe`: bounded reader for the resources of the game's DLLs.
+- `trials`: reads the free trial installers: `cab` (the CAB inside an installer, stored and LZX), `rtf` (RTF to plain text for the licence).
 - `strings`, `usertext`: the game's texts from the language libraries; the texts of user-created content.
 - `install`: finds the game folder when none is given: the remembered one, the usual install places, the registry.
 - `userdir`: the per-user folder: settings, saved games, the `zoo.ini` laid over the game's.

@@ -485,6 +485,27 @@ jobs:
           fi
           ci/check-trials.sh ${{ matrix.path }} "$trials"
 
+      # Our cabinet reader against 7-Zip: the same names and SHA-256 for every file of both
+      # installers (the cache keeps only the extracted folders, so the installers come again).
+      # Only the Linux leg runs it, once; the job `trials-full` shares these steps.
+      - name: Check the cabinet reader on the official installers
+        if: matrix.system == 'linux' && matrix.shard == 1
+        run: |
+          trials="${RUNNER_TEMP//\\//}/trials"
+          if [ ! -d "$trials/base-trial" ] || [ ! -d "$trials/expansion-trial" ]; then
+            echo "::warning title=Trials skipped::No trial data on this runner."
+            exit 0
+          fi
+          status=0
+          DOWNLOAD_ONLY=1 ci/fetch-trials.sh "$trials" || status=$?
+          if [ "$status" = 3 ]; then
+            echo "::warning title=Cabinet check skipped::A trial download was unavailable."
+            exit 0
+          fi
+          [ "$status" = 0 ] || exit "$status"
+          ci/check-cab.sh "$trials/download/ZooTycoon.exe" "$trials/base-trial" "$RUNNER_TEMP/cab-base"
+          ci/check-cab.sh "$trials/download/mardinotrial.exe" "$trials/expansion-trial" "$RUNNER_TEMP/cab-expansion"
+
   trials-full:
     name: trials (${{ matrix.system }} ${{ matrix.shard }})
     needs: scope

@@ -57,6 +57,7 @@ pub mod terrain;
 pub mod text;
 pub mod tga;
 pub mod timing;
+pub mod trials;
 pub mod ui;
 pub mod unit;
 pub mod update;
