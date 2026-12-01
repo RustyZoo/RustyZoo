@@ -507,7 +507,7 @@ fn report_pending() {
     let (Some(armed), Some(report)) = (armed.as_ref(), pending.take()) else {
         return;
     };
-    deliver(armed, &report, |dsn, body| post_envelope(dsn, body));
+    deliver(armed, &report, post_envelope);
 }
 
 /// Offers `report` as [`offer`] does and hands the body to `post` on Yes. The second question, for
