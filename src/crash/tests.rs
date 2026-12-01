@@ -305,7 +305,7 @@ fn the_setting_is_read_like_a_flag() {
 
 #[test]
 fn the_question_names_the_setting_and_the_policy() {
-    let q = question();
+    let q = question(&Err("none".into()));
     assert!(q.contains("crashReports") && q.contains("https://rustyzoo.com/privacy/"));
 }
 
@@ -386,4 +386,132 @@ fn a_post_gives_up_after_the_time_limit() {
     assert!(post(&url, &[], 1, "body!").is_err());
     assert!(start.elapsed() < Duration::from_millis(2500));
     server.join().unwrap();
+}
+
+thread_local! {
+    /// The answers the test gives to the next questions, and the questions asked.
+    static ANSWERS: std::cell::RefCell<Vec<Option<bool>>> = const { std::cell::RefCell::new(Vec::new()) };
+    static ASKED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn scripted(question: &str) -> Option<bool> {
+    ASKED.with(|a| a.borrow_mut().push(question.to_string()));
+    ANSWERS.with(|a| a.borrow_mut().remove(0))
+}
+
+/// Runs the report of a crash with the answers given (report, then save), the settings folder
+/// `user` and the install folder `install`: the questions asked and the body sent, if any.
+fn crash_with(
+    answers: &[Option<bool>],
+    user: &TempDir,
+    install: &TempDir,
+) -> (Vec<String>, Option<Vec<u8>>) {
+    ANSWERS.with(|a| *a.borrow_mut() = answers.to_vec());
+    ASKED.with(|a| a.borrow_mut().clear());
+    let armed = Armed {
+        dsn: dsn(),
+        dir: Some(user.0.clone()),
+        install: install.0.clone(),
+        roots: vec![],
+        ask: scripted,
+    };
+    let report = Report {
+        message: "boom".into(),
+        backtrace: String::new(),
+        log: vec![],
+    };
+    let sent = Cell::new(None);
+    deliver(&armed, &report, |_, body| {
+        sent.set(Some(body));
+        Ok(())
+    });
+    (ASKED.with(|a| a.borrow().clone()), sent.take())
+}
+
+fn has_save(body: &[u8]) -> bool {
+    String::from_utf8_lossy(body).contains("\"filename\":\"zoo.zoo\"")
+}
+
+/// A settings folder whose last file is `name` and an install folder, with the file of `size`.
+fn with_last(name: &str, size: usize) -> (TempDir, TempDir) {
+    let (user, install) = (TempDir::new("crash-user"), TempDir::new("crash-install"));
+    user.write("zoo.ini", format!("[user]\nlastfile={name}\n").as_bytes());
+    install.write(name, &vec![b'Z'; size]);
+    (user, install)
+}
+
+#[test]
+fn an_unticked_save_is_not_sent() {
+    let (user, install) = with_last("a.zoo", 10);
+    let (asked, body) = crash_with(&[Some(true), Some(false)], &user, &install);
+    assert_eq!(asked.len(), 2);
+    assert!(!has_save(&body.unwrap()));
+    // A kept answer asks only about the save, and No sends none.
+    keep(&user.0, KEY, true).unwrap();
+    let (asked, body) = crash_with(&[Some(false)], &user, &install);
+    assert_eq!(asked.len(), 1);
+    assert!(asked[0].contains("save file") && asked[0].contains("a.zoo"));
+    assert!(!has_save(&body.unwrap()));
+    // A kept 0 asks nothing and sends nothing.
+    keep(&user.0, KEY, false).unwrap();
+    let (asked, body) = crash_with(&[], &user, &install);
+    assert_eq!((asked.len(), body), (0, None));
+    // No to the report asks nothing about the save.
+    std::fs::write(user.0.join("zoo.ini"), b"[user]\nlastfile=a.zoo\n").unwrap();
+    let (asked, body) = crash_with(&[Some(false)], &user, &install);
+    assert_eq!((asked.len(), body), (1, None));
+}
+
+#[test]
+fn a_ticked_save_is_attached_as_the_last_file() {
+    let (user, install) = with_last("a.zoo", 10);
+    let (asked, body) = crash_with(&[Some(true), Some(true)], &user, &install);
+    assert!(asked[1].contains("a.zoo") && asked[1].contains("1 KB"));
+    let body = body.unwrap();
+    assert!(has_save(&body));
+    assert!(body.ends_with(b"ZZZZZZZZZZ\n"));
+    // The answer kept before: the save question alone, and Yes attaches the file.
+    let keep_dir = TempDir::new("crash-kept");
+    keep_dir.write(
+        "zoo.ini",
+        b"[RustyZoo]\ncrashReports=1\n[user]\nlastfile=a.zoo\n",
+    );
+    let (asked, body) = crash_with(&[Some(true)], &keep_dir, &install);
+    assert_eq!(asked.len(), 1);
+    assert!(has_save(&body.unwrap()));
+    // A closed box on the save question sends no save (the Yes above was kept).
+    let (_, body) = crash_with(&[None], &user, &install);
+    assert!(!has_save(&body.unwrap()));
+}
+
+#[test]
+fn a_save_over_the_limit_is_refused_and_said() {
+    let limit = crate::bugreport::SAVE_MAX;
+    let (user, install) = with_last("big.zoo", limit + 1);
+    let (asked, body) = crash_with(&[Some(true)], &user, &install);
+    assert_eq!(asked.len(), 1);
+    assert!(asked[0].contains("cannot be sent") && asked[0].contains("5 MB"));
+    assert!(!has_save(&body.unwrap()));
+    let (user, install) = with_last("fit.zoo", limit);
+    let (_, body) = crash_with(&[Some(true), Some(true)], &user, &install);
+    assert!(has_save(&body.unwrap()));
+}
+
+#[test]
+fn no_save_to_send_is_said_and_asks_nothing_more() {
+    for (user, install) in [
+        (TempDir::new("crash-user"), TempDir::new("crash-install")),
+        (with_last("a.zoo", 1).0, TempDir::new("crash-install")),
+    ] {
+        let (asked, body) = crash_with(&[Some(true)], &user, &install);
+        assert_eq!(asked.len(), 1);
+        assert!(asked[0].contains("Your save file cannot be sent"));
+        assert!(!has_save(&body.unwrap()));
+    }
+    // A kept answer and no save: no box at all, the report goes alone.
+    let (user, install) = (TempDir::new("crash-user"), TempDir::new("crash-install"));
+    keep(&user.0, KEY, true).unwrap();
+    let (asked, body) = crash_with(&[], &user, &install);
+    assert!(asked.is_empty());
+    assert!(!has_save(&body.unwrap()));
 }

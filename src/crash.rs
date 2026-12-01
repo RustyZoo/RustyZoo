@@ -11,7 +11,8 @@
 //!
 //! The envelope goes out through the small HTTPS client of the program (`ureq` with `rustls`, the
 //! `ring` crypto and the root certificates of `webpki-roots`), so no other program is needed. A failed
-//! request is a warning. The start statistics of [`crate::stats`] share the question, the answer in
+//! request is a warning. When the player says Yes to the report, a second question offers the zoo
+//! file last loaded or saved (see [`save`]); it is read and sent only on Yes. The start statistics of [`crate::stats`] share the question, the answer in
 //! the settings, the client and the variable that turns everything off.
 
 use std::collections::VecDeque;
@@ -24,6 +25,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::mcp::json::Json;
 use crate::userdir;
+
+mod save;
 
 /// The server address of this build, from `RUSTYZOO_CRASH_DSN` when the program is built.
 pub const DSN: Option<&str> = option_env!("RUSTYZOO_CRASH_DSN");
@@ -396,6 +399,7 @@ pub fn offer<T>(
 struct Armed {
     dsn: Dsn,
     dir: Option<PathBuf>,
+    install: PathBuf,
     roots: Vec<String>,
     ask: fn(&str) -> Option<bool>,
 }
@@ -443,6 +447,7 @@ pub fn install(
         *armed = Some(Armed {
             dsn,
             dir,
+            install: install.to_path_buf(),
             roots,
             ask,
         });
@@ -478,12 +483,19 @@ pub fn guard<T>(play: impl FnOnce() -> T) -> T {
     }
 }
 
-/// The question shown once, at the first crash.
-fn question() -> String {
+/// The question shown once, at the first crash. A save that cannot be sent is said here: the
+/// second question is only for one that can.
+fn question(save: &save::Candidate) -> String {
+    let no_save = save
+        .as_ref()
+        .err()
+        .map(|why| format!(" Your save file cannot be sent: {why}."))
+        .unwrap_or_default();
     format!(
         "RustyZoo stopped because of an error. Send a crash report? It holds the error, the \
-        version, your system and the last warnings, never your files, saved games or folder \
-        names. Your answer is kept in zoo.ini ([RustyZoo] {KEY}). Policy: {POLICY}"
+        version, your system and the last warnings, never your files or folder names. Your save \
+        is sent only if you agree to a second question.{no_save} Your answer is kept in zoo.ini \
+        ([RustyZoo] {KEY}). Policy: {POLICY}"
     )
 }
 
@@ -494,13 +506,27 @@ fn report_pending() {
     let (Some(armed), Some(report)) = (armed.as_ref(), pending.take()) else {
         return;
     };
-    let question = question();
+    deliver(armed, &report, post_envelope);
+}
+
+/// Offers `report` as [`offer`] does and hands the body to `post` on Yes. The question about the
+/// save comes on every report that is about to be sent, a kept answer included.
+fn deliver(armed: &Armed, report: &Report, post: impl FnOnce(&Dsn, Vec<u8>) -> Result<(), String>) {
+    let save = || save::candidate(armed.dir.as_deref(), &armed.install);
+    let ask = || (armed.ask)(&question(&save()));
+    let send = |dsn: &Dsn| {
+        let mut body = envelope(report, &armed.roots, &event_id(), now()).into_bytes();
+        if let Some(path) = save::choose(&save(), armed.ask) {
+            save::attach(&mut body, &path);
+        }
+        post(dsn, body)
+    };
     offer(
         Some(&armed.dsn),
         armed.dir.as_deref(),
         (KEY, "crash report"),
-        || (armed.ask)(&question),
-        |dsn| post_envelope(dsn, envelope(&report, &armed.roots, &event_id(), now())),
+        ask,
+        send,
     );
 }
 

@@ -345,14 +345,14 @@ The `zoo.ini` of that folder holds only the keys RustyZoo changed. It is read on
 
 When a panic ends a game in a window (not `--headless`, not a script, log, picture or seed run, not any other command), RustyZoo can offer to send one crash report; a panic that is caught and handled never asks. Builds made without the address of a server (the environment variable `RUSTYZOO_CRASH_DSN` at build time) never ask and never send, and neither does a run with `RUSTYZOO_NO_CRASH_REPORTS` set to any non-empty value.
 
-The first time (unless the launcher asked already), a box asks "Send a crash report?" and says what goes out: the panic message, the backtrace, the version and build (debug or release), the system and processor, and the last 20 warnings the game printed, with every path left out (the folders of the player, then any other absolute path, spaces included, down to the name of its `.rs` file). Never the player's files, saved games or folder names. The answer is kept in the `zoo.ini` of the user folder and changed by editing it:
+The first time (unless the launcher asked already), a box asks "Send a crash report?" and says what goes out: the panic message, the backtrace, the version and build (debug or release), the system and processor, and the last 20 warnings the game printed, with every path left out (the folders of the player, then any other absolute path, spaces included, down to the name of its `.rs` file). Never the player's files or folder names. The answer is kept in the `zoo.ini` of the user folder and changed by editing it:
 
 ```
 [RustyZoo]
 crashReports=1
 ```
 
-`1` sends the report without asking, `0` sends nothing, and a missing or empty key asks again at the next crash. A box that cannot be shown or is closed sends nothing and keeps nothing. The report is one Sentry envelope posted by the program itself over HTTPS (no other program is needed); an unreachable server or a refusal is a warning. The box shows once the window is closed, and also names the privacy policy, https://rustyzoo.com/privacy/.
+`1` sends the report without asking, `0` sends nothing, and a missing or empty key asks again at the next crash. A box that cannot be shown or is closed sends nothing and keeps nothing. The report is one Sentry envelope posted by the program itself over HTTPS (no other program is needed); an unreachable server or a refusal is a warning. The box shows once the window is closed, and also names the privacy policy, https://rustyzoo.com/privacy/. When a report is about to be sent (on Yes, or with `crashReports=1` kept or set in the launcher, which then shows only this box), a second Yes/No question offers "Also send my save file": the zoo file last loaded or saved (`[user] lastfile`, a file already on disk; the game is never written during the crash), sent as `zoo.zoo`, only on Yes and never chosen beforehand. A save that is missing or over 5 MB is not offered and the first box says so. Nothing of the file is read without that Yes.
 
 `cargo build --release --features crash-test` adds a way to try the report against a server: `RUSTYZOO_CRASH_TEST=1 rustyzoo run` panics at once. Normal builds have no such feature.
 
