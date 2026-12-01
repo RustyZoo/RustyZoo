@@ -46,7 +46,10 @@ fn report() -> Report {
 #[test]
 fn the_envelope_holds_an_info_event_and_a_user_report() {
     let all = items(&envelope(&report(), &[], "abc123", 12.0));
-    assert_eq!(all.iter().map(kind).collect::<Vec<_>>(), ["event", "user_report"]);
+    assert_eq!(
+        all.iter().map(kind).collect::<Vec<_>>(),
+        ["event", "user_report"]
+    );
     let event = json_of(&all[0]);
     let text = |v: &Json, k: &str| v.get(k).and_then(Json::as_str).unwrap().to_string();
     assert_eq!(text(&event, "event_id"), "abc123");
@@ -61,7 +64,10 @@ fn the_envelope_holds_an_info_event_and_a_user_report() {
     let feedback = json_of(&all[1]);
     assert_eq!(text(&feedback, "event_id"), "abc123");
     assert_eq!(text(&feedback, "email"), "ann@example.org");
-    assert_eq!(text(&feedback, "comments"), "The keeper walks into a wall\nagain");
+    assert_eq!(
+        text(&feedback, "comments"),
+        "The keeper walks into a wall\nagain"
+    );
 }
 
 #[test]
@@ -73,7 +79,10 @@ fn no_email_is_no_user() {
     let all = items(&envelope(&report, &[], "id", 0.0));
     let event = json_of(&all[0]);
     assert_eq!(event.get("user"), Some(&Json::Obj(vec![])));
-    assert_eq!(json_of(&all[1]).get("email").and_then(Json::as_str), Some(""));
+    assert_eq!(
+        json_of(&all[1]).get("email").and_then(Json::as_str),
+        Some("")
+    );
 }
 
 #[test]
@@ -89,9 +98,15 @@ fn the_log_and_the_save_go_only_when_ticked() {
         ["event", "user_report", "attachment", "attachment"]
     );
     assert_eq!(all[2].1, b"first\nsecond");
-    assert_eq!(all[2].0.get("filename").and_then(Json::as_str), Some("warnings.txt"));
+    assert_eq!(
+        all[2].0.get("filename").and_then(Json::as_str),
+        Some("warnings.txt")
+    );
     assert_eq!(all[3].1, b"SAVE\nBYTES\0");
-    assert_eq!(all[3].0.get("filename").and_then(Json::as_str), Some("zoo.zoo"));
+    assert_eq!(
+        all[3].0.get("filename").and_then(Json::as_str),
+        Some("zoo.zoo")
+    );
 
     let log_only = Report {
         log: Some(vec![]),
@@ -105,7 +120,10 @@ fn the_log_and_the_save_go_only_when_ticked() {
         ..report()
     };
     let all = items(&envelope(&save_only, &[], "id", 0.0));
-    assert_eq!(all.iter().map(kind).collect::<Vec<_>>(), ["event", "user_report", "attachment"]);
+    assert_eq!(
+        all.iter().map(kind).collect::<Vec<_>>(),
+        ["event", "user_report", "attachment"]
+    );
     assert_eq!(all[2].1, vec![7; 10]);
 }
 
@@ -131,14 +149,22 @@ fn a_save_over_the_limit_is_left_out() {
 fn local_paths_are_left_out_of_the_text_and_the_log() {
     let roots = vec!["/home/bob".to_string()];
     let report = Report {
-        text: "It crashed after loading /home/bob/Saved Games/a.zoo and C:\\Users\\Bob\\x.zoo".into(),
+        text: "It crashed after loading /home/bob/Saved Games/a.zoo and C:\\Users\\Bob\\x.zoo"
+            .into(),
         email: "bob@example.org".into(),
         log: Some(vec!["warning: cannot read /home/bob/zoo.ini: gone".into()]),
         save: None,
     };
     let bytes = envelope(&report, &roots, "id", 0.0);
     let text = String::from_utf8(bytes).unwrap();
-    for secret in ["/home/bob", "Saved Games", "a.zoo", "Users", "x.zoo", "zoo.ini"] {
+    for secret in [
+        "/home/bob",
+        "Saved Games",
+        "a.zoo",
+        "Users",
+        "x.zoo",
+        "zoo.ini",
+    ] {
         assert!(!text.contains(secret), "{secret} in {text}");
     }
     assert!(text.contains("<path>"));

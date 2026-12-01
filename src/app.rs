@@ -294,6 +294,8 @@ pub struct App<'a> {
     /// The scroll settings a game opens its camera with, and whether the window is full screen.
     settings: Settings,
     fullscreen: bool,
+    /// F8 asked for the bug report form and the shell has not shown it yet.
+    report_wanted: bool,
     /// The question that is open and what it leads to.
     asked: Option<Asked>,
     /// The menu is not shown yet ([`App::held_menu`]).
@@ -457,6 +459,7 @@ impl<'a> App<'a> {
             music_restarted: false,
             settings,
             fullscreen: false,
+            report_wanted: false,
             asked: None,
             warned: false,
             menu_held: false,
@@ -694,6 +697,7 @@ impl<'a> App<'a> {
 mod actions;
 mod adopt;
 mod apply;
+mod bug_report;
 mod building_panel;
 mod bulldozer;
 mod carry;

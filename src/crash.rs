@@ -39,7 +39,9 @@ static LOG: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
 
 /// The last warnings, oldest first.
 pub fn recent_log() -> Vec<String> {
-    LOG.lock().map(|log| log.iter().cloned().collect()).unwrap_or_default()
+    LOG.lock()
+        .map(|log| log.iter().cloned().collect())
+        .unwrap_or_default()
 }
 
 /// Prints a warning on the standard error, like `eprintln!`, and keeps it for the crash report.
@@ -441,7 +443,7 @@ fn report_pending() {
         armed.dir.as_deref(),
         (KEY, "crash report"),
         || (armed.ask)(&question),
-        |dsn| post_envelope(dsn, &envelope(&report, &armed.roots, &event_id(), now())),
+        |dsn| post_envelope(dsn, envelope(&report, &armed.roots, &event_id(), now())),
     );
 }
 
