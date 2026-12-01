@@ -15,7 +15,6 @@
 //! file last loaded or saved (see [`save`]); it is read and sent only on Yes. The start statistics of [`crate::stats`] share the question, the answer in
 //! the settings, the client and the variable that turns everything off.
 
-use std::cell::Cell;
 use std::collections::VecDeque;
 use std::fmt;
 use std::hash::{BuildHasher, RandomState};
@@ -510,21 +509,14 @@ fn report_pending() {
     deliver(armed, &report, post_envelope);
 }
 
-/// Offers `report` as [`offer`] does and hands the body to `post` on Yes. The second question, for
-/// the save, comes only with the first one, so a kept answer sends no save.
+/// Offers `report` as [`offer`] does and hands the body to `post` on Yes. The question about the
+/// save comes on every report that is about to be sent, a kept answer included.
 fn deliver(armed: &Armed, report: &Report, post: impl FnOnce(&Dsn, Vec<u8>) -> Result<(), String>) {
-    let chosen = Cell::new(None);
-    let ask = || {
-        let save = save::candidate(armed.dir.as_deref(), &armed.install);
-        let yes = (armed.ask)(&question(&save));
-        if yes == Some(true) {
-            chosen.set(save::choose(&save, armed.ask));
-        }
-        yes
-    };
+    let save = || save::candidate(armed.dir.as_deref(), &armed.install);
+    let ask = || (armed.ask)(&question(&save()));
     let send = |dsn: &Dsn| {
         let mut body = envelope(report, &armed.roots, &event_id(), now()).into_bytes();
-        if let Some(path) = chosen.take() {
+        if let Some(path) = save::choose(&save(), armed.ask) {
             save::attach(&mut body, &path);
         }
         post(dsn, body)

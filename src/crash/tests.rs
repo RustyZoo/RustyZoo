@@ -446,11 +446,16 @@ fn an_unticked_save_is_not_sent() {
     let (asked, body) = crash_with(&[Some(true), Some(false)], &user, &install);
     assert_eq!(asked.len(), 2);
     assert!(!has_save(&body.unwrap()));
-    // A kept answer asks nothing, so no save goes out either.
+    // A kept answer asks only about the save, and No sends none.
     keep(&user.0, KEY, true).unwrap();
-    let (asked, body) = crash_with(&[], &user, &install);
-    assert!(asked.is_empty());
+    let (asked, body) = crash_with(&[Some(false)], &user, &install);
+    assert_eq!(asked.len(), 1);
+    assert!(asked[0].contains("save file") && asked[0].contains("a.zoo"));
     assert!(!has_save(&body.unwrap()));
+    // A kept 0 asks nothing and sends nothing.
+    keep(&user.0, KEY, false).unwrap();
+    let (asked, body) = crash_with(&[], &user, &install);
+    assert_eq!((asked.len(), body), (0, None));
     // No to the report asks nothing about the save.
     std::fs::write(user.0.join("zoo.ini"), b"[user]\nlastfile=a.zoo\n").unwrap();
     let (asked, body) = crash_with(&[Some(false)], &user, &install);
@@ -465,8 +470,17 @@ fn a_ticked_save_is_attached_as_the_last_file() {
     let body = body.unwrap();
     assert!(has_save(&body));
     assert!(body.ends_with(b"ZZZZZZZZZZ\n"));
-    // A closed box on the second question sends no save.
-    let (_, body) = crash_with(&[Some(true), None], &user, &install);
+    // The answer kept before: the save question alone, and Yes attaches the file.
+    let keep_dir = TempDir::new("crash-kept");
+    keep_dir.write(
+        "zoo.ini",
+        b"[RustyZoo]\ncrashReports=1\n[user]\nlastfile=a.zoo\n",
+    );
+    let (asked, body) = crash_with(&[Some(true)], &keep_dir, &install);
+    assert_eq!(asked.len(), 1);
+    assert!(has_save(&body.unwrap()));
+    // A closed box on the save question sends no save (the Yes above was kept).
+    let (_, body) = crash_with(&[None], &user, &install);
     assert!(!has_save(&body.unwrap()));
 }
 
@@ -494,4 +508,10 @@ fn no_save_to_send_is_said_and_asks_nothing_more() {
         assert!(asked[0].contains("Your save file cannot be sent"));
         assert!(!has_save(&body.unwrap()));
     }
+    // A kept answer and no save: no box at all, the report goes alone.
+    let (user, install) = (TempDir::new("crash-user"), TempDir::new("crash-install"));
+    keep(&user.0, KEY, true).unwrap();
+    let (asked, body) = crash_with(&[], &user, &install);
+    assert!(asked.is_empty());
+    assert!(!has_save(&body.unwrap()));
 }
