@@ -192,6 +192,8 @@ fn the_text_wraps_at_spaces_then_anywhere() {
     assert_eq!(wrap(&font, "", 100), [""]);
 }
 
+// macOS requires SDL video on the main thread; test threads abort there.
+#[cfg(not(target_os = "macos"))]
 #[test]
 fn the_form_window_is_a_child_of_the_game_window() {
     use sdl3::sys::video::SDL_GetWindowParent;
