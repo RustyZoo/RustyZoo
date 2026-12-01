@@ -5,12 +5,12 @@ fn put16(v: &mut [u8], at: usize, value: u16) {
 }
 
 /// One folder: its compression type, and its data blocks as (stored bytes, uncompressed size).
-type Blocks = Vec<(Vec<u8>, usize)>;
+pub(crate) type Blocks = Vec<(Vec<u8>, usize)>;
 /// One file: name, attributes, folder, offset in the folder, size.
-type File<'a> = (&'a [u8], u16, u16, u32, u32);
+pub(crate) type File<'a> = (&'a [u8], u16, u16, u32, u32);
 
 /// A cabinet: header, folders, files, data blocks (the checksums are zero, which means none).
-fn build(folders: &[(u16, Blocks)], files: &[File]) -> Vec<u8> {
+pub(crate) fn build(folders: &[(u16, Blocks)], files: &[File]) -> Vec<u8> {
     let names: usize = files.iter().map(|f| 16 + f.0.len() + 1).sum();
     let first_file = HEADER + 8 * folders.len();
     let data_at = first_file + names;
@@ -53,7 +53,7 @@ fn build(folders: &[(u16, Blocks)], files: &[File]) -> Vec<u8> {
 }
 
 /// A stored folder cut into blocks of `cut` bytes.
-fn stored(data: &[u8], cut: usize) -> (u16, Blocks) {
+pub(crate) fn stored(data: &[u8], cut: usize) -> (u16, Blocks) {
     (0, data.chunks(cut).map(|c| (c.to_vec(), c.len())).collect())
 }
 
@@ -82,7 +82,7 @@ fn lzx_raw(data: &[u8]) -> Vec<u8> {
 
 const LZX_32K: u16 = 3 | 15 << 8;
 
-fn one(files: &[File], folder: &(u16, Blocks)) -> Vec<u8> {
+pub(crate) fn one(files: &[File], folder: &(u16, Blocks)) -> Vec<u8> {
     build(std::slice::from_ref(folder), files)
 }
 

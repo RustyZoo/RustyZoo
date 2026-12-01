@@ -35,6 +35,7 @@ use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -58,7 +59,7 @@ const SECTION: &str = "RustyZoo";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// How long the start waits for the feed.
 const CHECK_SECONDS: u32 = 3;
-const DOWNLOAD_SECONDS: u32 = 3600;
+pub(crate) const DOWNLOAD_SECONDS: u32 = 3600;
 /// A download that gets no byte for this long fails.
 const STALL: Duration = Duration::from_secs(30);
 const REDIRECTS: u32 = 5;
@@ -75,11 +76,14 @@ pub struct Offer {
 }
 
 /// Opens a URL for reading; a failure says why.
-type Get<'a> = &'a dyn Fn(&str) -> Result<Box<dyn Read>, String>;
+pub(crate) type Get<'a> = &'a dyn Fn(&str) -> Result<Box<dyn Read>, String>;
 
 /// The HTTPS client of the updater: `seconds` in all (0: no limit), a few redirects, HTTPS only
 /// unless `https_only` is off (tests).
-fn http(seconds: u32, https_only: bool) -> impl Fn(&str) -> Result<Box<dyn Read>, String> {
+pub(crate) fn http(
+    seconds: u32,
+    https_only: bool,
+) -> impl Fn(&str) -> Result<Box<dyn Read>, String> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global((seconds > 0).then(|| Duration::from_secs(seconds.into())))
         .max_redirects(REDIRECTS)
@@ -149,7 +153,7 @@ impl Read for Stalling {
     }
 }
 
-fn hex(text: &str) -> Option<Vec<u8>> {
+pub(crate) fn hex(text: &str) -> Option<Vec<u8>> {
     let digit = |c: u8| (c as char).to_digit(16).map(|d| d as u8);
     text.is_ascii()
         .then(|| {
@@ -340,8 +344,15 @@ pub fn tidy() {
     }
 }
 
-/// Streams `url` to `dest` and keeps it only when its SHA-256 is `want`.
-fn download(get: Get, url: &str, want: &[u8; 32], dest: &Path) -> Result<(), String> {
+/// Streams `url` to `dest` and keeps it only when its SHA-256 is `want`; `progress` (when given)
+/// counts the bytes received.
+pub(crate) fn download(
+    get: Get,
+    url: &str,
+    want: &[u8; 32],
+    dest: &Path,
+    progress: Option<&AtomicU64>,
+) -> Result<(), String> {
     let run = || -> Result<(), String> {
         let mut from = get(url)?.take(FILE_MAX + 1);
         let mut to = File::create(dest).map_err(|e| e.to_string())?;
@@ -355,6 +366,9 @@ fn download(get: Get, url: &str, want: &[u8; 32], dest: &Path) -> Result<(), Str
             sum.update(&buf[..n]);
             to.write_all(&buf[..n]).map_err(|e| e.to_string())?;
             total += n as u64;
+            if let Some(p) = progress {
+                p.store(total, Ordering::Relaxed);
+            }
         }
         if total > FILE_MAX {
             return Err("the download is too long".into());
@@ -436,7 +450,7 @@ pub fn install(offer: &Offer) -> Result<(), Failed> {
     let os = std::env::consts::OS;
     let (part, unpacked) = (beside(&target, ".new"), beside(&target, ".unpacked"));
     let get = http(DOWNLOAD_SECONDS, true);
-    let swapped = download(&get, &offer.url, &offer.sha256, &part)
+    let swapped = download(&get, &offer.url, &offer.sha256, &part, None)
         .and_then(|()| {
             if os == "macos" {
                 unpack(&part, &unpacked)
@@ -682,11 +696,11 @@ mod tests {
         let dir = TempDir::new("update-hash");
         let dest = dir.0.as_path().join("new");
         let get = server(vec![("https://x/a".into(), b"archive".to_vec())]);
-        download(&get, "https://x/a", &sha(b"other"), &dest).unwrap_err();
+        download(&get, "https://x/a", &sha(b"other"), &dest, None).unwrap_err();
         assert!(!dest.exists());
-        download(&get, "https://x/b", &sha(b"archive"), &dest).unwrap_err();
+        download(&get, "https://x/b", &sha(b"archive"), &dest, None).unwrap_err();
         assert!(!dest.exists());
-        download(&get, "https://x/a", &sha(b"archive"), &dest).unwrap();
+        download(&get, "https://x/a", &sha(b"archive"), &dest, None).unwrap();
         assert_eq!(fs::read(&dest).unwrap(), b"archive");
     }
 
