@@ -7,6 +7,7 @@
 //! cabinet gives an error. The checksums of the data blocks are not verified: the caller checks
 //! the SHA-256 of the whole file.
 
+use std::collections::HashSet;
 use std::error::Error;
 use std::fmt;
 use std::fs;
@@ -61,6 +62,10 @@ const SPANNING: u16 = 0xFFFD;
 const NAME_IS_UTF8: u16 = 0x80;
 /// A data block holds at most this much uncompressed data (one LZX chunk).
 const BLOCK_MAX: usize = 32 * 1024;
+/// The files of a cabinet add up to at most this many bytes (the installers hold under 100 MB).
+const TOTAL_MAX: u64 = 512 * 1024 * 1024;
+/// Windows opens a device, not a file, for these names with any extension.
+const DEVICES: [&str; 4] = ["con", "prn", "aux", "nul"];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Method {
@@ -130,7 +135,7 @@ fn window(bits: u16) -> Option<WindowSize> {
 
 /// The relative path of a file name (folders are separated by `\`, `/` is accepted), or an error
 /// when it is empty, absolute, has a drive, an empty, `.` or `..` part, or a part that Windows
-/// would change or refuse.
+/// would change or refuse (a device name such as `nul` or `com1`, with or without extension).
 fn safe_path(raw: &[u8], utf8: bool) -> Result<String, CabError> {
     let name = if utf8 {
         match std::str::from_utf8(raw) {
@@ -147,11 +152,45 @@ fn safe_path(raw: &[u8], utf8: bool) -> Result<String, CabError> {
             || *part == ".."
             || part.ends_with(['.', ' '])
             || part.contains(|c: char| c.is_control() || ":*?\"<>|".contains(c));
-        if bad {
+        if bad || is_device(part) {
             return error(format!("unsafe file name {name:?}"));
         }
     }
     Ok(parts.join("/"))
+}
+
+/// Whether Windows takes a path part for a device: `con`, `prn`, `aux`, `nul`, `com1` to `com9`,
+/// `lpt1` to `lpt9`, in any case, followed by nothing or by an extension.
+fn is_device(part: &str) -> bool {
+    let stem = part
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .trim_end()
+        .to_lowercase();
+    DEVICES.contains(&stem.as_str())
+        || (stem.len() == 4
+            && (stem.starts_with("com") || stem.starts_with("lpt"))
+            && matches!(stem.as_bytes()[3], b'1'..=b'9'))
+}
+
+/// Checks that the data blocks of the folders are disjoint, by walking the block headers of each
+/// folder up to the start of the next one.
+fn check_disjoint(data: &[u8], folders: &[Folder]) -> Result<(), CabError> {
+    let mut order: Vec<&Folder> = folders.iter().filter(|f| f.blocks > 0).collect();
+    order.sort_by_key(|f| f.first);
+    for (i, f) in order.iter().enumerate() {
+        let limit = order.get(i + 1).map_or(data.len(), |n| n.first);
+        let mut at = f.first;
+        for _ in 0..f.blocks {
+            let packed = usize::from(u16_at(data, at + 4)?);
+            at += 8 + packed;
+            if at > limit {
+                return error("two folders share or overlap their data blocks");
+            }
+        }
+    }
+    Ok(())
 }
 
 impl<'a> Cab<'a> {
@@ -200,7 +239,9 @@ impl<'a> Cab<'a> {
                 method,
             });
         }
+        check_disjoint(data, &folders)?;
         let mut files = Vec::new();
+        let (mut names, mut total) = (HashSet::new(), 0u64);
         let mut at = first_file;
         for _ in 0..file_count {
             let (size, offset) = (u32_at(data, at)?, u32_at(data, at + 4)?);
@@ -219,6 +260,13 @@ impl<'a> Cab<'a> {
                 None => return error("a file name is too long or not terminated"),
             };
             let path = safe_path(&rest[..end], attributes & NAME_IS_UTF8 != 0)?;
+            if !names.insert(path.to_lowercase()) {
+                return error(format!("two files have the name {path:?} (ignoring case)"));
+            }
+            total += u64::from(size);
+            if total > TOTAL_MAX {
+                return error("the files of the cabinet are too large");
+            }
             files.push(Entry {
                 path,
                 size,
@@ -290,8 +338,11 @@ impl<'a> Cab<'a> {
     /// Calls `sink` for each file with its bytes, folder by folder. With `only`, just that file
     /// (and nothing is decoded after its end).
     fn walk(&self, only: Option<usize>, sink: &mut Sink) -> Result<(), CabError> {
-        for fi in 0..self.folders.len() {
-            let mut list: Vec<&Entry> = self.files.iter().filter(|e| e.folder == fi).collect();
+        let mut lists: Vec<Vec<&Entry>> = vec![Vec::new(); self.folders.len()];
+        for e in &self.files {
+            lists[e.folder].push(e);
+        }
+        for (fi, mut list) in lists.into_iter().enumerate() {
             if let Some(target) = only {
                 let Some(at) = list
                     .iter()

@@ -255,7 +255,7 @@ fn files_out_of_order_or_past_the_data_give_errors() {
     // A block count larger than the data.
     let mut cab = one(&[(b"a", 0, 0, 0, 2)], &stored(b"x", 1));
     put16(&mut cab, HEADER + 4, 9);
-    assert!(Cab::new(&cab).unwrap().extract().is_err());
+    assert!(Cab::new(&cab).and_then(|c| c.extract()).is_err());
 }
 
 #[test]
@@ -263,4 +263,64 @@ fn an_installer_without_the_resource_gives_an_error() {
     let err = from_installer(&crate::pe::tests::sample()).unwrap_err();
     assert!(err.to_string().contains("CABFILE"));
     assert!(from_installer(b"not a PE file").is_err());
+}
+
+#[test]
+fn names_equal_ignoring_case_are_refused() {
+    let data = stored(b"xy", 2);
+    let cab = one(&[(b"A.txt", 0, 0, 0, 1), (b"a.TXT", 0, 0, 1, 1)], &data);
+    assert!(Cab::new(&cab).is_err());
+    let cab = one(&[(b"a.txt", 0, 0, 0, 1), (b"a.txt", 0, 0, 1, 1)], &data);
+    assert!(Cab::new(&cab).is_err());
+}
+
+#[test]
+fn windows_device_names_are_refused() {
+    for name in [
+        &b"con"[..],
+        b"NUL.txt",
+        b"sub\\aux",
+        b"Com1",
+        b"lpt9.x",
+        b"prn.a.b",
+    ] {
+        let cab = one(&[(name, 0, 0, 0, 1)], &stored(b"x", 1));
+        assert!(Cab::new(&cab).is_err(), "{name:?} accepted");
+    }
+    for name in [&b"com0"[..], b"console", b"com10", b"lpt"] {
+        let cab = one(&[(name, 0, 0, 0, 1)], &stored(b"x", 1));
+        assert!(Cab::new(&cab).is_ok(), "{name:?} refused");
+    }
+}
+
+#[test]
+fn folders_sharing_their_data_are_refused() {
+    let n = 2000usize;
+    let data = vec![7u8; 30000];
+    let names: Vec<Vec<u8>> = (0..n).map(|i| format!("f{i}").into_bytes()).collect();
+    let files: Vec<File> = names
+        .iter()
+        .enumerate()
+        .map(|(i, nm)| (nm.as_slice(), 0u16, i as u16, 0u32, 30000u32))
+        .collect();
+    let folders: Vec<(u16, Blocks)> = (0..n).map(|_| stored(&data, 30000)).collect();
+    let mut cab = build(&folders, &files);
+    let first = [
+        cab[HEADER],
+        cab[HEADER + 1],
+        cab[HEADER + 2],
+        cab[HEADER + 3],
+    ];
+    for i in 0..n {
+        cab[HEADER + i * 8..HEADER + i * 8 + 4].copy_from_slice(&first);
+    }
+    assert!(Cab::new(&cab).is_err());
+}
+
+#[test]
+fn total_size_is_bounded() {
+    let data = stored(b"xy", 2);
+    let big = u32::MAX;
+    let cab = one(&[(b"a", 0, 0, 0, big), (b"b", 0, 0, big, big)], &data);
+    assert!(Cab::new(&cab).is_err());
 }
