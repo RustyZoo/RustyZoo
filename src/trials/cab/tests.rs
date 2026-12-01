@@ -63,7 +63,12 @@ fn stored(data: &[u8], cut: usize) -> (u16, Blocks) {
 fn lzx_raw(data: &[u8]) -> Vec<u8> {
     let n = data.len() as u32;
     let mut v = Vec::new();
-    v.extend((0b0011u16 << 12 | (n >> 12) as u16).to_be_bytes().iter().rev());
+    v.extend(
+        (0b0011u16 << 12 | (n >> 12) as u16)
+            .to_be_bytes()
+            .iter()
+            .rev(),
+    );
     v.extend((((n & 0xFFF) << 4) as u16).to_be_bytes().iter().rev());
     for r in [1u32, 1, 1] {
         v.extend(r.to_le_bytes());
@@ -97,7 +102,16 @@ fn stored_files_across_blocks_and_folders() {
     );
     let parsed = Cab::new(&cab).unwrap();
     let names: Vec<&str> = parsed.entries().iter().map(|e| e.path.as_str()).collect();
-    assert_eq!(names, ["a.txt", "sub/dir/b.txt", "empty", "caf\u{e9}.txt", "\u{e9}\u{20ac}.txt"]);
+    assert_eq!(
+        names,
+        [
+            "a.txt",
+            "sub/dir/b.txt",
+            "empty",
+            "caf\u{e9}.txt",
+            "\u{e9}\u{20ac}.txt"
+        ]
+    );
     let all = parsed.extract().unwrap();
     assert_eq!(all[0].1, b"hello");
     assert_eq!(all[1].1, b" world, a ca");
@@ -110,7 +124,10 @@ fn stored_files_across_blocks_and_folders() {
 
 #[test]
 fn extract_to_a_folder_recreates_subfolders() {
-    let cab = one(&[(b"x.txt", 0, 0, 0, 1), (b"d\\e\\y.txt", 0, 0, 1, 2)], &stored(b"abc", 2));
+    let cab = one(
+        &[(b"x.txt", 0, 0, 0, 1), (b"d\\e\\y.txt", 0, 0, 1, 2)],
+        &stored(b"abc", 2),
+    );
     let dir = std::env::temp_dir().join(format!("rustyzoo-cab-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     assert_eq!(Cab::new(&cab).unwrap().extract_to(&dir).unwrap(), 2);
@@ -136,12 +153,30 @@ fn lzx_blocks_decode_and_one_file_stops_early() {
 #[test]
 fn unsafe_names_are_refused() {
     for name in [
-        &b"..\\x"[..], b"a\\..\\b", b"\\abs", b"/abs", b"C:\\x", b"c:x", b"a\\\\b", b"a\\", b".", b"a.",
-        b"a ", b"a\\b:c", b"a|b", b"a\x01b", b"",
+        &b"..\\x"[..],
+        b"a\\..\\b",
+        b"\\abs",
+        b"/abs",
+        b"C:\\x",
+        b"c:x",
+        b"a\\\\b",
+        b"a\\",
+        b".",
+        b"a.",
+        b"a ",
+        b"a\\b:c",
+        b"a|b",
+        b"a\x01b",
+        b"",
     ] {
         let cab = one(&[(name, 0, 0, 0, 1)], &stored(b"x", 1));
-        let err = Cab::new(&cab).err().unwrap_or_else(|| panic!("{name:?} accepted"));
-        assert!(err.to_string().contains("unsafe file name"), "{name:?}: {err}");
+        let err = Cab::new(&cab)
+            .err()
+            .unwrap_or_else(|| panic!("{name:?} accepted"));
+        assert!(
+            err.to_string().contains("unsafe file name"),
+            "{name:?}: {err}"
+        );
     }
     // Not valid UTF-8 under the UTF-8 attribute.
     let cab = one(&[(b"\xff", NAME_IS_UTF8, 0, 0, 1)], &stored(b"x", 1));
@@ -167,19 +202,40 @@ fn unsupported_and_damaged_cabinets_give_errors() {
     assert!(damaged(HEADER + 6, 3 | 22 << 8).unwrap().contains("window"));
     assert!(damaged(HEADER + 6, 3 | 14 << 8).unwrap().contains("window"));
     let file = HEADER + 8;
-    assert!(damaged(file + 8, 0xFFFD).unwrap().contains("another cabinet"));
-    assert!(damaged(file + 8, 0xFFFF).unwrap().contains("another cabinet"));
-    assert!(damaged(file + 8, 1).unwrap().contains("folder that does not exist"));
+    assert!(
+        damaged(file + 8, 0xFFFD)
+            .unwrap()
+            .contains("another cabinet")
+    );
+    assert!(
+        damaged(file + 8, 0xFFFF)
+            .unwrap()
+            .contains("another cabinet")
+    );
+    assert!(
+        damaged(file + 8, 1)
+            .unwrap()
+            .contains("folder that does not exist")
+    );
     // Truncated at every length, and a wrong signature.
     for n in 0..good.len() {
-        assert!(Cab::new(&good[..n]).is_err() || Cab::new(&good[..n]).unwrap().extract().is_err(), "{n}");
+        assert!(
+            Cab::new(&good[..n]).is_err() || Cab::new(&good[..n]).unwrap().extract().is_err(),
+            "{n}"
+        );
     }
     let mut c = good.clone();
     c[0] = b'X';
     assert!(Cab::new(&c).is_err());
     // A name longer than the format allows.
     let cab = one(&[(&[b'a'; 300], 0, 0, 0, 1)], &stored(b"x", 1));
-    assert!(Cab::new(&cab).err().unwrap().to_string().contains("too long"));
+    assert!(
+        Cab::new(&cab)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("too long")
+    );
 }
 
 #[test]

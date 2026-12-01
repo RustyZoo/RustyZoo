@@ -6,8 +6,20 @@ use crate::text::from_cp1252;
 
 /// Destinations whose group holds no text of the document.
 const SKIPPED: [&str; 14] = [
-    "fonttbl", "colortbl", "stylesheet", "info", "pict", "object", "header", "footer",
-    "listtable", "listoverridetable", "rsidtbl", "generator", "themedata", "datastore",
+    "fonttbl",
+    "colortbl",
+    "stylesheet",
+    "info",
+    "pict",
+    "object",
+    "header",
+    "footer",
+    "listtable",
+    "listoverridetable",
+    "rsidtbl",
+    "generator",
+    "themedata",
+    "datastore",
 ];
 
 /// What a control word without a number stands for.
@@ -50,10 +62,13 @@ impl State {
         }
         match (self.high.take(), unit) {
             (Some(h), 0xDC00..=0xDFFF) => {
-                self.out.extend(char::decode_utf16([h, unit]).map(|r| r.unwrap_or('\u{FFFD}')));
+                self.out
+                    .extend(char::decode_utf16([h, unit]).map(|r| r.unwrap_or('\u{FFFD}')));
             }
             (_, 0xD800..=0xDBFF) => self.high = Some(unit),
-            _ => self.out.push(char::from_u32(unit.into()).unwrap_or('\u{FFFD}')),
+            _ => self
+                .out
+                .push(char::from_u32(unit.into()).unwrap_or('\u{FFFD}')),
         }
     }
 }
@@ -61,7 +76,11 @@ impl State {
 /// The plain text of an RTF document. Text that is not RTF comes out as it is, cleaned of
 /// nothing else; a truncated document gives what was read.
 pub fn to_text(rtf: &[u8]) -> String {
-    let mut st = State { out: String::new(), drop: 0, high: None };
+    let mut st = State {
+        out: String::new(),
+        drop: 0,
+        high: None,
+    };
     // Per open group: whether its text is dropped, and the fallback length of `\uN` (`\ucN`).
     let mut groups: Vec<(bool, usize)> = Vec::new();
     let (mut skip, mut uc) = (false, 1usize);
@@ -76,7 +95,9 @@ pub fn to_text(rtf: &[u8]) -> String {
                 let word = rtf[i..].strip_prefix(b"\\*").map(|_| "*").or_else(|| {
                     let rest = rtf[i..].strip_prefix(b"\\")?;
                     let n = rest.iter().take_while(|c| c.is_ascii_alphabetic()).count();
-                    std::str::from_utf8(&rest[..n]).ok().filter(|w| SKIPPED.contains(w))
+                    std::str::from_utf8(&rest[..n])
+                        .ok()
+                        .filter(|w| SKIPPED.contains(w))
                 });
                 skip |= word.is_some();
             }
@@ -91,20 +112,29 @@ pub fn to_text(rtf: &[u8]) -> String {
                     b'_' if !skip => st.put('-'),
                     b'\'' => {
                         let hex = rtf.get(i..i + 2).and_then(|h| std::str::from_utf8(h).ok());
-                        let Some(v) = hex.and_then(|h| u8::from_str_radix(h, 16).ok()) else { continue };
+                        let Some(v) = hex.and_then(|h| u8::from_str_radix(h, 16).ok()) else {
+                            continue;
+                        };
                         i += 2;
                         if !skip {
                             st.put(from_cp1252(v));
                         }
                     }
                     b'a'..=b'z' | b'A'..=b'Z' => {
-                        let n = rtf[i..].iter().take_while(|c| c.is_ascii_alphabetic()).count();
+                        let n = rtf[i..]
+                            .iter()
+                            .take_while(|c| c.is_ascii_alphabetic())
+                            .count();
                         let word = std::str::from_utf8(&rtf[i - 1..i + n]).unwrap_or("");
                         i += n;
-                        let digits = rtf[i..].iter().enumerate()
+                        let digits = rtf[i..]
+                            .iter()
+                            .enumerate()
                             .take_while(|(k, c)| c.is_ascii_digit() || (*k == 0 && **c == b'-'))
                             .count();
-                        let num = std::str::from_utf8(&rtf[i..i + digits]).ok().and_then(|d| d.parse::<i64>().ok());
+                        let num = std::str::from_utf8(&rtf[i..i + digits])
+                            .ok()
+                            .and_then(|d| d.parse::<i64>().ok());
                         i += digits;
                         if rtf.get(i) == Some(&b' ') {
                             i += 1;
@@ -147,10 +177,16 @@ mod tests {
     fn escapes_and_unicode() {
         // \'e9 is e acute in 1252, \'80 the euro sign; \u8212? is an em dash with a fallback "?";
         // \u-4 is read as 65532; a pair of surrogates is one character; \uc0 keeps the next char.
-        assert_eq!(to_text(br"a\'e9\'80 b\u8212? c\\\{\}"), "a\u{e9}\u{20ac} b\u{2014} c\\{}");
+        assert_eq!(
+            to_text(br"a\'e9\'80 b\u8212? c\\\{\}"),
+            "a\u{e9}\u{20ac} b\u{2014} c\\{}"
+        );
         assert_eq!(to_text(br"\u-10179?\u-8704?"), "\u{1F600}");
         assert_eq!(to_text(br"\uc0\u233 x"), "\u{e9}x");
-        assert_eq!(to_text(br"\emdash\~\tab\lquote"), "\u{2014}\u{a0}\t\u{2018}");
+        assert_eq!(
+            to_text(br"\emdash\~\tab\lquote"),
+            "\u{2014}\u{a0}\t\u{2018}"
+        );
     }
 
     #[test]

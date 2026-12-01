@@ -6,7 +6,8 @@
 #   <dir>/expansion-trial   Marine Mania trial (zoo.ini)
 #
 # A folder that already exists is complete (it is moved into place only when extracted), so a
-# second run does nothing. Exit status: 0 done, 1 error (a size or checksum mismatch included),
+# second run does nothing. With DOWNLOAD_ONLY=1 it only downloads and verifies the installers
+# into <dir>/download, whatever is already extracted. Exit status: 0 done, 1 error (a size or checksum mismatch included),
 # 3 a download is unavailable (HTTP error, timeout, no network).
 set -eu
 
@@ -39,7 +40,7 @@ sevenzip() {
 
 fetch() {
   name=$1 url=$2 size=$3 sha=$4
-  if [ -d "$name" ]; then
+  if [ -d "$name" ] && [ -z "${DOWNLOAD_ONLY:-}" ]; then
     echo "$name: already extracted"
     return
   fi
@@ -60,6 +61,7 @@ fetch() {
     exit 1
   fi
   echo "$name: size $size and sha256 $sha verified"
+  [ -z "${DOWNLOAD_ONLY:-}" ] || return 0
 
   sz=$(sevenzip)
   rm -rf work

@@ -94,18 +94,25 @@ pub struct Cab<'a> {
 }
 
 fn bytes(data: &[u8], offset: usize, len: usize) -> Result<&[u8], CabError> {
-    match offset.checked_add(len).and_then(|end| data.get(offset..end)) {
+    match offset
+        .checked_add(len)
+        .and_then(|end| data.get(offset..end))
+    {
         Some(b) => Ok(b),
         None => error("the cabinet is truncated or has an offset outside the file"),
     }
 }
 
 fn u16_at(data: &[u8], offset: usize) -> Result<u16, CabError> {
-    Ok(u16::from_le_bytes(bytes(data, offset, 2)?.try_into().unwrap()))
+    Ok(u16::from_le_bytes(
+        bytes(data, offset, 2)?.try_into().unwrap(),
+    ))
 }
 
 fn u32_at(data: &[u8], offset: usize) -> Result<u32, CabError> {
-    Ok(u32::from_le_bytes(bytes(data, offset, 4)?.try_into().unwrap()))
+    Ok(u32::from_le_bytes(
+        bytes(data, offset, 4)?.try_into().unwrap(),
+    ))
 }
 
 fn window(bits: u16) -> Option<WindowSize> {
@@ -160,7 +167,10 @@ impl<'a> Cab<'a> {
         if (data[25], data[24]) != (1, 3) {
             return error("only cabinet version 1.3 is supported");
         }
-        let (folder_count, file_count) = (usize::from(u16_at(data, 26)?), usize::from(u16_at(data, 28)?));
+        let (folder_count, file_count) = (
+            usize::from(u16_at(data, 26)?),
+            usize::from(u16_at(data, 28)?),
+        );
         let flags = u16_at(data, 30)?;
         if flags & 3 != 0 {
             return error("a cabinet that spans several files is not supported");
@@ -175,14 +185,20 @@ impl<'a> Cab<'a> {
                 0 => Method::Stored,
                 t if t & 0xF == 3 => match window(t >> 8) {
                     Some(w) if t & 0xE0 == 0 => Method::Lzx(w),
-                    _ => return error(format!("unsupported LZX window in compression type {t:#x}")),
+                    _ => {
+                        return error(format!("unsupported LZX window in compression type {t:#x}"));
+                    }
                 },
                 t => return error(format!("unsupported compression type {t:#x}")),
             };
             let first = u32_at(data, at)? as usize;
             let blocks = u16_at(data, at + 4)?;
             bytes(data, first, 0)?;
-            folders.push(Folder { first, blocks, method });
+            folders.push(Folder {
+                first,
+                blocks,
+                method,
+            });
         }
         let mut files = Vec::new();
         let mut at = first_file;
@@ -203,10 +219,19 @@ impl<'a> Cab<'a> {
                 None => return error("a file name is too long or not terminated"),
             };
             let path = safe_path(&rest[..end], attributes & NAME_IS_UTF8 != 0)?;
-            files.push(Entry { path, size, folder, offset });
+            files.push(Entry {
+                path,
+                size,
+                folder,
+                offset,
+            });
             at += 16 + end + 1;
         }
-        Ok(Cab { data, folders, files })
+        Ok(Cab {
+            data,
+            folders,
+            files,
+        })
     }
 
     /// The files, in the order of the cabinet.
@@ -230,7 +255,9 @@ impl<'a> Cab<'a> {
         let mut count = 0;
         self.walk(None, &mut |e, bytes| {
             let target = dir.join(&e.path);
-            let io = |what: &str, err: std::io::Error| CabError(format!("{what} {}: {err}", target.display()));
+            let io = |what: &str, err: std::io::Error| {
+                CabError(format!("{what} {}: {err}", target.display()))
+            };
             if let Some(parent) = target.parent() {
                 fs::create_dir_all(parent).map_err(|err| io("cannot create the folder of", err))?;
             }
@@ -245,7 +272,11 @@ impl<'a> Cab<'a> {
     /// decoding its folder only up to the end of that file.
     pub fn file(&self, name: &str) -> Result<Vec<u8>, CabError> {
         let wanted = name.replace('\\', "/");
-        let Some(index) = self.files.iter().position(|e| e.path.eq_ignore_ascii_case(&wanted)) else {
+        let Some(index) = self
+            .files
+            .iter()
+            .position(|e| e.path.eq_ignore_ascii_case(&wanted))
+        else {
             return error(format!("no file {name:?} in the cabinet"));
         };
         let mut found = Vec::new();
@@ -258,11 +289,18 @@ impl<'a> Cab<'a> {
 
     /// Calls `sink` for each file with its bytes, folder by folder. With `only`, just that file
     /// (and nothing is decoded after its end).
-    fn walk(&self, only: Option<usize>, sink: &mut dyn FnMut(&Entry, Vec<u8>) -> Result<(), CabError>) -> Result<(), CabError> {
+    fn walk(
+        &self,
+        only: Option<usize>,
+        sink: &mut dyn FnMut(&Entry, Vec<u8>) -> Result<(), CabError>,
+    ) -> Result<(), CabError> {
         for fi in 0..self.folders.len() {
             let mut list: Vec<&Entry> = self.files.iter().filter(|e| e.folder == fi).collect();
             if let Some(target) = only {
-                let Some(at) = list.iter().position(|e| std::ptr::eq(*e, &self.files[target])) else {
+                let Some(at) = list
+                    .iter()
+                    .position(|e| std::ptr::eq(*e, &self.files[target]))
+                else {
                     continue;
                 };
                 list.truncate(at + 1);
@@ -281,7 +319,12 @@ impl<'a> Cab<'a> {
         Ok(())
     }
 
-    fn walk_folder(&self, fi: usize, list: &[&Entry], sink: &mut dyn FnMut(&Entry, Vec<u8>) -> Result<(), CabError>) -> Result<(), CabError> {
+    fn walk_folder(
+        &self,
+        fi: usize,
+        list: &[&Entry],
+        sink: &mut dyn FnMut(&Entry, Vec<u8>) -> Result<(), CabError>,
+    ) -> Result<(), CabError> {
         let mut blocks = Blocks::new(self.data, &self.folders[fi]);
         let mut chunk: &[u8] = &[];
         let mut buf = Vec::new();
@@ -295,7 +338,12 @@ impl<'a> Cab<'a> {
             } else if chunk.is_empty() {
                 chunk = match blocks.next()? {
                     Some(c) => c,
-                    None => return error(format!("the data end before the file {:?} does", entry.path)),
+                    None => {
+                        return error(format!(
+                            "the data end before the file {:?} does",
+                            entry.path
+                        ));
+                    }
                 };
             } else {
                 let n = need.min(chunk.len());
@@ -306,6 +354,9 @@ impl<'a> Cab<'a> {
         Ok(())
     }
 }
+
+/// What `walk` calls for each file: the entry and its bytes.
+type Sink<'s> = dyn FnMut(&Entry, Vec<u8>) -> Result<(), CabError> + 's;
 
 /// The data blocks of one folder, decoded one after the other.
 struct Blocks<'a> {
@@ -321,7 +372,12 @@ impl<'a> Blocks<'a> {
             Method::Lzx(w) => Some(Lzxd::new(w)),
             Method::Stored => None,
         };
-        Blocks { data, at: folder.first, left: folder.blocks, lzx }
+        Blocks {
+            data,
+            at: folder.first,
+            left: folder.blocks,
+            lzx,
+        }
     }
 
     /// The uncompressed data of the next block, `None` after the last one.
