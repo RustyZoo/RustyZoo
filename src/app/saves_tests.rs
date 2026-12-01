@@ -537,3 +537,33 @@ fn a_save_is_not_busy() {
         assert!(std::path::Path::new(file).is_file() && !app.busy());
     });
 }
+
+#[test]
+fn f8_asks_for_the_bug_report_form_once_and_only_in_a_game() {
+    with_menu("bug-report", INI, |app, _| {
+        let mut now = 0;
+        // The menu is no game: the key does nothing.
+        now = pass(app, now, &key(Key::F8));
+        assert!(!app.take_report_request());
+        now = started(app).max(now);
+        let f8 = Command::Key(Key::F8, false, false);
+        // With Ctrl it is the developer's.
+        now = pass(app, now, &[Command::Key(Key::F8, true, false)]);
+        assert!(!app.take_report_request());
+        app.report_bug(None);
+        assert!(app.take_report_request());
+        assert!(!app.take_report_request(), "once");
+        // Without a server in the build the key says so instead.
+        let off = crate::bugreport::unavailable();
+        now = pass(app, now, &[f8]);
+        assert_eq!(app.take_report_request(), off.is_none());
+        if let Some(why) = off {
+            assert_eq!(said(app), [format!("message {why}")]);
+        }
+        // A quit request that came while the form was open ends the game.
+        assert!(!app.quit());
+        app.quit_now();
+        assert!(app.quit());
+        let _ = now;
+    });
+}

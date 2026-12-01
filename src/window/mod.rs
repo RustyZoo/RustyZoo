@@ -25,6 +25,7 @@ use std::cell::{Cell, RefCell};
 use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::mem::take;
+use std::path::Path;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -348,6 +349,30 @@ fn open_log(file: Option<&str>, size: (u32, u32)) -> Result<Option<BufWriter<Fil
     Ok(Some(log))
 }
 
+/// Shows the bug report form when F8 asked for it, except in a scripted run: the game waits. The
+/// save of the game is built only if the player sends it. Gives the milliseconds it took, which
+/// the game's clock must not count, and quits the game when a quit request came while the form was open.
+fn bug_form(
+    app: &mut App,
+    video: &sdl3::VideoSubsystem,
+    pump: &mut EventPump,
+    (install, scripted): (&Path, bool),
+) -> u64 {
+    if scripted || !app.take_report_request() {
+        return 0;
+    }
+    let mut save = || {
+        (app.report_save())
+            .map_err(|e| rustyzoo::logln!("rustyzoo: warning: no save for the bug report: {e}"))
+            .ok()
+    };
+    let from = sdl3::timer::ticks();
+    if crate::report_form::show(video, pump, &mut save, install) {
+        app.quit_now();
+    }
+    sdl3::timer::ticks() - from
+}
+
 fn busy_number(alternate: bool) -> u32 {
     rustyzoo::cursor::number(rustyzoo::cursor::BUSY, alternate)
 }
@@ -485,9 +510,8 @@ pub fn run(
         }
     }
     drop_start_input(&mut pump, &mut state, &mut commands);
-    let start = sdl3::timer::ticks();
-    let mut shown = false;
-    let mut pointer = None;
+    let mut start = sdl3::timer::ticks();
+    let (mut shown, mut pointer) = (false, None);
     // The dummy driver has no pointer and reports one in the corner, which would scroll the view;
     // a script moves its own pointer, and a real one at the edge would scroll the view under it.
     let has_pointer = !scripted && video.current_video_driver() != "dummy";
@@ -545,6 +569,7 @@ pub fn run(
             None => false,
         };
         commands.clear();
+        start += bug_form(&mut app, &video, &mut pump, (vfs.root(), scripted));
         // A button of the options window may have switched them too.
         state.alternate = app.alternate_cursors();
         shown |= painted;

@@ -1,0 +1,389 @@
+use std::cell::Cell;
+
+use super::*;
+use crate::fixtures::TempDir;
+use crate::mcp::json;
+
+fn dsn() -> Dsn {
+    Dsn::parse("https://abc@errors.example.org/7").unwrap()
+}
+
+#[test]
+fn a_dsn_gives_the_envelope_url_and_the_key() {
+    assert_eq!(dsn().key, "abc");
+    assert_eq!(dsn().url, "https://errors.example.org/api/7/envelope/");
+    let p = Dsn::parse("http://k:secret@localhost:8000/sub/path/12/").unwrap();
+    assert_eq!(p.key, "k");
+    assert_eq!(p.url, "http://localhost:8000/sub/path/api/12/envelope/");
+    for bad in [
+        "",
+        "abc",
+        "ftp://k@h/1",
+        "https://@h/1",
+        "https://k@h",
+        "https://k@h/",
+        "https://k@/1",
+    ] {
+        assert_eq!(Dsn::parse(bad), None, "{bad}");
+    }
+}
+
+#[test]
+fn paths_of_the_player_are_left_out_of_the_text() {
+    let roots = vec![
+        "/u/bob/My Games/Zoo".to_string(),
+        "C:\\Users\\Bob".to_string(),
+    ];
+    let text = "No such file: /u/bob/My Games/Zoo/Saved Games/a.zoo, \"/var/x/y.dat\" at \
+        C:\\Users\\Bob\\AppData\\z.ini, /rustc/abc123/library/std/src/panic.rs:12:5\n(/u/bob/.cargo/src/app.rs:3) ok";
+    let clean = strip_paths(text, &roots);
+    for secret in [
+        "bob", "Bob", "My Games", "var", "x/y", "a.zoo", "abc123", ".cargo",
+    ] {
+        assert!(!clean.contains(secret), "{secret} in {clean}");
+    }
+    assert!(clean.contains("<path>/panic.rs:12:5"), "{clean}");
+    assert!(clean.contains("(<path>/app.rs:3)"), "{clean}");
+    assert!(clean.ends_with(" ok"));
+    assert_eq!(
+        strip_paths("a/b and 1/2 and src/app.rs:3", &[]),
+        "a/b and 1/2 and src/app.rs:3"
+    );
+    assert_eq!(strip_paths("", &[]), "");
+}
+
+#[test]
+fn the_wait_grows_with_the_body() {
+    assert_eq!(timeout(0), 10);
+    assert_eq!(timeout((256 << 10) - 1), 10);
+    assert_eq!(timeout(5 << 20), 30);
+    let max = if cfg!(target_pointer_width = "64") {
+        u32::MAX
+    } else {
+        10 + (u32::MAX >> 18)
+    };
+    assert_eq!(timeout(usize::MAX), max);
+}
+
+#[test]
+fn rev1708_the_words_after_a_path_stay() {
+    let roots = vec!["/u/bob/My Games/Zoo".to_string()];
+    for (text, kept, secrets) in [
+        (
+            "loading /u/bob/My Games/Zoo/Saved Games/a.zoo and then the keepers froze",
+            "loading <path> and then the keepers froze",
+            &["bob", "My Games", "Saved", "a.zoo"][..],
+        ),
+        (
+            "in /u/bob/My Games/Zoo the zoo froze",
+            "in <path> the zoo froze",
+            &["bob", "Games"],
+        ),
+        (
+            "opened C:\\Games\\Ann Lee\\a b.zoo, then froze.\nnext /tmp/x/y.dat ok",
+            "opened <path>, then froze.\nnext <path> ok",
+            &["Ann", "Lee", "y.dat"],
+        ),
+        (
+            "see \"/x/My Zoo.zoo\" and (/y/z.zoo) it froze",
+            "see \"<path>\" and (<path>) it froze",
+            &["My Zoo", "z.zoo"],
+        ),
+        ("loading /u/zoos", "loading <path>", &["zoos"]),
+        ("a lone / stays", "a lone / stays", &[]),
+    ] {
+        let clean = strip_paths_in_text(text, &roots);
+        assert_eq!(clean, kept, "{text}");
+        for secret in secrets {
+            assert!(!clean.contains(secret), "{secret} in {clean}");
+        }
+    }
+    assert_eq!(strip_paths_in_text("", &[]), "");
+    // Crash reports still cut to the end of the line.
+    assert_eq!(
+        strip_paths("loading /u/bob/a.zoo and more", &[]),
+        "loading <path>"
+    );
+}
+
+#[test]
+fn a_path_with_spaces_is_left_out_whole() {
+    let roots = vec!["/data/bob".to_string(), "C:\\Users\\Bob Smith".to_string()];
+    for (text, secrets) in [
+        (
+            "/data/bob/Saved Games/Bob Smith Zoo.zoo: bad",
+            &["Smith", "Zoo.zoo"][..],
+        ),
+        (
+            "cannot read C:\\Games\\Ann Lee\\a b.zoo: bad",
+            &["Lee", "b.zoo"],
+        ),
+        (
+            "c:\\users\\bob smith\\Saved Games\\x.zoo: bad",
+            &["smith", "x.zoo"],
+        ),
+        ("open \\\\nas\\Ann Lee\\z.zoo: bad", &["Lee", "z.zoo"]),
+        ("/Users/ann/Library/My Zoo.zoo", &["ann", "Zoo.zoo"]),
+        (
+            "a \"/x/My Zoo.zoo\" b, /y/Ann Lee.zoo, c (/z/A B.zoo) d",
+            &["Zoo", "Lee", "B.zoo"],
+        ),
+    ] {
+        let clean = strip_paths(text, &roots);
+        for secret in secrets {
+            assert!(!clean.contains(secret), "{secret} in {clean}");
+        }
+    }
+    assert_eq!(strip_paths("/data/bob/a b.zoo: bad", &roots), "<path>: bad");
+    assert_eq!(
+        strip_paths("a lone / and \\ stay", &[]),
+        "a lone / and \\ stay"
+    );
+}
+
+#[test]
+fn the_variable_turns_reports_off() {
+    use std::ffi::OsString;
+    assert!(!is_off(None));
+    assert!(!is_off(Some(OsString::new())));
+    for on in ["1", "0", "-1", "99999999999999999999", "x"] {
+        assert!(is_off(Some(on.into())), "{on}");
+    }
+}
+
+#[test]
+fn the_envelope_has_the_report_and_no_path() {
+    let roots = vec!["/u/bob".to_string()];
+    let report = Report {
+        message:
+            "panicked at /u/bob/RustyZoo/src/app.rs:1:2:\nbad \"zoo\" in /u/bob/Saved Games/z.zoo"
+                .into(),
+        backtrace: "   0: rustyzoo::app::x\n             at /u/bob/RustyZoo/src/app.rs:1:2".into(),
+        log: vec!["rustyzoo: warning: /u/bob/Saved Games/z.zoo: bad".into()],
+    };
+    let text = envelope(&report, &roots, "0123456789abcdef0123456789abcdef", 1.5e9);
+    assert!(!text.contains("bob") && !text.contains("z.zoo"), "{text}");
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 3);
+    assert_eq!(
+        json::parse(lines[1])
+            .unwrap()
+            .get("type")
+            .and_then(Json::as_str),
+        Some("event")
+    );
+    let event = json::parse(lines[2]).unwrap();
+    let get = |k: &str| {
+        event
+            .get(k)
+            .and_then(Json::as_str)
+            .unwrap_or_default()
+            .to_string()
+    };
+    assert_eq!(get("event_id").len(), 32);
+    assert!(get("message").contains("bad \"zoo\""));
+    assert_eq!(
+        get("release"),
+        format!("rustyzoo@{}", env!("CARGO_PKG_VERSION"))
+    );
+    assert!(["debug", "release"].contains(&get("environment").as_str()));
+    let tags = event.get("tags").unwrap();
+    assert_eq!(
+        tags.get("os").and_then(Json::as_str),
+        Some(std::env::consts::OS)
+    );
+    assert_eq!(
+        tags.get("arch").and_then(Json::as_str),
+        Some(std::env::consts::ARCH)
+    );
+    let extra = event.get("extra").unwrap();
+    assert!(
+        extra
+            .get("backtrace")
+            .and_then(Json::as_str)
+            .unwrap()
+            .contains("rustyzoo::app::x")
+    );
+    assert!(extra.to_string().contains("warning: <path>: bad"));
+    assert_eq!(event.get("level").and_then(Json::as_str), Some("fatal"));
+}
+
+#[test]
+fn the_known_folders_are_never_in_a_report() {
+    let install = Path::new("/mnt/Games/Zoo Tycoon/");
+    let roots = private_roots(install);
+    assert!(roots.contains(&"/mnt/Games/Zoo Tycoon".to_string()));
+    assert!(roots.windows(2).all(|w| w[0].len() >= w[1].len()));
+    assert!(roots.iter().all(|r| r.len() > 1));
+}
+
+/// What `offer` did: whether it asked, and whether it sent.
+fn run_offer(dsn: Option<&Dsn>, dir: Option<&Path>, answer: Option<bool>) -> (bool, bool) {
+    let (asked, sent) = (Cell::new(false), Cell::new(false));
+    offer(
+        dsn,
+        dir,
+        (KEY, "crash report"),
+        || {
+            asked.set(true);
+            answer
+        },
+        |_| {
+            sent.set(true);
+            Ok(())
+        },
+    );
+    (asked.get(), sent.get())
+}
+
+#[test]
+fn without_a_server_address_nothing_is_asked_or_sent() {
+    let dir = TempDir::new("crash-none");
+    assert_eq!(run_offer(None, Some(&dir.0), Some(true)), (false, false));
+    assert!(!dir.0.join("zoo.ini").exists());
+    // The panic hook is not armed either: no address in the build, or one that is no address.
+    let ask: fn(&str) -> Option<bool> = |_| Some(true);
+    assert!(!install(None, None, Path::new("/x"), ask));
+    assert!(!install(Some("nonsense"), None, Path::new("/x"), ask));
+    assert!(!install(Some(""), None, Path::new("/x"), ask));
+}
+
+#[test]
+fn the_first_crash_asks_and_keeps_the_answer() {
+    let dsn = dsn();
+    let yes = TempDir::new("crash-yes");
+    assert_eq!(
+        run_offer(Some(&dsn), Some(&yes.0), Some(true)),
+        (true, true)
+    );
+    assert_eq!(consent(&yes.0, KEY), Some(true));
+    assert_eq!(
+        run_offer(Some(&dsn), Some(&yes.0), Some(false)),
+        (false, true)
+    );
+    let no = TempDir::new("crash-no");
+    assert_eq!(
+        run_offer(Some(&dsn), Some(&no.0), Some(false)),
+        (true, false)
+    );
+    assert_eq!(consent(&no.0, KEY), Some(false));
+    assert_eq!(
+        run_offer(Some(&dsn), Some(&no.0), Some(true)),
+        (false, false)
+    );
+    // A box that could not be shown or was closed keeps nothing and sends nothing.
+    let closed = TempDir::new("crash-closed");
+    assert_eq!(run_offer(Some(&dsn), Some(&closed.0), None), (true, false));
+    assert_eq!(consent(&closed.0, KEY), None);
+    assert_eq!(run_offer(Some(&dsn), None, Some(true)), (true, true));
+}
+
+#[test]
+fn the_setting_is_read_like_a_flag() {
+    let dsn = dsn();
+    for (value, expect) in [
+        ("1", Some(true)),
+        ("2", Some(true)),
+        ("-1", Some(true)),
+        ("0", Some(false)),
+        ("yes", Some(false)),
+        ("", None),
+        ("0x", None),
+        ("-5", Some(true)),
+    ] {
+        let dir = TempDir::new("crash-flag");
+        userdir::save(&dir.0, SECTION, KEY, value).unwrap();
+        assert_eq!(consent(&dir.0, KEY), expect, "{value:?}");
+        let (asked, sent) = run_offer(Some(&dsn), Some(&dir.0), Some(true));
+        assert_eq!(
+            (asked, sent),
+            (expect.is_none(), expect.is_none() || expect == Some(true)),
+            "{value:?}"
+        );
+    }
+}
+
+#[test]
+fn the_question_names_the_setting_and_the_policy() {
+    let q = question();
+    assert!(q.contains("crashReports") && q.contains("https://rustyzoo.com/privacy/"));
+}
+
+#[test]
+fn the_log_keeps_the_last_lines() {
+    for n in 0..LOG_LINES + 5 {
+        log(format_args!("crash-test line {n}"));
+    }
+    let log = LOG.lock().unwrap();
+    assert!(log.len() <= LOG_LINES);
+    assert!(log.iter().all(|l| !l.is_empty()));
+}
+
+/// A one-shot plain-HTTP server: reads one request, answers `reply` (nothing: stays silent),
+/// and gives the request text.
+fn serve(reply: Option<&'static str>) -> (String, std::thread::JoinHandle<String>) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/api/7/envelope/", listener.local_addr().unwrap());
+    let thread = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut got = Vec::new();
+        let mut buf = [0u8; 1024];
+        while !got.windows(4).any(|w| w == b"\r\n\r\n") || !got.ends_with(b"body!") {
+            match stream.read(&mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => got.extend_from_slice(&buf[..n]),
+            }
+        }
+        match reply {
+            Some(reply) => {
+                let _ = stream.write_all(reply.as_bytes());
+            }
+            None => std::thread::sleep(Duration::from_secs(3)),
+        }
+        String::from_utf8_lossy(&got).into_owned()
+    });
+    (url, thread)
+}
+
+#[test]
+fn a_post_sends_the_request_and_a_2xx_is_ok() {
+    let (url, server) = serve(Some("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"));
+    let headers = ["X-Test: one".to_string(), "User-Agent: probe/1".to_string()];
+    assert_eq!(post(&url, &headers, 5, "body!"), Ok(()));
+    let request = server.join().unwrap().to_lowercase();
+    assert!(
+        request.starts_with("post /api/7/envelope/ http/1.1\r\n"),
+        "{request}"
+    );
+    assert!(request.contains("\r\nx-test: one\r\n"), "{request}");
+    assert!(request.contains("\r\nuser-agent: probe/1\r\n"), "{request}");
+    assert!(request.contains("\r\ncontent-length: 5\r\n"), "{request}");
+    assert!(request.ends_with("\r\n\r\nbody!"), "{request}");
+}
+
+#[test]
+fn a_post_sends_bytes_that_are_not_text() {
+    let (url, server) = serve(Some("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"));
+    assert_eq!(post(&url, &[], 5, b"\xff\0abody!"), Ok(()));
+    let request = server.join().unwrap().to_lowercase();
+    assert!(request.contains("\r\ncontent-length: 8\r\n"), "{request}");
+}
+
+#[test]
+fn a_post_fails_on_a_500_and_on_a_bad_header_or_url() {
+    let (url, server) = serve(Some("HTTP/1.1 500 Oops\r\nContent-Length: 0\r\n\r\n"));
+    assert!(post(&url, &[], 5, "body!").unwrap_err().contains("500"));
+    server.join().unwrap();
+    assert!(post("http://127.0.0.1:1/", &["no colon".to_string()], 5, "").is_err());
+    assert!(post("ftp://127.0.0.1/", &[], 5, "").is_err());
+}
+
+#[test]
+fn a_post_gives_up_after_the_time_limit() {
+    let (url, server) = serve(None);
+    let start = std::time::Instant::now();
+    assert!(post(&url, &[], 1, "body!").is_err());
+    assert!(start.elapsed() < Duration::from_millis(2500));
+    server.join().unwrap();
+}

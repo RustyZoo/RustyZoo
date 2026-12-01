@@ -25,25 +25,25 @@ use sdl3::pixels::PixelFormat;
 use sdl3::render::ScaleMode;
 
 /// The size of the drawing, shown twice as large; the height is for two questions.
-const W: i32 = 480;
+pub(crate) const W: i32 = 480;
 const H: i32 = 340;
-const SCALE: u32 = 2;
+pub(crate) const SCALE: u32 = 2;
 /// The height of one question.
 const ROW: i32 = 64;
 
-type Rgb = [u8; 3];
-const WOOD: [Rgb; 3] = [[122, 84, 46], [168, 124, 74], [70, 46, 24]];
-const SAND: [Rgb; 3] = [[226, 208, 160], [246, 234, 198], [170, 148, 98]];
-const LEAF: [Rgb; 3] = [[70, 132, 52], [122, 182, 88], [36, 82, 28]];
-const GREY: [Rgb; 3] = [[150, 150, 130], [180, 180, 160], [110, 110, 95]];
-const GRAIN: Rgb = [112, 76, 41];
-const FIELD: Rgb = [250, 244, 224];
-const INK: Rgb = [52, 36, 20];
-const NOTE: Rgb = [96, 74, 46];
-const CREAM: Rgb = [255, 248, 220];
-const LINK: Rgb = [40, 80, 150];
-const RED: Rgb = [170, 40, 30];
-const WHITE: Rgb = [255, 255, 255];
+pub(crate) type Rgb = [u8; 3];
+pub(crate) const WOOD: [Rgb; 3] = [[122, 84, 46], [168, 124, 74], [70, 46, 24]];
+pub(crate) const SAND: [Rgb; 3] = [[226, 208, 160], [246, 234, 198], [170, 148, 98]];
+pub(crate) const LEAF: [Rgb; 3] = [[70, 132, 52], [122, 182, 88], [36, 82, 28]];
+pub(crate) const GREY: [Rgb; 3] = [[150, 150, 130], [180, 180, 160], [110, 110, 95]];
+pub(crate) const GRAIN: Rgb = [112, 76, 41];
+pub(crate) const FIELD: Rgb = [250, 244, 224];
+pub(crate) const INK: Rgb = [52, 36, 20];
+pub(crate) const NOTE: Rgb = [96, 74, 46];
+pub(crate) const CREAM: Rgb = [255, 248, 220];
+pub(crate) const LINK: Rgb = [40, 80, 150];
+pub(crate) const RED: Rgb = [170, 40, 30];
+pub(crate) const WHITE: Rgb = [255, 255, 255];
 
 /// The settings keys of the two questions, in the order they are shown.
 const KEYS: [&str; 2] = [stats::KEY, crash::KEY];
@@ -450,16 +450,16 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
 }
 
 /// The fonts of the launcher, Liberation Sans at pixel sizes 22, 16, 13, 12 and 11.
-struct Fonts {
-    title: Font,
-    play: Font,
-    bold: Font,
-    body: Font,
-    note: Font,
+pub(crate) struct Fonts {
+    pub(crate) title: Font,
+    pub(crate) play: Font,
+    pub(crate) bold: Font,
+    pub(crate) body: Font,
+    pub(crate) note: Font,
 }
 
 impl Fonts {
-    fn new() -> Fonts {
+    pub(crate) fn new() -> Fonts {
         Fonts {
             title: Font::request("Arial Bold", "16"),
             play: Font::request("Arial Bold", "12"),
@@ -502,7 +502,7 @@ fn status(state: &State) -> String {
 }
 
 /// `text` cut at the start to `width` pixels of `font`, with "..." in front when cut.
-fn fit(font: &Font, text: &str, width: i32) -> Vec<u8> {
+pub(crate) fn fit(font: &Font, text: &str, width: i32) -> Vec<u8> {
     let bytes = to_cp1252(text);
     if font.width(&bytes) <= width {
         return bytes;
@@ -635,7 +635,7 @@ fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
 
     button(fb, &mut fonts.bold, place(Hit::Quit, n), b"Quit", SAND, INK);
     if let Some(on) = state.updates {
-        checkbox(fb, fonts, place(Hit::Updates, n), on, CREAM);
+        checkbox(fb, fonts, place(Hit::Updates, n), (UPDATES, on, CREAM));
     }
     let (colours, ink) = if state.playable() {
         (LEAF, CREAM)
@@ -698,7 +698,7 @@ fn paint_update(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State, offer: &
         Justify::Left,
     );
     if let Some(on) = state.updates {
-        checkbox(fb, fonts, update_places(n)[3].1, on, INK);
+        checkbox(fb, fonts, update_places(n)[3].1, (UPDATES, on, INK));
     }
     let (plain, main) = if state.busy {
         ((GREY, [210, 210, 195]), (GREY, [210, 210, 195]))
@@ -724,8 +724,15 @@ fn paint_update(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State, offer: &
     }
 }
 
-/// The "Check for updates" box with its label, in the rectangle `[l, t, r, b]`.
-fn checkbox(fb: &mut Framebuffer, fonts: &mut Fonts, [l, t, _, b]: [i32; 4], on: bool, ink: Rgb) {
+const UPDATES: &[u8] = b"Check for updates";
+
+/// A box with its `label`, ticked or not, in the rectangle `[l, t, r, b]`.
+pub(crate) fn checkbox(
+    fb: &mut Framebuffer,
+    fonts: &mut Fonts,
+    [l, t, _, b]: [i32; 4],
+    (label, on, ink): (&[u8], bool, Rgb),
+) {
     let top = (t + b) / 2 - 6;
     bevel(fb, [l, top, l + 12, top + 12], [FIELD, SAND[2], SAND[1]], 1);
     if on {
@@ -734,18 +741,18 @@ fn checkbox(fb: &mut Framebuffer, fonts: &mut Fonts, [l, t, _, b]: [i32; 4], on:
         line(fb, (l + 4, top + 6), (l + 6, top + 9), INK);
         line(fb, (l + 6, top + 9), (l + 10, top + 3), INK);
     }
-    let label = (&mut fonts.body, l + 20, W, top + 6);
-    write(fb, label, b"Check for updates", ink, Justify::Left);
+    let label_at = (&mut fonts.body, l + 20, W, top + 6);
+    write(fb, label_at, label, ink, Justify::Left);
 }
 
-fn set(fb: &mut Framebuffer, x: i32, y: i32, [r, g, b]: Rgb) {
+pub(crate) fn set(fb: &mut Framebuffer, x: i32, y: i32, [r, g, b]: Rgb) {
     let at = (y * W + x) as usize * 4;
     if (0..W).contains(&x) && y >= 0 && at + 4 <= fb.pixels.len() {
         fb.pixels[at..at + 4].copy_from_slice(&[r, g, b, 255]);
     }
 }
 
-fn line(fb: &mut Framebuffer, (x0, y0): (i32, i32), (x1, y1): (i32, i32), colour: Rgb) {
+pub(crate) fn line(fb: &mut Framebuffer, (x0, y0): (i32, i32), (x1, y1): (i32, i32), colour: Rgb) {
     let steps = (x1 - x0).abs().max((y1 - y0).abs()).max(1);
     for i in 0..=steps {
         let at = |a: i32, b: i32| a + ((b - a) * i * 2 + steps) / (steps * 2);
@@ -755,7 +762,12 @@ fn line(fb: &mut Framebuffer, (x0, y0): (i32, i32), (x1, y1): (i32, i32), colour
 
 /// A filled rectangle with `width` pixels of light top and left edges and dark bottom and right
 /// ones; `[face, light, dark]`.
-fn bevel(fb: &mut Framebuffer, [l, t, r, b]: [i32; 4], [face, light, dark]: [Rgb; 3], width: i32) {
+pub(crate) fn bevel(
+    fb: &mut Framebuffer,
+    [l, t, r, b]: [i32; 4],
+    [face, light, dark]: [Rgb; 3],
+    width: i32,
+) {
     for y in t..=b {
         for x in l..=r {
             set(fb, x, y, face);
@@ -769,7 +781,7 @@ fn bevel(fb: &mut Framebuffer, [l, t, r, b]: [i32; 4], [face, light, dark]: [Rgb
     }
 }
 
-fn button(
+pub(crate) fn button(
     fb: &mut Framebuffer,
     font: &mut Font,
     [l, t, r, b]: [i32; 4],
@@ -797,7 +809,7 @@ fn button(
 }
 
 /// A disc of diameter `d` in the square at `(x, y)`, its edge in `edge`.
-fn disc(fb: &mut Framebuffer, x: i32, y: i32, d: i32, fill: Rgb, edge: Rgb) {
+pub(crate) fn disc(fb: &mut Framebuffer, x: i32, y: i32, d: i32, fill: Rgb, edge: Rgb) {
     let r2 = d * d; // radius squared, in halves of a pixel squared times 4
     for py in 0..d {
         for px in 0..d {
@@ -829,7 +841,7 @@ fn radio(fb: &mut Framebuffer, x: i32, y: i32, on: bool) {
 }
 
 /// The application icon with its top left corner at `(x, y)`, its transparent pixels left out.
-fn icon(fb: &mut Framebuffer, x: i32, y: i32) {
+pub(crate) fn icon(fb: &mut Framebuffer, x: i32, y: i32) {
     let Ok((side, rgba)) = crate::window::icon_pixels() else {
         return;
     };
@@ -842,7 +854,7 @@ fn icon(fb: &mut Framebuffer, x: i32, y: i32) {
 }
 
 /// One line of `text` with `font`, between `left` and `right`, centred on the row `mid`.
-fn write(
+pub(crate) fn write(
     fb: &mut Framebuffer,
     (font, left, right, mid): (&mut Font, i32, i32, i32),
     text: &[u8],

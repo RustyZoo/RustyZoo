@@ -156,6 +156,10 @@ impl App<'_> {
             Command::Key(Key::F1, false, _) if self.game.is_some() => {
                 self.help_open(false);
             }
+            // F8 (not in the original) opens the bug report form, over the game.
+            Command::Key(Key::F8, false, _) if self.game.is_some() => {
+                self.report_bug(crate::bugreport::unavailable());
+            }
             // Escape closes the expansion selector's list without a choice (entity types 10.5).
             Command::Key(Key::Escape, ..) if self.selector_open() && !self.question_open() => {
                 if let (Some(game), Some(ui)) = (&mut self.game, &mut self.ui) {

@@ -12,6 +12,7 @@ mod input;
 mod launcher;
 mod layout;
 mod probe;
+mod report_form;
 mod run;
 mod simcmd;
 mod textcmd;

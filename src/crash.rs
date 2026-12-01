@@ -37,6 +37,13 @@ pub const KEY: &str = "crashReports";
 
 static LOG: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
 
+/// The last warnings, oldest first.
+pub fn recent_log() -> Vec<String> {
+    LOG.lock()
+        .map(|log| log.iter().cloned().collect())
+        .unwrap_or_default()
+}
+
 /// Prints a warning on the standard error, like `eprintln!`, and keeps it for the crash report.
 #[macro_export]
 macro_rules! logln {
@@ -150,6 +157,49 @@ const ROOT: char = '\u{1}';
 /// `/x`, `\\x`, `C:\x`) may hold spaces, so it runs to `: `, a quote, a bracket, a comma or the end
 /// of the line.
 pub fn strip_paths(text: &str, roots: &[String]) -> String {
+    strip(text, roots, false)
+}
+
+/// [`strip_paths`] for the free text of a player, where a path is followed by words: a path ends
+/// after its file name (a word with an extension), or at the end of the word when it is a known
+/// folder alone, and the words after it stay.
+pub fn strip_paths_in_text(text: &str, roots: &[String]) -> String {
+    strip(text, roots, true)
+}
+
+/// Whether `word` ends in a file extension (`a.zoo`, `a.zoo,`).
+fn has_extension(word: &[char]) -> bool {
+    let word: String = word.iter().collect();
+    let word = word.trim_end_matches(['.', ',', ';', '!', '?']);
+    word.rsplit_once('.').is_some_and(|(name, ext)| {
+        !name.is_empty()
+            && (1..=5).contains(&ext.len())
+            && ext.starts_with(|c: char| c.is_ascii_alphabetic())
+            && ext.chars().all(|c| c.is_ascii_alphanumeric())
+    })
+}
+
+/// Where the path of `chars` that starts at `from` ends, in free text: the end of the first word
+/// with an extension that follows a separator, or of the line.
+fn text_path_end(chars: &[char], from: usize) -> usize {
+    let line = (from..chars.len())
+        .find(|&j| chars[j] == '\n')
+        .unwrap_or(chars.len());
+    let mut start = from;
+    let mut seen_separator = false;
+    for j in from..=line {
+        if j == line || chars[j].is_whitespace() {
+            seen_separator |= chars[start..j].iter().any(|c| matches!(c, '/' | '\\'));
+            if seen_separator && has_extension(&chars[start..j]) {
+                return j;
+            }
+            start = j + 1;
+        }
+    }
+    line
+}
+
+fn strip(text: &str, roots: &[String], free: bool) -> String {
     let mut text = text.replace(ROOT, "");
     for root in roots {
         text = text.replace(root.as_str(), &ROOT.to_string());
@@ -164,13 +214,22 @@ pub fn strip_paths(text: &str, roots: &[String]) -> String {
             chars[i].is_ascii_alphabetic() && chars.get(i + 1) == Some(&':') && separator(i + 2);
         let rooted = separator(i) && chars.get(i + 1).is_some_and(|c| !c.is_whitespace());
         if chars[i] == ROOT || (starts && (rooted || drive)) {
-            let end = (i + 1..chars.len())
+            let mut end = (i + 1..chars.len())
                 .find(|&j| {
                     let c = chars[j];
                     let colon = c == ':' && chars.get(j + 1).is_none_or(|n| n.is_whitespace());
                     colon || c == '\n' || "\"'`),;>]}".contains(c)
                 })
                 .unwrap_or(chars.len());
+            if free {
+                // A folder alone (a space after it) ends there, else the path ends after its file.
+                let alone = chars[i] == ROOT && chars.get(i + 1).is_none_or(|c| c.is_whitespace());
+                end = if alone {
+                    i + 1
+                } else {
+                    end.min(text_path_end(&chars, i))
+                };
+            }
             let path: String = chars[i..end].iter().collect();
             let name = path.rsplit(['/', '\\']).next().unwrap_or_default();
             match name.find(".rs") {
@@ -249,7 +308,8 @@ pub fn envelope(report: &Report, roots: &[String], event_id: &str, now: f64) -> 
     )
 }
 
-fn event_id() -> String {
+/// A new random event id: 32 hexadecimal digits.
+pub fn event_id() -> String {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -260,7 +320,12 @@ fn event_id() -> String {
 
 /// Posts `body` to `url` over http or https, with these `Name: value` header lines, waiting at most
 /// `seconds` in all (0: no limit). Any status but 2xx is an error; a redirect is not followed.
-pub fn post(url: &str, headers: &[String], seconds: u32, body: &str) -> Result<(), String> {
+pub fn post(
+    url: &str,
+    headers: &[String],
+    seconds: u32,
+    body: impl AsRef<[u8]>,
+) -> Result<(), String> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global((seconds > 0).then(|| Duration::from_secs(seconds.into())))
         .max_redirects(0)
@@ -272,15 +337,20 @@ pub fn post(url: &str, headers: &[String], seconds: u32, body: &str) -> Result<(
         let (name, value) = line.split_once(':').ok_or("bad header line")?;
         request = request.header(name.trim(), value.trim());
     }
-    let response = request.send(body).map_err(|e| e.to_string())?;
+    let response = request.send(body.as_ref()).map_err(|e| e.to_string())?;
     match response.status() {
         status if status.is_success() => Ok(()),
         status => Err(format!("server answered {status}")),
     }
 }
 
-/// Posts a crash envelope to the server of `dsn`.
-fn post_envelope(dsn: &Dsn, body: &str) -> Result<(), String> {
+/// Seconds to wait for the server: 10, and one more per 256 KB of the body.
+fn timeout(len: usize) -> u32 {
+    10 + u32::try_from(len >> 18).unwrap_or(u32::MAX - 10)
+}
+
+/// Posts an envelope to the server of `dsn`.
+pub fn post_envelope(dsn: &Dsn, body: impl AsRef<[u8]>) -> Result<(), String> {
     let headers = [
         "Content-Type: application/x-sentry-envelope".to_string(),
         format!(
@@ -289,7 +359,7 @@ fn post_envelope(dsn: &Dsn, body: &str) -> Result<(), String> {
             env!("CARGO_PKG_VERSION")
         ),
     ];
-    post(&dsn.url, &headers, 10, body)
+    post(&dsn.url, &headers, timeout(body.as_ref().len()), body)
 }
 
 /// What to do with a report: nothing without a server address, send when the setting `key` says so,
@@ -430,341 +500,16 @@ fn report_pending() {
         armed.dir.as_deref(),
         (KEY, "crash report"),
         || (armed.ask)(&question),
-        |dsn| post_envelope(dsn, &envelope(&report, &armed.roots, &event_id(), now())),
+        |dsn| post_envelope(dsn, envelope(&report, &armed.roots, &event_id(), now())),
     );
 }
 
-fn now() -> f64 {
+/// The time now, in seconds since 1970.
+pub fn now() -> f64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0.0, |d| d.as_secs_f64())
 }
 
 #[cfg(test)]
-mod tests {
-    use std::cell::Cell;
-
-    use super::*;
-    use crate::fixtures::TempDir;
-    use crate::mcp::json;
-
-    fn dsn() -> Dsn {
-        Dsn::parse("https://abc@errors.example.org/7").unwrap()
-    }
-
-    #[test]
-    fn a_dsn_gives_the_envelope_url_and_the_key() {
-        assert_eq!(dsn().key, "abc");
-        assert_eq!(dsn().url, "https://errors.example.org/api/7/envelope/");
-        let p = Dsn::parse("http://k:secret@localhost:8000/sub/path/12/").unwrap();
-        assert_eq!(p.key, "k");
-        assert_eq!(p.url, "http://localhost:8000/sub/path/api/12/envelope/");
-        for bad in [
-            "",
-            "abc",
-            "ftp://k@h/1",
-            "https://@h/1",
-            "https://k@h",
-            "https://k@h/",
-            "https://k@/1",
-        ] {
-            assert_eq!(Dsn::parse(bad), None, "{bad}");
-        }
-    }
-
-    #[test]
-    fn paths_of_the_player_are_left_out_of_the_text() {
-        let roots = vec![
-            "/u/bob/My Games/Zoo".to_string(),
-            "C:\\Users\\Bob".to_string(),
-        ];
-        let text = "No such file: /u/bob/My Games/Zoo/Saved Games/a.zoo, \"/var/x/y.dat\" at \
-            C:\\Users\\Bob\\AppData\\z.ini, /rustc/abc123/library/std/src/panic.rs:12:5\n(/u/bob/.cargo/src/app.rs:3) ok";
-        let clean = strip_paths(text, &roots);
-        for secret in [
-            "bob", "Bob", "My Games", "var", "x/y", "a.zoo", "abc123", ".cargo",
-        ] {
-            assert!(!clean.contains(secret), "{secret} in {clean}");
-        }
-        assert!(clean.contains("<path>/panic.rs:12:5"), "{clean}");
-        assert!(clean.contains("(<path>/app.rs:3)"), "{clean}");
-        assert!(clean.ends_with(" ok"));
-        assert_eq!(
-            strip_paths("a/b and 1/2 and src/app.rs:3", &[]),
-            "a/b and 1/2 and src/app.rs:3"
-        );
-        assert_eq!(strip_paths("", &[]), "");
-    }
-
-    #[test]
-    fn a_path_with_spaces_is_left_out_whole() {
-        let roots = vec!["/data/bob".to_string(), "C:\\Users\\Bob Smith".to_string()];
-        for (text, secrets) in [
-            (
-                "/data/bob/Saved Games/Bob Smith Zoo.zoo: bad",
-                &["Smith", "Zoo.zoo"][..],
-            ),
-            (
-                "cannot read C:\\Games\\Ann Lee\\a b.zoo: bad",
-                &["Lee", "b.zoo"],
-            ),
-            (
-                "c:\\users\\bob smith\\Saved Games\\x.zoo: bad",
-                &["smith", "x.zoo"],
-            ),
-            ("open \\\\nas\\Ann Lee\\z.zoo: bad", &["Lee", "z.zoo"]),
-            ("/Users/ann/Library/My Zoo.zoo", &["ann", "Zoo.zoo"]),
-            (
-                "a \"/x/My Zoo.zoo\" b, /y/Ann Lee.zoo, c (/z/A B.zoo) d",
-                &["Zoo", "Lee", "B.zoo"],
-            ),
-        ] {
-            let clean = strip_paths(text, &roots);
-            for secret in secrets {
-                assert!(!clean.contains(secret), "{secret} in {clean}");
-            }
-        }
-        assert_eq!(strip_paths("/data/bob/a b.zoo: bad", &roots), "<path>: bad");
-        assert_eq!(
-            strip_paths("a lone / and \\ stay", &[]),
-            "a lone / and \\ stay"
-        );
-    }
-
-    #[test]
-    fn the_variable_turns_reports_off() {
-        use std::ffi::OsString;
-        assert!(!is_off(None));
-        assert!(!is_off(Some(OsString::new())));
-        for on in ["1", "0", "-1", "99999999999999999999", "x"] {
-            assert!(is_off(Some(on.into())), "{on}");
-        }
-    }
-
-    #[test]
-    fn the_envelope_has_the_report_and_no_path() {
-        let roots = vec!["/u/bob".to_string()];
-        let report = Report {
-            message: "panicked at /u/bob/RustyZoo/src/app.rs:1:2:\nbad \"zoo\" in /u/bob/Saved Games/z.zoo".into(),
-            backtrace: "   0: rustyzoo::app::x\n             at /u/bob/RustyZoo/src/app.rs:1:2".into(),
-            log: vec!["rustyzoo: warning: /u/bob/Saved Games/z.zoo: bad".into()],
-        };
-        let text = envelope(&report, &roots, "0123456789abcdef0123456789abcdef", 1.5e9);
-        assert!(!text.contains("bob") && !text.contains("z.zoo"), "{text}");
-        let lines: Vec<&str> = text.lines().collect();
-        assert_eq!(lines.len(), 3);
-        assert_eq!(
-            json::parse(lines[1])
-                .unwrap()
-                .get("type")
-                .and_then(Json::as_str),
-            Some("event")
-        );
-        let event = json::parse(lines[2]).unwrap();
-        let get = |k: &str| {
-            event
-                .get(k)
-                .and_then(Json::as_str)
-                .unwrap_or_default()
-                .to_string()
-        };
-        assert_eq!(get("event_id").len(), 32);
-        assert!(get("message").contains("bad \"zoo\""));
-        assert_eq!(
-            get("release"),
-            format!("rustyzoo@{}", env!("CARGO_PKG_VERSION"))
-        );
-        assert!(["debug", "release"].contains(&get("environment").as_str()));
-        let tags = event.get("tags").unwrap();
-        assert_eq!(
-            tags.get("os").and_then(Json::as_str),
-            Some(std::env::consts::OS)
-        );
-        assert_eq!(
-            tags.get("arch").and_then(Json::as_str),
-            Some(std::env::consts::ARCH)
-        );
-        let extra = event.get("extra").unwrap();
-        assert!(
-            extra
-                .get("backtrace")
-                .and_then(Json::as_str)
-                .unwrap()
-                .contains("rustyzoo::app::x")
-        );
-        assert!(extra.to_string().contains("warning: <path>: bad"));
-        assert_eq!(event.get("level").and_then(Json::as_str), Some("fatal"));
-    }
-
-    #[test]
-    fn the_known_folders_are_never_in_a_report() {
-        let install = Path::new("/mnt/Games/Zoo Tycoon/");
-        let roots = private_roots(install);
-        assert!(roots.contains(&"/mnt/Games/Zoo Tycoon".to_string()));
-        assert!(roots.windows(2).all(|w| w[0].len() >= w[1].len()));
-        assert!(roots.iter().all(|r| r.len() > 1));
-    }
-
-    /// What `offer` did: whether it asked, and whether it sent.
-    fn run_offer(dsn: Option<&Dsn>, dir: Option<&Path>, answer: Option<bool>) -> (bool, bool) {
-        let (asked, sent) = (Cell::new(false), Cell::new(false));
-        offer(
-            dsn,
-            dir,
-            (KEY, "crash report"),
-            || {
-                asked.set(true);
-                answer
-            },
-            |_| {
-                sent.set(true);
-                Ok(())
-            },
-        );
-        (asked.get(), sent.get())
-    }
-
-    #[test]
-    fn without_a_server_address_nothing_is_asked_or_sent() {
-        let dir = TempDir::new("crash-none");
-        assert_eq!(run_offer(None, Some(&dir.0), Some(true)), (false, false));
-        assert!(!dir.0.join("zoo.ini").exists());
-        // The panic hook is not armed either: no address in the build, or one that is no address.
-        let ask: fn(&str) -> Option<bool> = |_| Some(true);
-        assert!(!install(None, None, Path::new("/x"), ask));
-        assert!(!install(Some("nonsense"), None, Path::new("/x"), ask));
-        assert!(!install(Some(""), None, Path::new("/x"), ask));
-    }
-
-    #[test]
-    fn the_first_crash_asks_and_keeps_the_answer() {
-        let dsn = dsn();
-        let yes = TempDir::new("crash-yes");
-        assert_eq!(
-            run_offer(Some(&dsn), Some(&yes.0), Some(true)),
-            (true, true)
-        );
-        assert_eq!(consent(&yes.0, KEY), Some(true));
-        assert_eq!(
-            run_offer(Some(&dsn), Some(&yes.0), Some(false)),
-            (false, true)
-        );
-        let no = TempDir::new("crash-no");
-        assert_eq!(
-            run_offer(Some(&dsn), Some(&no.0), Some(false)),
-            (true, false)
-        );
-        assert_eq!(consent(&no.0, KEY), Some(false));
-        assert_eq!(
-            run_offer(Some(&dsn), Some(&no.0), Some(true)),
-            (false, false)
-        );
-        // A box that could not be shown or was closed keeps nothing and sends nothing.
-        let closed = TempDir::new("crash-closed");
-        assert_eq!(run_offer(Some(&dsn), Some(&closed.0), None), (true, false));
-        assert_eq!(consent(&closed.0, KEY), None);
-        assert_eq!(run_offer(Some(&dsn), None, Some(true)), (true, true));
-    }
-
-    #[test]
-    fn the_setting_is_read_like_a_flag() {
-        let dsn = dsn();
-        for (value, expect) in [
-            ("1", Some(true)),
-            ("2", Some(true)),
-            ("-1", Some(true)),
-            ("0", Some(false)),
-            ("yes", Some(false)),
-            ("", None),
-            ("0x", None),
-            ("-5", Some(true)),
-        ] {
-            let dir = TempDir::new("crash-flag");
-            userdir::save(&dir.0, SECTION, KEY, value).unwrap();
-            assert_eq!(consent(&dir.0, KEY), expect, "{value:?}");
-            let (asked, sent) = run_offer(Some(&dsn), Some(&dir.0), Some(true));
-            assert_eq!(
-                (asked, sent),
-                (expect.is_none(), expect.is_none() || expect == Some(true)),
-                "{value:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn the_question_names_the_setting_and_the_policy() {
-        let q = question();
-        assert!(q.contains("crashReports") && q.contains("https://rustyzoo.com/privacy/"));
-    }
-
-    #[test]
-    fn the_log_keeps_the_last_lines() {
-        for n in 0..LOG_LINES + 5 {
-            log(format_args!("crash-test line {n}"));
-        }
-        let log = LOG.lock().unwrap();
-        assert!(log.len() <= LOG_LINES);
-        assert!(log.iter().all(|l| !l.is_empty()));
-    }
-
-    /// A one-shot plain-HTTP server: reads one request, answers `reply` (nothing: stays silent),
-    /// and gives the request text.
-    fn serve(reply: Option<&'static str>) -> (String, std::thread::JoinHandle<String>) {
-        use std::io::{Read, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("http://{}/api/7/envelope/", listener.local_addr().unwrap());
-        let thread = std::thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut got = Vec::new();
-            let mut buf = [0u8; 1024];
-            while !got.windows(4).any(|w| w == b"\r\n\r\n") || !got.ends_with(b"body!") {
-                match stream.read(&mut buf) {
-                    Ok(0) | Err(_) => break,
-                    Ok(n) => got.extend_from_slice(&buf[..n]),
-                }
-            }
-            match reply {
-                Some(reply) => {
-                    let _ = stream.write_all(reply.as_bytes());
-                }
-                None => std::thread::sleep(Duration::from_secs(3)),
-            }
-            String::from_utf8_lossy(&got).into_owned()
-        });
-        (url, thread)
-    }
-
-    #[test]
-    fn a_post_sends_the_request_and_a_2xx_is_ok() {
-        let (url, server) = serve(Some("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"));
-        let headers = ["X-Test: one".to_string(), "User-Agent: probe/1".to_string()];
-        assert_eq!(post(&url, &headers, 5, "body!"), Ok(()));
-        let request = server.join().unwrap().to_lowercase();
-        assert!(
-            request.starts_with("post /api/7/envelope/ http/1.1\r\n"),
-            "{request}"
-        );
-        assert!(request.contains("\r\nx-test: one\r\n"), "{request}");
-        assert!(request.contains("\r\nuser-agent: probe/1\r\n"), "{request}");
-        assert!(request.contains("\r\ncontent-length: 5\r\n"), "{request}");
-        assert!(request.ends_with("\r\n\r\nbody!"), "{request}");
-    }
-
-    #[test]
-    fn a_post_fails_on_a_500_and_on_a_bad_header_or_url() {
-        let (url, server) = serve(Some("HTTP/1.1 500 Oops\r\nContent-Length: 0\r\n\r\n"));
-        assert!(post(&url, &[], 5, "body!").unwrap_err().contains("500"));
-        server.join().unwrap();
-        assert!(post("http://127.0.0.1:1/", &["no colon".to_string()], 5, "").is_err());
-        assert!(post("ftp://127.0.0.1/", &[], 5, "").is_err());
-    }
-
-    #[test]
-    fn a_post_gives_up_after_the_time_limit() {
-        let (url, server) = serve(None);
-        let start = std::time::Instant::now();
-        assert!(post(&url, &[], 1, "body!").is_err());
-        assert!(start.elapsed() < Duration::from_millis(2500));
-        server.join().unwrap();
-    }
-}
+mod tests;

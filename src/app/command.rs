@@ -25,13 +25,14 @@ pub enum Key {
     S,
     L,
     F1,
+    F8,
     B,
     F,
     V,
     P,
 }
 
-const KEY_NAMES: [(&str, Key); 22] = [
+const KEY_NAMES: [(&str, Key); 23] = [
     ("enter", Key::Enter),
     ("escape", Key::Escape),
     ("tab", Key::Tab),
@@ -50,6 +51,7 @@ const KEY_NAMES: [(&str, Key); 22] = [
     ("s", Key::S),
     ("l", Key::L),
     ("f1", Key::F1),
+    ("f8", Key::F8),
     ("b", Key::B),
     ("f", Key::F),
     ("v", Key::V),
