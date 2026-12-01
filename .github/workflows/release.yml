@@ -2,8 +2,8 @@ name: Release
 
 # Builds the package of every system as workflow artefacts (on Linux a tarball and an AppImage).
 # A package job publishes nothing. On a tag the last job (feed) signs the update feed and uploads it
-# with the update files to the release of the tag (see CONTRIBUTING.md). No game or trial data goes
-# into a package.
+# with the update files and the 5 full package archives to the release of the tag (see CONTRIBUTING.md).
+# No game or trial data goes into a package.
 on:
   push:
     tags: ['v*']
@@ -349,4 +349,9 @@ jobs:
           gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 \
             || gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "$tag" --notes ""
           mapfile -t files < <(printf '%s\n' "${files[@]}" | sort -u)
+          # The full packages (not named by the feed): the job fails when one is missing.
+          for a in linux-x86_64.tar.gz linux-aarch64.tar.gz windows-x86_64.zip windows-aarch64.zip macos-universal.zip; do
+            f=$(ls art/*/"rustyzoo-$v-$a") || { echo "::error title=Release::missing archive rustyzoo-$v-$a"; exit 1; }
+            files+=("$f")
+          done
           gh release upload "$tag" --repo "$GITHUB_REPOSITORY" --clobber "${files[@]}" feed.json feed.sig
