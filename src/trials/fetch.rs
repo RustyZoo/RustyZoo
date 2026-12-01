@@ -3,9 +3,11 @@
 //! show its license text, and, once the player accepted it, [`extract`]. Nothing is executed.
 //! Every step gives an error value and never ends the game.
 
+use std::cell::RefCell;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use ring::digest;
 
@@ -51,16 +53,52 @@ pub fn folder() -> Option<PathBuf> {
     userdir::dir().map(|d| d.join("trials"))
 }
 
-/// Whether `trial` is already extracted in `dir`.
+thread_local! {
+    /// The flag that stops the steps run by this thread.
+    static CANCEL: RefCell<Option<Arc<AtomicBool>>> = const { RefCell::new(None) };
+}
+
+/// Makes the steps run by this thread stop (with an error, leaving no `.part`) once `flag` is set.
+pub fn watch(flag: Arc<AtomicBool>) {
+    CANCEL.with(|c| *c.borrow_mut() = Some(flag));
+}
+
+fn cancelled() -> bool {
+    CANCEL.with(|c| {
+        c.borrow()
+            .as_ref()
+            .is_some_and(|f| f.load(Ordering::Relaxed))
+    })
+}
+
+/// Whether `trial` is already extracted in `dir` and the engine can open it.
 pub fn done(dir: &Path, trial: &Trial) -> bool {
-    dir.join(trial.name).is_dir()
+    let folder = dir.join(trial.name);
+    folder.is_dir() && crate::install::usable(&folder)
+}
+
+/// Removes the `.part` files and folders that downloads and extractions leave in `dir`.
+pub fn tidy(dir: &Path) {
+    let parts = |folder: &Path| {
+        fs::read_dir(folder)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x == "part"))
+            .collect::<Vec<_>>()
+    };
+    for part in parts(&dir.join("download")).into_iter().chain(parts(dir)) {
+        let _ = fs::remove_file(&part).or_else(|_| fs::remove_dir_all(&part));
+    }
 }
 
 /// Downloads the installer of `trial` into `dir/download` and returns its path. The official URL
 /// comes first, then the mirror. Each try goes to a `.part` file of its own and is renamed to
 /// `<name>.exe` only when it has the size and the SHA-256 of the table, so the final name only ever
 /// holds a verified file and two downloads of one trial never touch each other's bytes.
-/// `progress` holds the bytes received so far.
+/// `progress` holds the bytes received so far. An installer already there with that size and
+/// SHA-256 (kept after a declined license) is used without downloading.
 pub fn fetch(trial: &Trial, dir: &Path, get: Get, progress: &AtomicU64) -> Result<PathBuf, String> {
     static PARTS: AtomicU64 = AtomicU64::new(0);
     let want = update::hex(trial.sha256)
@@ -69,6 +107,10 @@ pub fn fetch(trial: &Trial, dir: &Path, get: Get, progress: &AtomicU64) -> Resul
     let folder = dir.join("download");
     let dest = folder.join(format!("{}.exe", trial.name));
     fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    if fs::read(&dest).is_ok_and(|exe| matches(trial, &exe)) {
+        progress.store(trial.size, Ordering::Relaxed);
+        return Ok(dest);
+    }
     let mut errors = Vec::new();
     for url in [trial.url, trial.mirror] {
         progress.store(0, Ordering::Relaxed);
@@ -78,18 +120,22 @@ pub fn fetch(trial: &Trial, dir: &Path, get: Get, progress: &AtomicU64) -> Resul
             std::process::id(),
             PARTS.fetch_add(1, Ordering::Relaxed)
         ));
-        let tried = update::download(get, url, &want, &part, Some(progress)).and_then(|()| {
-            let got = fs::metadata(&part).map_or(0, |m| m.len());
-            if got != trial.size {
-                return Err(format!("the file has {got} bytes, not {}", trial.size));
-            }
-            fs::rename(&part, &dest).map_err(|e| e.to_string())
-        });
+        let tried =
+            update::download(get, url, &want, &part, Some(progress), &cancelled).and_then(|()| {
+                let got = fs::metadata(&part).map_or(0, |m| m.len());
+                if got != trial.size {
+                    return Err(format!("the file has {got} bytes, not {}", trial.size));
+                }
+                fs::rename(&part, &dest).map_err(|e| e.to_string())
+            });
         match tried {
             Ok(()) => return Ok(dest),
             Err(e) => {
                 let _ = fs::remove_file(&part);
                 errors.push(format!("{url}: {e}"));
+                if cancelled() {
+                    break;
+                }
             }
         }
     }
@@ -146,20 +192,22 @@ pub fn eula(trial: &Trial, installer: &Path) -> Result<(String, Licensed), Strin
 
 /// Extracts a licensed installer into `dir/<name>`, through `dir/<name>.part` so that a folder
 /// that exists is complete, and deletes the installer file. It checks the size and the SHA-256
-/// again. A folder that already exists counts as done and nothing is read.
+/// again. A folder the engine can open counts as done and nothing is read; any other folder of
+/// that name is replaced.
 pub fn extract(trial: &Trial, dir: &Path, licensed: Licensed) -> Result<PathBuf, String> {
     let (target, part) = (
         dir.join(trial.name),
         dir.join(format!("{}.part", trial.name)),
     );
-    if target.is_dir() {
+    if done(dir, trial) {
         return Ok(target);
     }
     if !matches(trial, &licensed.exe) {
         return Err(format!("not the {} installer", trial.name));
     }
     let _ = fs::remove_dir_all(&part);
-    let made = with_cab(&licensed.exe, |cab| cab.extract_to(&part)).and_then(|_| {
+    let _ = fs::remove_dir_all(&target);
+    let made = with_cab(&licensed.exe, |cab| cab.extract_to(&part, &cancelled)).and_then(|_| {
         if !part.join("zoo.ini").is_file() && !part.join("zoodemo.ini").is_file() {
             return Err(format!("{}: no game ini in the installer", trial.name));
         }

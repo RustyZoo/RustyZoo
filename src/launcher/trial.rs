@@ -6,8 +6,10 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use rustyzoo::Framebuffer;
 use rustyzoo::text::{Font, Justify, to_cp1252};
@@ -79,6 +81,28 @@ pub(super) struct Flow {
     pub note: Option<String>,
     pub license: Option<License>,
     slot: Arc<Mutex<Option<Done>>>,
+    /// Set when the flow goes away: the running step stops and removes its `.part`.
+    cancel: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+/// How long dropping a flow waits for its step to stop.
+const STOP_WAIT: Duration = Duration::from_millis(300);
+
+impl Drop for Flow {
+    /// Stops the running step (waiting a short while for it) and removes every `.part` left in
+    /// the trials folder, so closing the launcher mid-download leaves nothing behind.
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+        let start = Instant::now();
+        while self.thread.as_ref().is_some_and(|t| !t.is_finished()) && start.elapsed() < STOP_WAIT
+        {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        if let Some(dir) = &self.dir {
+            fetch::tidy(dir);
+        }
+    }
 }
 
 impl Flow {
@@ -95,6 +119,8 @@ impl Flow {
             note: None,
             license: None,
             slot: Arc::default(),
+            cancel: Arc::default(),
+            thread: None,
         }
     }
 
@@ -109,15 +135,16 @@ impl Flow {
         self.working.is_none() && self.license.is_none()
     }
 
-    fn spawn(&self, step: impl FnOnce() -> Done + Send + 'static) {
-        let slot = Arc::clone(&self.slot);
-        std::thread::spawn(move || {
+    fn spawn(&mut self, step: impl FnOnce() -> Done + Send + 'static) {
+        let (slot, cancel) = (Arc::clone(&self.slot), Arc::clone(&self.cancel));
+        self.thread = Some(std::thread::spawn(move || {
+            fetch::watch(cancel);
             let done = catch_unwind(AssertUnwindSafe(step))
                 .unwrap_or_else(|_| Done::Failed("the trial step stopped unexpectedly".into()));
             if let Ok(mut slot) = slot.lock() {
                 *slot = Some(done);
             }
-        });
+        }));
     }
 
     /// A click on the button of trial `i`: the folder of a trial already extracted, else the

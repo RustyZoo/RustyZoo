@@ -345,13 +345,14 @@ pub fn tidy() {
 }
 
 /// Streams `url` to `dest` and keeps it only when its SHA-256 is `want`; `progress` (when given)
-/// counts the bytes received.
+/// counts the bytes received. It stops, removing `dest`, between two chunks once `stop` is true.
 pub(crate) fn download(
     get: Get,
     url: &str,
     want: &[u8; 32],
     dest: &Path,
     progress: Option<&AtomicU64>,
+    stop: &dyn Fn() -> bool,
 ) -> Result<(), String> {
     let run = || -> Result<(), String> {
         let mut from = get(url)?.take(FILE_MAX + 1);
@@ -362,6 +363,9 @@ pub(crate) fn download(
             let n = from.read(&mut buf).map_err(|e| e.to_string())?;
             if n == 0 {
                 break;
+            }
+            if stop() {
+                return Err("cancelled".into());
             }
             sum.update(&buf[..n]);
             to.write_all(&buf[..n]).map_err(|e| e.to_string())?;
@@ -450,7 +454,7 @@ pub fn install(offer: &Offer) -> Result<(), Failed> {
     let os = std::env::consts::OS;
     let (part, unpacked) = (beside(&target, ".new"), beside(&target, ".unpacked"));
     let get = http(DOWNLOAD_SECONDS, true);
-    let swapped = download(&get, &offer.url, &offer.sha256, &part, None)
+    let swapped = download(&get, &offer.url, &offer.sha256, &part, None, &|| false)
         .and_then(|()| {
             if os == "macos" {
                 unpack(&part, &unpacked)
@@ -696,11 +700,17 @@ mod tests {
         let dir = TempDir::new("update-hash");
         let dest = dir.0.as_path().join("new");
         let get = server(vec![("https://x/a".into(), b"archive".to_vec())]);
-        download(&get, "https://x/a", &sha(b"other"), &dest, None).unwrap_err();
+        download(&get, "https://x/a", &sha(b"other"), &dest, None, &|| false).unwrap_err();
         assert!(!dest.exists());
-        download(&get, "https://x/b", &sha(b"archive"), &dest, None).unwrap_err();
+        download(&get, "https://x/b", &sha(b"archive"), &dest, None, &|| {
+            false
+        })
+        .unwrap_err();
         assert!(!dest.exists());
-        download(&get, "https://x/a", &sha(b"archive"), &dest, None).unwrap();
+        download(&get, "https://x/a", &sha(b"archive"), &dest, None, &|| {
+            false
+        })
+        .unwrap();
         assert_eq!(fs::read(&dest).unwrap(), b"archive");
     }
 

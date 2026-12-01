@@ -298,10 +298,13 @@ impl<'a> Cab<'a> {
     }
 
     /// Writes every file under `dir`, with its subfolders, and returns how many. A file that
-    /// already exists is replaced.
-    pub fn extract_to(&self, dir: &Path) -> Result<usize, CabError> {
+    /// already exists is replaced. It stops with an error before a file once `stop` is true.
+    pub fn extract_to(&self, dir: &Path, stop: &dyn Fn() -> bool) -> Result<usize, CabError> {
         let mut count = 0;
         self.walk(None, &mut |e, bytes| {
+            if stop() {
+                return error("cancelled");
+            }
             let target = dir.join(&e.path);
             let io = |what: &str, err: std::io::Error| {
                 CabError(format!("{what} {}: {err}", target.display()))
