@@ -289,11 +289,7 @@ impl<'a> Cab<'a> {
 
     /// Calls `sink` for each file with its bytes, folder by folder. With `only`, just that file
     /// (and nothing is decoded after its end).
-    fn walk(
-        &self,
-        only: Option<usize>,
-        sink: &mut dyn FnMut(&Entry, Vec<u8>) -> Result<(), CabError>,
-    ) -> Result<(), CabError> {
+    fn walk(&self, only: Option<usize>, sink: &mut Sink) -> Result<(), CabError> {
         for fi in 0..self.folders.len() {
             let mut list: Vec<&Entry> = self.files.iter().filter(|e| e.folder == fi).collect();
             if let Some(target) = only {
@@ -319,12 +315,7 @@ impl<'a> Cab<'a> {
         Ok(())
     }
 
-    fn walk_folder(
-        &self,
-        fi: usize,
-        list: &[&Entry],
-        sink: &mut dyn FnMut(&Entry, Vec<u8>) -> Result<(), CabError>,
-    ) -> Result<(), CabError> {
+    fn walk_folder(&self, fi: usize, list: &[&Entry], sink: &mut Sink) -> Result<(), CabError> {
         let mut blocks = Blocks::new(self.data, &self.folders[fi]);
         let mut chunk: &[u8] = &[];
         let mut buf = Vec::new();
