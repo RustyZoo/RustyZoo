@@ -361,7 +361,9 @@ pub(super) fn paint_license(
     let track = b - t - 2;
     let thumb = track * shown as i32 / total as i32;
     let at = t + 1 + (track - thumb) * license.top as i32 / (total - shown).max(1) as i32;
-    bevel(fb, [r - 8, at, r - 2, at + thumb], GREY, 1);
+    if total > shown {
+        bevel(fb, [r - 8, at, r - 2, at + thumb], GREY, 1);
+    }
     let at = |hit: Hit| place(hit, n, extra);
     button(fb, &mut fonts.bold, at(Hit::Quit), b"Decline", SAND, INK);
     button(fb, &mut fonts.play, at(Hit::Play), b"Accept", LEAF, CREAM);

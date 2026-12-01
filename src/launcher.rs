@@ -614,7 +614,7 @@ fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
 
     for (slot, &q) in asked.iter().enumerate() {
         let (question, note) = QUESTIONS[q];
-        let y = 154 + ROW * slot as i32;
+        let y = 154 + extra + ROW * slot as i32;
         write(
             fb,
             (&mut fonts.bold, 24, W, y),
