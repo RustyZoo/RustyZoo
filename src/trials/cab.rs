@@ -447,4 +447,4 @@ impl<'a> Blocks<'a> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
