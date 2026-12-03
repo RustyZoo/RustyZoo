@@ -27,6 +27,9 @@ finish-args:
 modules:
   - name: rustyzoo
     buildsystem: simple
+    # The binary is already a release build: no strip, no split debuginfo (eu-strip is not in the SDK).
+    no-debuginfo: true
+    strip: false
     build-commands:
       - install -Dm755 rustyzoo /app/bin/rustyzoo
       - install -Dm644 com.rustyzoo.game.desktop -t /app/share/applications
