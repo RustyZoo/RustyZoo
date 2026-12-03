@@ -365,7 +365,7 @@ jobs:
       - name: Install flatpak-builder
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder desktop-file-utils appstream
+          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder desktop-file-utils appstream elfutils
           # Ubuntu 24.04 confines unprivileged user namespaces, which bubblewrap needs.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
 
