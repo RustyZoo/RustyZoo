@@ -214,3 +214,13 @@ fn the_form_window_is_a_child_of_the_game_window() {
     // The game window is not a child of anything.
     assert!(unsafe { SDL_GetWindowParent(game.raw()) }.is_null());
 }
+
+#[test]
+fn the_form_warns_that_the_text_may_be_public_in_a_line_that_fits() {
+    let notice = NOTES.last().unwrap();
+    assert!(notice.contains("public GitHub issue") && notice.contains("personal data"));
+    let font = Font::request("Arial", "8");
+    for line in NOTES {
+        assert!(font.width(line.as_bytes()) <= W - 48, "{line}");
+    }
+}
