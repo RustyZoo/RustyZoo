@@ -1,0 +1,38 @@
+# The Flatpak of RustyZoo. It packs the release executable that flatpak.sh stages in payload/: no
+# source is built here, nothing is downloaded while building (only the runtime, by flatpak-builder).
+# The game's data is never in it: the player's own copy is found at run time (see finish-args).
+app-id: com.rustyzoo.game
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
+command: rustyzoo
+finish-args:
+  # A window on Wayland, else X11; sound through PulseAudio (PipeWire answers it too); OpenGL.
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  - --socket=pulseaudio
+  - --device=dri
+  # The update check is off in a Flatpak; the network is for the opt-in crash reports and
+  # statistics and for the free trials' download.
+  - --share=network
+  # The window's app id, so the desktop shows the icon.
+  - --env=SDL_APP_ID=com.rustyzoo.game
+  # The places where the launcher looks for an existing install (src/install.rs), read-only; any
+  # other folder is chosen in the folder picker, which goes through the portal and needs no access.
+  - --filesystem=xdg-data/Steam:ro
+  - --filesystem=~/.steam:ro
+  - --filesystem=~/.wine:ro
+  - --filesystem=~/GOG Games:ro
+modules:
+  - name: rustyzoo
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 rustyzoo /app/bin/rustyzoo
+      - install -Dm644 com.rustyzoo.game.desktop -t /app/share/applications
+      - install -Dm644 com.rustyzoo.game.metainfo.xml -t /app/share/metainfo
+      - for s in 16 32 48 64 128 256 512; do install -Dm644 icons/rustyzoo-$s.png /app/share/icons/hicolor/${s}x$s/apps/com.rustyzoo.game.png; done
+      - mkdir -p /app/share/doc && cp -r doc /app/share/doc/com.rustyzoo.game
+    sources:
+      - type: dir
+        path: payload
