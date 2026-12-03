@@ -73,7 +73,7 @@ jobs:
           echo "DEBIAN_FRONTEND=noninteractive" >> "$GITHUB_ENV"
           export DEBIAN_FRONTEND=noninteractive
           apt-get update
-          apt-get install -y --no-install-recommends ca-certificates curl git build-essential cmake pkg-config
+          apt-get install -y --no-install-recommends ca-certificates curl git build-essential cmake pkg-config file
           printf '#!/bin/sh\nexec "$@"\n' > /usr/local/bin/sudo
           chmod +x /usr/local/bin/sudo
 
