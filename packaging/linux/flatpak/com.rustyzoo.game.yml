@@ -18,11 +18,13 @@ finish-args:
   - --share=network
   # The window's app id, so the desktop shows the icon.
   - --env=SDL_APP_ID=com.rustyzoo.game
-  # The places where the launcher looks for an existing install (src/install.rs), read-only; any
-  # other folder is chosen in the folder picker, which goes through the portal and needs no access.
-  - --filesystem=xdg-data/Steam:ro
-  - --filesystem=~/.steam:ro
-  - --filesystem=~/.wine:ro
+  # The places where the launcher looks for an existing install (src/install.rs), read-only and
+  # no wider: Steam's steamapps (the game and the Proton prefixes), never its login files, and the
+  # C: drive of the default Wine prefix. Any other folder (a custom WINEPREFIX too) is chosen in
+  # the folder picker, which goes through the portal and needs no access.
+  - --filesystem=xdg-data/Steam/steamapps:ro
+  - --filesystem=~/.steam/steam/steamapps:ro
+  - --filesystem=~/.wine/drive_c:ro
   - --filesystem=~/GOG Games:ro
 modules:
   - name: rustyzoo
