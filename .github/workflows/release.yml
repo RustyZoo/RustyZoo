@@ -1,6 +1,7 @@
 name: Release
 
-# Builds the package of every system as workflow artefacts (on Linux a tarball and an AppImage).
+# Builds the package of every system as workflow artefacts (on Linux a tarball, an AppImage and a
+# Flatpak bundle).
 # A package job publishes nothing. On a tag the last job (feed) signs the update feed and uploads it
 # with the update files and the 5 full package archives to the release of the tag (see CONTRIBUTING.md).
 # No game or trial data goes into a package.
@@ -312,13 +313,94 @@ jobs:
             dist/*.app.zip
           if-no-files-found: error
 
+  # The Flatpak bundle, on the host runner (flatpak-builder needs user namespaces, which the Ubuntu
+  # 22.04 container of the package job does not give). It packs the executable the package job
+  # built (the glibc 2.35 baseline runs on the freedesktop runtime), so nothing is rebuilt.
+  flatpak:
+    name: flatpak (${{ matrix.arch }})
+    needs: package
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            arch: x86_64
+          - os: ubuntu-24.04-arm
+            arch: aarch64
+    defaults:
+      run:
+        shell: bash
+    env:
+      SDL_VIDEO_DRIVER: dummy
+      SDL_RENDER_DRIVER: software
+      SDL_AUDIO_DRIVER: dummy
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read the version
+        id: version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          [ -n "$version" ] || { echo "no version in Cargo.toml"; exit 1; }
+          echo "version=$version" | tee -a "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rustyzoo-${{ steps.version.outputs.version }}-linux-${{ matrix.arch }}
+          path: dl
+
+      # The binary and the notices of the tarball, where flatpak.sh looks for them.
+      - name: Unpack the executable and the notices
+        run: |
+          name=rustyzoo-${{ steps.version.outputs.version }}-linux-${{ matrix.arch }}
+          (cd dl && sha256sum -c "$name.tar.gz.sha256")
+          tar xzf "dl/$name.tar.gz" -C dl
+          mkdir -p target
+          cp "dl/$name/rustyzoo" "dl/$name/THIRD-PARTY-NOTICES.txt" target/
+
+      - name: Install flatpak-builder
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder desktop-file-utils appstream elfutils
+          # Ubuntu 24.04 confines unprivileged user namespaces, which bubblewrap needs.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
+      - name: Build the Flatpak bundle
+        run: |
+          v="${{ steps.version.outputs.version }}"
+          packaging/linux/flatpak/flatpak.sh target/rustyzoo "$v" target/flatpak
+          mkdir -p dist
+          cp "target/flatpak/RustyZoo-$v-${{ matrix.arch }}.flatpak" dist/
+          cd dist
+          sha256sum "RustyZoo-$v-${{ matrix.arch }}.flatpak" | tee "RustyZoo-$v-${{ matrix.arch }}.flatpak.sha256"
+
+      # The bundle installs for the user (the runtime comes from Flathub) and starts with dummy drivers.
+      - name: Smoke test the bundle
+        run: |
+          flatpak install --user -y --noninteractive "dist/RustyZoo-${{ steps.version.outputs.version }}-${{ matrix.arch }}.flatpak"
+          flatpak run --env=SDL_VIDEO_DRIVER=dummy --env=SDL_RENDER_DRIVER=software --env=SDL_AUDIO_DRIVER=dummy \
+            com.rustyzoo.game window-smoke
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: flatpak-${{ matrix.arch }}
+          path: |
+            dist/*.flatpak
+            dist/*.flatpak.sha256
+          if-no-files-found: error
+
   # Only on a tag. Without the repository variable RUSTYZOO_UPDATE_KEY or the secret RUSTYZOO_FEED_KEY
   # (the PEM private key) it signs nothing and ends green. The release is made as a draft when the
   # tag has none; the owner publishes it.
   feed:
     name: update feed
-    needs: package
-    if: github.ref_type == 'tag'
+    needs: [package, flatpak]
+    # The Flatpak bundles are a bonus: a failed flatpak job does not stop the feed.
+    if: github.ref_type == 'tag' && !cancelled() && needs.package.result == 'success'
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     environment: release
@@ -381,5 +463,13 @@ jobs:
           for a in linux-x86_64.tar.gz linux-aarch64.tar.gz windows-x86_64.zip windows-aarch64.zip macos-universal.zip; do
             f=$(ls art/*/"rustyzoo-$v-$a") || { echo "::error title=Release::missing archive rustyzoo-$v-$a"; exit 1; }
             files+=("$f")
+          done
+          # The Flatpak bundles with their checksums (not in the feed: Flatpak updates itself).
+          for a in x86_64 aarch64; do
+            if f=$(ls art/*/"RustyZoo-$v-$a.flatpak" 2>/dev/null); then
+              files+=("$f" "$f.sha256")
+            else
+              echo "::warning title=Release::no Flatpak bundle for $a"
+            fi
           done
           gh release upload "$tag" --repo "$GITHUB_REPOSITORY" --clobber "${files[@]}" feed.json feed.sig
