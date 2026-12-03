@@ -1,7 +1,8 @@
 //! The bug report form (F8 in a game): a small window over the game, drawn like the launcher, with
 //! what happened, an optional email and two boxes, the log and the save, unticked at first. It says
-//! what will be sent and where the privacy policy is; Send posts the report ([`bugreport`]) and
-//! shows the event id or the error. The form is a modal child of the game's window ([`modal`]); the
+//! what will be sent, that the text may be published as a public GitHub issue (no personal data),
+//! and where the privacy policy is; Send posts the report ([`bugreport`]) and shows the event id or
+//! the error. The form is a modal child of the game's window ([`modal`]); the
 //! game waits while it is open, and is drawn again from time to time so that it does not look frozen.
 
 use std::path::{Path, PathBuf};
@@ -25,7 +26,15 @@ use crate::launcher::{
 
 mod modal;
 
-const H: i32 = 400;
+const H: i32 = 414;
+
+/// What the form says about what is sent, and the warning that a report can become public.
+const NOTES: [&str; 4] = [
+    "Sent to the RustyZoo team: your text, your email, the version of the game,",
+    "your system and what you ticked. Folders of your computer are left out;",
+    "no game file is sent, only your save when ticked.",
+    "Your text may be a public GitHub issue: no personal data. Email is never published.",
+];
 
 /// What a click lands on.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -45,9 +54,9 @@ const PLACES: [(Hit, [i32; 4]); 7] = [
     (Hit::Email, [24, 200, W - 25, 222]),
     (Hit::Log, [24, 232, W - 25, 248]),
     (Hit::Save, [24, 254, W - 25, 270]),
-    (Hit::Privacy, [24, 310, 260, 326]),
-    (Hit::Cancel, [24, 362, 124, 388]),
-    (Hit::Send, [W - 145, 360, W - 25, 390]),
+    (Hit::Privacy, [24, 322, 260, 338]),
+    (Hit::Cancel, [24, 374, 124, 400]),
+    (Hit::Send, [W - 145, 372, W - 25, 402]),
 ];
 
 fn place(hit: Hit) -> [i32; 4] {
@@ -287,12 +296,7 @@ fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, form: &Form) {
         place(Hit::Save),
         (save.as_bytes(), form.save, INK),
     );
-    let notes = [
-        "Sent to the RustyZoo team: your text, your email, the version of the game,",
-        "your system and what you ticked. Folders of your computer are left out;",
-        "no game file is sent, only your save when ticked.",
-    ];
-    for (i, text) in notes.iter().enumerate() {
+    for (i, text) in NOTES.iter().enumerate() {
         let mid = 282 + 11 * i as i32;
         write(
             fb,
@@ -328,7 +332,7 @@ fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, form: &Form) {
     let text = fit(&fonts.body, &text, W - 48);
     write(
         fb,
-        (&mut fonts.body, 24, W, 338),
+        (&mut fonts.body, 24, W, 350),
         &text,
         colour,
         Justify::Left,
