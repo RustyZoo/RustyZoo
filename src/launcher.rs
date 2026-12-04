@@ -341,11 +341,11 @@ fn finish(
 fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box<dyn Error>> {
     let asked = state.asked();
     let (n, extra) = (asked.len(), state.extra());
-    let h = height(n, extra);
-    let sdl = sdl3::init()?;
+    let (h, sdl) = (height(n, extra), sdl3::init()?);
     let video = sdl.video()?;
+    let size = crate::window::dialog_size_on(&video, (W as u32 * SCALE, h as u32 * SCALE));
     let mut window = video
-        .window("RustyZoo", W as u32 * SCALE, h as u32 * SCALE)
+        .window("RustyZoo", size.0, size.1)
         .high_pixel_density()
         .build()?;
     crate::window::set_icon(&mut window);
