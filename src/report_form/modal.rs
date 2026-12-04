@@ -10,12 +10,12 @@ use sdl3::sys::properties::{
 };
 use sdl3::sys::video::{
     SDL_CreateWindowWithProperties, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER,
-    SDL_PROP_WINDOW_CREATE_MODAL_BOOLEAN, SDL_PROP_WINDOW_CREATE_PARENT_POINTER,
+    SDL_PROP_WINDOW_CREATE_HIGH_PIXEL_DENSITY_BOOLEAN, SDL_PROP_WINDOW_CREATE_MODAL_BOOLEAN, SDL_PROP_WINDOW_CREATE_PARENT_POINTER,
     SDL_PROP_WINDOW_CREATE_TITLE_STRING, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER,
 };
 use sdl3::video::Window;
 
-/// A window of `size` that is a modal child of `parent`, the owner of the window on Windows and
+/// A high pixel density window of `size` that is a modal child of `parent`, the owner of the window on Windows and
 /// the child window on macOS and X11/Wayland. It is made with its parent, as SDL advises, not
 /// attached afterwards.
 pub fn child(
@@ -38,6 +38,7 @@ pub fn child(
             parent.raw().cast(),
         );
         SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_MODAL_BOOLEAN, true);
+        SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_HIGH_PIXEL_DENSITY_BOOLEAN, true);
         let raw = SDL_CreateWindowWithProperties(props);
         SDL_DestroyProperties(props);
         raw

@@ -21,7 +21,7 @@ use sdl3::{EventPump, VideoSubsystem};
 
 use crate::launcher::{
     CREAM, FIELD, Fonts, GRAIN, GREY, INK, LEAF, LINK, NOTE, RED, Rgb, SAND, W, WOOD, bevel,
-    button, checkbox, fit, icon, line, write,
+    button, checkbox, fit, icon, line, picture_size, write,
 };
 
 mod modal;
@@ -415,7 +415,9 @@ fn run(
             crash::log(format_args!(
                 "rustyzoo: warning: the bug report form is not modal: {e}"
             ));
-            video.window("Report a bug", size.0, size.1).build()?
+            (video.window("Report a bug", size.0, size.1))
+                .high_pixel_density()
+                .build()?
         }
     };
     crate::window::set_icon(&mut window);
@@ -424,10 +426,9 @@ fn run(
     unsafe { sdl3::sys::keyboard::SDL_StartTextInput(window.raw()) };
     let mut canvas = sdl3::render::create_renderer(window, None)?;
     let textures = canvas.texture_creator();
-    let mut texture = textures.create_texture_streaming(PixelFormat::RGBA32, W as u32, H as u32)?;
-    texture.set_scale_mode(ScaleMode::Nearest);
+    let mut texture = textures.create_texture_streaming(PixelFormat::RGBA32, 1, 1)?;
     let mut fonts = Fonts::new();
-    let mut picture = Framebuffer::new(W as u32, H as u32);
+    let mut picture = Framebuffer::new(1, 1);
     let mut form = Form::new();
     let sent: Arc<Mutex<Option<Result<String, String>>>> = Arc::new(Mutex::new(None));
     let install: PathBuf = install.to_path_buf();
@@ -443,8 +444,14 @@ fn run(
                 }
             };
         }
+        let (pw, ph) = picture_size(canvas.output_size()?.0, H);
+        if (picture.width, picture.height) != (pw, ph) {
+            picture = Framebuffer::new(pw, ph);
+            texture = textures.create_texture_streaming(PixelFormat::RGBA32, pw, ph)?;
+            texture.set_scale_mode(ScaleMode::Nearest);
+        }
         paint(&mut picture, &mut fonts, &form);
-        texture.update(None, &picture.pixels, W as usize * 4)?;
+        texture.update(None, &picture.pixels, pw as usize * 4)?;
         canvas.copy(&texture, None, None)?;
         canvas.present();
         let Some(event) = pump.wait_event_timeout_ms(100) else {

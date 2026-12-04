@@ -1,29 +1,80 @@
 //! The drawing helpers of the launcher: its fonts, the bevelled panels, buttons and boxes.
+//!
+//! Places are in launcher pixels, `W` across. A picture wider than `W` (a high density window)
+//! is the same drawing scaled: each launcher pixel fills its share of the picture and the text is
+//! drawn with its fonts scaled alike, so it stays sharp.
+
+use std::ops::Deref;
 
 use rustyzoo::Framebuffer;
 use rustyzoo::text::{Font, Justify, Rect, Style, draw, to_cp1252};
 
 use super::{FIELD, INK, LEAF, Rgb, SAND, W, WOOD};
 
-/// The fonts of the launcher, Liberation Sans at pixel sizes 22, 16, 13, 12 and 11.
+/// The fonts of the launcher, Liberation Sans at pixel sizes 21, 16, 13, 12 and 11.
 pub(crate) struct Fonts {
-    pub(crate) title: Font,
-    pub(crate) play: Font,
-    pub(crate) bold: Font,
-    pub(crate) body: Font,
-    pub(crate) note: Font,
+    pub(crate) title: Face,
+    pub(crate) play: Face,
+    pub(crate) bold: Face,
+    pub(crate) body: Face,
+    pub(crate) note: Face,
 }
 
 impl Fonts {
     pub(crate) fn new() -> Fonts {
+        let face = |name, size| Face {
+            font: Font::request(name, size),
+            drawn: None,
+        };
         Fonts {
-            title: Font::request("Arial Bold", "16"),
-            play: Font::request("Arial Bold", "12"),
-            bold: Font::request("Arial Bold", "10"),
-            body: Font::request("Arial", "9"),
-            note: Font::request("Arial", "8"),
+            title: face("Arial Bold", "16"),
+            play: face("Arial Bold", "12"),
+            bold: face("Arial Bold", "10"),
+            body: face("Arial", "9"),
+            note: face("Arial", "8"),
         }
     }
+}
+
+/// One font of the launcher: the font its layout measures with, and the same face at the scale
+/// of the last picture drawn.
+pub(crate) struct Face {
+    font: Font,
+    drawn: Option<Font>,
+}
+
+impl Deref for Face {
+    type Target = Font;
+
+    fn deref(&self) -> &Font {
+        &self.font
+    }
+}
+
+impl Face {
+    /// The font that draws into `fb`: the layout font scaled as `fb` is.
+    pub(crate) fn at(&mut self, fb: &Framebuffer) -> &mut Font {
+        let ppem = (self.font.ppem() * fb.width + W as u32 / 2) / W as u32;
+        if ppem == self.font.ppem() {
+            return &mut self.font;
+        }
+        if self.drawn.as_ref().is_none_or(|font| font.ppem() != ppem) {
+            self.drawn = Some(self.font.resized(ppem));
+        }
+        self.drawn.get_or_insert_with(|| self.font.resized(ppem))
+    }
+}
+
+/// The launcher coordinate `v` in the pixels of `fb`.
+pub(crate) fn px(fb: &Framebuffer, v: i32) -> i32 {
+    (i64::from(v) * i64::from(fb.width)).div_euclid(i64::from(W)) as i32
+}
+
+/// The size of the picture of a window `pixels` wide that shows a drawing `h` launcher pixels
+/// high: the window's width, from 1 to 8 times `W`, and the height in proportion.
+pub(crate) fn picture_size(pixels: u32, h: i32) -> (u32, u32) {
+    let w = pixels.clamp(W as u32, W as u32 * 8);
+    (w, (h.max(1) as u32 * w).div_ceil(W as u32))
 }
 
 /// `text` cut at the start to `width` pixels of `font`, with "..." in front when cut.
@@ -57,10 +108,19 @@ pub(crate) fn checkbox(
     write(fb, label_at, label, ink, Justify::Left);
 }
 
+/// Paints the launcher pixel `(x, y)`: its share of the picture.
 pub(crate) fn set(fb: &mut Framebuffer, x: i32, y: i32, [r, g, b]: Rgb) {
-    let at = (y * W + x) as usize * 4;
-    if (0..W).contains(&x) && y >= 0 && at + 4 <= fb.pixels.len() {
-        fb.pixels[at..at + 4].copy_from_slice(&[r, g, b, 255]);
+    if !(0..W).contains(&x) || y < 0 {
+        return;
+    }
+    let width = fb.width as usize;
+    for py in px(fb, y)..px(fb, y + 1) {
+        for px in px(fb, x)..px(fb, x + 1) {
+            let at = (py as usize * width + px as usize) * 4;
+            if let Some(pixel) = fb.pixels.get_mut(at..at + 4) {
+                pixel.copy_from_slice(&[r, g, b, 255]);
+            }
+        }
     }
 }
 
@@ -95,7 +155,7 @@ pub(crate) fn bevel(
 
 pub(crate) fn button(
     fb: &mut Framebuffer,
-    font: &mut Font,
+    font: &mut Face,
     [l, t, r, b]: [i32; 4],
     text: &[u8],
     colours: [Rgb; 3],
@@ -165,19 +225,20 @@ pub(crate) fn icon(fb: &mut Framebuffer, x: i32, y: i32) {
     }
 }
 
-/// One line of `text` with `font`, between `left` and `right`, centred on the row `mid`.
+/// One line of `text` with `face`, between `left` and `right`, centred on the row `mid`.
 pub(crate) fn write(
     fb: &mut Framebuffer,
-    (font, left, right, mid): (&mut Font, i32, i32, i32),
+    (face, left, right, mid): (&mut Face, i32, i32, i32),
     text: &[u8],
     color: Rgb,
     justify: Justify,
 ) {
-    let top = mid - font.line_height() / 2;
+    let font = face.at(fb);
+    let top = px(fb, mid) - font.line_height() / 2;
     let rect = Rect {
-        left,
+        left: px(fb, left),
         top,
-        right,
+        right: px(fb, right),
         bottom: top + font.line_height(),
     };
     let style = Style {
