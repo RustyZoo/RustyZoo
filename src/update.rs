@@ -466,17 +466,25 @@ pub fn install(offer: &Offer) -> Result<(), Failed> {
     remove(&part);
     remove(&unpacked);
     swapped.map_err(Failed::Untouched)?;
-    let mut start = if os == "macos" {
-        let mut open = Command::new("/usr/bin/open");
-        open.arg("-n").arg(&target);
-        open
-    } else {
-        Command::new(&target)
-    };
+    let exe = std::env::current_exe().ok();
+    let name = exe.as_deref().and_then(Path::file_name).unwrap_or_default();
+    let mut start = start_command(os, &target, name);
     start
         .spawn()
         .map(drop)
         .map_err(|e| Failed::NotStarted(e.to_string()))
+}
+
+/// The command that starts the new install. On macOS it runs the executable inside the `.app`
+/// itself: `open` would drop the environment (RUSTYZOO_USER_DIR and the others), and its `--env`
+/// needs macOS 13 while the build targets 11. The other systems run `target`; all inherit the
+/// environment.
+fn start_command(os: &str, target: &Path, exe_name: &OsStr) -> Command {
+    if os == "macos" {
+        Command::new(target.join("Contents/MacOS").join(exe_name))
+    } else {
+        Command::new(target)
+    }
 }
 
 #[cfg(unix)]
@@ -500,6 +508,27 @@ mod tests {
 
     use super::*;
     use crate::fixtures::TempDir;
+
+    #[test]
+    fn the_new_install_starts_from_inside_the_app_on_macos_and_inherits_the_environment() {
+        let app = Path::new("/Applications/RustyZoo.app");
+        let mac = start_command("macos", app, OsStr::new("rustyzoo"));
+        assert_eq!(
+            mac.get_program(),
+            "/Applications/RustyZoo.app/Contents/MacOS/rustyzoo"
+        );
+        assert_eq!(mac.get_args().count(), 0);
+        // Nothing is set on the command, so the whole environment is inherited.
+        assert_eq!(mac.get_envs().count(), 0);
+        // An empty name (unknown executable) still gives a command, never a panic.
+        let _ = start_command("macos", app, OsStr::new(""));
+        for os in ["windows", "linux"] {
+            let c = start_command(os, Path::new("/x/RustyZoo"), OsStr::new("rustyzoo"));
+            assert_eq!(c.get_program(), "/x/RustyZoo");
+            assert_eq!(c.get_args().count(), 0);
+            assert_eq!(c.get_envs().count(), 0);
+        }
+    }
 
     const BASE: &str = "https://example.org/release";
 
