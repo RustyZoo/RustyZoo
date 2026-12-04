@@ -189,8 +189,14 @@ impl Font {
     }
 
     /// Pixels per em, the character height.
-    pub(crate) fn ppem(&self) -> u32 {
+    pub fn ppem(&self) -> u32 {
         self.ppem
+    }
+
+    /// The same face at `ppem` pixels per em (1 to 1024), as a picture drawn larger than its
+    /// layout needs it.
+    pub fn resized(&self, ppem: u32) -> Font {
+        Font::new(self.bold, ppem.clamp(1, 1024), self.bold_word)
     }
 
     /// Arial's ascent and descent on Windows at the six shipped sizes, from its per-size table

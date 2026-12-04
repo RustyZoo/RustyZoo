@@ -28,9 +28,9 @@ use sdl3::video::Window;
 mod draw;
 mod trial;
 use draw::radio;
-pub(crate) use draw::{Fonts, bevel, button, checkbox, disc, fit, icon, line, write};
+pub(crate) use draw::{Fonts, bevel, button, checkbox, disc, fit, icon, line, picture_size, write};
 
-/// The size of the drawing, shown twice as large; the height is for two questions.
+/// The size of the drawing, in a window twice as large; the height is for two questions.
 pub(crate) const W: i32 = 480;
 const H: i32 = 340;
 pub(crate) const SCALE: u32 = 2;
@@ -346,15 +346,15 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
     let video = sdl.video()?;
     let mut window = video
         .window("RustyZoo", W as u32 * SCALE, h as u32 * SCALE)
+        .high_pixel_density()
         .build()?;
     crate::window::set_icon(&mut window);
     let mut canvas = sdl3::render::create_renderer(window, None)?;
     let textures = canvas.texture_creator();
-    let mut texture = textures.create_texture_streaming(PixelFormat::RGBA32, W as u32, h as u32)?;
-    texture.set_scale_mode(ScaleMode::Nearest);
+    let mut texture = textures.create_texture_streaming(PixelFormat::RGBA32, 1, 1)?;
     let mut pump = sdl.event_pump()?;
     let mut fonts = Fonts::new();
-    let mut picture = Framebuffer::new(W as u32, h as u32);
+    let mut picture = Framebuffer::new(1, 1);
     let picked: Arc<Mutex<Option<Option<PathBuf>>>> = Arc::new(Mutex::new(None));
     let mut browsing = false;
     let installed: Arc<Mutex<Option<Result<(), update::Failed>>>> = Arc::new(Mutex::new(None));
@@ -387,8 +387,15 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                 state.set_folder(folder);
             }
         }
+        // Drawn at the window's size in pixels, again after a move to a screen of another density.
+        let (pw, ph) = picture_size(canvas.output_size()?.0, h);
+        if (picture.width, picture.height) != (pw, ph) {
+            picture = Framebuffer::new(pw, ph);
+            texture = textures.create_texture_streaming(PixelFormat::RGBA32, pw, ph)?;
+            texture.set_scale_mode(ScaleMode::Nearest);
+        }
         paint(&mut picture, &mut fonts, state);
-        texture.update(None, &picture.pixels, W as usize * 4)?;
+        texture.update(None, &picture.pixels, pw as usize * 4)?;
         canvas.copy(&texture, None, None)?;
         canvas.present();
         let Some(event) = pump.wait_event_timeout_ms(100) else {

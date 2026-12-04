@@ -206,6 +206,48 @@ fn languages_are_named_and_long_folders_cut_at_the_start() {
     assert!(fit(&font, "abc", 0).is_empty());
 }
 
+#[test]
+fn the_picture_follows_the_window_density() {
+    use draw::px;
+    let tree = Temp::new("launcher-density");
+    let state = State::new(
+        Some(install(&tree)),
+        [Some(true), Some(false)],
+        [true, true],
+    );
+    let h = height(2, 0);
+    let mut fonts = Fonts::new();
+    // A window of W * SCALE points at densities 1, 1.5 and 2.
+    for (pixels, ppem) in [(960, 24), (1440, 36), (1920, 48)] {
+        let (pw, ph) = picture_size(pixels, h);
+        assert_eq!((pw, ph), (pixels, h as u32 * pixels / W as u32));
+        let mut fb = Framebuffer::new(pw, ph);
+        paint(&mut fb, &mut fonts, &state);
+        // The layout keeps its sizes; the text is drawn at the picture's.
+        assert_eq!(fonts.body.ppem(), 12);
+        assert_eq!(fonts.body.at(&fb).ppem(), ppem);
+        // A place is drawn where a click maps back to it.
+        let at = |x, y| {
+            let i = (px(&fb, y) as usize * pw as usize + px(&fb, x) as usize) * 4;
+            <[u8; 3]>::try_from(&fb.pixels[i..i + 3]).unwrap()
+        };
+        let [l, t, ..] = place(Hit::Play, 2, 0);
+        assert_eq!(at(l + 3, t + 3), LEAF[0]);
+        let back = (
+            px(&fb, l + 3) * W / pw as i32,
+            px(&fb, t + 3) * W / pw as i32,
+        );
+        assert_eq!(hit(back.0, back.1, &[0, 1], 0), Some(Hit::Play));
+        let [x, top, ..] = place(Hit::Answer(0, true), 2, 0);
+        assert_eq!(at(x + 6, top + 6), LEAF[2]);
+    }
+    // No size yet, a window narrower than the drawing, a huge one.
+    assert_eq!(picture_size(0, h), (W as u32, h as u32));
+    assert_eq!(picture_size(100, h), (W as u32, h as u32));
+    assert_eq!(picture_size(u32::MAX, h), (W as u32 * 8, h as u32 * 8));
+    assert_eq!(picture_size(960, -5), (960, 2));
+}
+
 /// The pixel at the middle of the dot of a radio button.
 fn dot(fb: &Framebuffer, question: usize, yes: bool, n: usize) -> [u8; 3] {
     let [x, top, ..] = place(Hit::Answer(question, yes), n, 0);
