@@ -135,7 +135,7 @@ mod tests {
         assert_eq!(dialog_size(base, 1.5, 1.0, big), (1440, 1050));
         assert_eq!(dialog_size(base, 2.0, 1.0, big), (1920, 1400));
         // A display too small: the window fits, in the same shape; an unknown one cuts nothing.
-        assert_eq!(dialog_size(base, 2.0, 1.0, (1920, 1050)), (1500, 1050));
+        assert_eq!(dialog_size(base, 2.0, 1.0, (1920, 1050)), (1440, 1050));
         assert_eq!(dialog_size(base, 1.5, 1.0, (1200, 2000)), (1200, 875));
         assert_eq!(dialog_size(base, 1.5, 1.0, (0, 0)), (1440, 1050));
         // macOS and Wayland: points with a density above 1, the content scale is not applied twice.
