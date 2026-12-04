@@ -44,6 +44,9 @@ use ring::{digest, signature};
 use crate::mcp::json;
 use crate::{crash, stats, userdir};
 
+mod launch;
+use launch::{is_ours, open_takes_env, start_command};
+
 /// The feed's ed25519 public key (64 hex digits), from `RUSTYZOO_UPDATE_KEY` when the program is built.
 pub const PUBLIC_KEY: Option<&str> = option_env!("RUSTYZOO_UPDATE_KEY");
 /// The folder of `feed.json` and `feed.sig`, from `RUSTYZOO_UPDATE_URL` when the program is built:
@@ -466,13 +469,12 @@ pub fn install(offer: &Offer) -> Result<(), Failed> {
     remove(&part);
     remove(&unpacked);
     swapped.map_err(Failed::Untouched)?;
-    let mut start = if os == "macos" {
-        let mut open = Command::new("/usr/bin/open");
-        open.arg("-n").arg(&target);
-        open
-    } else {
-        Command::new(&target)
-    };
+    let mut vars: Vec<(OsString, OsString)> = std::env::vars_os().collect();
+    if os == "macos" && vars.iter().any(|(k, _)| is_ours(k)) && !open_takes_env() {
+        eprintln!("warning: this macOS cannot pass RUSTYZOO_* variables to the new app (needs 13)");
+        vars.clear();
+    }
+    let mut start = start_command(os, &target, vars);
     start
         .spawn()
         .map(drop)
