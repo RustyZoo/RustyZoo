@@ -51,6 +51,7 @@ use cursor::Cursors;
 use events::{State, asleep, focused, maximised};
 use screen::Screen;
 pub(crate) use screen::{icon_pixels, set_icon};
+pub(crate) use size::dialog_size_on;
 use size::ini_fullscreen;
 use sound::Sound;
 use wait::Wait;

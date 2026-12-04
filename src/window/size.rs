@@ -51,6 +51,47 @@ pub fn plan(game: (u32, u32), scale: f32, density: f32, usable: (u32, u32)) -> (
     (k, (points(game.0), points(game.1)))
 }
 
+/// The size in points of a small window (the launcher, the bug report form) that is `base` points
+/// on a plain display. Where the window is in pixels (`density` 1: Windows and X11) it grows by the
+/// content scale of the display, not beyond the usable area `usable` (0: not known) and keeping its
+/// shape. Where it is in points of a high density display (`density` above 1: macOS, Wayland) the
+/// pixel density already gives the size and `base` stays.
+pub fn dialog_size(
+    base: (u32, u32),
+    content_scale: f32,
+    density: f32,
+    usable: (u32, u32),
+) -> (u32, u32) {
+    let scale = if content_scale.is_finite() && content_scale > 1.0 && density <= 1.0 {
+        content_scale
+    } else {
+        return base;
+    };
+    let fit = |n: u32, max: u32| {
+        if max == 0 {
+            f32::MAX
+        } else {
+            max as f32 / n.max(1) as f32
+        }
+    };
+    let k = scale.min(fit(base.0, usable.0)).min(fit(base.1, usable.1));
+    let grown = |n: u32| ((n as f32 * k).floor() as u32).max(1);
+    (grown(base.0), grown(base.1))
+}
+
+/// [`dialog_size`] for the primary display, which is the one the game opens on.
+pub(crate) fn dialog_size_on(video: &sdl3::VideoSubsystem, base: (u32, u32)) -> (u32, u32) {
+    let Ok(display) = video.get_primary_display() else {
+        return base;
+    };
+    let density = display.get_mode().map_or(1.0, |m| m.pixel_density);
+    let scale = display.get_content_scale().unwrap_or(1.0);
+    let usable = display
+        .get_usable_bounds()
+        .map_or((0, 0), |r| (r.width(), r.height()));
+    dialog_size(base, scale, density, usable)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -82,6 +123,40 @@ mod tests {
         }
         assert_eq!(clamp((1024, 768), (800, 1000)), (800, 768));
         assert_eq!(clamp((1024, 768), (0, 0)), (1024, 768), "unknown display");
+    }
+
+    #[test]
+    fn a_small_window_grows_by_the_content_scale_only_where_it_is_in_pixels() {
+        let base = (960, 700);
+        let big = (3840, 2160);
+        // Windows and X11: pixels, density 1.
+        assert_eq!(dialog_size(base, 1.0, 1.0, big), base);
+        assert_eq!(dialog_size(base, 1.25, 1.0, big), (1200, 875));
+        assert_eq!(dialog_size(base, 1.5, 1.0, big), (1440, 1050));
+        assert_eq!(dialog_size(base, 2.0, 1.0, big), (1920, 1400));
+        // A display too small: the window fits, in the same shape; an unknown one cuts nothing.
+        assert_eq!(dialog_size(base, 2.0, 1.0, (1920, 1050)), (1500, 1050));
+        assert_eq!(dialog_size(base, 1.5, 1.0, (1200, 2000)), (1200, 875));
+        assert_eq!(dialog_size(base, 1.5, 1.0, (0, 0)), (1440, 1050));
+        // macOS and Wayland: points with a density above 1, the content scale is not applied twice.
+        assert_eq!(dialog_size(base, 2.0, 2.0, big), base);
+        assert_eq!(dialog_size(base, 1.5, 1.5, big), base);
+        assert_eq!(dialog_size(base, 1.5, 1.25, big), base);
+        // Bad values leave the base.
+        for bad in [0.0, -2.0, 0.5, f32::NAN, f32::INFINITY] {
+            assert_eq!(dialog_size(base, bad, 1.0, big), base, "{bad}");
+        }
+        let huge = dialog_size(base, 1e30, 1.0, big);
+        assert!(
+            huge.0 <= big.0 && huge.1 <= big.1 && huge.1 >= big.1 - 1,
+            "{huge:?}"
+        );
+        assert_eq!(
+            dialog_size(base, 2.0, 0.0, big),
+            (1920, 1400),
+            "density missing"
+        );
+        assert_eq!(dialog_size((0, 0), 2.0, 1.0, big), (1, 1));
     }
 
     #[test]

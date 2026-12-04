@@ -408,7 +408,7 @@ fn run(
         .and_then(|d| d.get_mode().ok())
         .is_some_and(|m| m.h >= 900);
     let scale = if tall { 2 } else { 1 };
-    let size = (W as u32 * scale, H as u32 * scale);
+    let size = crate::window::dialog_size_on(video, (W as u32 * scale, H as u32 * scale));
     let mut window = match modal::child(video, parent, "Report a bug", size) {
         Ok(window) => window,
         Err(e) => {
