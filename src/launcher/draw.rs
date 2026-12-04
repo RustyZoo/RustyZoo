@@ -61,7 +61,7 @@ impl Face {
         if self.drawn.as_ref().is_none_or(|font| font.ppem() != ppem) {
             self.drawn = Some(self.font.resized(ppem));
         }
-        self.drawn.get_or_insert_with(|| self.font.resized(ppem))
+        self.drawn.as_mut().unwrap_or(&mut self.font)
     }
 }
 

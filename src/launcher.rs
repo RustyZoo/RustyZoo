@@ -28,8 +28,6 @@ use sdl3::video::Window;
 mod draw;
 mod trial;
 use draw::radio;
-#[cfg(test)]
-use draw::px;
 pub(crate) use draw::{Fonts, bevel, button, checkbox, disc, fit, icon, line, picture_size, write};
 
 /// The size of the drawing, in a window twice as large; the height is for two questions.

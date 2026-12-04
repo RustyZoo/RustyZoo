@@ -208,8 +208,13 @@ fn languages_are_named_and_long_folders_cut_at_the_start() {
 
 #[test]
 fn the_picture_follows_the_window_density() {
+    use draw::px;
     let tree = Temp::new("launcher-density");
-    let state = State::new(Some(install(&tree)), [Some(true), Some(false)], [true, true]);
+    let state = State::new(
+        Some(install(&tree)),
+        [Some(true), Some(false)],
+        [true, true],
+    );
     let h = height(2, 0);
     let mut fonts = Fonts::new();
     // A window of W * SCALE points at densities 1, 1.5 and 2.
@@ -228,7 +233,10 @@ fn the_picture_follows_the_window_density() {
         };
         let [l, t, ..] = place(Hit::Play, 2, 0);
         assert_eq!(at(l + 3, t + 3), LEAF[0]);
-        let back = (px(&fb, l + 3) * W / pw as i32, px(&fb, t + 3) * W / pw as i32);
+        let back = (
+            px(&fb, l + 3) * W / pw as i32,
+            px(&fb, t + 3) * W / pw as i32,
+        );
         assert_eq!(hit(back.0, back.1, &[0, 1], 0), Some(Hit::Play));
         let [x, top, ..] = place(Hit::Answer(0, true), 2, 0);
         assert_eq!(at(x + 6, top + 6), LEAF[2]);
