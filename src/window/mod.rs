@@ -80,6 +80,8 @@ pub struct Flags<'a> {
     pub map: bool,
     /// `--seed`: a test run, the generator seeded from this number.
     pub seed: Option<u32>,
+    /// The rules profile, written under the size at the start of the log.
+    pub profile: rustyzoo::profile::Profile,
     /// Send the start statistics once the game has loaded (a player's window only).
     pub stats: bool,
 }
@@ -364,14 +366,19 @@ fn sound_and_log(
     Ok(())
 }
 
-/// Opens the log of `--log`, which starts with the game size.
-fn open_log(file: Option<&str>, size: (u32, u32)) -> Result<Option<BufWriter<File>>, CliError> {
+/// Opens the log of `--log`, which starts with the game size and the profile.
+fn open_log(
+    file: Option<&str>,
+    size: (u32, u32),
+    profile: rustyzoo::profile::Profile,
+) -> Result<Option<BufWriter<File>>, CliError> {
     let Some(file) = file else {
         return Ok(None);
     };
     let out = File::create(file).map_err(|e| format!("{file}: {e}"))?;
     let mut log = BufWriter::new(out);
     writeln!(log, "size {}x{}", size.0, size.1)?;
+    writeln!(log, "profile {profile}")?;
     Ok(Some(log))
 }
 
@@ -496,7 +503,7 @@ pub fn run(
         screen.fullscreen = true;
         commands.push(Command::Fullscreen(true));
     }
-    let mut log = open_log(flags.log, size)?;
+    let mut log = open_log(flags.log, size, flags.profile)?;
     let mut pass = 0;
     let (mut booted, mut start_lines) = (None, Vec::new());
     let menu;

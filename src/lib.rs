@@ -39,6 +39,7 @@ pub mod panel;
 pub mod path;
 pub mod pe;
 pub mod place;
+pub mod profile;
 pub mod render;
 pub mod research;
 pub mod rubble;
