@@ -337,6 +337,13 @@ impl Voice {
         Ok(self.stream.resume()?)
     }
 
+    /// Whether the sound still has something to play. [`Voice::queued_bytes`] cannot tell: a
+    /// sound that is converted to the device's rate keeps a few bytes in the converter for good,
+    /// so a voice that counted them as playing would never start again.
+    pub fn playing(&self) -> bool {
+        self.stream.available_bytes().is_ok_and(|bytes| bytes > 0)
+    }
+
     pub fn queued_bytes(&self) -> Result<i32, Box<dyn Error>> {
         Ok(self.stream.queued_bytes()?)
     }
@@ -514,6 +521,22 @@ mod tests {
         };
         // Some bytes stay in the converter.
         assert!(reached(&once, |n| n < 100), "the device did play");
+        // A one-shot that is resampled keeps bytes in the converter for good, but it is no longer
+        // playing, so the next ask for the sound starts it again; a loop plays on.
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while once.playing() && std::time::Instant::now() < end {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(!once.playing(), "played out");
+        assert!(looping.playing());
+        assert!(
+            audio
+                .play(sound(), 0, false, false)
+                .unwrap()
+                .unwrap()
+                .playing(),
+            "a new voice plays"
+        );
         // The one-shot has run out, so the loop was queued again by the audio thread.
         assert!(
             reached(&looping, |n| n > 1000),
