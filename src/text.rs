@@ -57,6 +57,7 @@ pub struct Font {
     /// Whether the face string holds the word " Bold" (the small-font test of text 5.5).
     bold_word: bool,
     ppem: u32,
+    smooth: bool,
     advances: [u16; 256],
     glyphs: HashMap<u8, Glyph>,
 }
@@ -174,6 +175,7 @@ impl Font {
             bold,
             bold_word,
             ppem,
+            smooth: false,
             advances,
             glyphs: HashMap::new(),
         }
@@ -196,7 +198,25 @@ impl Font {
     /// The same face at `ppem` pixels per em (1 to 1024), as a picture drawn larger than its
     /// layout needs it.
     pub fn resized(&self, ppem: u32) -> Font {
-        Font::new(self.bold, ppem.clamp(1, 1024), self.bold_word)
+        Font {
+            smooth: self.smooth,
+            ..Font::new(self.bold, ppem.clamp(1, 1024), self.bold_word)
+        }
+    }
+
+    /// The same font drawn always smoothed, at every size, for the windows that are not the
+    /// original's interface; [`Font::resized`] keeps it.
+    pub fn smoothed(self) -> Font {
+        Font {
+            smooth: true,
+            ..self
+        }
+    }
+
+    /// Whether glyphs are drawn without smoothing at this size: Arial's rule, unless the font
+    /// is [`Font::smoothed`].
+    pub(crate) fn bilevel(&self) -> bool {
+        !self.smooth && (9..=if self.is_bold() { 10 } else { 17 }).contains(&self.ppem)
     }
 
     /// Arial's ascent and descent on Windows at the six shipped sizes, from its per-size table

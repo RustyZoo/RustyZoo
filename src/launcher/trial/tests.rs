@@ -1,5 +1,7 @@
 use super::*;
-use crate::launcher::{H, ROW as QUESTION_ROW, State, finish, height, hit as main_hit, paint};
+use crate::launcher::{
+    H, ROW as QUESTION_ROW, State, colours, finish, height, hit as main_hit, paint, picture_size,
+};
 
 /// A folder below the system's temporary folder, removed on drop.
 struct Temp(PathBuf);
@@ -359,4 +361,22 @@ fn dropping_the_flow_mid_download_leaves_no_part_file() {
         .map(|d| d.flatten().map(|e| e.file_name()).collect())
         .unwrap_or_default();
     assert!(left.is_empty(), "left behind: {left:?}");
+}
+
+#[test]
+fn the_license_page_is_smoothed_at_every_display_scale() {
+    let tree = Temp::new("trial-smooth");
+    let mut state = State::new(None, [None, None], [false, false]);
+    state.trials = flow(&tree);
+    state.trials.click(0);
+    settle(&mut state.trials);
+    let mut fonts = Fonts::new();
+    let h = height(0, ROW);
+    for pixels in [480, 600, 720, 960] {
+        let (pw, ph) = picture_size(pixels, h);
+        let mut fb = Framebuffer::new(pw, ph);
+        paint(&mut fb, &mut fonts, &state);
+        // The hint at the top right: regular text at 11 ppem, 14 and 17 included.
+        assert!(colours(&fb, [300, 66, 455, 82]) > 4, "{pixels}");
+    }
 }

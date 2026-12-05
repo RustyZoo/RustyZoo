@@ -68,8 +68,7 @@ fn pass(
     let (line_height, ascent) = (font.line_height(), font.baseline());
     // Which sizes are bilevel follows the weight, as the original's fonts do: bold at 9 and 10
     // pixels per em, regular at 9 to 17; everything else is smoothed.
-    let bold = font.is_bold();
-    let bilevel = (9..=if bold { 10 } else { 17 }).contains(&font.ppem());
+    let bilevel = font.bilevel();
     for (i, line) in layout(font, text, rect.width()).iter().enumerate() {
         let top = rect
             .top

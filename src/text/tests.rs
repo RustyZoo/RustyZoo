@@ -895,3 +895,16 @@ fn a_font_whose_glyph_data_draws_nothing_falls_back() {
         );
     }
 }
+
+#[test]
+fn a_smoothed_font_is_never_bilevel_and_keeps_it_when_resized() {
+    let font = Font::request("Arial", "9");
+    assert_eq!(font.ppem(), 12);
+    assert!(font.bilevel() && font.resized(14).bilevel());
+    let smooth = font.smoothed();
+    assert!(!smooth.bilevel());
+    for ppem in [0, 1, 9, 14, 17, 25, 1024, u32::MAX] {
+        assert!(!smooth.resized(ppem).bilevel(), "{ppem}");
+    }
+    assert!(Font::request("Arial", "9").resized(17).bilevel());
+}
