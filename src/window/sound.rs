@@ -190,7 +190,7 @@ impl Sound {
         for name in app.sounds() {
             let sum = self.click_sum.saturating_add(base(name));
             if let Some(voice) = self.clicks.get(name)
-                && voice.queued_bytes().is_ok_and(|bytes| bytes > 0)
+                && voice.playing()
             {
                 if let Err(e) = voice.set_sum(sum) {
                     rustyzoo::logln!("rustyzoo: sounds/{name}.wav: {e}");
@@ -223,13 +223,12 @@ impl Sound {
         };
         let mut lines = Vec::new();
         // A rubble voice is its piece's: it goes when it has played out.
-        self.units.retain(|k, v| {
-            !k.starts_with("rubble/") || v.queued_bytes().is_ok_and(|bytes| bytes > 0)
-        });
+        self.units
+            .retain(|k, v| !k.starts_with("rubble/") || v.playing());
         for s in app.unit_sounds() {
             let sum = (self.click_sum.saturating_add(s.base)).saturating_add(s.distance);
             let what = if let Some(voice) = self.units.get(&s.voice)
-                && voice.queued_bytes().is_ok_and(|bytes| bytes > 0)
+                && voice.playing()
             {
                 // Too far: the playing voice stays as it is (sound 4.2).
                 if sum > START_LIMIT {
