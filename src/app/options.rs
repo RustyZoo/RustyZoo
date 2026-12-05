@@ -30,7 +30,7 @@ const MAX_SIDE: i64 = 8192;
 /// The size when it is one the game can take: at least 800x600, no side above [`MAX_SIDE`].
 fn game_size(w: i64, h: i64) -> Option<(u32, u32)> {
     let ok = (800..=MAX_SIDE).contains(&w) && (600..=MAX_SIDE).contains(&h);
-    ok.then(|| (w as u32, h as u32))
+    ok.then_some((w as u32, h as u32))
 }
 const WINDOW_MODE: i32 = 1587;
 const FULL_SCREEN: i32 = 1588;
