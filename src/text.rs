@@ -198,17 +198,16 @@ impl Font {
     /// The same face at `ppem` pixels per em (1 to 1024), as a picture drawn larger than its
     /// layout needs it.
     pub fn resized(&self, ppem: u32) -> Font {
-        Font {
-            smooth: self.smooth,
-            ..Font::new(self.bold, ppem.clamp(1, 1024), self.bold_word)
-        }
+        let font = Font::new(self.bold, ppem.clamp(1, 1024), self.bold_word);
+        if self.smooth { font.smoothed() } else { font }
     }
 
-    /// The same font drawn always smoothed, at every size, for the windows that are not the
-    /// original's interface; [`Font::resized`] keeps it.
+    /// The same font drawn always smoothed and not grid-fitted, at every size, for the windows
+    /// that are not the original's interface; [`Font::resized`] keeps it.
     pub fn smoothed(self) -> Font {
         Font {
             smooth: true,
+            hinter: None,
             ..self
         }
     }
