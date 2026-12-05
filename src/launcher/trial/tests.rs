@@ -380,3 +380,20 @@ fn the_license_page_is_smoothed_at_every_display_scale() {
         assert!(colours(&fb, [300, 66, 455, 82]) > 4, "{pixels}");
     }
 }
+
+#[test]
+fn a_license_never_shows_a_control_character_or_a_box() {
+    // Tabs, a bell, a form feed and a C1 control around a trademark and a registered sign.
+    let text = "\tAB\u{ae}\tis\u{2122} \u{7}x\u{c}y\u{85}z\u{2014}\n\n\u{b7}\tbullet\r\n";
+    let lines = wrap(text, 300, |t| t.len() as i32 * 6);
+    assert_eq!(lines[0], b"AB\xae is\x99 xyz\x97");
+    assert_eq!(lines[2], b"\xb7 bullet");
+    for byte in lines.concat() {
+        assert!(
+            byte >= 0x20 && byte != 0x7f && !(0x80..0xa0).contains(&byte)
+                || byte == 0x99
+                || byte == 0x97,
+            "{byte:#x}"
+        );
+    }
+}
