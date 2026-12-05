@@ -178,6 +178,7 @@ impl App<'_> {
                 self.fullscreen = on;
                 return false;
             }
+            Command::Size(w, h) => self.size_asked(w, h),
             Command::Load(file) => {
                 self.load_saved(file);
             }

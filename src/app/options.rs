@@ -24,6 +24,14 @@ const RESOLUTIONS: [(i32, (i32, i32)); 3] = [
     (1518, (1024, 768)),
     (1519, (1280, 1024)),
 ];
+/// The largest side of a game size, in pixels.
+const MAX_SIDE: i64 = 8192;
+
+/// The size when it is one the game can take: at least 800x600, no side above [`MAX_SIDE`].
+fn game_size(w: i64, h: i64) -> Option<(u32, u32)> {
+    let ok = (800..=MAX_SIDE).contains(&w) && (600..=MAX_SIDE).contains(&h);
+    ok.then(|| (w as u32, h as u32))
+}
 const WINDOW_MODE: i32 = 1587;
 const FULL_SCREEN: i32 = 1588;
 /// The terrain blending buttons, the first being level 0.
@@ -465,17 +473,30 @@ impl App<'_> {
         self.options.size.take()
     }
 
-    /// The shell resized to `size`, or `ok` is false because it could not (16.9 points 3 and 4).
-    /// On success the keys are written; then, either way, the interface is resolved again and
-    /// the video and zoom checks run. The scroll, zoom and rotation are not touched.
-    pub fn resized(&mut self, size: (u32, u32), ok: bool) {
-        // Only the three sizes of the buttons exist: any other (0, huge) is ignored.
-        let Some((id, _)) = (RESOLUTIONS.iter()).find(|r| (r.1.0 as u32, r.1.1 as u32) == size)
-        else {
+    /// A `size W H` command: the size is asked of the shell as a resolution button does, unless
+    /// it is the current one. A side below 800x600 or above [`MAX_SIDE`] is refused with a log
+    /// line (not in the original, which has the three buttons only).
+    pub(super) fn size_asked(&mut self, w: i32, h: i32) {
+        let Some(want) = game_size(i64::from(w), i64::from(h)) else {
+            self.menu_events.push(format!("size refused {w} {h}"));
             return;
         };
+        if want != (self.frame.width, self.frame.height) {
+            self.options.size = Some(want);
+        }
+    }
+
+    /// The shell resized to `size`, or `ok` is false because it could not (16.9 points 3 and 4).
+    /// On success the keys are written; then, either way, the interface is resolved again and
+    /// the video and zoom checks run. The scroll, zoom and rotation are not touched. Any size
+    /// from 800x600 is taken, not only those of the buttons (a size outside is ignored).
+    pub fn resized(&mut self, size: (u32, u32), ok: bool) {
+        if game_size(size.0.into(), size.1.into()).is_none() {
+            return;
+        }
         if !ok {
-            if let Some(ui) = &mut self.ui {
+            let button = (RESOLUTIONS.iter()).find(|r| (r.1.0 as u32, r.1.1 as u32) == size);
+            if let (Some((id, _)), Some(ui)) = (button, &mut self.ui) {
                 ui.set_enabled(*id, false);
             }
             return self.video_check();
