@@ -223,9 +223,8 @@ impl Sound {
         };
         let mut lines = Vec::new();
         // A rubble voice is its piece's: it goes when it has played out.
-        self.units.retain(|k, v| {
-            !k.starts_with("rubble/") || v.playing()
-        });
+        self.units
+            .retain(|k, v| !k.starts_with("rubble/") || v.playing());
         for s in app.unit_sounds() {
             let sum = (self.click_sum.saturating_add(s.base)).saturating_add(s.distance);
             let what = if let Some(voice) = self.units.get(&s.voice)
