@@ -46,6 +46,9 @@ split-debuginfo = "unpacked"
 # the crash report against a server (docs/usage.md).
 [features]
 crash-test = []
+# The Mac App Store build (packaging/macos/store.sh): no self-update and no scan of the default
+# game places, which the sandbox hides; the game folder is the player's pick.
+store = []
 
 [lints.clippy]
 too_many_lines = "warn"
