@@ -12,9 +12,9 @@ repository = "https://github.com/RustyZoo/RustyZoo"
 # SDL_UNIX_CONSOLE_BUILD); where the X11/Wayland/ALSA/PulseAudio/PipeWire headers
 # are installed, those backends are still detected and built.
 sdl3 = { version = "0.20", features = ["build-from-source-static", "build-from-source-unix-console"] }
-# NihAV's Indeo 5 decoder, vendored and trimmed (AGPL-3.0, see vendor/README.md).
-nihav_core = { path = "vendor/nihav/nihav-core" }
-nihav_indeo = { path = "vendor/nihav/nihav-indeo" }
+# NihAV's Indeo 5 decoder, vendored and trimmed (AGPL-3.0, see vendor/README.md). Feature `indeo`.
+nihav_core = { path = "vendor/nihav/nihav-core", optional = true }
+nihav_indeo = { path = "vendor/nihav/nihav-indeo", optional = true }
 png = { version = "0.18.1", default-features = false }
 flate2 = { version = "1.1.10", default-features = false, features = ["zlib-rs"] }
 skrifa = { version = "0.49.0", default-features = false, features = ["std"] }
@@ -45,9 +45,14 @@ split-debuginfo = "unpacked"
 # Off in every normal build: `rustyzoo run` panics at once when RUSTYZOO_CRASH_TEST is set, to try
 # the crash report against a server (docs/usage.md).
 [features]
+default = ["indeo"]
+# The intro movies (Indeo 5, decoded by the vendored NihAV). The store build leaves it out: build
+# it with `--no-default-features`, the movies are then skipped.
+indeo = ["dep:nihav_core", "dep:nihav_indeo"]
 crash-test = []
-# The Mac App Store build (packaging/macos/store.sh): no self-update and no scan of the default
-# game places, which the sandbox hides; the game folder is the player's pick.
+# The Mac App Store build (packaging/macos/store.sh, with `--no-default-features`): no self-update
+# and no scan of the default game places, which the sandbox hides; the game folder is the player's
+# pick.
 store = []
 
 [lints.clippy]
