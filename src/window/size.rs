@@ -36,11 +36,73 @@ pub fn follows(profile: Profile) -> bool {
     profile.on("fit_screen") == Some(true)
 }
 
-/// The `size W H` command that makes the game follow an output of `out` pixels, or none when it
-/// already has that size. `asked` is the size last asked for, and is updated: a size the window
-/// could not take is not asked again until the output changes.
-pub fn follow(out: (u32, u32), asked: &mut (u32, u32)) -> Option<Command> {
-    let want = fitted_size(out);
+/// The interface scale of the enhanced profile: `[RustyZoo] uiScale` or `--ui-scale`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum UiScale {
+    /// The largest multiple of 0.25 (at least 1) that keeps the game at least 1024x768.
+    Auto,
+    /// A number from 1; it drops to the largest step of 0.25 that keeps the game at least 800x600.
+    Fixed(f32),
+}
+
+/// The key of the setting, in the section of [`rustyzoo::profile::SECTION`].
+pub const UI_SCALE_KEY: &str = "uiScale";
+
+impl std::str::FromStr for UiScale {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Self, String> {
+        let text = text.trim();
+        if text == "auto" {
+            return Ok(UiScale::Auto);
+        }
+        match text.parse::<f32>() {
+            Ok(n) if n.is_finite() && n >= 1.0 => Ok(UiScale::Fixed(n)),
+            _ => Err(format!("not auto or a number from 1: {text:?}")),
+        }
+    }
+}
+
+/// The scale of a run: the flag, which must be valid, else the setting, else `auto`. A setting
+/// that is not a scale is a warning, once, and counts as missing.
+pub fn resolve(flag: Option<UiScale>, setting: Option<&str>) -> UiScale {
+    flag.or_else(|| {
+        setting?
+            .parse()
+            .map_err(|e| eprintln!("rustyzoo: warning: [RustyZoo] {UI_SCALE_KEY}: {e}"))
+            .ok()
+    })
+    .unwrap_or(UiScale::Auto)
+}
+
+impl UiScale {
+    /// The factor between a pixel of the game and a pixel of an output of `out` pixels.
+    pub fn factor(self, out: (u32, u32)) -> f32 {
+        // The largest step of 0.25, at least 1, that leaves `min` pixels of the game.
+        let step = |min: (u64, u64)| {
+            let q = (u64::from(out.0) * 4 / min.0).min(u64::from(out.1) * 4 / min.1);
+            q.max(4) as f32 / 4.0
+        };
+        match self {
+            UiScale::Auto => step((1024, 768)),
+            UiScale::Fixed(s) if out.0 as f32 / s >= 800.0 && out.1 as f32 / s >= 600.0 => s,
+            UiScale::Fixed(_) => step((800, 600)),
+        }
+    }
+}
+
+/// The game size for an output of `out` pixels at the scale `scale`: the output divided by the
+/// factor, from 800x600.
+pub fn game_size(out: (u32, u32), scale: UiScale) -> (u32, u32) {
+    let s = scale.factor(out);
+    fitted_size(((out.0 as f32 / s) as u32, (out.1 as f32 / s) as u32))
+}
+
+/// The `size W H` command that makes the game follow an output of `out` pixels at `scale`, or
+/// none when it already has that size. `asked` is the size last asked for, and is updated: a size
+/// the window could not take is not asked again until the output changes.
+pub fn follow(out: (u32, u32), scale: UiScale, asked: &mut (u32, u32)) -> Option<Command> {
+    let want = game_size(out, scale);
     (want != std::mem::replace(asked, want)).then_some(Command::Size(want.0 as i32, want.1 as i32))
 }
 
@@ -111,33 +173,94 @@ pub(crate) fn dialog_size_on(video: &sdl3::VideoSubsystem, base: (u32, u32)) -> 
 mod tests {
     use super::*;
 
+    const ONE: UiScale = UiScale::Fixed(1.0);
+
     #[test]
     fn the_game_follows_the_output_in_enhanced_and_not_in_faithful() {
         assert!(follows(Profile::Enhanced) && !follows(Profile::Faithful));
         let mut asked = (1024, 768);
         // The output of a window or a display, once: the same size again asks nothing.
         assert_eq!(
-            follow((3440, 1440), &mut asked),
+            follow((3440, 1440), ONE, &mut asked),
             Some(Command::Size(3440, 1440))
         );
-        assert_eq!(follow((3440, 1440), &mut asked), None);
+        assert_eq!(follow((3440, 1440), ONE, &mut asked), None);
         assert_eq!(
-            follow((1920, 1080), &mut asked),
+            follow((1920, 1080), ONE, &mut asked),
             Some(Command::Size(1920, 1080))
         );
         // Smaller than 800x600, missing or huge: clamped, and a clamped size is asked once.
         assert_eq!(
-            follow((640, 480), &mut asked),
+            follow((640, 480), ONE, &mut asked),
             Some(Command::Size(800, 600))
         );
-        assert_eq!(follow((799, 1), &mut asked), None);
-        assert_eq!(follow((0, 0), &mut asked), None);
+        assert_eq!(follow((799, 1), ONE, &mut asked), None);
+        assert_eq!(follow((0, 0), ONE, &mut asked), None);
         assert_eq!(
-            follow((u32::MAX, 700), &mut asked),
+            follow((u32::MAX, 700), ONE, &mut asked),
             Some(Command::Size(8192, 700))
         );
         // The size asked is not asked again after a refused resize.
-        assert_eq!(follow((u32::MAX, 700), &mut asked), None);
+        assert_eq!(follow((u32::MAX, 700), ONE, &mut asked), None);
+    }
+
+    /// The factor and the game size at each output size: `auto` and a number that is too large.
+    #[test]
+    fn auto_is_the_largest_quarter_step_that_keeps_1024x768() {
+        let auto = UiScale::Auto;
+        // (output, factor, game size)
+        for (out, s, game) in [
+            ((3440, 1440), 1.75, (1965, 822)),
+            ((3840, 2160), 2.75, (1396, 785)),
+            ((1920, 1080), 1.25, (1536, 864)),
+            ((2560, 1440), 1.75, (1462, 822)),
+            ((1024, 768), 1.0, (1024, 768)),
+            ((1280, 1024), 1.25, (1024, 819)),
+            ((800, 600), 1.0, (800, 600)),
+            ((640, 480), 1.0, (800, 600)),
+            ((0, 0), 1.0, (800, 600)),
+            ((5120, 2880), 3.75, (1365, 768)),
+        ] {
+            assert_eq!(auto.factor(out), s, "{out:?}");
+            assert_eq!(game_size(out, auto), game, "{out:?}");
+        }
+        // A number that fits is kept, even when it is not a step of 0.25.
+        assert_eq!(UiScale::Fixed(1.3).factor((3440, 1440)), 1.3);
+        assert_eq!(game_size((3840, 2160), UiScale::Fixed(2.0)), (1920, 1080));
+        // One that would leave less than 800x600 drops to the largest step that fits.
+        assert_eq!(UiScale::Fixed(3.0).factor((1920, 1080)), 1.75);
+        assert_eq!(UiScale::Fixed(2.0).factor((1440, 900)), 1.5);
+        assert_eq!(UiScale::Fixed(8.0).factor((800, 600)), 1.0);
+        assert_eq!(UiScale::Fixed(2.0).factor((640, 480)), 1.0);
+        assert_eq!(UiScale::Fixed(1e30).factor((1920, 1080)), 1.75);
+        assert_eq!(game_size((1920, 1080), UiScale::Fixed(3.0)), (1097, 617));
+        assert_eq!(game_size((u32::MAX, u32::MAX), UiScale::Auto), (1024, 1024));
+        // The bad values: not a number from 1 (a bad one is `auto`, see `resolve`).
+        for bad in ["", "0", "-2", "0.99", "nan", "inf", "x", "1,5", "Auto"] {
+            assert!(bad.parse::<UiScale>().is_err(), "{bad:?}");
+        }
+        for (text, want) in [
+            ("auto", UiScale::Auto),
+            (" 1.75 ", UiScale::Fixed(1.75)),
+            ("1", UiScale::Fixed(1.0)),
+            ("1e30", UiScale::Fixed(1e30)),
+        ] {
+            assert_eq!(text.parse(), Ok(want), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn the_flag_wins_over_the_setting_and_a_bad_setting_is_auto() {
+        let (a, two) = (UiScale::Auto, UiScale::Fixed(2.0));
+        assert_eq!(resolve(None, None), a);
+        assert_eq!(resolve(None, Some("2")), two);
+        assert_eq!(resolve(None, Some(" 2 ")), two);
+        assert_eq!(resolve(Some(a), Some("2")), a);
+        assert_eq!(resolve(Some(two), Some("auto")), two);
+        assert_eq!(resolve(Some(two), Some("bad")), two);
+        for bad in ["", "0", "-1", "0.5", "nan", "inf", "fast"] {
+            assert_eq!(resolve(None, Some(bad)), a, "{bad:?}");
+        }
     }
 
     #[test]

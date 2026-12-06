@@ -41,15 +41,28 @@ pub fn fit(out: (u32, u32), game: (u32, u32)) -> (f32, f32, f32, f32) {
     )
 }
 
+/// Where the picture of `game` pixels goes on `out` pixels at the interface scale `scale` (the
+/// enhanced profile): `game` times the factor, centred on whole pixels. `None` when it does not
+/// fit (the output is smaller than 800x600 times the factor), where [`fit`] scales it down.
+pub fn scaled(out: (u32, u32), game: (u32, u32), scale: f32) -> Option<(f32, f32, f32, f32)> {
+    let (w, h) = (game.0 as f32 * scale, game.1 as f32 * scale);
+    // The factor times the game may come out a rounding above the output.
+    let fits = |n: f32, out: u32| n <= out as f32 + 0.01;
+    let centre = |n: f32, out: u32| ((out as f32 - n) / 2.0).floor().max(0.0);
+    (fits(w, out.0) && fits(h, out.1)).then(|| (centre(w, out.0), centre(h, out.1), w, h))
+}
+
 /// The pixel of the game under the cursor at `at` (points of the window, whose size is `points`)
-/// when the picture is placed by [`fit`] on `out` pixels: always inside the game.
+/// when the picture is placed by `rect` (from [`fit`] or [`scaled`]) on `out` pixels: always
+/// inside the game.
 pub fn pointer(
     at: (f32, f32),
     points: (u32, u32),
     out: (u32, u32),
+    rect: (f32, f32, f32, f32),
     game: (u32, u32),
 ) -> (i32, i32) {
-    let (x, y, w, h) = fit(out, game);
+    let (x, y, w, h) = rect;
     let axis = |p: f32, points: u32, out: u32, from: f32, len: f32, game: u32| {
         let pixel = p * out as f32 / points.max(1) as f32;
         let g = ((pixel - from) * game as f32 / len.max(1.0)).floor();
@@ -117,7 +130,7 @@ mod tests {
     #[test]
     fn the_cursor_is_mapped_into_the_game_and_the_black_counts_as_the_edge() {
         let (out, game) = ((1920, 1080), (800, 600));
-        let at = |x, y| pointer((x, y), (1920, 1080), out, game);
+        let at = |x, y| pointer((x, y), (1920, 1080), out, fit(out, game), game);
         assert_eq!(at(240.0, 0.0), (0, 0));
         assert_eq!(at(960.0, 540.0), (400, 300));
         assert_eq!(at(1679.0, 1079.0), (799, 599));
@@ -127,10 +140,70 @@ mod tests {
         assert_eq!(at(1800.0, 540.0), (799, 300), "the right bar");
         // Points of the window are not pixels of the output (a high-density display).
         assert_eq!(
-            pointer((480.0, 270.0), (960, 540), (1920, 1080), game),
+            pointer(
+                (480.0, 270.0),
+                (960, 540),
+                (1920, 1080),
+                fit((1920, 1080), game),
+                game
+            ),
             (400, 300)
         );
         // Nonsense never panics.
-        assert_eq!(pointer((f32::NAN, 5.0), (0, 0), (0, 0), (0, 0)).1, 0);
+        assert_eq!(
+            pointer((f32::NAN, 5.0), (0, 0), (0, 0), fit((0, 0), (0, 0)), (0, 0)).1,
+            0
+        );
+    }
+
+    /// At a fractional interface scale the picture is the game times the factor, and the cursor
+    /// is mapped back through the same factor and offset.
+    #[test]
+    fn the_cursor_is_mapped_back_through_the_interface_scale() {
+        // 3440x1440 at 1.75: the game is 1965x822, the picture 3438.75x1438.5 from the corner.
+        let (out, game) = ((3440, 1440), (1965, 822));
+        let rect = scaled(out, game, 1.75).unwrap();
+        assert_eq!(rect, (0.0, 0.0, 3438.75, 1438.5));
+        let at = |x: f32, y: f32| pointer((x, y), out, out, rect, game);
+        assert_eq!(at(0.0, 0.0), (0, 0));
+        assert_eq!(at(1.74, 1.74), (0, 0));
+        assert_eq!(at(1.75, 3.5), (1, 2));
+        assert_eq!(at(1750.0, 700.0), (1000, 400));
+        assert_eq!(at(3438.0, 1438.0), (1964, 821));
+        assert_eq!(
+            at(3439.0, 1439.0),
+            (1964, 821),
+            "the border counts as the edge"
+        );
+        // Every game pixel is hit by the pixel at its own factor, and no other.
+        for g in [0, 1, 7, 500, 1964] {
+            let p = g as f32 * 1.75 + 0.5;
+            assert_eq!(at(p, 0.0).0, g);
+        }
+        // A whole factor with an offset (2405x1805 at 3: 801x601, 1 pixel each side).
+        let (out, game) = ((2405, 1805), (801, 601));
+        let rect = scaled(out, game, 3.0).unwrap();
+        assert_eq!(rect, (1.0, 1.0, 2403.0, 1803.0));
+        assert_eq!(pointer((1.0, 1.0), out, out, rect, game), (0, 0));
+        assert_eq!(pointer((0.0, 0.0), out, out, rect, game), (0, 0));
+        assert_eq!(pointer((3.99, 6.0), out, out, rect, game), (0, 1));
+        assert_eq!(pointer((4.0, 4.0), out, out, rect, game), (1, 1));
+        // A fractional factor with an offset, and window points that are not pixels.
+        let (out, game) = ((2213, 1651), (804, 600));
+        let rect = scaled(out, game, 2.75).unwrap();
+        assert_eq!(rect, (1.0, 0.0, 2211.0, 1650.0));
+        assert_eq!(
+            pointer((1.0 + 2.75 * 10.0, 2.75 * 5.0), out, out, rect, game),
+            (10, 5)
+        );
+        let half = (1106, 825);
+        assert_eq!(
+            pointer((0.5 + 1.375 * 10.0, 1.375 * 5.0), half, out, rect, game),
+            (10, 5)
+        );
+        // An output too small for the factor, or nonsense: no rectangle.
+        assert_eq!(scaled((799, 599), (800, 600), 1.0), None);
+        assert_eq!(scaled((0, 0), (800, 600), 1.75), None);
+        assert!(scaled((1600, 1200), (800, 600), 2.0).is_some());
     }
 }

@@ -66,6 +66,8 @@ struct Flags {
     seed: Option<u32>,
     /// `--profile`: the rules profile, instead of the setting of the user folder.
     profile: Option<Profile>,
+    /// `--ui-scale`: the interface scale of the enhanced profile, instead of the setting.
+    ui_scale: Option<crate::window::UiScale>,
 }
 
 impl Flags {
@@ -199,6 +201,10 @@ fn parse_flags(mut words: &[&str], loose: bool) -> Result<Flags, CliError> {
                 flags.profile = Some(name.parse().map_err(|e| format!("--profile: {e}"))?);
                 rest
             }
+            ("--ui-scale", [scale, rest @ ..]) => {
+                flags.ui_scale = Some(scale.parse().map_err(|e| format!("--ui-scale: {e}"))?);
+                rest
+            }
             ("--out", [dir, rest @ ..]) => {
                 flags.out = Some(dir.to_string());
                 rest
@@ -211,7 +217,12 @@ fn parse_flags(mut words: &[&str], loose: bool) -> Result<Flags, CliError> {
     // and writes a log instead of printing it.
     let scripted = passes && clock;
     let replayed = flags.replay.is_some()
-        && !(passes || clock || size || flags.script.is_some() || flags.profile.is_some());
+        && !(passes
+            || clock
+            || size
+            || flags.script.is_some()
+            || flags.profile.is_some()
+            || flags.ui_scale.is_some());
     let ok = match flags.headless {
         true => {
             flags.log.is_none()
@@ -396,13 +407,17 @@ fn load_game(
     Ok((catalogue, zoo, money))
 }
 
-/// What a windowed run takes of the flags, with the commands of the script.
+/// What a windowed run takes of the flags, with the commands of the script. The interface scale is
+/// the flag, else the setting of the user folder (the tests' machine's is not read), else `auto`.
 fn window_flags<'a>(
     flags: &'a Flags,
     profile: Profile,
     open: Option<&'a str>,
     script: Vec<(u64, Command)>,
 ) -> crate::window::Flags<'a> {
+    let setting = userdir::dir()
+        .filter(|_| !cfg!(test))
+        .and_then(|d| userdir::setting(&d, profile::SECTION, crate::window::UI_SCALE_KEY));
     crate::window::Flags {
         open,
         size: flags.size,
@@ -416,6 +431,7 @@ fn window_flags<'a>(
         map: flags.map,
         seed: flags.seed,
         profile,
+        ui_scale: crate::window::resolve_ui_scale(flags.ui_scale, setting.as_deref()),
         stats: flags.interactive() && !cfg!(test),
     }
 }
