@@ -44,7 +44,7 @@ done
 # .github/workflows/release.yml, which must list the same ones.
 doc=$app/usr/share/doc/rustyzoo
 mkdir -p "$doc/vendor/nihav" "$doc/fonts"
-cp "$here/../../LICENSE" "$doc/"
+cp "$here/../../LICENSE" "$here/../../LICENSE-EXCEPTION" "$doc/"
 cp "$here/../../target/THIRD-PARTY-NOTICES.txt" "$doc/"
 cp "$here/../../vendor/nihav/COPYING" "$doc/vendor/nihav/"
 cp "$here/../../fonts/OFL.txt" "$doc/fonts/"
