@@ -79,6 +79,11 @@ pub(crate) struct Camera {
     viewed: bool,
     /// The enhanced profile's `view_in_map`: the view stays inside the map's box on the screen.
     inside: bool,
+    /// The highest ground of the map's edge, in world units (0 or more): the box of `inside`
+    /// reaches that much higher on the screen.
+    lift: i32,
+    /// The `World::heights` count `lift` was taken at; `None` before the first terrain check.
+    lift_at: Option<u64>,
 }
 
 /// A view-space position at normal zoom, with the zoom of 2.4 applied: the zoom value is the
@@ -96,6 +101,19 @@ pub(crate) fn zoom_view(zoom: i32, (px, py): (i32, i32)) -> (i64, i64) {
 /// The projection of 2.2 with the zoom of 2.4, in view space.
 fn project_zoomed(rotation: u8, zoom: i32, wx: i32, wy: i32, wz: i32) -> (i64, i64) {
     zoom_view(zoom, project(rotation, wx, wy, wz))
+}
+
+/// The highest ground of the map's edge tiles, at their corners: 0 or more.
+fn edge_height(map: &Zoo) -> i32 {
+    let (w, h) = (map.width, map.height);
+    (0..h)
+        .flat_map(|y| {
+            let step = if y == 0 || y + 1 == h { 1 } else { w.saturating_sub(1).max(1) };
+            (0..w).step_by(step as usize).map(move |x| (x, y))
+        })
+        .filter_map(|(x, y)| map.tile(x, y))
+        .flat_map(|t| [(0, 0), (64, 0), (0, 64), (64, 64)].map(|(lx, ly)| ground_height(t, lx, ly)))
+        .fold(0, i32::max)
 }
 
 fn to_i32(n: i64) -> i32 {
@@ -121,12 +139,27 @@ impl Camera {
             next_edge: 0,
             viewed: false,
             inside: false,
+            lift: 0,
+            lift_at: None,
         }
     }
 
     /// Turns the `view_in_map` rule on or off (see [`Camera::keep_inside`]) and applies it.
     pub(crate) fn set_inside(&mut self, map: &Zoo, on: bool) {
         self.inside = on;
+        self.lift = if on { edge_height(map) } else { 0 };
+        self.lift_at = None;
+        self.keep_inside(map);
+    }
+
+    /// The terrain may have changed: `heights` is the world's count of ground height changes.
+    /// The edge height is taken again only when it moved since the last call (`view_in_map` only).
+    pub(crate) fn follow_terrain(&mut self, map: &Zoo, heights: u64) {
+        if !self.inside || self.lift_at == Some(heights) {
+            return;
+        }
+        self.lift_at = Some(heights);
+        self.lift = edge_height(map);
         self.keep_inside(map);
     }
 
@@ -222,16 +255,20 @@ impl Camera {
     }
 
     /// The enhanced profile's `view_in_map`: the view rectangle stays inside the box that the
-    /// map's four corners (at height 0) span on the screen, at the current rotation and zoom; on
-    /// an axis where the view is larger than the box, it is centred on it. The black corners
-    /// outside the diamond stay. Nothing in the faithful profile.
+    /// map's four corners span on the screen, at the current rotation and zoom, the top reaching
+    /// as high as the highest ground of the map's edge (`lift`); on an axis where the view is
+    /// larger than the box, it is centred on it. The black corners outside the diamond stay.
+    /// Nothing in the faithful profile.
     fn keep_inside(&mut self, map: &Zoo) {
         if !self.inside {
             return;
         }
         let (w, h) = (i64::from(map.width) * 64, i64::from(map.height) * 64);
-        let corners = [(0, 0), (w, 0), (0, h), (w, h)]
-            .map(|(x, y)| project_zoomed(self.rotation, self.zoom, to_i32(x), to_i32(y), 0));
+        let corners = |z| {
+            [(0, 0), (w, 0), (0, h), (w, h)]
+                .map(|(x, y)| project_zoomed(self.rotation, self.zoom, to_i32(x), to_i32(y), z))
+        };
+        let (flat, raised) = (corners(0), corners(self.lift));
         let fit = |side: i32, lo: i64, hi: i64, at: i64| {
             let side = i64::from(side);
             let at = if side >= hi - lo {
@@ -241,11 +278,15 @@ impl Camera {
             };
             to_i32(at)
         };
-        let range = |pick: fn(&(i64, i64)) -> i64| {
-            let all = corners.iter().map(pick);
+        let range = |c: &[(i64, i64); 4], pick: fn(&(i64, i64)) -> i64| {
+            let all = c.iter().map(pick);
             (all.clone().min().unwrap_or(0), all.max().unwrap_or(0))
         };
-        let ((x0, x1), (y0, y1)) = (range(|c| c.0), range(|c| c.1));
+        let ((x0, x1), (y0, _), (_, y1)) = (
+            range(&flat, |c| c.0),
+            range(&raised, |c| c.1),
+            range(&flat, |c| c.1),
+        );
         self.scroll = (
             fit(self.size.0, x0, x1, i64::from(self.scroll.0)),
             fit(self.size.1, y0, y1, i64::from(self.scroll.1)),

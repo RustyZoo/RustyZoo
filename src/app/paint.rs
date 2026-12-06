@@ -68,6 +68,8 @@ impl App<'_> {
             self.aim(false);
         }
         playing!(self, game);
+        game.camera
+            .follow_terrain(&game.world.zoo, game.world.heights);
         // The pending object and the terrain highlights are transient items: the picture is made
         // again when they changed.
         let mut want = match game.placing.run.is_empty() {
