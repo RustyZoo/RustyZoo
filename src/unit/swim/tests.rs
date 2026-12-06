@@ -662,3 +662,13 @@ fn a_tank_that_goes_crates_its_only_underwater_animals_where_they_stand() {
     let tile = |c: &crate::zoo::Common| (c.x.div_euclid(64), c.y.div_euclid(64));
     assert_eq!(tile(after), tile(&before), "crated where it stands");
 }
+
+#[test]
+fn an_animal_of_a_tank_removed_at_the_step_start_is_crated_before_the_entities_run() {
+    let mut w = tank_world(5, 4, &[(1, (3, 3), 40)]);
+    fish(&mut w, 1, 1, |u| u.mover.only_underwater = true);
+    assert!(w.remove(1032));
+    let mut seen = None;
+    Sim::new(b"").step(&mut w, 67, |w, _, _| _ = seen.get_or_insert(crated(w, 1)));
+    assert_eq!(seen, Some(true));
+}

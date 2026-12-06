@@ -108,14 +108,19 @@ impl Sim {
         }
     }
 
+    /// The animals queued by the edits crated where they stand (tank fauna 14.1).
+    pub(super) fn crate_queued(world: &mut World, data: &dyn Data) {
+        for id in world.take_crates() {
+            crate::animal::boxed::crate_in_place(world, id, data);
+        }
+    }
+
     /// The buildings and units of the tanks whose water moved are validated and reset, and the
     /// draws owed run, in order: a tank that got water sets up its ripples right after the reset
     /// of its units, tank by tank (map drawing 9.7.8 point 4).
     pub(crate) fn wet_changed(&mut self, world: &mut World, cat: &Catalogue, data: &dyn Data) {
         crate::building::dead::wet_moved(world, cat);
-        for id in world.take_crates() {
-            crate::animal::boxed::crate_in_place(world, id, data);
-        }
+        Self::crate_queued(world, data);
         while let Some(draw) = world.next_draw(false) {
             if let Some(t) = world.draw_tank(draw) {
                 for tank in world.take_stirred_through(t) {

@@ -439,8 +439,12 @@ impl World {
 
     /// Queues the crating of every animal of a species that lives only under water (`cOnlyUnderwater`)
     /// standing on the `tiles` of a tank that goes or is drained by a merge, in tile list order; no
-    /// place search, no move, no sale (tank fauna 14.1 points 2 to 4).
+    /// place search, no move, no sale (tank fauna 14.1 points 2 to 4). Nothing is queued while a
+    /// saved zoo is being read (point 1).
     pub(super) fn queue_crates(&mut self, tiles: &[usize]) {
+        if self.reading {
+            return;
+        }
         for &t in tiles {
             for &o in self.scene.units_on(t) {
                 let at = self.owner[o];
@@ -496,5 +500,27 @@ impl World {
         let done = self.undo();
         self.exhibits.counter = self.exhibits.counter.saturating_sub(1).max(1);
         done
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::unit::testing::tank_world;
+
+    #[test]
+    fn a_tank_that_goes_while_a_zoo_loads_queues_no_crate() {
+        // Tank fauna 14.1 point 1: the pass returns at once while the zoo is read.
+        let mut w = tank_world(5, 4, &[(1, (3, 3), 40)]);
+        let u = w.units.get_mut(1).unwrap();
+        (
+            u.typed,
+            u.mover.underwater,
+            u.mover.depth,
+            u.mover.only_underwater,
+        ) = (true, true, 1, true);
+        w.reading = true;
+        assert!(w.remove(1032));
+        assert!(w.take_crates().is_empty());
+        w.reading = false;
     }
 }
