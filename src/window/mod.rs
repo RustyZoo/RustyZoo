@@ -131,21 +131,27 @@ fn resize<'t>(
 
 /// What a button of the options window asked for: the other mode, and a size, for which the
 /// texture and the size are changed when the window took it (the game is told whether it did). The
-/// window is then fitted and the display told to the game. `asked` is the size the game last asked
-/// of the output it follows (the enhanced profile), which the window already has.
+/// window is then fitted and the display told to the game. In the enhanced profile `asked` is the
+/// size the game last asked of the output it follows, which the window already has; a new output
+/// asks again.
 fn options<'t>(
     app: &mut App,
     (screen, state): (&mut Screen, &mut State),
     commands: &mut Vec<Command>,
     (video, textures): (&sdl3::VideoSubsystem, &'t TextureCreator<WindowContext>),
     (texture, size): (&mut Texture<'t>, &mut (u32, u32)),
-    asked: Option<(u32, u32)>,
+    asked: Option<&mut (u32, u32)>,
 ) {
     if let Some(on) = app.take_mode_request() {
         switch(screen, state, commands, on, true);
     }
     if let Some(want) = app.take_size_request() {
-        let made = resize(screen, video, textures, (want, asked == Some(want)));
+        let made = resize(
+            screen,
+            video,
+            textures,
+            (want, asked.as_deref() == Some(&want)),
+        );
         let ok = made.is_some();
         if let Some(new) = made {
             (*texture, *size) = (new, want);
@@ -155,6 +161,11 @@ fn options<'t>(
     }
     screen.refit(video);
     app.set_display(screen::desktop(video));
+    // A resize of the window, a switch of full screen, another display or another density changes
+    // the output: the game takes its size by the logged `size W H`.
+    if let (Some(asked), Ok(out)) = (asked, screen.canvas.output_size()) {
+        commands.extend(follow(out, asked));
+    }
 }
 
 /// Writes the mode into the settings of the user folder (`[user] fullscreen`), which the next
@@ -491,11 +502,9 @@ pub fn run(
 ) -> Result<(), CliError> {
     let sdl = sdl3::init()?;
     let video = sdl.video()?;
-    // The enhanced profile: the game follows the output, `asked` being the size last asked of it.
-    let fit = follows(flags.profile);
+    let fit = follows(flags.profile); // `asked`: the size last asked of the output it follows
     let mut screen = screen::open(&video, ini, flags.size, fit)?;
-    let mut size = screen.size;
-    let mut asked = size;
+    let (mut size, mut asked) = (screen.size, screen.size);
     let textures = screen.canvas.texture_creator();
     let mut texture = textures.create_texture_streaming(PixelFormat::RGBA32, size.0, size.1)?;
     texture.set_scale_mode(ScaleMode::Nearest);
@@ -602,20 +611,14 @@ pub fn run(
             continue;
         }
         follow_mode(&mut screen, &mut state, &mut commands, &mut seen);
-        let all = (&video, &textures);
         options(
             &mut app,
             (&mut screen, &mut state),
             &mut commands,
-            all,
+            (&video, &textures),
             (&mut texture, &mut size),
-            fit.then_some(asked),
+            fit.then_some(&mut asked),
         );
-        // A resize of the window, a switch of full screen, another display or another density
-        // changes the output: the game takes its size by the logged `size W H`.
-        if fit {
-            commands.extend(follow(screen.canvas.output_size()?, &mut asked));
-        }
         run_script(&mut script, pass, &mut screen, &mut state, &mut commands);
         if has_pointer {
             follow_pointer(&screen, &pump, &mut pointer, &mut commands)?;
