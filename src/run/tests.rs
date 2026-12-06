@@ -173,6 +173,29 @@ fn seed_is_a_whole_number_of_32_bits_and_the_flag_needs_one() {
 }
 
 #[test]
+fn profile_is_faithful_or_enhanced_and_a_replay_takes_the_one_of_its_log() {
+    let run = |words: &[&str]| {
+        let mut all = vec!["--headless", "--passes", "1", "--clock", "1"];
+        all.extend(words);
+        flags(&all)
+    };
+    let got = run(&["--profile", "enhanced"]).unwrap_or_else(|_| panic!());
+    assert_eq!(got.profile, Some(Profile::Enhanced));
+    assert_eq!(run(&[]).unwrap_or_else(|_| panic!()).profile, None);
+    for bad in ["", "Enhanced", "0", "-1", "99999999999999999999"] {
+        assert!(
+            matches!(run(&["--profile", bad]), Err(CliError::Failed(_))),
+            "{bad:?}"
+        );
+    }
+    assert!(matches!(run(&["--profile"]), Err(CliError::Usage)));
+    assert!(flags(&["--headless", "--replay", "log", "--profile", "enhanced"]).is_err());
+    // Without the line a log is faithful.
+    let (_, (_, _, profile)) = replay("size 64x48\n").unwrap();
+    assert_eq!(profile, Profile::Faithful);
+}
+
+#[test]
 fn cash_is_any_finite_number_and_the_flag_needs_one() {
     let cash = |words: &[&str]| {
         let mut all = vec!["--headless", "--passes", "1", "--clock", "1"];
@@ -253,6 +276,7 @@ fn a_script_is_read_in_file_order_per_pass() {
 #[test]
 fn a_log_is_read_back_as_passes_with_their_clock_and_commands() {
     let log = "size 64x48\n\
+               profile enhanced\n\
                pass 0 t=0 draw 0123456789abcdef view=1,2 rotation=0 zoom=0\n\
                pass 0 t=0 step 200 2001-01-01 00:24:00.000\n\
                pass 0 t=0 sim seed 1700000000\n\
@@ -261,6 +285,8 @@ fn a_log_is_read_back_as_passes_with_their_clock_and_commands() {
                pass 3 t=67 pointer none\n\
                pass 3 t=67 interface 66\n\
                pass 3 t=67 music fade 33 sum -967 gain 0.999\n\
+               pass 4 t=70 size 3440 1440\n\
+               pass 4 t=70 menu size refused 640 480\n\
                pass 4 t=70 quit\n\
                pass 5 t=80 tool down 12,40\n\
                pass 5 t=80 tool up none\n\
@@ -279,10 +305,11 @@ fn a_log_is_read_back_as_passes_with_their_clock_and_commands() {
                 vec![
                     (0, 0, vec![]),
                     (3, 67, vec![Command::Scroll(-1, 0), Command::Pointer(None)]),
-                    (4, 70, vec![Command::Quit]),
+                    (4, 70, vec![Command::Size(3440, 1440), Command::Quit]),
                     (5, 80, vec![]),
                 ],
-                vec![1_700_000_000, u32::MAX]
+                vec![1_700_000_000, u32::MAX],
+                rustyzoo::profile::Profile::Enhanced
             )
         )
     );
@@ -295,6 +322,7 @@ fn a_log_is_read_back_as_passes_with_their_clock_and_commands() {
         "size 64x48\npass 0 t=0 fly",
         "size 64x48\npass 0 t=0 sim seed -1",
         "size 64x48\npass 0 t=0 sim seed 4294967296",
+        "size 64x48\nprofile fast",
     ] {
         assert!(replay(bad).is_err(), "{bad:?}");
     }

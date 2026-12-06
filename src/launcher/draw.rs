@@ -11,7 +11,7 @@ use rustyzoo::text::{Font, Justify, Rect, Style, draw, to_cp1252};
 
 use super::{FIELD, INK, LEAF, Rgb, SAND, W, WOOD};
 
-/// The fonts of the launcher, Liberation Sans at pixel sizes 21, 16, 13, 12 and 11.
+/// The fonts of the launcher, always smoothed (they are not the original's interface), Liberation Sans at pixel sizes 21, 16, 13, 12 and 11.
 pub(crate) struct Fonts {
     pub(crate) title: Face,
     pub(crate) play: Face,
@@ -23,7 +23,7 @@ pub(crate) struct Fonts {
 impl Fonts {
     pub(crate) fn new() -> Fonts {
         let face = |name, size| Face {
-            font: Font::request(name, size),
+            font: Font::request(name, size).smoothed(),
             drawn: None,
         };
         Fonts {

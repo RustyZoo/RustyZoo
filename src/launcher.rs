@@ -45,10 +45,10 @@ pub(crate) const GREY: [Rgb; 3] = [[150, 150, 130], [180, 180, 160], [110, 110, 
 pub(crate) const GRAIN: Rgb = [112, 76, 41];
 pub(crate) const FIELD: Rgb = [250, 244, 224];
 pub(crate) const INK: Rgb = [52, 36, 20];
-pub(crate) const NOTE: Rgb = [96, 74, 46];
+pub(crate) const NOTE: Rgb = [70, 50, 28];
 pub(crate) const CREAM: Rgb = [255, 248, 220];
-pub(crate) const LINK: Rgb = [40, 80, 150];
-pub(crate) const RED: Rgb = [170, 40, 30];
+pub(crate) const LINK: Rgb = [20, 56, 140];
+pub(crate) const RED: Rgb = [150, 30, 20];
 pub(crate) const WHITE: Rgb = [255, 255, 255];
 
 /// The settings keys of the two questions, in the order they are shown.
@@ -99,6 +99,34 @@ const PLACES: [(Hit, [i32; 4]); 11] = [
     (Hit::Updates, [150, 302, 300, 328]),
     (Hit::Play, [W - 145, 300, W - 25, 330]),
 ];
+
+/// The WCAG contrast ratio of two colours.
+#[cfg(test)]
+pub(crate) fn contrast(a: Rgb, b: Rgb) -> f64 {
+    let light = |c: Rgb| {
+        let [r, g, b] = c.map(|v| match f64::from(v) / 255.0 {
+            v if v <= 0.03928 => v / 12.92,
+            v => ((v + 0.055) / 1.055).powf(2.4),
+        });
+        0.2126 * r + 0.7152 * g + 0.0722 * b
+    };
+    let (a, b) = (light(a), light(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// How many colours a picture holds in the rectangle `[l, t, r, b]` of launcher pixels: two for
+/// text drawn without smoothing on a flat ground, many when it is smoothed.
+#[cfg(test)]
+pub(crate) fn colours(fb: &Framebuffer, [l, t, r, b]: [i32; 4]) -> usize {
+    let mut seen = std::collections::HashSet::new();
+    for y in draw::px(fb, t)..draw::px(fb, b) {
+        for x in draw::px(fb, l)..draw::px(fb, r) {
+            let at = (y as usize * fb.width as usize + x as usize) * 4;
+            seen.insert(fb.pixels[at..at + 3].to_vec());
+        }
+    }
+    seen.len()
+}
 
 /// The height of the drawing with `n` questions and `extra` pixels for the trial buttons.
 fn height(n: usize, extra: i32) -> i32 {

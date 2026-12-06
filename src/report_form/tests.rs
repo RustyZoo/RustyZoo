@@ -224,3 +224,24 @@ fn the_form_warns_that_the_text_may_be_public_in_a_line_that_fits() {
         assert!(font.width(line.as_bytes()) <= W - 48, "{line}");
     }
 }
+
+#[test]
+fn the_form_text_is_smoothed_at_every_display_scale_and_readable() {
+    use crate::launcher::{colours, contrast};
+    let mut fonts = Fonts::new();
+    // The labels of the boxes (12 ppem), the four notes and the link (11 ppem): the sizes drawn
+    // without smoothing at the scales 1.25 and 1.5.
+    for pixels in [480, 600, 720, 960] {
+        let (pw, ph) = picture_size(pixels, H);
+        let mut fb = Framebuffer::new(pw, ph);
+        paint(&mut fb, &mut fonts, &Form::new());
+        for rect in [
+            [48, 232, 400, 248],
+            [24, 276, 470, 322],
+            [24, 324, 300, 338],
+        ] {
+            assert!(colours(&fb, rect) > 4, "{pixels} {rect:?}");
+        }
+    }
+    assert!(contrast(NOTE, SAND[0]) >= 7.0 && contrast(LINK, SAND[0]) >= 4.5);
+}
