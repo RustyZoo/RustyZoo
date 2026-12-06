@@ -240,7 +240,16 @@ fn wrap(text: &str, width: i32, width_of: impl Fn(&[u8]) -> i32) -> Vec<Vec<u8>>
     let mut lines = Vec::new();
     for paragraph in text.lines() {
         let mut line: Vec<u8> = Vec::new();
-        for word in to_cp1252(paragraph.trim_end()).split(|&b| b == b' ') {
+        // A tab is a space and any other control character is dropped: the font has no glyph
+        // for them and would draw a box.
+        let shown: String = (paragraph.trim_end().chars())
+            .filter_map(|c| match c {
+                '\t' => Some(' '),
+                c if c.is_control() => None,
+                c => Some(c),
+            })
+            .collect();
+        for word in to_cp1252(&shown).split(|&b| b == b' ') {
             let joined = [line.as_slice(), b" ", word].concat();
             if line.is_empty() || width_of(&joined) <= width {
                 line = if line.is_empty() {

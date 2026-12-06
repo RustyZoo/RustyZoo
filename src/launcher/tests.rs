@@ -326,3 +326,24 @@ fn closing_a_reopened_launcher_without_play_changes_nothing() {
     );
     assert_eq!(answers(Some(&user)), [Some(true), Some(true)]);
 }
+
+#[test]
+fn the_text_is_smoothed_at_every_display_scale_and_readable() {
+    let tree = Temp::new("launcher-smooth");
+    let state = State::new(Some(install(&tree)), [None, None], [true, true]);
+    let mut fonts = Fonts::new();
+    // The note under the first question: 11 ppem, 14 and 17 in the band drawn without smoothing.
+    let note = [24, 163, 300, 174];
+    for pixels in [480, 600, 720, 960] {
+        let (pw, ph) = picture_size(pixels, height(2, 0));
+        let mut fb = Framebuffer::new(pw, ph);
+        paint(&mut fb, &mut fonts, &state);
+        assert!(colours(&fb, note) > 4, "{pixels}");
+    }
+    for ground in [SAND[0], SAND[1], FIELD] {
+        for (name, ink) in [("note", NOTE), ("link", LINK), ("red", RED), ("ink", INK)] {
+            assert!(contrast(ink, ground) >= 4.5, "{name} on {ground:?}");
+        }
+    }
+    assert!(contrast(NOTE, SAND[0]) >= 7.0);
+}

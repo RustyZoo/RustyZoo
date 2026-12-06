@@ -5,7 +5,7 @@
 use crate::text::from_cp1252;
 
 /// Destinations whose group holds no text of the document.
-const SKIPPED: [&str; 14] = [
+const SKIPPED: [&str; 20] = [
     "fonttbl",
     "colortbl",
     "stylesheet",
@@ -13,7 +13,13 @@ const SKIPPED: [&str; 14] = [
     "pict",
     "object",
     "header",
+    "headerl",
+    "headerr",
+    "headerf",
     "footer",
+    "footerl",
+    "footerr",
+    "footerf",
     "listtable",
     "listoverridetable",
     "rsidtbl",
@@ -196,5 +202,13 @@ mod tests {
         assert_eq!(to_text(br"ab\'z1c}}}}"), "abz1c");
         assert_eq!(to_text(b""), "");
         assert_eq!(to_text(br"\u99999999999999999999 x"), "x");
+    }
+
+    #[test]
+    fn running_headers_and_footers_of_every_page_kind_are_not_text() {
+        // A first-page header with a tab and a letter, then the text with a registered and a
+        // trademark sign.
+        let rtf = br"{\rtf1{\headerf\pard\tab X\par}{\headerl L}{\headerr R}{\footerf F}{\footerl G}{\footerr H}\pard Name\'ae\tab is\'99\par}";
+        assert_eq!(to_text(rtf), "Name\u{ae}\tis\u{2122}\n");
     }
 }
