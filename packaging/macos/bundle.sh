@@ -31,6 +31,7 @@ icon_512x512 512
 icon_512x512@2x 1024
 LIST
 cp "$here/../../target/THIRD-PARTY-NOTICES.txt" "$app/Contents/Resources/"
+cp "$here/../../LICENSE" "$here/../../LICENSE-EXCEPTION" "$app/Contents/Resources/"
 iconutil -c icns -o "$app/Contents/Resources/rustyzoo.icns" "$out/rustyzoo.iconset"
 plutil -lint "$app/Contents/Info.plist"
 if [ "$identity" = - ]; then
