@@ -23,7 +23,7 @@
 	<key>LSMinimumSystemVersion</key>
 	<string>@MIN_MACOS@</string>
 	<key>LSApplicationCategoryType</key>
-	<string>public.app-category.games</string>
+	<string>@CATEGORY@</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 </dict>
