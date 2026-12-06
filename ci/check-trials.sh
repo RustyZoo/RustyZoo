@@ -635,6 +635,18 @@ windowed_view() {
 # The game size of the ini file (800x600 in both trials) at factor 1, on the dummy video driver.
 check base-trial 800x600,1,800x600,800x600,800x600,frames,same "windowed maps/default.zoo"
 check expansion-trial 800x600,1,800x600,800x600,800x600,frames,same "windowed maps/scn19.zoo"
+# The enhanced profile in a window of the dummy video driver, 640x480 (below the smallest game): the
+# game follows the output, clamped to 800x600, in the log header, and the log replays to the same
+# lines. The faithful profile keeps the size asked.
+windowed_fit() {
+  d=$(mktemp -d)
+  SDL_VIDEO_DRIVER=dummy rz run "$1" --seed 1 --size 640x480 --profile "$2" --passes 8 --log "$d/log" >/dev/null 2>&1
+  sed -n 1p "$d/log" | tr '\n' ,
+  if rz run "$1" --headless --replay "$d/log" | cmp -s - "$d/log"; then echo same; else echo different; fi
+  rm -rf "${d:?}"
+}
+check base-trial size800x600,same "windowed_fit maps/default.zoo enhanced"
+check base-trial size640x480,same "windowed_fit maps/default.zoo faithful"
 # A save in a window of a map (Ctrl+S, a name, Enter) sets `[user] lastfile`, as the headless run does.
 windowed_save() {
   d=$(mktemp -d)

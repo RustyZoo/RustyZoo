@@ -3,7 +3,7 @@
 //! the made-up map of the bulldozer tests with small layouts.
 
 use super::bulldozer_tests::{ROOT, catalogue, install, map};
-use super::{App, Command, Key, Mouse};
+use super::{App, Command, Key, Mouse, fitted_size};
 use crate::camera::Settings;
 use crate::config::Config;
 use crate::fixtures::TempDir;
@@ -813,6 +813,38 @@ fn a_click_on_the_current_size_does_nothing_and_a_failed_resize_writes_nothing()
         t.app.resized((0, 0), true);
         t.app.resized((u32::MAX, u32::MAX), true);
         assert_eq!((t.app.frame.width, t.app.frame.height), SIZE);
+    });
+}
+
+/// The game size that follows an output: the output, from 800x600 to 8192 a side.
+#[test]
+fn the_fitted_size_is_the_output_from_800x600_to_the_largest_side() {
+    for (out, want) in [
+        ((3440, 1440), (3440, 1440)),
+        ((1920, 1080), (1920, 1080)),
+        ((800, 600), (800, 600)),
+        ((799, 599), (800, 600)),
+        ((640, 480), (800, 600)),
+        ((0, 0), (800, 600)),
+        ((100, 5000), (800, 5000)),
+        ((8192, 8192), (8192, 8192)),
+        ((8193, 9000), (8192, 8192)),
+        ((u32::MAX, u32::MAX), (8192, 8192)),
+    ] {
+        assert_eq!(fitted_size(out), want, "{out:?}");
+    }
+}
+
+/// A game that follows the window remembers no size: the settings keep the player's choice.
+#[test]
+fn a_resize_of_a_game_that_follows_the_window_writes_no_size() {
+    with_options("resize-follow", "", |t, dir| {
+        t.app.follow_window();
+        t.pass(&[Command::Size(3440, 1440)]);
+        t.resize(3440, 1440);
+        assert_eq!((t.app.frame.width, t.app.frame.height), (3440, 1440));
+        assert_eq!(written(dir, "user", "screenwidth"), None);
+        assert_eq!(written(dir, "user", "screenheight"), None);
     });
 }
 

@@ -1,7 +1,9 @@
 //! The size of the game and of the window: the ini file's or the default, cut to the display, and
 //! the whole factor between a pixel of the game and a pixel of the screen.
 
+use rustyzoo::app::{Command, fitted_size};
 use rustyzoo::config::Config;
+use rustyzoo::profile::Profile;
 use rustyzoo::timing::user_whole;
 
 /// The window when the ini file does not say.
@@ -27,6 +29,19 @@ pub fn ini_fullscreen(ini: &Config) -> bool {
 pub fn clamp(size: (u32, u32), usable: (u32, u32)) -> (u32, u32) {
     let cut = |n: u32, max: u32| if max == 0 { n } else { n.min(max) };
     (cut(size.0, usable.0), cut(size.1, usable.1))
+}
+
+/// Whether the game size follows the output: the `fit_screen` switch of the profile.
+pub fn follows(profile: Profile) -> bool {
+    profile.on("fit_screen") == Some(true)
+}
+
+/// The `size W H` command that makes the game follow an output of `out` pixels, or none when it
+/// already has that size. `asked` is the size last asked for, and is updated: a size the window
+/// could not take is not asked again until the output changes.
+pub fn follow(out: (u32, u32), asked: &mut (u32, u32)) -> Option<Command> {
+    let want = fitted_size(out);
+    (want != std::mem::replace(asked, want)).then_some(Command::Size(want.0 as i32, want.1 as i32))
 }
 
 /// The whole factor `k` between a pixel of the game and a pixel of the screen, and the window
@@ -95,6 +110,35 @@ pub(crate) fn dialog_size_on(video: &sdl3::VideoSubsystem, base: (u32, u32)) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_game_follows_the_output_in_enhanced_and_not_in_faithful() {
+        assert!(follows(Profile::Enhanced) && !follows(Profile::Faithful));
+        let mut asked = (1024, 768);
+        // The output of a window or a display, once: the same size again asks nothing.
+        assert_eq!(
+            follow((3440, 1440), &mut asked),
+            Some(Command::Size(3440, 1440))
+        );
+        assert_eq!(follow((3440, 1440), &mut asked), None);
+        assert_eq!(
+            follow((1920, 1080), &mut asked),
+            Some(Command::Size(1920, 1080))
+        );
+        // Smaller than 800x600, missing or huge: clamped, and a clamped size is asked once.
+        assert_eq!(
+            follow((640, 480), &mut asked),
+            Some(Command::Size(800, 600))
+        );
+        assert_eq!(follow((799, 1), &mut asked), None);
+        assert_eq!(follow((0, 0), &mut asked), None);
+        assert_eq!(
+            follow((u32::MAX, 700), &mut asked),
+            Some(Command::Size(8192, 700))
+        );
+        // The size asked is not asked again after a refused resize.
+        assert_eq!(follow((u32::MAX, 700), &mut asked), None);
+    }
 
     #[test]
     fn the_ini_file_starts_the_game_in_full_screen() {
