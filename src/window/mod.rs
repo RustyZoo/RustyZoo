@@ -656,7 +656,7 @@ pub fn run(
         if painted || (shown && std::mem::take(&mut state.exposed)) {
             present(&mut screen, &texture)?;
         }
-        (cursors.borrow_mut()).show(rustyzoo::cursor::number(app.cursor(), state.alternate));
+        (cursors.borrow_mut()).show_at(app.cursor(), state.alternate, screen.draw_scale());
         sound_and_log(&mut sound, vfs, &app, &mut log, (pass, now))?;
         pass += 1;
         if app.quit() || flags.passes.is_some_and(|n| pass >= n) {

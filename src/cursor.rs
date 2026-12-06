@@ -57,6 +57,38 @@ pub struct Cursor {
     pub rgba: Vec<u8>,
 }
 
+impl Cursor {
+    /// The cursor enlarged by `factor` to match a picture drawn at that factor: each side is
+    /// rounded to the nearest whole pixel (at least 1, at most twice [`MAX_SIDE`]), so a whole
+    /// factor repeats each pixel and a fractional one takes the nearest source pixel. The hot spot
+    /// scales the same way and stays inside. A factor that is not a positive number counts as 1.
+    pub fn scaled(&self, factor: f32) -> Cursor {
+        let factor = if factor.is_finite() && factor > 0.0 {
+            factor
+        } else {
+            1.0
+        };
+        let side = |n: u32| ((n as f32 * factor).round() as u32).clamp(1, 2 * MAX_SIDE as u32);
+        let (width, height) = (side(self.width), side(self.height));
+        let from = |at: u32, to: u32, of: u32| (at as u64 * u64::from(of) / u64::from(to)) as usize;
+        let mut rgba = Vec::with_capacity((width * height * 4) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                let at =
+                    from(y, height, self.height) * self.width as usize + from(x, width, self.width);
+                rgba.extend_from_slice(&self.rgba[at * 4..at * 4 + 4]);
+            }
+        }
+        let hot = |h: u32, to: u32| ((h as f32 * factor).round() as u32).min(to - 1);
+        Cursor {
+            width,
+            height,
+            hot: (hot(self.hot.0, width), hot(self.hot.1, height)),
+            rgba,
+        }
+    }
+}
+
 /// Cursor `number` from the first library `res*.dll` of the install folder (the greatest name
 /// first) that has it; `None` if none does or it cannot be read.
 pub fn load(install: &Path, number: u32) -> Option<Cursor> {
@@ -179,6 +211,57 @@ mod tests {
         let open = [255, 255, 255, 0];
         let want: Vec<u8> = [black, open, white, black].concat();
         assert_eq!(cursor.rgba, want);
+    }
+
+    /// A cursor of `w` by `h` pixels, pixel `i` is `[i, 0, 0, 255]`.
+    fn numbered(w: u32, h: u32, hot: (u32, u32)) -> Cursor {
+        let rgba = (0..w * h).flat_map(|i| [i as u8, 0, 0, 255]).collect();
+        Cursor {
+            width: w,
+            height: h,
+            hot,
+            rgba,
+        }
+    }
+
+    #[test]
+    fn a_cursor_scales_with_the_picture_and_its_hot_spot_with_it() {
+        let c = numbered(32, 32, (3, 5));
+        for (factor, side, hot) in [
+            (1.0, 32, (3, 5)),
+            (1.75, 56, (5, 9)),
+            (2.0, 64, (6, 10)),
+            (2.75, 88, (8, 14)),
+        ] {
+            let s = c.scaled(factor);
+            assert_eq!(
+                (s.width, s.height, s.hot),
+                (side, side, hot),
+                "factor {factor}"
+            );
+            assert_eq!(s.rgba.len(), (side * side * 4) as usize);
+        }
+        // A whole factor repeats each pixel.
+        let s = numbered(2, 2, (1, 1)).scaled(2.0);
+        let first: Vec<u8> = s.rgba.chunks(4).map(|p| p[0]).collect();
+        assert_eq!(first, [0, 0, 1, 1, 0, 0, 1, 1, 2, 2, 3, 3, 2, 2, 3, 3]);
+        assert_eq!(s.hot, (2, 2));
+    }
+
+    #[test]
+    fn a_cursor_scale_that_is_not_sane_is_kept_in_bounds() {
+        let c = numbered(32, 32, (31, 31));
+        for factor in [0.0, -2.0, f32::NAN, f32::INFINITY] {
+            assert_eq!(
+                c.scaled(factor),
+                numbered(32, 32, (31, 31)),
+                "factor {factor}"
+            );
+        }
+        let big = c.scaled(1.0e6);
+        assert_eq!((big.width, big.hot), (256, (255, 255)));
+        let small = c.scaled(0.01);
+        assert_eq!((small.width, small.height, small.hot), (1, 1, (0, 0)));
     }
 
     #[test]

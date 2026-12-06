@@ -87,6 +87,17 @@ impl Screen {
         fullscreen::scaled(out, self.size, s).map(|_| s)
     }
 
+    /// The size of a pixel of the game on the screen, in points of the window (to a hundredth):
+    /// the interface scale or the whole factor, or what the fit gives in a full screen, over the
+    /// pixel density. The cursor of the system is sized in points. 1 if the output is unknown.
+    pub fn draw_scale(&self) -> f32 {
+        let Ok(out) = self.canvas.output_size() else {
+            return 1.0;
+        };
+        let w = self.rect(out).2 / self.size.0.max(1) as f32;
+        (in_points(w, self.canvas.window().pixel_density()) * 100.0).round() / 100.0
+    }
+
     /// Where the picture goes on an output of `out` pixels.
     fn rect(&self, out: (u32, u32)) -> (f32, f32, f32, f32) {
         match self.scale(out) {
@@ -194,6 +205,17 @@ impl Screen {
     }
 }
 
+/// A factor in output pixels as a factor in points of a window of pixel density `density`; a
+/// density that is not a positive number counts as 1.
+fn in_points(factor: f32, density: f32) -> f32 {
+    let density = if density.is_finite() && density > 0.0 {
+        density
+    } else {
+        1.0
+    };
+    factor / density
+}
+
 /// The desktop of the primary display: width, height and bits per pixel (ui layout 16.3).
 pub fn desktop(video: &sdl3::VideoSubsystem) -> Option<rustyzoo::app::Display> {
     let mode = video.get_primary_display().ok()?.get_mode().ok()?;
@@ -294,6 +316,26 @@ pub(crate) fn set_icon(window: &mut Window) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_cursor_factor_is_in_points_of_the_window() {
+        for (factor, density, want) in [
+            (2.0, 1.0, 2.0),
+            (2.0, 2.0, 1.0),
+            (2.75, 2.0, 1.375),
+            (1.75, 1.0, 1.75),
+            (2.0, 0.0, 2.0),
+            (2.0, -1.0, 2.0),
+            (2.0, f32::NAN, 2.0),
+            (2.0, f32::INFINITY, 2.0),
+        ] {
+            assert_eq!(
+                super::in_points(factor, density),
+                want,
+                "{factor} {density}"
+            );
+        }
+    }
+
     use super::*;
 
     /// The embedded icon is a 32 by 32 picture with a clear corner and a drawn centre.
