@@ -1,6 +1,7 @@
 //! The window and its renderer: the game size, the factor of the display scale, the lines that
 //! tell how they came out.
 
+use rustyzoo::app::fitted_size;
 use rustyzoo::config::Config;
 use sdl3::pixels::{Color, PixelFormat};
 use sdl3::render::{Canvas, FRect, ScaleMode, Texture};
@@ -178,10 +179,13 @@ pub fn desktop(video: &sdl3::VideoSubsystem) -> Option<rustyzoo::app::Display> {
 }
 
 /// Opens the window for the game size `size` (the ini file's, cut to the display, when `None`).
+/// When the game `follows` the window (the enhanced profile), the window has that size in pixels
+/// whatever the display scale: the game takes the size of the output, not the other way round.
 pub fn open(
     video: &sdl3::VideoSubsystem,
     ini: &Config,
     size: Option<(u32, u32)>,
+    follows: bool,
 ) -> Result<Screen, CliError> {
     let display = video.get_primary_display()?;
     let usable = display.get_usable_bounds()?;
@@ -189,6 +193,7 @@ pub fn open(
     // The scale of the display, before there is a window: its content scale and pixel density.
     let density = display.get_mode().map_or(1.0, |m| m.pixel_density);
     let scale = display.get_content_scale().unwrap_or(1.0) * density;
+    let scale = if follows { 1.0 } else { scale };
     // `--size` is not cut, but the factor still gives way when the window does not fit.
     let size = size.unwrap_or_else(|| {
         let pixels = |n: u32| (n as f32 * density) as u32;
@@ -208,6 +213,8 @@ pub fn open(
     let (scale, density) = (window.display_scale(), window.pixel_density());
     let canvas = sdl3::render::create_renderer(window, None)?;
     let output = canvas.output_size()?;
+    // The game follows the window from the start: its size is in the log header.
+    let size = if follows { fitted_size(output) } else { size };
     println!("game {}x{} factor {k}", size.0, size.1);
     println!(
         "window {}x{} pixels {}x{} output {}x{}",
@@ -220,7 +227,7 @@ pub fn open(
         );
     }
     // At a fractional scale the window may have an odd pixel more, left as a border.
-    if fullscreen::whole(pixels, size) != k {
+    if !follows && fullscreen::whole(pixels, size) != k {
         rustyzoo::logln!("rustyzoo: the window has {pixels:?} pixels, not the game size times {k}");
     }
     Ok(Screen {

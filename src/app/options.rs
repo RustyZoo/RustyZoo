@@ -32,6 +32,14 @@ fn game_size(w: i64, h: i64) -> Option<(u32, u32)> {
     let ok = (800..=MAX_SIDE).contains(&w) && (600..=MAX_SIDE).contains(&h);
     ok.then_some((w as u32, h as u32))
 }
+
+/// The game size that follows an output of `out` pixels (the enhanced profile's `fit_screen`): the
+/// output itself, at least 800x600 and at most [`MAX_SIDE`] a side. A smaller output keeps 800x600
+/// and the picture is letterboxed in it.
+pub fn fitted_size(out: (u32, u32)) -> (u32, u32) {
+    let side = |n: u32, min: i64| i64::from(n).clamp(min, MAX_SIDE) as u32;
+    (side(out.0, 800), side(out.1, 600))
+}
 const WINDOW_MODE: i32 = 1587;
 const FULL_SCREEN: i32 = 1588;
 /// The terrain blending buttons, the first being level 0.
