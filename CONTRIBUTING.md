@@ -22,6 +22,10 @@ Everything is written in English: code, comments, commit messages, pull requests
 
   `ci/gate.sh [trials dir]` runs them all (plus the ignored full-game tests when `ZT_DATA_DIR` is set, again on a second install when `ZT_DATA_DIR_FR` is set, the freeform game of `ci/playable-full.txt` on each of the two installs, the first dung on `med_kids`, `ci/check-trials.sh` on the trials dir, and the games of `ci/playable.txt` and `ci/playable-tank.txt` on the two trials as CI plays them, and `ci/check-scenarios.sh` (every scenario and map plays a month) and `ci/check-ends.sh` (a scenario is won and one lost) on the trials and the two installs, and last, alone, the time of a step and of a headless pass on `med_kids` with about 160 guests, without a pin) and prints one line per step (the long play and trial steps run side by side once the release binary is built).
 
+## Licence
+
+RustyZoo is under the GNU GPL version 3 or later with the additional permission in [LICENSE-EXCEPTION](LICENSE-EXCEPTION). By submitting a contribution you license it under the same terms, and you confirm you have the right to do so.
+
 ## Original game data
 
 Never commit original game files, or anything derived from them: extracted sprites, texts, decompiled code and the like. RustyZoo must contain no original code or assets.
