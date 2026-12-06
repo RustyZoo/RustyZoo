@@ -9,14 +9,30 @@ use std::collections::VecDeque;
 use std::error::Error;
 use std::fmt;
 use std::ops::Range;
-use std::panic::{AssertUnwindSafe, catch_unwind};
-
-use nihav_core::codecs::{NABufferType, NACodecInfo, NACodecTypeInfo, NADecoder, NADecoderSupport};
-use nihav_core::codecs::{NAVideoBufferRef, StreamType};
-use nihav_core::formats::YUV410_FORMAT;
-use nihav_core::frame::{NAPacket, NAStream, NATimeInfo, NAVideoInfo};
 
 use crate::Framebuffer;
+
+#[cfg(feature = "indeo")]
+mod indeo;
+/// The build without the Indeo decoder (feature `indeo` off): no movie can be played.
+#[cfg(not(feature = "indeo"))]
+mod indeo {
+    pub enum Decoder {}
+
+    impl Decoder {
+        pub fn new(_: u32, _: u32, _: u32, _: u32) -> Option<Decoder> {
+            None
+        }
+
+        pub fn decode(
+            &mut self,
+            _: &[u8],
+            _: usize,
+        ) -> Result<crate::Framebuffer, super::MovieError> {
+            match *self {}
+        }
+    }
+}
 
 /// The largest picture size the container may announce.
 const MAX_SIDE: u32 = 4096;
@@ -108,6 +124,11 @@ impl Movie {
     /// Reads the container of an AVI file: one Indeo 5 video stream and at most one PCM audio
     /// stream are played, other streams are ignored.
     pub fn parse(data: Vec<u8>) -> Result<Movie, MovieError> {
+        if !cfg!(feature = "indeo") {
+            return Err(MovieError::Unsupported(
+                "this build has no Indeo decoder".into(),
+            ));
+        }
         if data.get(..4) != Some(b"RIFF") || data.get(8..12) != Some(b"AVI ") {
             return Err(MovieError::Malformed("not a RIFF AVI file"));
         }
@@ -266,25 +287,12 @@ impl Movie {
     /// The decoded video, one picture per frame in order. A frame that repeats the one before is
     /// given again. After an error the iterator ends.
     pub fn frames(&self) -> Frames<'_> {
-        let info = NAVideoInfo::new(
-            self.width as usize,
-            self.height as usize,
-            false,
-            YUV410_FORMAT,
-        );
-        let info = NACodecInfo::new("indeo5", NACodecTypeInfo::Video(info), None);
-        let stream = NAStream::new(StreamType::Video, 0, info.clone(), self.scale, self.rate, 0);
-        let mut decoder = nihav_indeo::indeo5_decoder();
-        let mut support = NADecoderSupport::new();
-        let ready = decoder.init(&mut support, info.into_ref()).is_ok();
+        let decoder = indeo::Decoder::new(self.width, self.height, self.scale, self.rate);
         Frames {
             movie: self,
-            stream: stream.into(),
+            done: decoder.is_none(),
             decoder,
-            support,
-            last: None,
             next: 0,
-            done: !ready,
         }
     }
 }
@@ -298,42 +306,9 @@ fn duration_ms(frames: usize, scale: u32, rate: u32) -> u64 {
 /// The iterator of [`Movie::frames`].
 pub struct Frames<'a> {
     movie: &'a Movie,
-    stream: std::sync::Arc<NAStream>,
-    decoder: Box<dyn NADecoder + Send>,
-    support: NADecoderSupport,
-    last: Option<NAVideoBufferRef<u8>>,
+    decoder: Option<indeo::Decoder>,
     next: usize,
     done: bool,
-}
-
-impl Frames<'_> {
-    /// Decodes the frame in `chunk`; a frame that carries no picture repeats the previous one.
-    fn decode(&mut self, chunk: &[u8]) -> Result<Framebuffer, MovieError> {
-        if !chunk.is_empty() {
-            let time = NATimeInfo::new(
-                Some(self.next as u64),
-                None,
-                Some(1),
-                self.movie.scale,
-                self.movie.rate,
-            );
-            let packet = NAPacket::new(self.stream.clone(), time, false, chunk.to_vec());
-            // The decoder is third-party code on untrusted data: a panic is an error too.
-            let frame = catch_unwind(AssertUnwindSafe(|| {
-                self.decoder.decode(&mut self.support, &packet)
-            }))
-            .map_err(|_| MovieError::Decode("the decoder failed".into()))?
-            .map_err(|e| MovieError::Decode(format!("{e:?}")))?;
-            if let NABufferType::Video(picture) = frame.get_buffer() {
-                self.last = Some(picture);
-            }
-        }
-        let picture = self
-            .last
-            .as_ref()
-            .ok_or(MovieError::Decode("no picture to show yet".into()))?;
-        Ok(rgba(picture))
-    }
 }
 
 impl Iterator for Frames<'_> {
@@ -344,46 +319,23 @@ impl Iterator for Frames<'_> {
             return None;
         }
         let range = self.movie.video.get(self.next)?.clone();
-        let result = self.decode(&self.movie.data[range]);
+        let result = match self.decoder.as_mut() {
+            Some(decoder) => decoder.decode(&self.movie.data[range], self.next),
+            None => Err(MovieError::Decode("no decoder".into())),
+        };
         self.next += 1;
         self.done = result.is_err();
         Some(result)
     }
 }
 
-/// Converts a picture of three planes, the second and third at lower resolution, from limited
-/// range BT.601 YUV to RGBA. Chroma is repeated over its pixels.
-fn rgba(picture: &NAVideoBufferRef<u8>) -> Framebuffer {
-    let info = picture.get_info();
-    let (width, height) = (info.get_width(), info.get_height());
-    let data = picture.get_data();
-    let plane = |p: usize| {
-        let (w, h) = picture.get_dimensions(p);
-        (picture.get_offset(p), picture.get_stride(p), w, h)
-    };
-    let (luma, u, v) = (plane(0), plane(1), plane(2));
-    let mut out = Framebuffer::new(width as u32, height as u32);
-    let sample = |(offset, stride, w, h): (usize, usize, usize, usize), x: usize, y: usize| {
-        let (x, y) = ((x * w / width).min(w - 1), (y * h / height).min(h - 1));
-        i32::from(data[offset + y * stride + x])
-    };
-    for (i, px) in out.pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-        let (x, y) = (i % width, i / width);
-        let c = 298 * (sample(luma, x, y) - 16);
-        let (d, e) = (sample(u, x, y) - 128, sample(v, x, y) - 128);
-        let channel = |value: i32| ((value + 128) >> 8).clamp(0, 255) as u8;
-        *px = [
-            channel(c + 409 * e),
-            channel(c - 100 * d - 208 * e),
-            channel(c + 516 * d),
-            255,
-        ];
-    }
-    out
-}
-
-#[cfg(test)]
+#[cfg(all(test, feature = "indeo"))]
 pub(crate) mod tests {
+    use nihav_core::codecs::NAVideoBufferRef;
+    use nihav_core::formats::YUV410_FORMAT;
+    use nihav_core::frame::NAVideoInfo;
+
+    use super::indeo::rgba;
     use super::*;
 
     /// A chunk with its padding.
@@ -783,5 +735,21 @@ pub(crate) mod tests {
                 assert_eq!((count, movie.audio().len()), (frames, audio), "{member}");
             }
         }
+    }
+}
+
+#[cfg(all(test, not(feature = "indeo")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_movie_is_skipped_without_the_decoder() {
+        let mut avi = b"RIFF\0\0\0\0AVI ".to_vec();
+        avi.extend([0; 16]);
+        let err = Movie::parse(avi).err().unwrap();
+        assert_eq!(
+            err,
+            MovieError::Unsupported("this build has no Indeo decoder".into())
+        );
     }
 }

@@ -158,5 +158,5 @@ pub fn compose(window: &mut Framebuffer, picture: &Framebuffer) {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "indeo"))]
 mod tests;
