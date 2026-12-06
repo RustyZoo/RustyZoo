@@ -269,9 +269,12 @@ fn platform() -> String {
     format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH)
 }
 
-/// The build key when it is 32 bytes written as 64 hex digits; an empty or other key is none.
+/// The build key when it is 32 bytes written as 64 hex digits; an empty or other key is none, and
+/// the store build (the store updates it) has none.
 fn key() -> Option<&'static str> {
-    PUBLIC_KEY.filter(|k| hex(k).is_some_and(|b| b.len() == 32))
+    PUBLIC_KEY
+        .filter(|_| !cfg!(feature = "store"))
+        .filter(|k| hex(k).is_some_and(|b| b.len() == 32))
 }
 
 /// Whether this build checks for updates and can replace itself: it has a key and a place to put
@@ -806,6 +809,12 @@ mod tests {
         if PUBLIC_KEY.is_none() {
             assert!(!asked() && pending(None).is_none());
         }
+    }
+
+    #[cfg(feature = "store")]
+    #[test]
+    fn the_store_build_has_no_updater() {
+        assert!(key().is_none() && !asked() && pending(None).is_none());
     }
 
     /// A plain-HTTP server that answers each connection with the next reply.

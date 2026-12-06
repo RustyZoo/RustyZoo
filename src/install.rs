@@ -1,7 +1,8 @@
 //! Finding the player's game folder when neither `--data` nor `ZT_DATA_DIR` gives one: the folder
 //! remembered in the user settings, then the usual install places (the CD and the Complete
 //! Collection, Steam and GOG, Wine and Proton prefixes, CrossOver bottles), then on Windows the
-//! registry. A folder counts only if [`Vfs::open`] accepts it.
+//! registry. A folder counts only if [`Vfs::open`] accepts it. The store build (feature `store`)
+//! tries only the remembered folder.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -66,12 +67,14 @@ fn search(
     let remembered = userdir::dir_of(os, &env)
         .and_then(|user| userdir::setting(&user, SECTION, KEY))
         .map(PathBuf::from);
+    // The store build (sandboxed) looks only at the remembered pick, never at the usual places.
+    let scan = !cfg!(feature = "store");
     let registry = std::iter::once(registry)
-        .filter(|_| os == "windows")
+        .filter(|_| scan && os == "windows")
         .flat_map(|read| read());
     remembered
         .into_iter()
-        .chain(places(os, var))
+        .chain(places(os, var).into_iter().filter(|_| scan))
         .chain(registry)
         .find(|dir| usable(dir))
 }
@@ -214,6 +217,7 @@ mod tests {
         )
     }
 
+    #[cfg(not(feature = "store"))]
     #[test]
     fn the_registry_is_read_only_when_no_earlier_place_is_usable() {
         let tree = TempDir::new("install-lazy-registry");
@@ -234,6 +238,7 @@ mod tests {
         assert_eq!(reads.get(), 1);
     }
 
+    #[cfg(not(feature = "store"))]
     #[test]
     fn the_search_tries_the_setting_then_the_usual_places_in_order() {
         let tree = TempDir::new("install-search");
@@ -271,6 +276,7 @@ mod tests {
         }
     }
 
+    #[cfg(not(feature = "store"))]
     #[test]
     fn windows_and_macos_have_their_own_places() {
         let tree = TempDir::new("install-places");
@@ -292,6 +298,28 @@ mod tests {
         assert_eq!(found("macos", &tree, &[]), Some(bottle));
         // A Linux search does not look in the bottles.
         assert_eq!(found("linux", &tree, &[]), None);
+    }
+
+    #[cfg(feature = "store")]
+    #[test]
+    fn the_store_build_scans_no_default_place() {
+        let tree = TempDir::new("install-store");
+        install(&tree, "home/GOG Games/Zoo Tycoon");
+        install(&tree, "pf/Microsoft Games/Zoo Tycoon");
+        let pf = tree.0.join("pf");
+        let registry = || vec![install(&tree, "registry/Zoo Tycoon")];
+        for os in ["linux", "macos"] {
+            assert_eq!(found(os, &tree, &[]), None);
+        }
+        assert_eq!(
+            found_with("windows", &tree, &[("ProgramFiles", &pf)], registry),
+            None
+        );
+        // The player's pick still counts.
+        let pick = install(&tree, "pick/Zoo Tycoon");
+        let user = tree.0.join("user");
+        userdir::save(&user, SECTION, KEY, pick.to_str().unwrap()).unwrap();
+        assert_eq!(found("macos", &tree, &[]), Some(pick));
     }
 
     #[test]
