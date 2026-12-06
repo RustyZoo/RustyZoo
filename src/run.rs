@@ -660,6 +660,10 @@ pub fn run(
             app
         }
     };
+    if crate::window::follows(profile) {
+        // A window has no output here: the scale is the flag's, else `auto`, never the setting.
+        app.follow_window(&flags.ui_scale.unwrap_or(crate::window::UiScale::Auto).to_string());
+    }
     let mut lines = Flushed::new(|l: &str| report.line(format_args!("{l}")));
     // A button of the options window asked for the other mode: the switch is made at the next pass.
     let mut asked = None;

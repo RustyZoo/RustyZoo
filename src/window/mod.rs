@@ -52,7 +52,8 @@ use events::{State, asleep, focused, maximised};
 use screen::Screen;
 pub(crate) use screen::{icon_pixels, set_icon};
 pub(crate) use size::{UI_SCALE_KEY, UiScale, dialog_size_on, resolve as resolve_ui_scale};
-use size::{follow, follows, ini_fullscreen};
+pub(crate) use size::follows;
+use size::{follow, ini_fullscreen};
 use sound::Sound;
 use wait::Wait;
 
@@ -147,6 +148,9 @@ fn options<'t>(
     if let Some(on) = app.take_mode_request() {
         switch(screen, state, commands, on, true);
     }
+    if let Some(scale) = app.take_ui_scale_request() {
+        screen.ui = scale.parse().ok().or(screen.ui);
+    }
     if let Some(want) = app.take_size_request() {
         let made = resize(
             screen,
@@ -233,7 +237,7 @@ fn make_app<'c>(
 ) -> Result<App<'c>, CliError> {
     let made = build_app(catalogue, vfs, ini, start, shown, flags).map(|mut app| {
         if follows(flags.profile) {
-            app.follow_window();
+            app.follow_window(&flags.ui_scale.to_string());
         }
         app
     });

@@ -41,24 +41,38 @@ pub fn follows(profile: Profile) -> bool {
 pub enum UiScale {
     /// The largest multiple of 0.25 (at least 1) that keeps the game at least 1024x768.
     Auto,
+    /// The largest multiple of 0.25 (at least 1) that keeps the game at least 800x600.
+    Max,
     /// A number from 1; it drops to the largest step of 0.25 that keeps the game at least 800x600.
     Fixed(f32),
 }
 
-/// The key of the setting, in the section of [`rustyzoo::profile::SECTION`].
-pub const UI_SCALE_KEY: &str = "uiScale";
+pub use rustyzoo::profile::UI_SCALE_KEY;
+
+impl std::fmt::Display for UiScale {
+    /// The text of the setting.
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            UiScale::Auto => f.write_str("auto"),
+            UiScale::Max => f.write_str("max"),
+            UiScale::Fixed(n) => write!(f, "{n}"),
+        }
+    }
+}
 
 impl std::str::FromStr for UiScale {
     type Err = String;
 
     fn from_str(text: &str) -> Result<Self, String> {
         let text = text.trim();
-        if text == "auto" {
-            return Ok(UiScale::Auto);
+        match text {
+            "auto" => return Ok(UiScale::Auto),
+            "max" => return Ok(UiScale::Max),
+            _ => {}
         }
         match text.parse::<f32>() {
             Ok(n) if n.is_finite() && n >= 1.0 => Ok(UiScale::Fixed(n)),
-            _ => Err(format!("not auto or a number from 1: {text:?}")),
+            _ => Err(format!("not auto, max or a number from 1: {text:?}")),
         }
     }
 }
@@ -85,6 +99,7 @@ impl UiScale {
         };
         match self {
             UiScale::Auto => step((1024, 768)),
+            UiScale::Max => step((800, 600)),
             UiScale::Fixed(s) if out.0 as f32 / s >= 800.0 && out.1 as f32 / s >= 600.0 => s,
             UiScale::Fixed(_) => step((800, 600)),
         }
@@ -247,6 +262,30 @@ mod tests {
         ] {
             assert_eq!(text.parse(), Ok(want), "{text:?}");
         }
+    }
+
+    /// `max`: the largest quarter step that keeps 800x600; its text and that of the other scales.
+    #[test]
+    fn max_is_the_largest_quarter_step_that_keeps_800x600() {
+        for (out, s, game) in [
+            ((3440, 1440), 2.25, (1528, 640)),
+            ((3840, 2160), 3.5, (1097, 617)),
+            ((1920, 1080), 1.75, (1097, 617)),
+            ((800, 600), 1.0, (800, 600)),
+            ((640, 480), 1.0, (800, 600)),
+            ((0, 0), 1.0, (800, 600)),
+        ] {
+            assert_eq!(UiScale::Max.factor(out), s, "{out:?}");
+            assert_eq!(game_size(out, UiScale::Max), game, "{out:?}");
+        }
+        assert_eq!(UiScale::Max.factor((u32::MAX, u32::MAX)), 5368709.0);
+        assert_eq!("max".parse(), Ok(UiScale::Max));
+        assert!("Max".parse::<UiScale>().is_err());
+        assert_eq!(resolve(None, Some("max")), UiScale::Max);
+        let texts: Vec<String> = [UiScale::Auto, UiScale::Max, ONE, UiScale::Fixed(1.75)]
+            .map(|s| s.to_string())
+            .into();
+        assert_eq!(texts, ["auto", "max", "1", "1.75"]);
     }
 
     #[test]
