@@ -51,7 +51,7 @@ use cursor::Cursors;
 use events::{State, asleep, focused, maximised};
 use screen::Screen;
 pub(crate) use screen::{icon_pixels, set_icon};
-pub(crate) use size::dialog_size_on;
+pub(crate) use size::{UI_SCALE_KEY, UiScale, dialog_size_on, resolve as resolve_ui_scale};
 use size::{follow, follows, ini_fullscreen};
 use sound::Sound;
 use wait::Wait;
@@ -82,6 +82,8 @@ pub struct Flags<'a> {
     pub seed: Option<u32>,
     /// The rules profile, written under the size at the start of the log.
     pub profile: rustyzoo::profile::Profile,
+    /// The interface scale, read by the enhanced profile.
+    pub ui_scale: UiScale,
     /// Send the start statistics once the game has loaded (a player's window only).
     pub stats: bool,
 }
@@ -163,8 +165,8 @@ fn options<'t>(
     app.set_display(screen::desktop(video));
     // A resize of the window, a switch of full screen, another display or another density changes
     // the output: the game takes its size by the logged `size W H`.
-    if let (Some(asked), Ok(out)) = (asked, screen.canvas.output_size()) {
-        commands.extend(follow(out, asked));
+    if let (Some(asked), Some(ui), Ok(out)) = (asked, screen.ui, screen.canvas.output_size()) {
+        commands.extend(follow(out, ui, asked));
     }
 }
 
@@ -507,8 +509,9 @@ pub fn run(
 ) -> Result<(), CliError> {
     let sdl = sdl3::init()?;
     let video = sdl.video()?;
-    let fit = follows(flags.profile); // `asked`: the size last asked of the output it follows
-    let mut screen = screen::open(&video, ini, flags.size, fit)?;
+    let ui = follows(flags.profile).then_some(flags.ui_scale);
+    let fit = ui.is_some(); // `asked`: the size last asked of the output it follows
+    let mut screen = screen::open(&video, ini, flags.size, ui)?;
     let (mut size, mut asked) = (screen.size, screen.size);
     let textures = screen.canvas.texture_creator();
     let mut texture = textures.create_texture_streaming(PixelFormat::RGBA32, size.0, size.1)?;

@@ -66,6 +66,8 @@ struct Flags {
     seed: Option<u32>,
     /// `--profile`: the rules profile, instead of the setting of the user folder.
     profile: Option<Profile>,
+    /// `--ui-scale`: the interface scale of the enhanced profile, instead of the setting.
+    ui_scale: Option<crate::window::UiScale>,
 }
 
 impl Flags {
@@ -199,6 +201,10 @@ fn parse_flags(mut words: &[&str], loose: bool) -> Result<Flags, CliError> {
                 flags.profile = Some(name.parse().map_err(|e| format!("--profile: {e}"))?);
                 rest
             }
+            ("--ui-scale", [scale, rest @ ..]) => {
+                flags.ui_scale = Some(scale.parse().map_err(|e| format!("--ui-scale: {e}"))?);
+                rest
+            }
             ("--out", [dir, rest @ ..]) => {
                 flags.out = Some(dir.to_string());
                 rest
@@ -211,7 +217,12 @@ fn parse_flags(mut words: &[&str], loose: bool) -> Result<Flags, CliError> {
     // and writes a log instead of printing it.
     let scripted = passes && clock;
     let replayed = flags.replay.is_some()
-        && !(passes || clock || size || flags.script.is_some() || flags.profile.is_some());
+        && !(passes
+            || clock
+            || size
+            || flags.script.is_some()
+            || flags.profile.is_some()
+            || flags.ui_scale.is_some());
     let ok = match flags.headless {
         true => {
             flags.log.is_none()
@@ -399,7 +410,7 @@ fn load_game(
 /// What a windowed run takes of the flags, with the commands of the script.
 fn window_flags<'a>(
     flags: &'a Flags,
-    profile: Profile,
+    (profile, ui_scale): (Profile, crate::window::UiScale),
     open: Option<&'a str>,
     script: Vec<(u64, Command)>,
 ) -> crate::window::Flags<'a> {
@@ -416,6 +427,7 @@ fn window_flags<'a>(
         map: flags.map,
         seed: flags.seed,
         profile,
+        ui_scale,
         stats: flags.interactive() && !cfg!(test),
     }
 }
@@ -542,7 +554,11 @@ pub fn run(
     };
     rustyzoo::text::use_system_fonts(flags.interactive());
     if !flags.headless {
-        let flags = window_flags(&flags, profile, open, commands.collect());
+        let setting = userdir::dir()
+            .filter(|_| !cfg!(test))
+            .and_then(|d| userdir::setting(&d, profile::SECTION, crate::window::UI_SCALE_KEY));
+        let ui = crate::window::resolve_ui_scale(flags.ui_scale, setting.as_deref());
+        let flags = window_flags(&flags, (profile, ui), open, commands.collect());
         return rustyzoo::crash::guard(|| {
             #[cfg(feature = "crash-test")]
             crash_test();

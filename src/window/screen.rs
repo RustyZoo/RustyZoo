@@ -1,7 +1,6 @@
 //! The window and its renderer: the game size, the factor of the display scale, the lines that
 //! tell how they came out.
 
-use rustyzoo::app::fitted_size;
 use rustyzoo::config::Config;
 use sdl3::pixels::{Color, PixelFormat};
 use sdl3::render::{Canvas, FRect, ScaleMode, Texture};
@@ -9,7 +8,7 @@ use sdl3::surface::Surface;
 use sdl3::video::{Window, WindowPos};
 
 use super::fullscreen;
-use super::size::{clamp, ini_size, plan};
+use super::size::{UiScale, clamp, game_size, ini_size, plan};
 use crate::CliError;
 
 /// An open window.
@@ -20,6 +19,9 @@ pub struct Screen {
     pub canvas: Canvas<Window>,
     /// The game size, not the window's.
     pub size: (u32, u32),
+    /// The interface scale, when the game follows the output (the enhanced profile): the picture
+    /// is the game times the factor of this scale, not the largest that fits.
+    pub ui: Option<UiScale>,
     /// The game is full screen (the camera's rules apply). It follows the last switch that the
     /// window accepted, and what the window reports on its own.
     pub fullscreen: bool,
@@ -56,8 +58,12 @@ impl Screen {
     /// at the size the window opens with, it fills the window.
     pub fn copy(&mut self, texture: &Texture) -> Result<(), CliError> {
         let out = self.canvas.output_size()?;
-        let (x, y, w, h) = fullscreen::fit(out, self.size);
-        let k = fullscreen::whole(out, self.size);
+        let (x, y, w, h) = self.rect(out);
+        // At the interface scale a fractional factor is enlarged to the next whole one first.
+        let k = match self.scale(out) {
+            Some(s) => (s.ceil() as u32).max(1),
+            None => fullscreen::whole(out, self.size),
+        };
         self.canvas.set_draw_color(Color::RGB(0, 0, 0));
         self.canvas.clear();
         let to = FRect::new(x, y, w, h);
@@ -73,6 +79,21 @@ impl Screen {
             }
         }
         Ok(self.canvas.copy(texture, None, to)?)
+    }
+
+    /// The interface scale on an output of `out` pixels, when the picture is placed by it.
+    fn scale(&self, out: (u32, u32)) -> Option<f32> {
+        let s = self.ui?.factor(out);
+        fullscreen::scaled(out, self.size, s).map(|_| s)
+    }
+
+    /// Where the picture goes on an output of `out` pixels.
+    fn rect(&self, out: (u32, u32)) -> (f32, f32, f32, f32) {
+        match self.scale(out) {
+            Some(s) => fullscreen::scaled(out, self.size, s),
+            None => None,
+        }
+        .unwrap_or_else(|| fullscreen::fit(out, self.size))
     }
 
     /// Enlarges the game picture `k` times with the nearest pixel into the kept texture (made
@@ -167,6 +188,7 @@ impl Screen {
             at,
             self.canvas.window().size(),
             out,
+            self.rect(out),
             self.size,
         ))
     }
@@ -179,13 +201,14 @@ pub fn desktop(video: &sdl3::VideoSubsystem) -> Option<rustyzoo::app::Display> {
 }
 
 /// Opens the window for the game size `size` (the ini file's, cut to the display, when `None`).
-/// When the game `follows` the window (the enhanced profile), the window has that size in pixels
-/// whatever the display scale: the game takes the size of the output, not the other way round.
+/// When the game follows the window (the enhanced profile, `ui` is its interface scale), the window
+/// has that size in pixels whatever the display scale: the game takes the size of the output
+/// divided by the scale, not the other way round.
 pub fn open(
     video: &sdl3::VideoSubsystem,
     ini: &Config,
     size: Option<(u32, u32)>,
-    follows: bool,
+    ui: Option<UiScale>,
 ) -> Result<Screen, CliError> {
     let display = video.get_primary_display()?;
     let usable = display.get_usable_bounds()?;
@@ -193,6 +216,7 @@ pub fn open(
     // The scale of the display, before there is a window: its content scale and pixel density.
     let density = display.get_mode().map_or(1.0, |m| m.pixel_density);
     let scale = display.get_content_scale().unwrap_or(1.0) * density;
+    let follows = ui.is_some();
     let scale = if follows { 1.0 } else { scale };
     // `--size` is not cut, but the factor still gives way when the window does not fit.
     let size = size.unwrap_or_else(|| {
@@ -214,7 +238,7 @@ pub fn open(
     let canvas = sdl3::render::create_renderer(window, None)?;
     let output = canvas.output_size()?;
     // The game follows the window from the start: its size is in the log header.
-    let size = if follows { fitted_size(output) } else { size };
+    let size = ui.map_or(size, |ui| game_size(output, ui));
     println!("game {}x{} factor {k}", size.0, size.1);
     println!(
         "window {}x{} pixels {}x{} output {}x{}",
@@ -234,6 +258,7 @@ pub fn open(
         big: None,
         canvas,
         size,
+        ui,
         fullscreen: false,
         fit: Fit::default(),
         no_smooth: false,
