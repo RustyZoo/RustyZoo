@@ -639,3 +639,26 @@ fn a_crated_animal_in_a_dry_tank_shows_its_crate_after_the_stop() {
     let mut unit = std::mem::replace(w.units.get_mut(1).unwrap(), Unit::new(1, Kind::Animal));
     assert_eq!(shown(&mut unit, &ALL), "box_idle");
 }
+
+fn crated(w: &World, id: u32) -> bool {
+    matches!(&w.units.get(id).unwrap().part, Part::Animal(a) if a.crated)
+}
+
+#[test]
+fn a_tank_that_goes_crates_its_only_underwater_animals_where_they_stand() {
+    // Tank fauna 14.1: the wall (3, 2) goes with the tank; the fish 1 lives only under water, the
+    // fish 2 does not, the fish 3 is out of the tank.
+    let mut w = tank_world(5, 4, &[(1, (3, 3), 40), (2, (4, 3), 40), (3, (8, 5), 0)]);
+    fish(&mut w, 1, 1, |u| u.mover.only_underwater = true);
+    fish(&mut w, 2, 1, |_| ());
+    fish(&mut w, 3, 1, |u| u.mover.only_underwater = true);
+    let before = w.zoo.entities[w.find(1).unwrap()].common.clone().unwrap();
+    assert!(w.remove(1032));
+    assert!(w.tank_at(2 * 12 + 2).is_none(), "the tank went");
+    Sim::new(b"").wet_changed(&mut w, &Default::default(), &ALL);
+    assert!(crated(&w, 1));
+    assert!(!crated(&w, 2) && !crated(&w, 3));
+    let after = w.zoo.entities[w.find(1).unwrap()].common.as_ref().unwrap();
+    let tile = |c: &crate::zoo::Common| (c.x.div_euclid(64), c.y.div_euclid(64));
+    assert_eq!(tile(after), tile(&before), "crated where it stands");
+}
