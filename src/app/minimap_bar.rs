@@ -51,7 +51,7 @@ impl App<'_> {
             (Ok(x), Ok(y)) => game.camera.centre_on(&game.world.zoo, x, y),
             _ => {
                 let point = |t: i64| (64 * t + 32).clamp(i32::MIN.into(), i32::MAX.into()) as i32;
-                game.camera.centre_on_point((point(x), point(y), 0));
+                game.camera.centre_on_point(&game.world.zoo, (point(x), point(y), 0));
             }
         }
         stop_following(ui);

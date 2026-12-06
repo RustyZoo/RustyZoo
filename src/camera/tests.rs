@@ -451,3 +451,119 @@ fn a_point_off_the_map_picks_no_tile() {
         assert_eq!(c.tile_under(&zoo, at), None, "{at:?}");
     }
 }
+
+/// The screen box of a map at height 0: `(x0, x1, y0, y1)`.
+fn the_box(map: &Zoo, c: &Camera) -> (i64, i64, i64, i64) {
+    let (w, h) = (i64::from(map.width) * 64, i64::from(map.height) * 64);
+    let p = [(0, 0), (w, 0), (0, h), (w, h)]
+        .map(|(x, y)| project_zoomed(c.rotation, c.zoom, x as i32, y as i32, 0));
+    let (xs, ys) = (p.map(|p| p.0), p.map(|p| p.1));
+    (
+        *xs.iter().min().unwrap(),
+        *xs.iter().max().unwrap(),
+        *ys.iter().min().unwrap(),
+        *ys.iter().max().unwrap(),
+    )
+}
+
+/// A camera of the enhanced profile.
+fn inside(zoom: i32, rotation: i32, scroll: (i32, i32), size: (i32, i32), map: &Zoo) -> Camera {
+    let mut c = camera(zoom, rotation, scroll, 1, size);
+    c.set_inside(map, true);
+    c
+}
+
+#[test]
+fn a_wide_view_stays_inside_the_map_box_at_each_edge_rotation_and_zoom() {
+    let beach = map(75, 75, 0);
+    let wide = (1600, 900);
+    for zoom in [-2, 0, 2] {
+        for rotation in 0..4 {
+            let mut c = inside(zoom, rotation, (0, 0), wide, &beach);
+            let (x0, x1, y0, y1) = the_box(&beach, &c);
+            // At zoom 2 the box (9600 x 4800) is the larger one; at all three the view is smaller.
+            for dir in [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, 1), (1, -1)] {
+                for _ in 0..300 {
+                    c.key_scroll(&beach, dir);
+                }
+                let (sx, sy) = (i64::from(c.scroll.0), i64::from(c.scroll.1));
+                let ok = x0 <= sx && sx + 1600 <= x1 && y0 <= sy && sy + 900 <= y1;
+                assert!(ok, "zoom {zoom} rotation {rotation} dir {dir:?}: {:?}", c.scroll);
+            }
+        }
+    }
+    // Rotation 0, zoom 0: the box is 0..4800 by -1200..1200.
+    let mut c = inside(0, 0, (1000, 0), wide, &beach);
+    for _ in 0..200 {
+        c.key_scroll(&beach, (-1, 0));
+    }
+    assert_eq!(c.scroll.0, 0);
+    for _ in 0..200 {
+        c.key_scroll(&beach, (1, 0));
+    }
+    assert_eq!(c.scroll.0, 4800 - 1600);
+}
+
+#[test]
+fn a_view_larger_than_the_map_is_centred_on_its_box() {
+    let small = map(10, 10, 0);
+    // The box at rotation 0, zoom 0 is 0..640 by -160..160: the 1024x768 view is centred on it.
+    let mut c = inside(0, 0, (5000, 5000), (1024, 768), &small);
+    assert_eq!(c.scroll, ((640 - 1024) / 2, (0 - 768) / 2));
+    c.key_scroll(&small, (1, 1));
+    assert_eq!(c.scroll, ((640 - 1024) / 2, (0 - 768) / 2));
+    // One axis only: a view 300 pixels wide is clamped in x and centred in y.
+    let c = inside(0, 0, (5000, 5000), (300, 768), &small);
+    assert_eq!(c.scroll, (640 - 300, (0 - 768) / 2));
+}
+
+#[test]
+fn every_move_of_the_camera_keeps_the_view_inside() {
+    let beach = map(75, 75, 0);
+    let mut c = inside(0, 0, (0, 0), (1600, 900), &beach);
+    let ok = |c: &Camera| {
+        let (x0, x1, y0, y1) = the_box(&beach, c);
+        let (sx, sy) = (i64::from(c.scroll.0), i64::from(c.scroll.1));
+        x0 <= sx && sx + i64::from(c.size.0) <= x1 && y0 <= sy && sy + i64::from(c.size.1) <= y1
+    };
+    c.centre_on(&beach, 0, 0);
+    assert!(ok(&c), "{:?}", c.scroll);
+    c.centre_on_point(&beach, (0, 0, 0));
+    assert!(ok(&c));
+    c.rotate(&beach, None, true);
+    assert!(ok(&c));
+    c.zoom(&beach, None, true);
+    assert!(ok(&c));
+    c.resize(&beach, (3000, 1800));
+    assert!(ok(&c));
+    c.resize(&beach, (800, 600));
+    assert!(ok(&c));
+    // A stored view outside the map is brought in when the rule turns on, never before.
+    let mut c = camera(0, 0, (-3000, -3000), 1, BEACH);
+    c.centre_on(&beach, 74, 74);
+    let kept = c.scroll;
+    c.set_inside(&beach, true);
+    assert!(ok(&Camera { size: BEACH, ..c.clone() }));
+    c.set_inside(&beach, false);
+    assert_ne!(c.scroll, kept);
+}
+
+#[test]
+fn the_faithful_camera_goes_past_the_box() {
+    let beach = map(75, 75, 0);
+    let wide = (1600, 900);
+    let mut faithful = camera(0, 0, (1000, 0), 1, wide);
+    let mut enhanced = inside(0, 0, (1000, 0), wide, &beach);
+    for _ in 0..200 {
+        faithful.key_scroll(&beach, (-1, 0));
+        enhanced.key_scroll(&beach, (-1, 0));
+    }
+    assert!(faithful.scroll.0 < -300, "{:?}", faithful.scroll);
+    assert_eq!(enhanced.scroll.0, 0);
+    // A size change, a centring and a follow leave the faithful scroll alone.
+    faithful.scroll = (-5000, 77);
+    faithful.resize(&beach, (1800, 900));
+    faithful.centre_on_point(&beach, (0, 0, 0));
+    assert_eq!(faithful.scroll, faithful.scroll_for(0, 0));
+    assert!(!faithful.inside);
+}

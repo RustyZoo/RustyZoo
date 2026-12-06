@@ -105,6 +105,8 @@ pub(crate) struct Options {
     /// The game size follows the window (the enhanced profile): a resize is not remembered in the
     /// settings, which keep the size of the player's choice.
     follows: bool,
+    /// The view stays inside the map (the enhanced profile's `view_in_map`).
+    pub(super) in_map: bool,
     /// The interface scale of the game that follows the window, as the setting says it.
     scale: String,
     /// The scale a resolution button chose, until the shell takes it.
@@ -126,6 +128,7 @@ impl Options {
             request: None,
             size: None,
             follows: false,
+            in_map: false,
             scale: String::new(),
             scale_request: None,
             ini,
@@ -399,6 +402,15 @@ impl App<'_> {
         self.options.scale = scale.to_string();
     }
 
+    /// The `view_in_map` switch: the camera keeps the view inside the map's box on the screen, in
+    /// the open game and in the next ones.
+    pub fn view_in_map(&mut self, on: bool) {
+        self.options.in_map = on;
+        if let Some(game) = &mut self.game {
+            game.camera.set_inside(&game.world.zoo, on);
+        }
+    }
+
     /// The interface scale a resolution button chose, once: the shell takes it, as the text of the
     /// setting.
     pub fn take_ui_scale_request(&mut self) -> Option<String> {
@@ -582,7 +594,7 @@ impl App<'_> {
         // The map view is the whole window: its size follows, the scroll stays (inferred).
         let view = (size.0 as i32, size.1 as i32);
         if let Some(game) = &mut self.game {
-            game.camera.size = view;
+            game.camera.resize(&game.world.zoo, view);
         }
         if let Some(ui) = &mut self.ui {
             ui.resize(view.0, view.1);
