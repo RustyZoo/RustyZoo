@@ -144,7 +144,10 @@ fn place(hit: Hit, n: usize, extra: i32) -> [i32; 4] {
         .iter()
         .find(|(h, _)| *h == hit)
         .map_or([0; 4], |p| p.1);
-    let up = if matches!(hit, Hit::Privacy | Hit::Quit | Hit::Play | Hit::Updates | Hit::Show) {
+    let up = if matches!(
+        hit,
+        Hit::Privacy | Hit::Quit | Hit::Play | Hit::Updates | Hit::Show
+    ) {
         H - height(n, extra)
     } else {
         -extra * i32::from(matches!(hit, Hit::Answer(..)))
@@ -250,6 +253,11 @@ impl State {
         (0..2).filter(|&q| self.asks[q]).collect()
     }
 
+    /// Whether the launcher is needed whatever the box says, see [`needed`].
+    fn missing(&self) -> bool {
+        needed(self.folder.as_deref(), self.answers, self.asks)
+    }
+
     /// Play needs a folder the engine opens and an answer to each question asked.
     fn playable(&self) -> bool {
         self.language.is_some() && !unanswered(self.answers, self.asks)
@@ -349,8 +357,7 @@ pub fn start(setup: bool) -> Option<Vec<OsString>> {
     state.updates = update::asked().then(|| update::enabled(user.as_deref()));
     state.at_start = shown_at_start(user.as_deref());
     state.offer = update::pending(user.as_deref());
-    let missing = needed(state.folder.as_deref(), state.answers, asks);
-    let main = wanted(setup, env, state.at_start, missing);
+    let main = wanted(setup, env, state.at_start, state.missing());
     if !main && state.offer.is_none() {
         return Some(Vec::new());
     }
@@ -406,8 +413,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
     let textures = canvas.texture_creator();
     let mut texture = textures.create_texture_streaming(PixelFormat::RGBA32, 1, 1)?;
     let mut pump = sdl.event_pump()?;
-    let mut fonts = Fonts::new();
-    let mut picture = Framebuffer::new(1, 1);
+    let (mut fonts, mut picture) = (Fonts::new(), Framebuffer::new(1, 1));
     let picked: Arc<Mutex<Option<Option<PathBuf>>>> = Arc::new(Mutex::new(None));
     let mut browsing = false;
     let installed: Arc<Mutex<Option<Result<(), update::Failed>>>> = Arc::new(Mutex::new(None));
@@ -521,8 +527,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                     eprintln!("rustyzoo: warning: the skipped version is not kept: {e}");
                 }
                 state.offer = None;
-                let missing = needed(state.folder.as_deref(), state.answers, state.asks);
-                if !wanted(setup, false, state.at_start, missing) {
+                if !wanted(setup, false, state.at_start, state.missing()) {
                     return Ok(true);
                 }
             }
