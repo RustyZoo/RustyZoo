@@ -519,6 +519,7 @@ pub fn run(
     // The busy cursor shows from the start-up until the first pass.
     let cursors = Rc::new(RefCell::new(Cursors::new(vfs.root())));
     let alternate = rustyzoo::cursor::alternate(ini);
+    cursors.borrow_mut().set_factor(screen.draw_scale());
     cursors.borrow_mut().show(busy_number(alternate));
     let mut sound = Sound::open(&sdl, ini);
     let mut pump = sdl.event_pump()?;
@@ -656,7 +657,10 @@ pub fn run(
         if painted || (shown && std::mem::take(&mut state.exposed)) {
             present(&mut screen, &texture)?;
         }
-        (cursors.borrow_mut()).show(rustyzoo::cursor::number(app.cursor(), state.alternate));
+        let mut cursors = cursors.borrow_mut();
+        cursors.set_factor(screen.draw_scale());
+        cursors.show(rustyzoo::cursor::number(app.cursor(), state.alternate));
+        drop(cursors);
         sound_and_log(&mut sound, vfs, &app, &mut log, (pass, now))?;
         pass += 1;
         if app.quit() || flags.passes.is_some_and(|n| pass >= n) {

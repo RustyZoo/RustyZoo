@@ -87,6 +87,17 @@ impl Screen {
         fullscreen::scaled(out, self.size, s).map(|_| s)
     }
 
+    /// The size of a pixel of the game on the screen, in output pixels (to a hundredth): the
+    /// interface scale or the whole factor, or what the fit gives in a full screen. 1 if the
+    /// output is unknown.
+    pub fn draw_scale(&self) -> f32 {
+        let Ok(out) = self.canvas.output_size() else {
+            return 1.0;
+        };
+        let w = self.rect(out).2 / self.size.0.max(1) as f32;
+        (w * 100.0).round() / 100.0
+    }
+
     /// Where the picture goes on an output of `out` pixels.
     fn rect(&self, out: (u32, u32)) -> (f32, f32, f32, f32) {
         match self.scale(out) {
