@@ -487,7 +487,10 @@ fn a_merge_that_ends_drained_removes_nothing_the_water_would_refuse() {
         !tank(&world, 2, 2).unwrap().filled,
         "the larger volume is drained"
     );
-    assert!(world.find(id).is_some(), "only the animals are dealt with (tank fauna 14.1)");
+    assert!(
+        world.find(id).is_some(),
+        "only the animals are dealt with (tank fauna 14.1)"
+    );
 }
 
 #[test]

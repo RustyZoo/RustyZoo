@@ -389,7 +389,11 @@ impl World {
     /// The exhibits that are gone: their gate is a fence again, and the events say where they went.
     fn leave(&mut self, old: &Exhibits, built: &Built, lost: &[(u32, u32)]) {
         let into: HashMap<u32, u32> = lost.iter().copied().collect();
-        for e in old.list().iter().filter(|e| !built.kept_ids.contains(&e.id)) {
+        for e in old
+            .list()
+            .iter()
+            .filter(|e| !built.kept_ids.contains(&e.id))
+        {
             // A tank that goes crates its only-underwater animals where they stand (tank fauna
             // 14.1): those on tiles that are no tank any more.
             if e.tank.is_some() {
