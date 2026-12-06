@@ -7,11 +7,12 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+use crate::bookmark;
 use crate::userdir;
 use crate::vfs::Vfs;
 
 /// Where the remembered folder is kept in the user's `zoo.ini`.
-const SECTION: &str = "RustyZoo";
+pub(crate) const SECTION: &str = "RustyZoo";
 const KEY: &str = "data";
 
 /// The folders of an install below a `Program Files` folder.
@@ -36,6 +37,8 @@ pub fn usable(dir: &Path) -> bool {
 
 /// The game folder found on this system, if any.
 pub fn find() -> Option<PathBuf> {
+    static RESTORED: std::sync::Once = std::sync::Once::new();
+    RESTORED.call_once(restore);
     search(
         std::env::consts::OS,
         |name| std::env::var_os(name),
@@ -51,10 +54,30 @@ pub fn remember(dir: &Path) -> Result<(), String> {
     )
 }
 
-/// Keeps `dir` in the settings of the user folder `user`, as [`remember`] does.
+/// Keeps `dir` in the settings of the user folder `user`, as [`remember`] does, with the bookmark
+/// that keeps the access to it in the sandbox of the store build.
 pub fn keep(user: &Path, dir: &Path) -> Result<(), String> {
     let text = dir.to_str().ok_or("the path is not valid Unicode")?;
-    userdir::save(user, SECTION, KEY, text)
+    userdir::save(user, SECTION, KEY, text)?;
+    bookmark::picked(user, dir);
+    Ok(())
+}
+
+/// Starts the access to the remembered folder through its bookmark, once per run, and keeps the
+/// folder's path when the bookmark says it moved.
+fn restore() {
+    let Some(user) = userdir::dir() else { return };
+    let Some(dir) = bookmark::resolve(&user) else {
+        return;
+    };
+    if userdir::setting(&user, SECTION, KEY).as_deref() != dir.to_str()
+        && let Err(e) = dir
+            .to_str()
+            .ok_or("the path is not valid Unicode".to_string())
+            .and_then(|text| userdir::save(&user, SECTION, KEY, text))
+    {
+        eprintln!("rustyzoo: warning: the game folder is not remembered: {e}");
+    }
 }
 
 /// [`find`] for the operating system `os` and the environment `env`.

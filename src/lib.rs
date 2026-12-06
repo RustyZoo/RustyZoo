@@ -7,6 +7,7 @@ pub mod avail;
 pub mod award;
 pub mod behaviour;
 pub mod bitmap;
+pub mod bookmark;
 pub mod bugreport;
 pub mod build;
 pub mod building;
