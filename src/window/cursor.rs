@@ -30,9 +30,16 @@ impl<'a> Cursors<'a> {
         }
     }
 
-    /// The picture is drawn at `factor` times the game: the cursors are made again at that size,
+    /// Shows cursor `base` (the alternate one if `alternate`) for a picture drawn at `factor`
+    /// times the game.
+    pub fn show_at(&mut self, base: u32, alternate: bool, factor: f32) {
+        self.set_factor(factor);
+        self.show(cursor::number(base, alternate));
+    }
+
+    /// The cursors are made again at the size of a picture drawn at `factor` times the game, and
     /// the next [`show`](Self::show) sets the one in use. Nothing changes when it is the same.
-    pub fn set_factor(&mut self, factor: f32) {
+    fn set_factor(&mut self, factor: f32) {
         if factor != self.factor {
             self.factor = factor;
             self.made.clear();
