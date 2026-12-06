@@ -108,7 +108,11 @@ fn edge_height(map: &Zoo) -> i32 {
     let (w, h) = (map.width, map.height);
     (0..h)
         .flat_map(|y| {
-            let step = if y == 0 || y + 1 == h { 1 } else { w.saturating_sub(1).max(1) };
+            let step = if y == 0 || y + 1 == h {
+                1
+            } else {
+                w.saturating_sub(1).max(1)
+            };
             (0..w).step_by(step as usize).map(move |x| (x, y))
         })
         .filter_map(|(x, y)| map.tile(x, y))
