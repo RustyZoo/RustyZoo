@@ -555,6 +555,56 @@ fn every_move_of_the_camera_keeps_the_view_inside() {
     assert_ne!(c.scroll, kept);
 }
 
+/// A map of the beach's size whose edge tiles stand at `elevation`.
+fn raised_edge(elevation: i32) -> Zoo {
+    let mut zoo = map(75, 75, 0);
+    for i in 0..75 {
+        for (x, y) in [(i, 0), (i, 74), (0, i), (74, i)] {
+            zoo.tiles[y * 75 + x].elevation = elevation;
+        }
+    }
+    zoo
+}
+
+#[test]
+fn a_raised_edge_lets_the_view_go_higher_by_its_height() {
+    let wide = (1600, 900);
+    let top = |zoo: &Zoo, rotation| {
+        let mut c = inside(0, rotation, (2000, 0), wide, zoo);
+        for _ in 0..300 {
+            c.key_scroll(zoo, (0, -1));
+        }
+        c.scroll.1
+    };
+    let (flat, raised) = (map(75, 75, 0), raised_edge(3));
+    // Rotation 0: the box top is the corner at -1200; the edge stands 3 steps of 16 high.
+    assert_eq!((top(&flat, 0), top(&raised, 0)), (-1200, -1248));
+    // The box stays the same at the other rotations (a square map), and so the lift does.
+    assert_eq!(top(&raised, 2), top(&flat, 2) - 48);
+    // Ground below height 0 does not lower the top.
+    assert_eq!(top(&raised_edge(-2), 0), -1200);
+}
+
+#[test]
+fn the_edge_height_follows_a_terrain_edit_when_the_count_moves() {
+    let mut zoo = map(75, 75, 0);
+    let mut c = inside(0, 0, (2000, 0), (1600, 900), &zoo);
+    c.follow_terrain(&zoo, 7);
+    zoo.tiles[5].elevation = 2;
+    c.follow_terrain(&zoo, 7);
+    assert_eq!(c.lift, 0, "the count did not move: the cached height stays");
+    c.follow_terrain(&zoo, 8);
+    assert_eq!(c.lift, 32);
+    zoo.tiles[5].elevation = 0;
+    c.follow_terrain(&zoo, 9);
+    assert_eq!(c.lift, 0);
+    // The faithful camera does not look.
+    let mut c = camera(0, 0, (2000, 0), 1, (1600, 900));
+    zoo.tiles[5].elevation = 2;
+    c.follow_terrain(&zoo, 1);
+    assert_eq!(c.lift, 0);
+}
+
 #[test]
 fn the_faithful_camera_goes_past_the_box() {
     let beach = map(75, 75, 0);
