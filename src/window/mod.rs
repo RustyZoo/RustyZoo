@@ -510,9 +510,8 @@ pub fn run(
     let sdl = sdl3::init()?;
     let video = sdl.video()?;
     let ui = follows(flags.profile).then_some(flags.ui_scale);
-    let fit = ui.is_some(); // `asked`: the size last asked of the output it follows
     let mut screen = screen::open(&video, ini, flags.size, ui)?;
-    let (mut size, mut asked) = (screen.size, screen.size);
+    let (mut size, mut asked) = (screen.size, screen.size); // asked: of the output it follows
     let textures = screen.canvas.texture_creator();
     let mut texture = textures.create_texture_streaming(PixelFormat::RGBA32, size.0, size.1)?;
     texture.set_scale_mode(ScaleMode::Nearest);
@@ -625,7 +624,7 @@ pub fn run(
             &mut commands,
             (&video, &textures),
             (&mut texture, &mut size),
-            fit.then_some(&mut asked),
+            ui.is_some().then_some(&mut asked),
         );
         run_script(&mut script, pass, &mut screen, &mut state, &mut commands);
         if has_pointer {

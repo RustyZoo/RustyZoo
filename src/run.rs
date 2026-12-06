@@ -407,13 +407,17 @@ fn load_game(
     Ok((catalogue, zoo, money))
 }
 
-/// What a windowed run takes of the flags, with the commands of the script.
+/// What a windowed run takes of the flags, with the commands of the script. The interface scale is
+/// the flag, else the setting of the user folder (the tests' machine's is not read), else `auto`.
 fn window_flags<'a>(
     flags: &'a Flags,
-    (profile, ui_scale): (Profile, crate::window::UiScale),
+    profile: Profile,
     open: Option<&'a str>,
     script: Vec<(u64, Command)>,
 ) -> crate::window::Flags<'a> {
+    let setting = userdir::dir()
+        .filter(|_| !cfg!(test))
+        .and_then(|d| userdir::setting(&d, profile::SECTION, crate::window::UI_SCALE_KEY));
     crate::window::Flags {
         open,
         size: flags.size,
@@ -427,7 +431,7 @@ fn window_flags<'a>(
         map: flags.map,
         seed: flags.seed,
         profile,
-        ui_scale,
+        ui_scale: crate::window::resolve_ui_scale(flags.ui_scale, setting.as_deref()),
         stats: flags.interactive() && !cfg!(test),
     }
 }
@@ -554,11 +558,7 @@ pub fn run(
     };
     rustyzoo::text::use_system_fonts(flags.interactive());
     if !flags.headless {
-        let setting = userdir::dir()
-            .filter(|_| !cfg!(test))
-            .and_then(|d| userdir::setting(&d, profile::SECTION, crate::window::UI_SCALE_KEY));
-        let ui = crate::window::resolve_ui_scale(flags.ui_scale, setting.as_deref());
-        let flags = window_flags(&flags, (profile, ui), open, commands.collect());
+        let flags = window_flags(&flags, profile, open, commands.collect());
         return rustyzoo::crash::guard(|| {
             #[cfg(feature = "crash-test")]
             crash_test();

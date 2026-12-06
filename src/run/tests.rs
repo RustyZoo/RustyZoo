@@ -1,6 +1,7 @@
 //! Tests of the command line and the scripts of `run`.
 
 use super::*;
+use crate::window::UiScale;
 
 #[test]
 fn out_dir_is_created_when_missing() {
@@ -193,6 +194,31 @@ fn profile_is_faithful_or_enhanced_and_a_replay_takes_the_one_of_its_log() {
     // Without the line a log is faithful.
     let (_, (_, _, profile)) = replay("size 64x48\n").unwrap();
     assert_eq!(profile, Profile::Faithful);
+}
+
+#[test]
+fn ui_scale_is_auto_or_a_number_from_1_and_the_flag_needs_one() {
+    let run = |words: &[&str]| {
+        let mut all = vec!["--headless", "--passes", "1", "--clock", "1"];
+        all.extend(words);
+        flags(&all)
+    };
+    let got = |text| {
+        run(&["--ui-scale", text])
+            .unwrap_or_else(|_| panic!("{text}"))
+            .ui_scale
+    };
+    assert_eq!(got("auto"), Some(UiScale::Auto));
+    assert_eq!(got("1.75"), Some(UiScale::Fixed(1.75)));
+    assert_eq!(run(&[]).unwrap_or_else(|_| panic!()).ui_scale, None);
+    for bad in ["", "Auto", "0", "-1", "0.5", "nan", "inf", "x"] {
+        assert!(
+            matches!(run(&["--ui-scale", bad]), Err(CliError::Failed(_))),
+            "{bad:?}"
+        );
+    }
+    assert!(matches!(run(&["--ui-scale"]), Err(CliError::Usage)));
+    assert!(flags(&["--headless", "--replay", "log", "--ui-scale", "2"]).is_err());
 }
 
 #[test]
