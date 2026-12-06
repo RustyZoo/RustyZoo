@@ -93,7 +93,7 @@ Bug reports, ideas and pull requests are welcome. Start with [CONTRIBUTING.md](C
 
 ## Licences
 
-RustyZoo is free software under the [GNU General Public License, version 3 or later](LICENSE). It includes two other free works, each under its own licence:
+RustyZoo is free software under the [GNU General Public License, version 3 or later](LICENSE), with an [additional permission](LICENSE-EXCEPTION) (GPL section 7) that allows conveying it through app stores, such as the Mac App Store, whose terms restrict recipients; the source stays available under the GPL. It includes two other free works, each under its own licence:
 
 | Part | Licence |
 | --- | --- |

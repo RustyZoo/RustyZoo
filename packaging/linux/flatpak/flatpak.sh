@@ -28,7 +28,7 @@ for size in 16 32 48 64 128 256 512; do
 done
 # The licences and the source line: the same files and line as the AppImage (appimage.sh) and the
 # tarball's Package step in .github/workflows/release.yml, which must list the same ones.
-cp "$root/LICENSE" "$root/target/THIRD-PARTY-NOTICES.txt" "$payload/doc/"
+cp "$root/LICENSE" "$root/LICENSE-EXCEPTION" "$root/target/THIRD-PARTY-NOTICES.txt" "$payload/doc/"
 cp "$root/vendor/nihav/COPYING" "$payload/doc/vendor/nihav/"
 cp "$root/fonts/OFL.txt" "$payload/doc/fonts/"
 echo "Source: ${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-}/tree/${GITHUB_SHA:-}" > "$payload/doc/SOURCE.txt"
