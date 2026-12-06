@@ -95,6 +95,9 @@ pub(crate) struct Options {
     request: Option<bool>,
     /// The size a resolution button asked for, until the shell takes it (16.9 point 1).
     size: Option<(u32, u32)>,
+    /// The game size follows the window (the enhanced profile): a resize is not remembered in the
+    /// settings, which keep the size of the player's choice.
+    follows: bool,
 }
 
 impl Options {
@@ -111,6 +114,7 @@ impl Options {
             checked: None,
             request: None,
             size: None,
+            follows: false,
             ini,
         }
     }
@@ -361,6 +365,12 @@ impl App<'_> {
         self.options.display = display;
     }
 
+    /// The game size follows the window or display: its resizes write no `screenwidth` and
+    /// `screenheight`.
+    pub fn follow_window(&mut self) {
+        self.options.follows = true;
+    }
+
     /// The mode a button of the window asked for, once: the shell switches and tells the game.
     pub fn take_mode_request(&mut self) -> Option<bool> {
         self.options.request.take()
@@ -509,8 +519,10 @@ impl App<'_> {
             }
             return self.video_check();
         }
-        self.put("user", "screenwidth", size.0 as i32, None);
-        self.put("user", "screenheight", size.1 as i32, None);
+        if !self.options.follows {
+            self.put("user", "screenwidth", size.0 as i32, None);
+            self.put("user", "screenheight", size.1 as i32, None);
+        }
         // The surface is made again at the new size, cleared (inferred), and the whole screen is
         // drawn again at the next pass (inferred).
         (self.frame, self.painted, self.stale) = (Framebuffer::new(size.0, size.1), None, None);

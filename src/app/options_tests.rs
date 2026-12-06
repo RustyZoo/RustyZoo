@@ -835,6 +835,19 @@ fn the_fitted_size_is_the_output_from_800x600_to_the_largest_side() {
     }
 }
 
+/// A game that follows the window remembers no size: the settings keep the player's choice.
+#[test]
+fn a_resize_of_a_game_that_follows_the_window_writes_no_size() {
+    with_options("resize-follow", "", |t, dir| {
+        t.app.follow_window();
+        t.pass(&[Command::Size(3440, 1440)]);
+        t.resize(3440, 1440);
+        assert_eq!((t.app.frame.width, t.app.frame.height), (3440, 1440));
+        assert_eq!(written(dir, "user", "screenwidth"), None);
+        assert_eq!(written(dir, "user", "screenheight"), None);
+    });
+}
+
 /// A `size` command asks the shell as a button does; the pass that applied it logs it.
 #[test]
 fn a_size_command_resizes_the_layout_to_any_size_from_800x600() {

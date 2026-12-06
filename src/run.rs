@@ -653,11 +653,12 @@ pub fn run(
             png(pass, frame)?;
         }
         asked = app.take_mode_request().map(Command::Fullscreen);
+        // The pass is logged at the size it drew at, as in a window, which resizes after it.
+        lines.pass(&app, pass, now)?;
         // No window to resize: the new size is always taken.
         if let Some(size) = app.take_size_request() {
             app.resized(size, true);
         }
-        lines.pass(&app, pass, now)?;
         if app.quit() {
             break;
         }

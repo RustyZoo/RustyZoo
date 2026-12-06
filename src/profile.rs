@@ -28,7 +28,7 @@ pub struct Switch {
     pub enhanced: bool,
 }
 
-/// Every switch. Nothing reads them yet.
+/// Every switch. `fit_screen` is read by the window (`window::size::follows`).
 pub const SWITCHES: &[Switch] = &[Switch {
     name: "fit_screen",
     faithful: false,

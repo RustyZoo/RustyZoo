@@ -229,7 +229,12 @@ fn make_app<'c>(
     shown: ((u32, u32), Option<Music>),
     flags: &Flags,
 ) -> Result<App<'c>, CliError> {
-    let made = build_app(catalogue, vfs, ini, start, shown, flags);
+    let made = build_app(catalogue, vfs, ini, start, shown, flags).map(|mut app| {
+        if follows(flags.profile) {
+            app.follow_window();
+        }
+        app
+    });
     let dir = userdir::dir();
     rustyzoo::stats::after_start(made, flags.stats, dir.as_deref(), crate::ask_statistics)
 }
