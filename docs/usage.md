@@ -341,6 +341,10 @@ The snapshots go in a folder next to `Saved Games` named as string 22006 of the 
 
 The `zoo.ini` of that folder holds only the keys RustyZoo changed. It is read on top of the `zoo.ini` of the game, in the same dialect: a key set there replaces the key of the game, every other key stays. A file that cannot be read is skipped with a warning. The environment variable `RUSTYZOO_USER_DIR` replaces both folders by one (tests and CI use it, so they never touch the real one).
 
+## Rules profile
+
+`rustyzoo run ... --profile faithful|enhanced`, or `profile=enhanced` under `[RustyZoo]` in the `zoo.ini` of the user folder, picks the rules profile: `faithful` (the default) keeps the original's behaviour, `enhanced` turns on the improvements, each a switch with its default in each profile (`profile.rs`; one so far, `fit_screen`, which nothing reads yet). The flag wins over the setting; a flag that is not a profile is an error, a setting that is not one is a warning and counts as missing. A headless run and a `--log` file print `profile NAME` under the size, and `--replay` takes the profile of its log (a log without the line is faithful; `--profile` with `--replay` is refused). The profile changes no save and no state hash yet.
+
 ## Crash reports
 
 When a panic ends a game in a window (not `--headless`, not a script, log, picture or seed run, not any other command), RustyZoo can offer to send one crash report; a panic that is caught and handled never asks. Builds made without the address of a server (the environment variable `RUSTYZOO_CRASH_DSN` at build time) never ask and never send, and neither does a run with `RUSTYZOO_NO_CRASH_REPORTS` set to any non-empty value.

@@ -86,7 +86,7 @@ pub fn apply(vfs: &mut Vfs, dir: &Path) -> Result<(), String> {
 }
 
 /// The value of `key` in `section` of the settings file of the folder `dir`, if it has one.
-pub(crate) fn setting(dir: &Path, section: &str, key: &str) -> Option<String> {
+pub fn setting(dir: &Path, section: &str, key: &str) -> Option<String> {
     let config = read(dir).ok()?;
     let value = config.section(section)?.get(key)?;
     Some(String::from_utf8_lossy(value).into_owned())

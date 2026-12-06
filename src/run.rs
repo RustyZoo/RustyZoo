@@ -1,6 +1,6 @@
 //! `rustyzoo run`: the map view's game. With `--headless` it is driven by a scripted clock and a
 //! script of commands, or by the log of an earlier run, without a window: it prints the size of
-//! the window and the lines of [`App::log_lines`]. Without it the game opens a window (see
+//! the window, the rules profile and the lines of [`App::log_lines`]. Without it the game opens a window (see
 //! `window/`) and `--log` writes the same lines to a file, so a log replayed here gives the
 //! same frame hashes.
 
@@ -16,6 +16,7 @@ use rustyzoo::entity::Catalogue;
 use rustyzoo::framelog::Flushed;
 use rustyzoo::intro::{self, Player};
 use rustyzoo::music::Music;
+use rustyzoo::profile::{self, Profile};
 use rustyzoo::render::MapRenderer;
 use rustyzoo::sprite::write_png;
 use rustyzoo::timing::Timers;
@@ -63,6 +64,8 @@ struct Flags {
     cash: Option<f32>,
     /// `--seed`: a test run, the generator seeded from this number (main loop 12).
     seed: Option<u32>,
+    /// `--profile`: the rules profile, instead of the setting of the user folder.
+    profile: Option<Profile>,
 }
 
 impl Flags {
@@ -192,6 +195,10 @@ fn parse_flags(mut words: &[&str], loose: bool) -> Result<Flags, CliError> {
                 );
                 rest
             }
+            ("--profile", [name, rest @ ..]) => {
+                flags.profile = Some(name.parse().map_err(|e| format!("--profile: {e}"))?);
+                rest
+            }
             ("--out", [dir, rest @ ..]) => {
                 flags.out = Some(dir.to_string());
                 rest
@@ -203,7 +210,8 @@ fn parse_flags(mut words: &[&str], loose: bool) -> Result<Flags, CliError> {
     // A replay brings its own passes, clock, commands and size. A window runs on the real clock
     // and writes a log instead of printing it.
     let scripted = passes && clock;
-    let replayed = flags.replay.is_some() && !(passes || clock || size || flags.script.is_some());
+    let replayed = flags.replay.is_some()
+        && !(passes || clock || size || flags.script.is_some() || flags.profile.is_some());
     let ok = match flags.headless {
         true => {
             flags.log.is_none()
@@ -246,7 +254,7 @@ pub fn script(text: &str) -> Result<Vec<(u64, Command)>, String> {
 type Logged = (u64, u64, Vec<Command>);
 
 /// The passes of a log and the seconds of the generator's seedings it tells.
-type Replay = (Vec<Logged>, Vec<u32>);
+type Replay = (Vec<Logged>, Vec<u32>, Profile);
 
 /// The size, the passes and the seconds of the generator's seedings of a log, as [`App::log_header`]
 /// and [`App::log_lines`] print them. A pass is a run of lines with the same index and clock; the
@@ -264,11 +272,17 @@ fn replay(text: &str) -> Result<((u32, u32), Replay), String> {
         .ok_or("the log does not start with its size")?;
     let mut passes: Vec<Logged> = Vec::new();
     let mut seeds = Vec::new();
+    let mut profile = Profile::default();
     for (n, line) in lines {
         if line.starts_with("startup ") {
             continue;
         }
         let at = |why: String| format!("log line {}: {why}", n + 1);
+        // A log without the line is one of the faithful profile, the only one before it.
+        if let Some(name) = line.strip_prefix("profile ") {
+            profile = name.parse().map_err(at)?;
+            continue;
+        }
         let mut words = line.splitn(4, ' ');
         let (Some("pass"), Some(pass), Some(clock), rest) =
             (words.next(), words.next(), words.next(), words.next())
@@ -320,7 +334,7 @@ fn replay(text: &str) -> Result<((u32, u32), Replay), String> {
             last.2.push(rest.parse().map_err(at)?);
         }
     }
-    Ok((size, (passes, seeds)))
+    Ok((size, (passes, seeds, profile)))
 }
 
 /// The passes of a headless run: those of a log, or one per step of the scripted clock with the
@@ -385,6 +399,7 @@ fn load_game(
 /// What a windowed run takes of the flags, with the commands of the script.
 fn window_flags<'a>(
     flags: &'a Flags,
+    profile: Profile,
     open: Option<&'a str>,
     script: Vec<(u64, Command)>,
 ) -> crate::window::Flags<'a> {
@@ -400,6 +415,7 @@ fn window_flags<'a>(
         bare: flags.bare,
         map: flags.map,
         seed: flags.seed,
+        profile,
         stats: flags.interactive() && !cfg!(test),
     }
 }
@@ -499,14 +515,20 @@ pub fn run(
         return Err(CliError::Usage);
     }
     let read = |file: &str| std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"));
-    let (logged, size, seeds) = match &flags.replay {
+    let (logged, size, seeds, logged_profile) = match &flags.replay {
         Some(file) => {
-            let (size, (passes, seeds)) =
+            let (size, (passes, seeds, profile)) =
                 replay(&read(file)?).map_err(|e| format!("{file}: {e}"))?;
-            (Some(passes), Some(size), seeds)
+            (Some(passes), Some(size), seeds, Some(profile))
         }
-        None => (None, flags.size, Vec::new()),
+        None => (None, flags.size, Vec::new(), None),
     };
+    // A replay repeats the profile of its log. The setting of the tests' machine is not read.
+    let setting = userdir::dir()
+        .filter(|_| !cfg!(test))
+        .and_then(|d| userdir::setting(&d, profile::SECTION, profile::KEY));
+    let profile =
+        logged_profile.unwrap_or_else(|| profile::resolve(flags.profile, setting.as_deref()));
     let commands = match &flags.script {
         Some(file) => script(&read(file)?)?,
         None => Vec::new(),
@@ -520,7 +542,7 @@ pub fn run(
     };
     rustyzoo::text::use_system_fonts(flags.interactive());
     if !flags.headless {
-        let flags = window_flags(&flags, open, commands.collect());
+        let flags = window_flags(&flags, profile, open, commands.collect());
         return rustyzoo::crash::guard(|| {
             #[cfg(feature = "crash-test")]
             crash_test();
@@ -555,6 +577,7 @@ pub fn run(
     let menu_catalogue;
     let mut report = Report::new();
     report.line(format_args!("size {}x{}", size.0, size.1));
+    report.line(format_args!("profile {profile}"));
     let mut app = match loaded {
         Some((catalogue, zoo, money)) => {
             menu_catalogue = catalogue;
