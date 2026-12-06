@@ -253,9 +253,9 @@ jobs:
           mkdir -p "dist/$NAME/vendor/nihav" "dist/$NAME/fonts"
           if [ "$RUNNER_OS" = macOS ]; then
             ditto target/app/RustyZoo.app "dist/$NAME/RustyZoo.app"
-            cp LICENSE "dist/$NAME/"
+            cp LICENSE LICENSE-EXCEPTION "dist/$NAME/"
           else
-            cp ${{ matrix.bin }} LICENSE "dist/$NAME/"
+            cp ${{ matrix.bin }} LICENSE LICENSE-EXCEPTION "dist/$NAME/"
           fi
           cp target/THIRD-PARTY-NOTICES.txt "dist/$NAME/"
           # The same files as packaging/linux/appimage.sh (its licence block): keep both lists equal.
