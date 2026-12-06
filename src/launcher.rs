@@ -1,5 +1,6 @@
-//! The launcher: a small RustyZoo window shown by a start without arguments when no game folder
-//! is found or a start question (statistics, crash reports) has no answer yet. It shows the game
+//! The launcher: a small RustyZoo window shown by a start without arguments, unless the "Show this
+//! window at start" box was cleared (`showLauncher=0`) and nothing is missing: no game folder
+//! found, or a start question (statistics, crash reports) without an answer. It shows the game
 //! folder with a Browse button and the questions this build would ask (none without a server or
 //! with reports turned off); Play keeps the folder and the answers in the user settings and starts
 //! the game, Quit or closing the window ends the run. It draws with the embedded fonts and loads
@@ -75,6 +76,8 @@ enum Hit {
     Play,
     /// The "Check for updates" box.
     Updates,
+    /// The "Show this window at start" box.
+    Show,
     Install,
     Later,
     Skip,
@@ -86,7 +89,7 @@ enum Hit {
 }
 
 /// Where each clickable thing is: left, top, right, bottom, inclusive.
-const PLACES: [(Hit, [i32; 4]); 11] = [
+const PLACES: [(Hit, [i32; 4]); 12] = [
     (Hit::Trial(0), [24, 130, 236, 152]),
     (Hit::Trial(1), [244, 130, 456, 152]),
     (Hit::Browse, [380, 86, 456, 108]),
@@ -96,7 +99,8 @@ const PLACES: [(Hit, [i32; 4]); 11] = [
     (Hit::Answer(1, false), [84, 246, 134, 258]),
     (Hit::Privacy, [W - 100, 268, W - 25, 285]),
     (Hit::Quit, [24, 302, 124, 328]),
-    (Hit::Updates, [150, 302, 300, 328]),
+    (Hit::Show, [150, 299, 330, 311]),
+    (Hit::Updates, [150, 317, 300, 329]),
     (Hit::Play, [W - 145, 300, W - 25, 330]),
 ];
 
@@ -140,7 +144,7 @@ fn place(hit: Hit, n: usize, extra: i32) -> [i32; 4] {
         .iter()
         .find(|(h, _)| *h == hit)
         .map_or([0; 4], |p| p.1);
-    let up = if matches!(hit, Hit::Privacy | Hit::Quit | Hit::Play | Hit::Updates) {
+    let up = if matches!(hit, Hit::Privacy | Hit::Quit | Hit::Play | Hit::Updates | Hit::Show) {
         H - height(n, extra)
     } else {
         -extra * i32::from(matches!(hit, Hit::Answer(..)))
@@ -195,6 +199,8 @@ struct State {
     asks: [bool; 2],
     /// The "Check for updates" box: `None` when this build does not update.
     updates: Option<bool>,
+    /// The "Show this window at start" box.
+    at_start: bool,
     /// The newer version offered, while its page is shown.
     offer: Option<update::Offer>,
     /// A line on the update page: why the last install failed.
@@ -214,6 +220,7 @@ impl State {
             answers,
             asks,
             updates: None,
+            at_start: true,
             offer: None,
             note: None,
             busy: false,
@@ -262,6 +269,9 @@ impl State {
         if let Some(on) = self.updates.filter(|&on| on != update::enabled(Some(user))) {
             update::set_enabled(user, on)?;
         }
+        if self.at_start != shown_at_start(Some(user)) {
+            crash::keep(user, SHOW, self.at_start)?;
+        }
         Ok(())
     }
 }
@@ -274,7 +284,19 @@ fn unanswered(answers: [Option<bool>; 2], asks: [bool; 2]) -> bool {
         .any(|(a, asked)| asked && a.is_none())
 }
 
-/// Whether a start shows the launcher: no folder found or a question asked without an answer.
+/// Whether the player keeps the launcher shown at a start (the default) in the settings folder.
+fn shown_at_start(user: Option<&Path>) -> bool {
+    user.and_then(|dir| crash::consent(dir, SHOW))
+        .unwrap_or(true)
+}
+
+/// Whether the launcher's main window shows: `--setup` or Shift always; otherwise not with
+/// `ZT_DATA_DIR` (`env`), and else when the box is ticked (`show`) or something is `needed`.
+fn wanted(setup: bool, env: bool, show: bool, needed: bool) -> bool {
+    setup || (!env && (show || needed))
+}
+
+/// Whether a start needs the launcher: no folder found or a question asked without an answer.
 fn needed(folder: Option<&Path>, answers: [Option<bool>; 2], asks: [bool; 2]) -> bool {
     folder.is_none() || unanswered(answers, asks)
 }
@@ -310,12 +332,13 @@ pub fn shift_held() -> bool {
     false
 }
 
-/// The arguments a start without arguments goes on with: none when the launcher is not needed
-/// or cannot be shown (a warning), `--data <folder>` after Play; `None` after Quit or an update.
+/// The arguments a start without arguments goes on with: none when the launcher is switched off
+/// and not needed, or cannot be shown (a warning), `--data <folder>` after Play; `None` after Quit or an update.
 /// With `setup` (`--setup`, or Shift at the start) the launcher always shows, with the answers
 /// and the folder already kept, even with `ZT_DATA_DIR` set.
 pub fn start(setup: bool) -> Option<Vec<OsString>> {
-    if !setup && std::env::var_os("ZT_DATA_DIR").is_some_and(|dir| !dir.is_empty()) {
+    let env = std::env::var_os("ZT_DATA_DIR").is_some_and(|dir| !dir.is_empty());
+    if !setup && env {
         return Some(Vec::new());
     }
     update::tidy();
@@ -324,8 +347,10 @@ pub fn start(setup: bool) -> Option<Vec<OsString>> {
     let mut state = State::new(install::find(), answers(user.as_deref()), asks);
     state.trials = trial::Flow::new(trial::REAL, rustyzoo::trials::fetch::folder());
     state.updates = update::asked().then(|| update::enabled(user.as_deref()));
+    state.at_start = shown_at_start(user.as_deref());
     state.offer = update::pending(user.as_deref());
-    let main = setup || needed(state.folder.as_deref(), state.answers, asks);
+    let missing = needed(state.folder.as_deref(), state.answers, asks);
+    let main = wanted(setup, env, state.at_start, missing);
     if !main && state.offer.is_none() {
         return Some(Vec::new());
     }
@@ -477,6 +502,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                     eprintln!("rustyzoo: warning: the update choice is not kept: {e}");
                 }
             }
+            Some(Hit::Show) => state.at_start = !state.at_start,
             Some(Hit::Install) if !state.busy => {
                 let (offer, slot) = (state.offer.clone(), Arc::clone(&installed));
                 let Some(offer) = offer else { continue };
@@ -495,7 +521,8 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                     eprintln!("rustyzoo: warning: the skipped version is not kept: {e}");
                 }
                 state.offer = None;
-                if !setup && !needed(state.folder.as_deref(), state.answers, state.asks) {
+                let missing = needed(state.folder.as_deref(), state.answers, state.asks);
+                if !wanted(setup, false, state.at_start, missing) {
                     return Ok(true);
                 }
             }
@@ -675,6 +702,12 @@ fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
             (UPDATES, on, CREAM),
         );
     }
+    checkbox(
+        fb,
+        fonts,
+        place(Hit::Show, n, extra),
+        (SHOW_LABEL, state.at_start, CREAM),
+    );
     let (colours, ink) = if state.playable() {
         (LEAF, CREAM)
     } else {
@@ -812,6 +845,9 @@ fn paint_update(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State, offer: &
 }
 
 const UPDATES: &[u8] = b"Check for updates";
+const SHOW_LABEL: &[u8] = b"Show this window at start";
+/// The settings key of that box, `[RustyZoo] showLauncher`.
+const SHOW: &str = "showLauncher";
 
 #[cfg(test)]
 mod tests;
