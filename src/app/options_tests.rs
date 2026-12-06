@@ -864,12 +864,18 @@ fn the_resolution_buttons_of_a_game_that_follows_the_window_choose_the_scale() {
         t.app.follow_window("auto");
         t.open(1507);
         let labels: Vec<_> = [1517, 1518, 1519].map(|id| t.ui().text(id).unwrap()).into();
-        assert_eq!(labels, [b"Small".to_vec(), b"Auto".to_vec(), b"Large".to_vec()]);
+        assert_eq!(
+            labels,
+            [b"Small".to_vec(), b"Auto".to_vec(), b"Large".to_vec()]
+        );
         assert!(!t.down(1517) && t.down(1518) && !t.down(1519));
         assert!(t.ui().is_enabled(1517) && t.ui().is_enabled(1519));
         // The current scale asks nothing and writes nothing.
         t.press(1518);
-        assert_eq!((t.app.take_ui_scale_request(), written_scale(dir)), (None, None));
+        assert_eq!(
+            (t.app.take_ui_scale_request(), written_scale(dir)),
+            (None, None)
+        );
         for (id, scale) in [(1519, "max"), (1517, "1"), (1518, "auto")] {
             t.press(id);
             assert_eq!(t.app.take_ui_scale_request().as_deref(), Some(scale));

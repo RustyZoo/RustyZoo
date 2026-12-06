@@ -436,6 +436,15 @@ fn window_flags<'a>(
     }
 }
 
+/// The enhanced profile in a headless run: the game follows a window that is not there, so the
+/// resolution buttons choose the interface scale of the flag, else `auto` (never the setting, so
+/// that a replay does not depend on the machine).
+fn follow_window(app: &mut App, profile: Profile, flag: Option<crate::window::UiScale>) {
+    if crate::window::follows(profile) {
+        app.follow_window(&flag.unwrap_or(crate::window::UiScale::Auto).to_string());
+    }
+}
+
 /// Plays the intro movies on the passes of the clock, until the end of each or a command that
 /// skips it. Gives true when the run ended (the passes ran out or a command closed the game).
 fn play_intros(
@@ -660,10 +669,7 @@ pub fn run(
             app
         }
     };
-    if crate::window::follows(profile) {
-        // A window has no output here: the scale is the flag's, else `auto`, never the setting.
-        app.follow_window(&flags.ui_scale.unwrap_or(crate::window::UiScale::Auto).to_string());
-    }
+    follow_window(&mut app, profile, flags.ui_scale);
     let mut lines = Flushed::new(|l: &str| report.line(format_args!("{l}")));
     // A button of the options window asked for the other mode: the switch is made at the next pass.
     let mut asked = None;
