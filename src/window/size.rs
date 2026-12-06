@@ -126,7 +126,10 @@ mod tests {
             Some(Command::Size(1920, 1080))
         );
         // Smaller than 800x600, missing or huge: clamped, and a clamped size is asked once.
-        assert_eq!(follow((640, 480), &mut asked), Some(Command::Size(800, 600)));
+        assert_eq!(
+            follow((640, 480), &mut asked),
+            Some(Command::Size(800, 600))
+        );
         assert_eq!(follow((799, 1), &mut asked), None);
         assert_eq!(follow((0, 0), &mut asked), None);
         assert_eq!(
