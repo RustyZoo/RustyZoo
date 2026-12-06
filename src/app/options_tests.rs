@@ -839,12 +839,66 @@ fn the_fitted_size_is_the_output_from_800x600_to_the_largest_side() {
 #[test]
 fn a_resize_of_a_game_that_follows_the_window_writes_no_size() {
     with_options("resize-follow", "", |t, dir| {
-        t.app.follow_window();
+        t.app.follow_window("auto");
         t.pass(&[Command::Size(3440, 1440)]);
         t.resize(3440, 1440);
         assert_eq!((t.app.frame.width, t.app.frame.height), (3440, 1440));
         assert_eq!(written(dir, "user", "screenwidth"), None);
         assert_eq!(written(dir, "user", "screenheight"), None);
+    });
+}
+
+/// The setting `[RustyZoo] uiScale` of the user folder, as written.
+fn written_scale(dir: &Path) -> Option<String> {
+    let file = std::fs::read(dir.join("zoo.ini")).unwrap_or_default();
+    let ini = Config::parse(&file).unwrap();
+    let value = ini.section("RustyZoo")?.get("uiScale")?;
+    Some(String::from_utf8_lossy(value).into_owned())
+}
+
+/// In a game that follows the window the three buttons choose the interface scale (1, auto, max):
+/// the setting is written and the shell is asked at once, and no size is asked or written.
+#[test]
+fn the_resolution_buttons_of_a_game_that_follows_the_window_choose_the_scale() {
+    with_options("scale-buttons", "", |t, dir| {
+        t.app.follow_window("auto");
+        t.open(1507);
+        let labels: Vec<_> = [1517, 1518, 1519].map(|id| t.ui().text(id).unwrap()).into();
+        assert_eq!(
+            labels,
+            [b"Small".to_vec(), b"Auto".to_vec(), b"Large".to_vec()]
+        );
+        assert!(!t.down(1517) && t.down(1518) && !t.down(1519));
+        assert!(t.ui().is_enabled(1517) && t.ui().is_enabled(1519));
+        // The current scale asks nothing and writes nothing.
+        t.press(1518);
+        assert_eq!(
+            (t.app.take_ui_scale_request(), written_scale(dir)),
+            (None, None)
+        );
+        for (id, scale) in [(1519, "max"), (1517, "1"), (1518, "auto")] {
+            t.press(id);
+            assert_eq!(t.app.take_ui_scale_request().as_deref(), Some(scale));
+            assert_eq!(written_scale(dir).as_deref(), Some(scale));
+            assert!(t.down(id));
+            assert_eq!(t.app.take_size_request(), None);
+        }
+        assert_eq!(written(dir, "user", "screenwidth"), None);
+    });
+}
+
+/// A scale set by hand is no button's: none is selected when the window shows. A bad display
+/// does not disable the buttons.
+#[test]
+fn a_scale_set_by_hand_selects_no_button() {
+    with_options("scale-hand", "", |t, _| {
+        t.app.follow_window("1.75");
+        t.app.set_display(Some((640, 480, 32)));
+        t.open(1507);
+        assert!(!t.down(1517) && !t.down(1518) && !t.down(1519));
+        assert!(t.ui().is_enabled(1517) && t.ui().is_enabled(1519));
+        t.press(1519);
+        assert_eq!(t.app.take_ui_scale_request().as_deref(), Some("max"));
     });
 }
 

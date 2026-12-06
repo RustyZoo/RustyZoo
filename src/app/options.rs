@@ -24,6 +24,13 @@ const RESOLUTIONS: [(i32, (i32, i32)); 3] = [
     (1518, (1024, 768)),
     (1519, (1280, 1024)),
 ];
+/// The resolution buttons of the enhanced profile: each sets the interface scale `[RustyZoo]
+/// uiScale` instead of a game size, and shows its own label.
+const SCALES: [(i32, &str, &str); 3] = [
+    (1517, "1", "Small"),
+    (1518, "auto", "Auto"),
+    (1519, "max", "Large"),
+];
 /// The largest side of a game size, in pixels.
 const MAX_SIDE: i64 = 8192;
 
@@ -98,6 +105,10 @@ pub(crate) struct Options {
     /// The game size follows the window (the enhanced profile): a resize is not remembered in the
     /// settings, which keep the size of the player's choice.
     follows: bool,
+    /// The interface scale of the game that follows the window, as the setting says it.
+    scale: String,
+    /// The scale a resolution button chose, until the shell takes it.
+    scale_request: Option<String>,
 }
 
 impl Options {
@@ -115,6 +126,8 @@ impl Options {
             request: None,
             size: None,
             follows: false,
+            scale: String::new(),
+            scale_request: None,
             ini,
         }
     }
@@ -160,12 +173,15 @@ impl App<'_> {
         if default.is_some_and(|d| self.options.get(section, key, d) == value) {
             return;
         }
-        let text = value.to_string();
-        self.options.ini.set(section, key, &text);
+        self.put_text(section, key, &value.to_string());
+    }
+
+    fn put_text(&mut self, section: &str, key: &str, text: &str) {
+        self.options.ini.set(section, key, text);
         match (&mut self.menu, &self.user) {
-            (Some(menu), _) => menu.write_back(section, key, &text),
+            (Some(menu), _) => menu.write_back(section, key, text),
             (None, Some(dir)) => {
-                if let Err(e) = crate::userdir::save(dir, section, key, &text) {
+                if let Err(e) = crate::userdir::save(dir, section, key, text) {
                     crate::logln!("rustyzoo: warning: {e}");
                 }
             }
@@ -283,9 +299,17 @@ impl App<'_> {
             if enabled {
                 ui.select_member(FILE_TAB);
             }
-            let width = i32::try_from(self.frame.width).unwrap_or(0);
-            if let Some((id, _)) = RESOLUTIONS.iter().find(|(_, (w, _))| *w == width) {
-                ui.pick(*id);
+            if self.options.follows {
+                // A scale that no button gives (a number) selects none.
+                for (id, scale, label) in SCALES {
+                    ui.set_text(id, label.as_bytes());
+                    ui.set_button(id, scale == self.options.scale, true);
+                }
+            } else {
+                let width = i32::try_from(self.frame.width).unwrap_or(0);
+                if let Some((id, _)) = RESOLUTIONS.iter().find(|(_, (w, _))| *w == width) {
+                    ui.pick(*id);
+                }
             }
             self.options.checked = None;
             self.options.remembered = self.options.restart_keys();
@@ -333,14 +357,16 @@ impl App<'_> {
     fn video_check(&mut self) {
         let (w, h) = (self.frame.width as i32, self.frame.height as i32);
         let (dw, dh, db) = self.options.display.unwrap_or((i32::MAX, i32::MAX, 32));
-        let full = self.fullscreen;
+        let (full, follows) = (self.fullscreen, self.options.follows);
         let Some(ui) = &mut self.ui else { return };
         for (id, (rw, rh)) in RESOLUTIONS {
-            // In full screen the game scales its picture to any display that is large enough.
-            let fits = match full {
-                true => dw >= rw && dh >= rh,
-                false => dw > rw && dh > rh,
-            };
+            // In full screen the game scales its picture to any display that is large enough. The
+            // buttons of a game that follows the window are scales, which any display takes.
+            let fits = follows
+                || match full {
+                    true => dw >= rw && dh >= rh,
+                    false => dw > rw && dh > rh,
+                };
             ui.set_enabled(id, fits);
         }
         if full {
@@ -365,10 +391,18 @@ impl App<'_> {
         self.options.display = display;
     }
 
-    /// The game size follows the window or display: its resizes write no `screenwidth` and
-    /// `screenheight`.
-    pub fn follow_window(&mut self) {
+    /// The game size follows the window or display at the interface scale `scale` (the text of
+    /// the setting): its resizes write no `screenwidth` and `screenheight`, and the resolution
+    /// buttons choose the scale.
+    pub fn follow_window(&mut self, scale: &str) {
         self.options.follows = true;
+        self.options.scale = scale.to_string();
+    }
+
+    /// The interface scale a resolution button chose, once: the shell takes it, as the text of the
+    /// setting.
+    pub fn take_ui_scale_request(&mut self) -> Option<String> {
+        self.options.scale_request.take()
     }
 
     /// The mode a button of the window asked for, once: the shell switches and tells the game.
@@ -475,6 +509,9 @@ impl App<'_> {
             _ => {
                 // The size asked equals the current one: nothing is written or changed (16.9
                 // point 5).
+                if self.options.follows {
+                    return self.scale_pressed(id);
+                }
                 let Some((_, (w, h))) = RESOLUTIONS.into_iter().find(|r| r.0 == id) else {
                     return;
                 };
@@ -482,6 +519,19 @@ impl App<'_> {
                 let want = (w.unsigned_abs(), h.unsigned_abs());
                 self.options.size = (want != now).then_some(want);
             }
+        }
+    }
+
+    /// A resolution button of a game that follows the window: the interface scale is kept in the
+    /// settings and asked of the shell, unless it is the current one.
+    fn scale_pressed(&mut self, id: i32) {
+        let Some((_, scale, _)) = SCALES.into_iter().find(|s| s.0 == id) else {
+            return;
+        };
+        if scale != self.options.scale {
+            self.options.scale = scale.to_string();
+            self.put_text(crate::profile::SECTION, crate::profile::UI_SCALE_KEY, scale);
+            self.options.scale_request = Some(scale.to_string());
         }
     }
 

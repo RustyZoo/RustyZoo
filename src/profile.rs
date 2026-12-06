@@ -10,6 +10,8 @@ use std::str::FromStr;
 /// The section and the key of the setting.
 pub const SECTION: &str = "RustyZoo";
 pub const KEY: &str = "profile";
+/// The key of the interface scale of the enhanced profile, in the same section.
+pub const UI_SCALE_KEY: &str = "uiScale";
 
 /// A set of defaults for the switches.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

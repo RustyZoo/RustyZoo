@@ -492,6 +492,19 @@ resized_window() {
   rm -rf "${d:?}"
 }
 check base-trial 0,800,600 'resized_window'
+# The same three buttons in the enhanced profile choose the interface scale (Large, Small, Auto) of the
+# 1024x768 dummy output: the logged sizes and the last setting written. The faithful profile resizes
+# no output (its window stays) and writes no scale.
+scale_buttons() {
+  d=$(mktemp -d)
+  printf '3 press 1004\n5 press 1507\n8 press 1519\n12 press 1517\n16 press 1518\n' >"$d/script"
+  RUSTYZOO_USER_DIR=$d SDL_VIDEO_DRIVER=dummy rz run maps/default.zoo --seed 1 --profile "$1" --size 1024x768 --passes 24 --script "$d/script" --log "$d/log" >/dev/null 2>&1
+  sizes=$(sed -n 's/^pass [0-9]* t=[0-9]* size \([0-9]*\) \([0-9]*\)$/\1x\2/p' "$d/log" | paste -sd, -)
+  echo "${sizes:-none},$(sed -n 's/^uiScale=//p' "$d/zoo.ini" | grep . || echo none)"
+  rm -rf "${d:?}"
+}
+check base-trial 819x614,1024x768,auto 'scale_buttons enhanced'
+check base-trial none,none 'scale_buttons faithful'
 
 # The same in a window of the dummy video driver (the start-up picture is presented as the bar
 # moves): a click on Exit at y ends the run, and its log replays headless to the same lines.

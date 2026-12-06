@@ -209,9 +209,10 @@ fn ui_scale_is_auto_or_a_number_from_1_and_the_flag_needs_one() {
             .ui_scale
     };
     assert_eq!(got("auto"), Some(UiScale::Auto));
+    assert_eq!(got("max"), Some(UiScale::Max));
     assert_eq!(got("1.75"), Some(UiScale::Fixed(1.75)));
     assert_eq!(run(&[]).unwrap_or_else(|_| panic!()).ui_scale, None);
-    for bad in ["", "Auto", "0", "-1", "0.5", "nan", "inf", "x"] {
+    for bad in ["", "Auto", "MAX", "0", "-1", "0.5", "nan", "inf", "x"] {
         assert!(
             matches!(run(&["--ui-scale", bad]), Err(CliError::Failed(_))),
             "{bad:?}"
