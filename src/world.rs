@@ -191,6 +191,9 @@ pub struct World {
     /// The draws the water and the edits owe, in the order the original makes them: ripple
     /// set-ups and fence start times (map drawing 9.7.8 point 3; not saved).
     draws: Vec<Draw>,
+    /// The only-underwater animals of a tank that goes (or is drained by a merge), crated where
+    /// they stand at the next `wet_changed` (tank fauna 14.1; not saved).
+    crates: Vec<u32>,
     /// The tanks made filled at once while the game was paused, which hold no ripples until their
     /// next set-up (map drawing 9.7.8 open point a; not saved).
     bare: Vec<u32>,
@@ -286,6 +289,7 @@ impl World {
             told_water: BTreeMap::new(),
             wet: Vec::new(),
             draws: Vec::new(),
+            crates: Vec::new(),
             tails: Vec::new(),
             owed: Vec::new(),
             overs: Vec::new(),

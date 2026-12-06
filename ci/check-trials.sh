@@ -286,6 +286,9 @@ check base-trial yes 'any_seed keeper_food'
 # A fence piece of the lions' pen removed (the bulldozer's deletion) opens the pen onto the grounds: the pen is
 # deleted and its three lions stand loose, each escaping at its next escape check (animals 11).
 check base-trial 27645,27646,44033 'printf "5 bulldoze 18548\n" >"$tmp/open"; rz sim maps/scn01a.zoo --ticks 400 --seed 1 --script "$tmp/open" --log 2>/dev/null | awk "/ animal escape /{print \$NF}" | sort | paste -sd, -'
+# A tank opened onto the grounds crates its only-underwater animals where they stand (tank fauna 14.1): the manta
+# ray 47864 is crated and rattles, never escapes; the walrus 47865 escapes as before.
+check expansion-trial 47865,1 'printf "0 animal mantaray 28,47\n0 animal walrus 27,46\n200 bulldoze 28409\n" >"$tmp/open"; rz sim maps/scn28.zoo --ticks 600 --seed 1 --script "$tmp/open" --log 2>/dev/null >"$tmp/log"; { awk "/ animal escape /{print \$NF}" "$tmp/log"; grep -q " unit set 47864 bRattle" "$tmp/log" && echo 1; } | paste -sd, -'
 # An animal placed (habitat rating 9.4, animals 10): ci/reactions.txt adopts a gazelle and a lion into a
 # pen. The lion's cat family is at -20 in the gazelle's compatible animals, so the gazelle (15673)
 # dislikes the newcomer at pass 131, and the frown plays once.

@@ -99,7 +99,7 @@ impl World {
         let old = std::mem::take(&mut self.exhibits);
         let plan = self.plan(&old, hint, quiet);
         let mut built = self.rebuild(&old, &plan, hint, quiet);
-        self.leave(&old, &built.kept_ids, &plan.lost);
+        self.leave(&old, &built, &plan.lost);
         built.next.exterior(self);
         self.refill(&mut built);
         let gone = self.gone_tanks(&old, &built.kept_ids, quiet);
@@ -387,9 +387,23 @@ impl World {
     }
 
     /// The exhibits that are gone: their gate is a fence again, and the events say where they went.
-    fn leave(&mut self, old: &Exhibits, kept_ids: &HashSet<u32>, lost: &[(u32, u32)]) {
+    fn leave(&mut self, old: &Exhibits, built: &Built, lost: &[(u32, u32)]) {
         let into: HashMap<u32, u32> = lost.iter().copied().collect();
-        for e in old.list().iter().filter(|e| !kept_ids.contains(&e.id)) {
+        for e in old
+            .list()
+            .iter()
+            .filter(|e| !built.kept_ids.contains(&e.id))
+        {
+            // A tank that goes crates its only-underwater animals where they stand (tank fauna
+            // 14.1): those on tiles that are no tank any more.
+            if e.tank.is_some() {
+                let dry = |t: &usize| {
+                    let tank = built.next.region(*t).and_then(|r| built.next.get(r));
+                    !tank.is_some_and(|x| x.tank.is_some())
+                };
+                let tiles: Vec<usize> = e.order.iter().copied().filter(dry).collect();
+                self.queue_crates(&tiles);
+            }
             self.units.thoughts.drop_exhibit(e.id);
             self.unmake_gone(old, e.id);
             self.drop_portals(old, e.id);

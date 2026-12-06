@@ -480,7 +480,8 @@ impl World {
             true => _ = self.fill(kept),
             false => {
                 self.drain(kept);
-                self.clear_refused(kept);
+                let tiles = self.tiles_of(kept);
+                self.queue_crates(&tiles);
                 self.edit_tank(kept, |t, _| t.purity = reset);
             }
         }

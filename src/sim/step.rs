@@ -100,6 +100,8 @@ impl Sim {
         for id in std::mem::take(&mut self.bulldozed) {
             world.remove_filter(cat, id);
         }
+        // Before the entities run, so that no escape check sees an animal of a tank that went.
+        Self::crate_queued(world, data);
         crate::show::settle(world, cat);
         world.units.ai_ticks = self.ai_ticks;
         let settings = &self.status.settings;

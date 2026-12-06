@@ -463,7 +463,7 @@ fn a_part_cut_off_a_drained_tank_is_drained_unless_an_animal_stands_in_it() {
 }
 
 #[test]
-fn a_merge_that_ends_drained_removes_what_the_water_would_refuse_without_a_question() {
+fn a_merge_that_ends_drained_removes_nothing_the_water_would_refuse() {
     let mut pieces = ring("tank", 2, 2, 5, 2);
     let last = pieces.pop().unwrap();
     // A bench in the tank (2, 2), put there after the tank was made.
@@ -487,7 +487,10 @@ fn a_merge_that_ends_drained_removes_what_the_water_would_refuse_without_a_quest
         !tank(&world, 2, 2).unwrap().filled,
         "the larger volume is drained"
     );
-    assert!(world.find(id).is_none(), "the bench is gone, nobody asked");
+    assert!(
+        world.find(id).is_some(),
+        "only the animals are dealt with (tank fauna 14.1)"
+    );
 }
 
 #[test]
@@ -534,4 +537,34 @@ fn a_wall_step_costs_above_the_initial_height_and_a_filled_tank_adds_its_water()
         (0.0, 6.0, [30.0, 20.0])
     );
     assert!(Prices::of(&world, &crate::entity::Catalogue::default(), 99).is_none());
+}
+
+#[test]
+fn a_merge_that_ends_drained_queues_the_crating_of_its_only_underwater_animals() {
+    // Tank fauna 14.1 point 1: the larger tank is drained, the animal is in the other one, so the
+    // drain of the merged tank is refused; the pass runs all the same.
+    let mut pieces = ring("tank", 2, 2, 5, 2);
+    let last = pieces.pop().unwrap();
+    let mut world = tanks(&pieces, &[("animals", 5 * 64 + 32, 2 * 64 + 32)], &[]);
+    put_wall(&mut world, last.0, last.1);
+    let line = put_wall(&mut world, "tank", (3, 2, 2));
+    let mine = world.tank_at(2 * SIZE as usize + 2).unwrap();
+    world.set_height(mine, 9);
+    world.drain(mine);
+    let fish = (world.zoo.entities.iter())
+        .find(|e| e.class == "animals")
+        .and_then(|e| e.common.as_ref())
+        .map(|c| c.id)
+        .unwrap();
+    world.units.get_mut(fish).unwrap().mover.only_underwater = true;
+    let copy = world
+        .edge(2 * SIZE as usize + 4, 6)
+        .and_then(|e| world.zoo.entities[e].common.as_ref())
+        .map(|c| c.id)
+        .unwrap();
+    world.begin();
+    world.take_crates();
+    world.remove(line);
+    world.remove(copy);
+    assert_eq!(world.take_crates(), [fish]);
 }
