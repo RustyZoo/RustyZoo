@@ -755,6 +755,27 @@ fn the_options_button_goes_up_only_after_the_restart_notice_is_answered() {
 }
 
 #[test]
+fn the_view_in_map_switch_pulls_a_stray_view_in_and_a_resize_keeps_it_in() {
+    with_options("inmap", "", |t, _| {
+        t.app.set_display(Some((1280, 1024, 32)));
+        t.open(1507);
+        let stray = (-9000, 9000);
+        t.app.game.as_mut().unwrap().camera.scroll = stray;
+        t.app.view_in_map(false);
+        assert_eq!(t.app.game.as_ref().unwrap().camera.scroll, stray);
+        t.app.view_in_map(true);
+        let pulled = t.app.game.as_ref().unwrap().camera.scroll;
+        assert_ne!(pulled, stray);
+        t.app.game.as_mut().unwrap().camera.scroll = stray;
+        t.press(1518);
+        t.resize(1024, 768);
+        let camera = &t.app.game.as_ref().unwrap().camera;
+        assert_eq!(camera.size, (1024, 768));
+        assert_ne!(camera.scroll, stray);
+    });
+}
+
+#[test]
 fn a_resolution_resizes_the_game_at_once_and_writes_its_keys_only_then() {
     with_options("resize", "", |t, dir| {
         t.app.set_display(Some((1280, 1024, 32)));

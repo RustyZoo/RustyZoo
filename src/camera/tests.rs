@@ -488,7 +488,11 @@ fn a_wide_view_stays_inside_the_map_box_at_each_edge_rotation_and_zoom() {
                 }
                 let (sx, sy) = (i64::from(c.scroll.0), i64::from(c.scroll.1));
                 let ok = x0 <= sx && sx + 1600 <= x1 && y0 <= sy && sy + 900 <= y1;
-                assert!(ok, "zoom {zoom} rotation {rotation} dir {dir:?}: {:?}", c.scroll);
+                assert!(
+                    ok,
+                    "zoom {zoom} rotation {rotation} dir {dir:?}: {:?}",
+                    c.scroll
+                );
             }
         }
     }
@@ -543,7 +547,10 @@ fn every_move_of_the_camera_keeps_the_view_inside() {
     c.centre_on(&beach, 74, 74);
     let kept = c.scroll;
     c.set_inside(&beach, true);
-    assert!(ok(&Camera { size: BEACH, ..c.clone() }));
+    assert!(ok(&Camera {
+        size: BEACH,
+        ..c.clone()
+    }));
     c.set_inside(&beach, false);
     assert_ne!(c.scroll, kept);
 }
