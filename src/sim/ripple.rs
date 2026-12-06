@@ -113,6 +113,9 @@ impl Sim {
     /// of its units, tank by tank (map drawing 9.7.8 point 4).
     pub(crate) fn wet_changed(&mut self, world: &mut World, cat: &Catalogue, data: &dyn Data) {
         crate::building::dead::wet_moved(world, cat);
+        for id in world.take_crates() {
+            crate::animal::boxed::crate_in_place(world, id, data);
+        }
         while let Some(draw) = world.next_draw(false) {
             if let Some(t) = world.draw_tank(draw) {
                 for tank in world.take_stirred_through(t) {

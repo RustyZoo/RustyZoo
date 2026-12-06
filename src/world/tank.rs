@@ -437,19 +437,29 @@ impl World {
         self.exhibits.boundary(self, id).first()?.1
     }
 
-    /// Clears tank `id` of what its water does not allow, without a question (3.10 merge): a
-    /// unit that moves goes to the tile outside, a guest stays, anything else is removed.
-    pub(super) fn clear_refused(&mut self, id: u32) {
-        let outside = self.outside(id);
-        for e in self.unfit(id, false) {
-            let Some(at) = self.find(e) else { continue };
-            let unit = self.shapes[at].is_some_and(|s| s.kind == Kind::Unit);
-            match (unit, outside) {
-                (true, Some(t)) if self.zoo.entities[at].class != "guests" => self.move_unit(e, t),
-                (true, _) => {}
-                _ => _ = self.remove(e),
+    /// Queues the crating of every animal of a species that lives only under water (`cOnlyUnderwater`)
+    /// standing on the `tiles` of a tank that goes or is drained by a merge, in tile list order; no
+    /// place search, no move, no sale (tank fauna 14.1 points 2 to 4).
+    pub(super) fn queue_crates(&mut self, tiles: &[usize]) {
+        for &t in tiles {
+            for &o in self.scene.units_on(t) {
+                let at = self.owner[o];
+                let Some(id) = self.zoo.entities[at].common.as_ref().map(|c| c.id) else {
+                    continue;
+                };
+                let only = self.units.get(id).is_some_and(|u| {
+                    u.mover.only_underwater && matches!(u.part, crate::unit::Part::Animal(_))
+                });
+                if only && !self.crates.contains(&id) {
+                    self.crates.push(id);
+                }
             }
         }
+    }
+
+    /// The animals queued by [`World::queue_crates`], to crate.
+    pub(crate) fn take_crates(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.crates)
     }
 
     /// Puts the unit with this id in the middle of tile `t`.
