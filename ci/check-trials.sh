@@ -506,6 +506,18 @@ scale_buttons() {
 check base-trial 819x614,1024x768,auto 'scale_buttons enhanced'
 check base-trial none,none 'scale_buttons faithful'
 
+# A wide view (1600x1000, `size`) scrolled 40 key steps to the left: the enhanced profile stops the view
+# at the left of the map (the x of the last view), the faithful one lets it go past, as the original.
+view_in_map() {
+  d=$(mktemp -d)
+  { echo '2 size 1600 1000'; for i in $(seq 3 42); do echo "$i scroll -1 0"; done; } >"$d/script"
+  rz run maps/default.zoo --seed 1 --headless --clock 20 --passes 50 --profile "$1" --script "$d/script" |
+    sed -n 's/.* draw [0-9a-f-]* view=\(-*[0-9]*\),.*/\1/p' | tail -1
+  rm -rf "${d:?}"
+}
+check base-trial 0 'view_in_map enhanced'
+check base-trial -276 'view_in_map faithful'
+
 # The same in a window of the dummy video driver (the start-up picture is presented as the bar
 # moves): a click on Exit at y ends the run, and its log replays headless to the same lines.
 windowed_menu() {

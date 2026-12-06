@@ -77,6 +77,8 @@ pub(crate) struct Camera {
     next_edge: i64,
     /// The zoom or the rotation changed since the last [`Camera::take_viewed`].
     viewed: bool,
+    /// The enhanced profile's `view_in_map`: the view stays inside the map's box on the screen.
+    inside: bool,
 }
 
 /// A view-space position at normal zoom, with the zoom of 2.4 applied: the zoom value is the
@@ -118,7 +120,20 @@ impl Camera {
             selection: (0, 0),
             next_edge: 0,
             viewed: false,
+            inside: false,
         }
+    }
+
+    /// Turns the `view_in_map` rule on or off (see [`Camera::keep_inside`]) and applies it.
+    pub(crate) fn set_inside(&mut self, map: &Zoo, on: bool) {
+        self.inside = on;
+        self.keep_inside(map);
+    }
+
+    /// The view of a new size, the scroll kept but for the `view_in_map` rule.
+    pub(crate) fn resize(&mut self, map: &Zoo, size: (i32, i32)) {
+        self.size = size;
+        self.keep_inside(map);
     }
 
     /// The view as a file stores it.
@@ -203,6 +218,38 @@ impl Camera {
             let (px, py) = project_zoomed(self.rotation, self.zoom, to_i32(cx), to_i32(cy), wz);
             self.scroll = self.scroll_for(px, py);
         }
+        self.keep_inside(map);
+    }
+
+    /// The enhanced profile's `view_in_map`: the view rectangle stays inside the box that the
+    /// map's four corners (at height 0) span on the screen, at the current rotation and zoom; on
+    /// an axis where the view is larger than the box, it is centred on it. The black corners
+    /// outside the diamond stay. Nothing in the faithful profile.
+    fn keep_inside(&mut self, map: &Zoo) {
+        if !self.inside {
+            return;
+        }
+        let (w, h) = (i64::from(map.width) * 64, i64::from(map.height) * 64);
+        let corners = [(0, 0), (w, 0), (0, h), (w, h)]
+            .map(|(x, y)| project_zoomed(self.rotation, self.zoom, to_i32(x), to_i32(y), 0));
+        let fit = |side: i32, lo: i64, hi: i64, at: i64| {
+            let side = i64::from(side);
+            let at = if side >= hi - lo {
+                (lo + hi - side) / 2
+            } else {
+                at.clamp(lo, hi - side)
+            };
+            to_i32(at)
+        };
+        let range = |pick: fn(&(i64, i64)) -> i64| {
+            let all = corners.iter().map(pick);
+            (all.clone().min().unwrap_or(0), all.max().unwrap_or(0))
+        };
+        let ((x0, x1), (y0, y1)) = (range(|c| c.0), range(|c| c.1));
+        self.scroll = (
+            fit(self.size.0, x0, x1, i64::from(self.scroll.0)),
+            fit(self.size.1, y0, y1, i64::from(self.scroll.1)),
+        );
     }
 
     /// The scroll that puts the view-space point at the centre of the view.
@@ -220,13 +267,15 @@ impl Camera {
         let (wx, wy) = (64 * i64::from(tx) + 32, 64 * i64::from(ty) + 32);
         let (px, py) = project_zoomed(self.rotation, self.zoom, to_i32(wx), to_i32(wy), z);
         self.scroll = self.scroll_for(px, py);
+        self.keep_inside(map);
     }
 
-    /// Centres the view on the world point `(x, y, z)`, with no range check: the view follows an
+    /// Centres the view on the world point `(x, y, z)`, with no range check (but `view_in_map`): the view follows an
     /// entity (10.3).
-    pub(crate) fn centre_on_point(&mut self, (x, y, z): (i32, i32, i32)) {
+    pub(crate) fn centre_on_point(&mut self, map: &Zoo, (x, y, z): (i32, i32, i32)) {
         let (px, py) = project_zoomed(self.rotation, self.zoom, x, y, z);
         self.scroll = self.scroll_for(px, py);
+        self.keep_inside(map);
     }
 
     /// A scroll by (0, 0) does nothing, not even the range check (6.1).

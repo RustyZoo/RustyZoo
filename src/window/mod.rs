@@ -239,6 +239,7 @@ fn make_app<'c>(
         if follows(flags.profile) {
             app.follow_window(&flags.ui_scale.to_string());
         }
+        app.view_in_map(flags.profile.on("view_in_map") == Some(true));
         app
     });
     let dir = userdir::dir();

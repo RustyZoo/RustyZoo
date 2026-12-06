@@ -264,7 +264,8 @@ impl App<'_> {
         };
         let at = followed.and_then(|id| game.world.find(id));
         if let Some(c) = at.and_then(|at| game.world.zoo.entities[at].common.as_ref()) {
-            game.camera.centre_on_point((c.x, c.y, c.z));
+            game.camera
+                .centre_on_point(&game.world.zoo, (c.x, c.y, c.z));
         }
     }
 

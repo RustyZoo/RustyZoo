@@ -30,12 +30,20 @@ pub struct Switch {
     pub enhanced: bool,
 }
 
-/// Every switch. `fit_screen` is read by the window (`window::size::follows`).
-pub const SWITCHES: &[Switch] = &[Switch {
-    name: "fit_screen",
-    faithful: false,
-    enhanced: true,
-}];
+/// Every switch. `fit_screen` is read by the window (`window::size::follows`), `view_in_map` by
+/// the camera (`App::view_in_map`).
+pub const SWITCHES: &[Switch] = &[
+    Switch {
+        name: "fit_screen",
+        faithful: false,
+        enhanced: true,
+    },
+    Switch {
+        name: "view_in_map",
+        faithful: false,
+        enhanced: true,
+    },
+];
 
 impl Profile {
     /// Whether the switch `name` is on in this profile; `None` for a name that is not a switch.
@@ -121,6 +129,8 @@ mod tests {
     fn a_switch_has_a_default_in_each_profile() {
         assert_eq!(Profile::Faithful.on("fit_screen"), Some(false));
         assert_eq!(Profile::Enhanced.on("fit_screen"), Some(true));
+        assert_eq!(Profile::Faithful.on("view_in_map"), Some(false));
+        assert_eq!(Profile::Enhanced.on("view_in_map"), Some(true));
         assert_eq!(Profile::Enhanced.on("nothing"), None);
     }
 }
