@@ -816,6 +816,55 @@ fn a_click_on_the_current_size_does_nothing_and_a_failed_resize_writes_nothing()
     });
 }
 
+/// A `size` command asks the shell as a button does; the pass that applied it logs it.
+#[test]
+fn a_size_command_resizes_the_layout_to_any_size_from_800x600() {
+    with_options("resize-any", "", |t, dir| {
+        let scroll = (12, -34);
+        t.app.game.as_mut().unwrap().camera.scroll = scroll;
+        t.pass(&[Command::Size(3440, 1440)]);
+        assert!(t.lines.iter().any(|l| l.ends_with(" size 3440 1440")));
+        t.resize(3440, 1440);
+        assert_eq!(written(dir, "user", "screenwidth"), Some(3440));
+        assert_eq!(written(dir, "user", "screenheight"), Some(1440));
+        assert_eq!((t.app.frame.width, t.app.frame.height), (3440, 1440));
+        assert_eq!((t.app.map.width, t.app.map.height), (3440, 1440));
+        let game = t.app.game.as_ref().unwrap();
+        assert_eq!(
+            (game.camera.size, game.camera.scroll),
+            ((3440, 1440), scroll)
+        );
+        let root = t.ui().tree.elements[0].placed.unwrap();
+        assert_eq!((root.dx, root.dy), (3440, 1440));
+        // The current size and a refused one ask nothing; the refusal is logged.
+        t.pass(&[Command::Size(3440, 1440)]);
+        assert_eq!(t.app.take_size_request(), None);
+        for (w, h) in [
+            (799, 600),
+            (800, 599),
+            (0, 0),
+            (-800, 600),
+            (800, -600),
+            (8193, 600),
+            (800, 8193),
+            (i32::MAX, i32::MAX),
+        ] {
+            t.pass(&[Command::Size(w, h)]);
+            assert_eq!(t.app.take_size_request(), None, "{w}x{h}");
+            let line = format!("menu size refused {w} {h}");
+            assert!(t.lines.iter().any(|l| l.ends_with(&line)), "{w}x{h}");
+        }
+        // The smallest and the largest sizes are taken, as the shell may also be told directly.
+        t.pass(&[Command::Size(800, 600)]);
+        t.resize(800, 600);
+        t.pass(&[Command::Size(8192, 8192)]);
+        assert_eq!(t.app.take_size_request(), Some((8192, 8192)));
+        t.app.resized((799, 600), true);
+        t.app.resized((u32::MAX, 600), true);
+        assert_eq!((t.app.frame.width, t.app.frame.height), (800, 600));
+    });
+}
+
 #[test]
 fn the_zoom_check_runs_after_the_resize() {
     with_options("resize-zoom", "", |t, _| {

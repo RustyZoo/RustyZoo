@@ -601,9 +601,19 @@ fn commands_have_a_text_form_that_reads_back() {
         "shift 1",
         "shift on off",
         "key q",
+        "size",
+        "size 800",
+        "size 800 x",
+        "size 800 600 1",
+        "size 1.5 600",
+        "size 2147483648 600",
     ] {
         assert!(bad.parse::<Command>().is_err(), "{bad:?}");
     }
+    // A size is read as it is written, refused or not by the game later; negative included.
+    assert_eq!("size 3440 1440".parse(), Ok(Command::Size(3440, 1440)));
+    assert_eq!("size -5 0".parse(), Ok(Command::Size(-5, 0)));
+    assert_eq!(Command::Size(3440, 1440).to_string(), "size 3440 1440");
     // A character may be written as itself.
     assert_eq!("char A".parse(), Ok(Command::Char(65)));
     assert_eq!("char 7".parse(), Ok(Command::Char(7)));

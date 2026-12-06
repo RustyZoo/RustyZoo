@@ -285,6 +285,8 @@ fn a_log_is_read_back_as_passes_with_their_clock_and_commands() {
                pass 3 t=67 pointer none\n\
                pass 3 t=67 interface 66\n\
                pass 3 t=67 music fade 33 sum -967 gain 0.999\n\
+               pass 4 t=70 size 3440 1440\n\
+               pass 4 t=70 menu size refused 640 480\n\
                pass 4 t=70 quit\n\
                pass 5 t=80 tool down 12,40\n\
                pass 5 t=80 tool up none\n\
@@ -303,7 +305,7 @@ fn a_log_is_read_back_as_passes_with_their_clock_and_commands() {
                 vec![
                     (0, 0, vec![]),
                     (3, 67, vec![Command::Scroll(-1, 0), Command::Pointer(None)]),
-                    (4, 70, vec![Command::Quit]),
+                    (4, 70, vec![Command::Size(3440, 1440), Command::Quit]),
                     (5, 80, vec![]),
                 ],
                 vec![1_700_000_000, u32::MAX],

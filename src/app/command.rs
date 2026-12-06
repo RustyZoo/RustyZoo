@@ -94,6 +94,8 @@ pub enum Mouse {
 /// `save FILE` writes the game to a file and `load FILE` opens a saved game as Continue does (the
 /// file name runs to the end of the line; the name is kept for the rest of the run), and
 /// `scenario FILE` starts a scenario from the menu (a listed one or not).
+/// `size W H` resizes the game to W by H pixels, as a resolution button does, when both sides are
+/// from 800x600 to 8192 (anything else is refused with a `menu size refused W H` log line).
 /// A window reads `fullscreen` in a script as a request to switch, and makes the command itself
 /// when the window has switched, so a log replays it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -144,6 +146,8 @@ pub enum Command {
     Load(&'static str),
     /// `scenario FILE`: starts the scenario file from the menu, as its Play button does.
     Scenario(&'static str),
+    /// `size W H`: the game takes this size (at least 800x600), the way a resolution button asks.
+    Size(i32, i32),
 }
 
 impl fmt::Display for Command {
@@ -186,6 +190,7 @@ impl fmt::Display for Command {
             Command::Save(file) => write!(f, "save {file}"),
             Command::Load(file) => write!(f, "load {file}"),
             Command::Scenario(file) => write!(f, "scenario {file}"),
+            Command::Size(w, h) => write!(f, "size {w} {h}"),
         }
     }
 }
@@ -203,6 +208,7 @@ impl FromStr for Command {
         Ok(match words.as_slice() {
             ["award", "add", id] => Command::Award(number(id)?),
             ["month"] => Command::Month,
+            ["size", w, h] => Command::Size(number(w)?, number(h)?),
             ["press", id] => Command::Press(number(id)?),
             ["save", ..] => Command::Save(file("save")?),
             ["load", ..] => Command::Load(file("load")?),
