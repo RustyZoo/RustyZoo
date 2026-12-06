@@ -496,6 +496,7 @@ jobs:
       - name: Build RustyZoo.app
         if: steps.secrets.outputs.enabled == 'true'
         run: |
+          umask 022  # the app and the pkg payload must be readable by everyone (altool refuses root-only files)
           export BUILD="${{ github.run_number }}.${{ github.run_attempt }}" PROFILE="$RUNNER_TEMP/rustyzoo.provisionprofile"
           packaging/macos/store.sh "${{ steps.version.outputs.version }}" 11.0 target/store "${{ steps.keychain.outputs.app }}"
           # The unsigned binary: the signed app needs the store's profile to start.
@@ -504,8 +505,10 @@ jobs:
       - name: Build, validate and upload the package
         if: steps.secrets.outputs.enabled == 'true'
         run: |
-          umask 077
+          umask 022
+          chmod -R u+rwX,go+rX target/store/RustyZoo.app
           productbuild --component target/store/RustyZoo.app /Applications --sign "${{ steps.keychain.outputs.pkg }}" target/store/RustyZoo.pkg
+          umask 077
           # altool reads AuthKey_<id>.p8 from this folder.
           mkdir -p ~/.appstoreconnect/private_keys
           printf '%s' "$ASC_KEY_P8" | base64 --decode > ~/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8
