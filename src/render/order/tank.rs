@@ -535,7 +535,10 @@ impl Painter<'_> {
         }
         for &i in &dry {
             let (scene, surface) = (self.scene, self.surface_at(i));
-            let entries = self.tile_entries(i, &|o| scene.objects[o].z >= surface);
+            // The units on the platform are drawn by the gate (9.7.4.2.5.2).
+            let entries = self.tile_entries(i, &|o| {
+                scene.objects[o].z >= surface && !scene.objects[o].platform
+            });
             self.out
                 .extend(entries.into_iter().map(|e| Item::Object(e.4)));
             self.gate(i, tank);
@@ -585,10 +588,15 @@ impl Painter<'_> {
         }
     }
 
-    /// The platform of the gate, on the gate tile of the tank.
+    /// The platform of the gate, on the gate tile of the tank, and after it the units that stand
+    /// on it, in list order and unsorted (9.7.4.2.5).
     fn gate(&mut self, i: usize, tank: &TankSpec) {
-        if self.scene.index(tank.gate.0, tank.gate.1) == Some(self.order[i]) {
-            self.out.push(Item::Platform(self.order[i]));
+        let t = self.order[i];
+        if self.scene.index(tank.gate.0, tank.gate.1) == Some(t) {
+            self.out.push(Item::Platform(t));
+            let scene = self.scene;
+            let on = scene.list[t].iter().filter(|&&o| scene.objects[o].platform);
+            self.out.extend(on.map(|&o| Item::Object(o)));
         }
     }
 

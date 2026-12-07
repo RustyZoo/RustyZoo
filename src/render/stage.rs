@@ -185,6 +185,7 @@ impl<'a> MapRenderer<'a> {
                 footprint: (fx, fy),
                 late: draws_late(ty),
                 height: ty.height,
+                platform: extra.platform.binary_search(&c.id).is_ok(),
             });
             objects.owners.push(Some(pick::Hit {
                 id: c.id,
@@ -238,6 +239,7 @@ impl<'a> MapRenderer<'a> {
                 footprint: (ty.footprint[0], ty.footprint[1]),
                 late: draws_late(ty),
                 height: ty.height,
+                platform: false,
             });
             objects.owners.push(None);
             objects.metas.push(Meta {
@@ -548,6 +550,7 @@ pub(super) fn bubbles<'a>(
                 footprint: (1, 1),
                 late: false,
                 height: 0,
+                platform: false,
             },
         ));
     }

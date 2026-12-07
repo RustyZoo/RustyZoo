@@ -76,6 +76,8 @@ pub(crate) struct Object {
     pub late: bool,
     /// `cHeight` of the type, in elevation steps.
     pub height: i32,
+    /// A unit in tank mode 2: it stands on the platform of its tank (map drawing 9.7.4 step 5).
+    pub platform: bool,
 }
 
 /// A tank exhibit as the painter needs it.
