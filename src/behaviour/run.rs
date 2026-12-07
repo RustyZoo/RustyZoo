@@ -50,6 +50,32 @@ struct Level {
     own: Option<Arc<[Call]>>,
 }
 
+/// The entries of a play call: each found animation, forward, reversed or both.
+fn play_entries(how: Play, names: &[String], found: &dyn Fn(&String) -> bool) -> Vec<Entry> {
+    let mut list = Vec::new();
+    for name in names.iter().filter(|n| found(n)) {
+        list.push(Entry::new(name, how == Play::Reverse));
+        if how == Play::PingPong {
+            list.push(Entry::new(name, true));
+        }
+    }
+    list
+}
+
+/// The entries of `fPlayWithBase` (behaviours 5.2): the animations after the base, found; none
+/// when the base is not found, which fails the call.
+fn with_base_entries(
+    base: &String,
+    anims: &[String],
+    found: &dyn Fn(&String) -> bool,
+) -> Vec<Entry> {
+    let list = anims
+        .iter()
+        .filter(|n| found(n))
+        .map(|n| Entry::new(n, false));
+    list.take_while(|_| found(base)).collect()
+}
+
 /// The two names the idle animation of a unit is chosen from (behaviours 5.10): `forced` is the
 /// one an egg, a crate or the water gives, which has no fallback; else the type's animation
 /// `named` is taken, and the plain `idle` when the type has none of that name.
@@ -542,26 +568,12 @@ impl Runner {
         let mut with_base = None;
         let entries = match &call.op {
             Op::Play(how, names) => {
-                let names = names.iter().filter(|n| found(n));
-                let mut list = Vec::new();
-                for name in names {
-                    list.push(Entry::new(name, *how == Play::Reverse));
-                    if *how == Play::PingPong {
-                        list.push(Entry::new(name, true));
-                    }
-                }
                 anim.stop |= *how == Play::StopAtEnd;
-                list
+                play_entries(*how, names, &found)
             }
-            // The base is the first name, the animations are the others; a base that is not found
-            // fails the call (behaviours 5.2).
             Op::PlayWithBase { base, anims } => {
                 with_base = Some(base.as_str());
-                let list = anims
-                    .iter()
-                    .filter(|n| found(n))
-                    .map(|n| Entry::new(n, false));
-                list.take_while(|_| found(base)).collect()
+                with_base_entries(base, anims, &found)
             }
             Op::PlayWithSound { anim, sound } => {
                 let entry = Entry {
