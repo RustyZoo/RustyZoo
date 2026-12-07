@@ -135,6 +135,18 @@ impl Screen {
     /// Asks the window to go to full screen or back; whether it was done. If it cannot, it
     /// stays as it is.
     pub fn request(&mut self, on: bool) -> bool {
+        if on {
+            // The switch is plain desktop full screen (no mode is ever set): the window's own
+            // output, at its size; the log tells which one the window is on.
+            let window = self.canvas.window();
+            if let Some((name, mode)) = window
+                .get_display()
+                .ok()
+                .and_then(|d| Some((d.get_name().ok()?, d.get_mode().ok()?)))
+            {
+                rustyzoo::logln!("rustyzoo: full screen on {name} {}x{}", mode.w, mode.h);
+            }
+        }
         let done = self.canvas.window_mut().set_fullscreen(on);
         if let Err(e) = &done {
             rustyzoo::logln!(
@@ -178,8 +190,9 @@ impl Screen {
         video: &sdl3::VideoSubsystem,
         size: (u32, u32),
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let usable = video.get_primary_display()?.get_usable_bounds()?;
         let window = self.canvas.window_mut();
+        let usable = on_display(window.get_display(), || video.get_primary_display())?
+            .get_usable_bounds()?;
         let (_, want) = plan(
             size,
             window.display_scale(),
@@ -203,6 +216,12 @@ impl Screen {
             self.size,
         ))
     }
+}
+
+/// The display the window is on, or the one from `primary` when it does not say (no window yet on
+/// the display, or a platform that does not tell): the window is sized for the screen it is on.
+fn on_display<T, E>(window: Result<T, E>, primary: impl FnOnce() -> Result<T, E>) -> Result<T, E> {
+    window.or_else(|_| primary())
 }
 
 /// A factor in output pixels as a factor in points of a window of pixel density `density`; a
@@ -248,6 +267,9 @@ pub fn open(
     let (k, want) = plan(size, scale, density, usable);
     let mut window = video
         .window("RustyZoo", want.0, want.1)
+        // On the primary display where a window can be placed (not on Wayland, where the
+        // compositor chooses).
+        .position_centered()
         .high_pixel_density()
         // The maximise button, which goes to full screen, needs a resizable window.
         .resizable()
@@ -337,6 +359,17 @@ mod tests {
     }
 
     use super::*;
+
+    /// The window's display wins; the primary one stands in when the window has none.
+    #[test]
+    fn the_window_is_sized_for_the_display_it_is_on() {
+        assert_eq!(on_display(Ok(2), || Ok(1)), Ok(2));
+        assert_eq!(on_display(Err("none"), || Ok(1)), Ok(1));
+        assert_eq!(
+            on_display(Err("none"), || Err("no primary")),
+            Err("no primary")
+        );
+    }
 
     /// The embedded icon is a 32 by 32 picture with a clear corner and a drawn centre.
     #[test]
