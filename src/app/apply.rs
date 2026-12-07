@@ -265,6 +265,7 @@ impl App<'_> {
             shown: game.shown(),
             filters: game.world.filter_looks(),
             connectors: game.world.connector_ids(),
+            platform: game.world.platform_ids(),
             ..Extra::default()
         };
         match self

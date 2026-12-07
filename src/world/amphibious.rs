@@ -38,6 +38,17 @@ impl World {
         self.connectors.clone()
     }
 
+    /// The ids of the units on a tank platform (tank mode 2), ascending, for the picture (map
+    /// drawing 9.7.4.2.5).
+    pub(crate) fn platform_ids(&self) -> Vec<u32> {
+        let mut ids: Vec<u32> = (self.units.iter())
+            .filter(|u| u.tank == 2)
+            .map(|u| u.id)
+            .collect();
+        ids.sort_unstable();
+        ids
+    }
+
     /// 12.1: the exhibit across the pair `(a, b)` of the boundary of exhibit `x` and the wall
     /// piece that links them, when they are amphibious neighbours.
     fn link(&self, x: u32, a: usize, b: usize) -> Option<(u32, usize)> {

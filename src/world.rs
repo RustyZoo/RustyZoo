@@ -890,6 +890,7 @@ fn scene_object(entity: &Entity, shape: &Option<Shape>) -> Option<Object> {
         footprint: s.footprint,
         late: false,
         height: 0,
+        platform: false,
     })
 }
 
