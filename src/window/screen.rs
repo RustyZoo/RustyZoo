@@ -363,10 +363,10 @@ mod tests {
     /// The window's display wins; the primary one stands in when the window has none.
     #[test]
     fn the_window_is_sized_for_the_display_it_is_on() {
-        assert_eq!(on_display(Ok(2), || Ok(1)), Ok(2));
+        assert_eq!(on_display(Ok::<_, &str>(2), || Ok(1)), Ok(2));
         assert_eq!(on_display(Err("none"), || Ok(1)), Ok(1));
         assert_eq!(
-            on_display(Err("none"), || Err("no primary")),
+            on_display(Err::<i32, _>("none"), || Err("no primary")),
             Err("no primary")
         );
     }
