@@ -255,6 +255,9 @@ pub(crate) struct Kind {
     pub outside: bool,
     /// The building draws no picture while it has a user (`cHideBuilding`, map drawing 9.5.1).
     pub hide_building: bool,
+    /// The animation a user reseated at load is forced to (`cUserLoadAnim`, shows 4.3.1 point 7);
+    /// empty for none.
+    pub load_anim: String,
     /// The building draws its users itself (`cDrawUser`, map drawing 9.5.1).
     pub draw_user: bool,
     /// An outside user turns towards the building (`cSetUserFacing`).
@@ -359,6 +362,8 @@ impl Kind {
             hide: flag("cHideUser", false),
             outside: flag("cUserStaysOutside", true),
             hide_building: flag("cHideBuilding", false),
+            load_anim: (section("Characteristics/Strings").and_then(|s| s.get("cUserLoadAnim")))
+                .map_or_else(String::new, crate::vfs::name_from_bytes),
             draw_user: flag("cDrawUser", false),
             faces_user: flag("cSetUserFacing", true),
             teleports: flag("cUserTeleportsInside", false),

@@ -198,7 +198,9 @@ pub(crate) fn step(unit: &mut Unit, world: &mut World, ms: u32, at: usize) {
         let z = point(world, at).map_or(0, |p| p.2);
         world.units.lines.push(format!("depth {} {z}", unit.id));
     }
-    snap(world, at);
+    if unit.snaps {
+        snap(world, at);
+    }
     if off_map {
         world.hide_unit(at);
     }

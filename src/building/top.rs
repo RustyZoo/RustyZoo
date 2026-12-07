@@ -73,6 +73,7 @@ pub(crate) fn take_out(world: &mut World, id: u32, unit: u32) {
         return;
     };
     let mut u = std::mem::replace(entry, Unit::new(unit, entry.kind));
+    u.snaps = true;
     show(world, at, &mut u);
     if let Some(entry) = world.units.get_mut(unit) {
         *entry = u;
