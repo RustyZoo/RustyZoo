@@ -157,6 +157,13 @@ pub(crate) fn listen_grandstand(
         } else {
             ev.kind
         };
+        // The seated guests see the show tank once more at each event they are sent (6.3).
+        let gate = Some(own)
+            .filter(|&s| s != 0)
+            .and_then(|s| super::exhibit_of(world, s))
+            .and_then(|x| crate::staff::gate_tile(world, x))
+            .and_then(|[x, y]| world.tile_index(x, y));
+        let mut marked = Vec::new();
         let Some(live) = world.units.buildings.get_mut(&id) else {
             return;
         };
@@ -178,6 +185,7 @@ pub(crate) fn listen_grandstand(
                     if over {
                         delay += 90 + rng.pick(35) as u16;
                     }
+                    marked.push(s.unit);
                     events.post(Event {
                         sender: id,
                         target: s.unit,
@@ -192,6 +200,15 @@ pub(crate) fn listen_grandstand(
             }
             if over {
                 live.fill = 0;
+            }
+        }
+        for g in marked {
+            let guest = (world.units.get_mut(g)).and_then(|u| match &mut u.part {
+                crate::unit::Part::Guest(g) => Some(g),
+                _ => None,
+            });
+            if let (Some(g), Some(tile)) = (guest, gate) {
+                crate::guest::view::see(g, tile);
             }
         }
     }

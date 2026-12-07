@@ -71,10 +71,12 @@ impl Standard<'_> {
     /// The crossing animation an escape walk asked for (animals 11.3, `forceAnim`) becomes the
     /// unit's base animation, when its type has it.
     fn force(&self, unit: &mut Unit, world: &World, at: usize) {
-        let Part::Animal(a) = &mut unit.part else {
-            return;
+        let loaded = unit.load_anim.take();
+        let escape = match &mut unit.part {
+            Part::Animal(a) => a.force.take(),
+            _ => None,
         };
-        let name = a.force.take();
+        let name = loaded.as_deref().or(escape);
         if let Some(name) = name.filter(|n| self.data.timing(&world.zoo.entities[at], n).is_some())
         {
             unit.animation.base_to(name);

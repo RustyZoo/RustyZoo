@@ -557,7 +557,10 @@ impl Runner {
             // fails the call (behaviours 5.2).
             Op::PlayWithBase { base, anims } => {
                 with_base = Some(base.as_str());
-                let list = anims.iter().filter(|n| found(n)).map(|n| Entry::new(n, false));
+                let list = anims
+                    .iter()
+                    .filter(|n| found(n))
+                    .map(|n| Entry::new(n, false));
                 list.take_while(|_| found(base)).collect()
             }
             Op::PlayWithSound { anim, sound } => {

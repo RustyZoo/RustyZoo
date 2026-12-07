@@ -1292,7 +1292,11 @@ fn play_with_base_makes_its_first_name_the_base() {
 
 #[test]
 fn play_with_a_missing_base_fails() {
-    for call in ["fPlayWithBase(zz, a)", "fPlayWithBase(d, zz)", "fPlayWithBase(d)"] {
+    for call in [
+        "fPlayWithBase(zz, a)",
+        "fPlayWithBase(d, zz)",
+        "fPlayWithBase(d)",
+    ] {
         let mut rig = Rig::new(&[("bAmbient", &[call, "fPlay(c)"])]);
         for _ in 0..3 {
             assert_eq!(rig.tick(100).0, "idle", "{call}");
