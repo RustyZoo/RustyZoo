@@ -539,6 +539,7 @@ impl Runner {
     fn run(&mut self, k: usize, call: &Call, anim: &mut Animation, env: &mut Env) -> bool {
         let timing = |name: &str| env.data.timing(env.unit, name);
         let found = |name: &String| timing(name).is_some();
+        let mut with_base = None;
         let entries = match &call.op {
             Op::Play(how, names) => {
                 let names = names.iter().filter(|n| found(n));
@@ -551,6 +552,13 @@ impl Runner {
                 }
                 anim.stop |= *how == Play::StopAtEnd;
                 list
+            }
+            // The base is the first name, the animations are the others; a base that is not found
+            // fails the call (behaviours 5.2).
+            Op::PlayWithBase { base, anims } => {
+                with_base = Some(base.as_str());
+                let list = anims.iter().filter(|n| found(n)).map(|n| Entry::new(n, false));
+                list.take_while(|_| found(base)).collect()
             }
             Op::PlayWithSound { anim, sound } => {
                 let entry = Entry {
@@ -680,8 +688,9 @@ impl Runner {
         if entries.is_empty() {
             return false;
         }
-        // The base of the call is the unit's idle animation; without one the call fails.
-        let Some(idle) = self.idle(env) else {
+        // The base of the call is the unit's idle animation, or the one the call names; without
+        // one the call fails.
+        let Some(idle) = with_base.or_else(|| self.idle(env)) else {
             return false;
         };
         let base = anim.shows_base();
