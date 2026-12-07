@@ -155,9 +155,10 @@ fn the_update_page_has_three_choices_and_the_box() {
         assert!(update_places(n, 0)[3].1[3] < place(Hit::Quit, n, 0)[1]);
     }
     // On the launcher the box sits between Quit and Play, and moves up with them.
-    assert_eq!(hit(200, 315, &[0, 1], 0), Some(Hit::Updates));
-    assert_eq!(hit(200, 315 - ROW, &[1], 0), Some(Hit::Updates));
-    assert_eq!(hit(200, 315 - 2 * ROW, &[], 0), Some(Hit::Updates));
+    assert_eq!(hit(200, 323, &[0, 1], 0), Some(Hit::Updates));
+    assert_eq!(hit(200, 323 - ROW, &[1], 0), Some(Hit::Updates));
+    assert_eq!(hit(200, 323 - 2 * ROW, &[], 0), Some(Hit::Updates));
+    assert_eq!(hit(200, 305 - 2 * ROW, &[], 0), Some(Hit::Show));
 }
 
 #[test]
@@ -346,4 +347,49 @@ fn the_text_is_smoothed_at_every_display_scale_and_readable() {
         }
     }
     assert!(contrast(NOTE, SAND[0]) >= 7.0);
+}
+
+#[test]
+fn the_launcher_shows_at_every_start_unless_switched_off() {
+    // (setup, env, box, needed) -> shown
+    assert!(wanted(false, false, true, false));
+    assert!(wanted(false, false, true, true));
+    assert!(!wanted(false, false, false, false));
+    assert!(wanted(false, false, false, true));
+    // ZT_DATA_DIR: not shown, whatever the box and the need.
+    assert!(!wanted(false, true, true, true));
+    assert!(!wanted(false, true, false, false));
+    // `--setup` and Shift: always, even with ZT_DATA_DIR.
+    assert!(wanted(true, true, false, false));
+    assert!(wanted(true, false, false, false));
+}
+
+#[test]
+fn the_show_box_is_kept_in_the_settings() {
+    let tree = Temp::new("launcher-show-box");
+    let user = tree.0.join("user");
+    assert!(shown_at_start(None) && shown_at_start(Some(&user)));
+    let mut state = State::new(None, [None, None], [false, false]);
+    assert!(state.at_start);
+    // Untouched: nothing is written.
+    state.save(&user).unwrap();
+    assert!(!user.join("zoo.ini").exists());
+    state.at_start = false;
+    state.save(&user).unwrap();
+    assert!(!shown_at_start(Some(&user)));
+    let ini = std::fs::read_to_string(user.join("zoo.ini")).unwrap();
+    assert!(ini.contains("showLauncher=0"), "{ini}");
+    state.at_start = true;
+    state.save(&user).unwrap();
+    assert!(shown_at_start(Some(&user)));
+    // The box is drawn: ticked and cleared differ.
+    let mut state = State::new(Some(install(&tree)), [None, None], [false, false]);
+    let mut fonts = Fonts::new();
+    let mut draw = |on: bool| {
+        state.at_start = on;
+        let mut fb = Framebuffer::new(W as u32, height(0, 0) as u32);
+        paint(&mut fb, &mut fonts, &state);
+        fb.pixels
+    };
+    assert_ne!(draw(true), draw(false));
 }
