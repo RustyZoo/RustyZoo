@@ -1281,10 +1281,13 @@ fn a_play_call_fails_when_the_unit_has_no_idle_animation() {
 
 #[test]
 fn play_with_base_makes_its_first_name_the_base() {
-    let mut rig = Rig::new(&[("bAmbient", &["fPlayWithBase(d, a)"])]);
+    let mut rig = Rig::new(&[("bAmbient", &["fPlayWithBase(d, a)", "fKeepControl()"])]);
     let names: Vec<String> = (0..4).map(|_| rig.tick(100).0).collect();
     assert_eq!(names, ["idle", "a", "a", "a"]);
     assert_eq!(rig.anim.base, "d");
+    // The set holds the guest: the base is still the seat many steps later.
+    (0..40).for_each(|_| _ = rig.tick(100));
+    assert_eq!((rig.anim.base.as_str(), rig.anim.name.as_str()), ("d", "d"));
     let mut rig = Rig::new(&[("bAmbient", &["fPlay(a)"])]);
     (0..2).for_each(|_| _ = rig.tick(100));
     assert_eq!(rig.anim.base, "idle");

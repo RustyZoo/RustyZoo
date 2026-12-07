@@ -1332,6 +1332,32 @@ fn the_users_of_a_loaded_grandstand_are_seated_in_entering_order_with_a_draw_eac
 }
 
 #[test]
+fn a_loaded_grandstand_user_sits_at_its_height_and_is_forced_to_its_load_animation() {
+    let mut cat = Catalogue::default();
+    let text = grandstand(3, 3) + "[Characteristics/Strings]\ncUserLoadAnim=gssit\n";
+    cat.push(named("stand", &text));
+    let mut w = world_with((12, 4), |zoo| {
+        zoo.entities
+            .push(entity("building", "stand", 7, centre((3, 1)), 4));
+        zoo.entities
+            .push(entity("guests", "man", 1, centre((0, 3)), 0));
+    });
+    w.zoo.version = 106;
+    w.zoo.entities[0].common.as_mut().unwrap().building = Some(crate::zoo::BuildingRecord {
+        users: vec![(1, 0)],
+        users_now: 1,
+        ..record(0, START)
+    });
+    load(&mut w, &cat, 0);
+    users::restore(&mut w, &cat, 9);
+    assert!(w.units.get(1).unwrap().snaps);
+    users::seat_loaded(&mut w, &cat, &mut Rng::default());
+    let u = w.units.get(1).unwrap();
+    assert!(!u.snaps);
+    assert_eq!(u.load_anim.as_deref(), Some("gssit"));
+}
+
+#[test]
 fn the_show_soon_flag_of_a_grandstand_is_loaded_from_the_fill_word() {
     let mut cat = Catalogue::default();
     cat.push(named("stand", &grandstand(3, 3)));

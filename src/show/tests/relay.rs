@@ -362,3 +362,26 @@ fn a_show_event_reaches_the_guests_two_steps_after_the_step_it_was_posted_in() {
     assert_eq!(seen.map(|s| s.0), [0, 0, 2]);
     assert_eq!(seen.map(|s| s.1), [1, 1, 0]);
 }
+
+#[test]
+fn each_event_a_seated_guest_is_sent_marks_the_show_tank_gate_as_seen() {
+    let (mut w, cat) = seated();
+    super::cycle::tank_mut(&mut w).gate = Some(500);
+    for id in [1, 2] {
+        w.units.get_mut(id).unwrap().part = crate::unit::Part::Guest(Default::default());
+    }
+    let seen = |w: &World, id| match &w.units.get(id).unwrap().part {
+        crate::unit::Part::Guest(g) => (g.seen.clone(), g.seen_count),
+        _ => unreachable!(),
+    };
+    // The gate piece of the tank's first tile (5, 0), whose inside tile is that one.
+    let tile = w.tile_index(5, 0).unwrap();
+    listen(&mut w, &cat, vec![for_stand(7, 0x272c, 5, 1)]);
+    assert_eq!(seen(&w, 1), (vec![tile], 1));
+    listen(&mut w, &cat, vec![for_stand(7, 0x2715, 0, 0)]);
+    assert_eq!(seen(&w, 2), (vec![tile, tile], 2));
+    // A guest that is gone from the stand is not marked.
+    w.units.buildings.get_mut(&7).unwrap().users = vec![(1, 0, 0)];
+    listen(&mut w, &cat, vec![for_stand(7, 0x272c, 5, 1)]);
+    assert_eq!(seen(&w, 2).1, 2);
+}
