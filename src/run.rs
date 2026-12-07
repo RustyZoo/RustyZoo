@@ -27,6 +27,7 @@ use rustyzoo::zoo::Zoo;
 
 use super::boot::boot;
 use crate::cli::{CliError, Report};
+use crate::window::parse_notch;
 
 /// The most rows `--rows` makes.
 const MAX_ROWS: usize = 100_000;
@@ -74,6 +75,11 @@ struct Flags {
 }
 
 impl Flags {
+    /// A flag that a replay takes from its log: the profile and what it reads.
+    fn has_rules(&self) -> bool {
+        self.profile.is_some() || self.ui_scale.is_some() || self.notch_area.is_some()
+    }
+
     /// A player's plain window: no headless run, log, picture, script or seed, which keep the
     /// embedded font so that they draw and replay the same on every system.
     fn interactive(&self) -> bool {
@@ -209,8 +215,7 @@ fn parse_flags(mut words: &[&str], loose: bool) -> Result<Flags, CliError> {
                 rest
             }
             ("--notch-area", [on, rest @ ..]) => {
-                flags.notch_area =
-                    Some(crate::window::parse_notch(on).map_err(|e| format!("--notch-area: {e}"))?);
+                flags.notch_area = Some(parse_notch(on).map_err(|e| format!("--notch-area: {e}"))?);
                 rest
             }
             ("--out", [dir, rest @ ..]) => {
@@ -225,13 +230,7 @@ fn parse_flags(mut words: &[&str], loose: bool) -> Result<Flags, CliError> {
     // and writes a log instead of printing it.
     let scripted = passes && clock;
     let replayed = flags.replay.is_some()
-        && !(passes
-            || clock
-            || size
-            || flags.script.is_some()
-            || flags.profile.is_some()
-            || flags.ui_scale.is_some()
-            || flags.notch_area.is_some());
+        && !(passes || clock || size || flags.script.is_some() || flags.has_rules());
     let ok = match flags.headless {
         true => {
             flags.log.is_none()

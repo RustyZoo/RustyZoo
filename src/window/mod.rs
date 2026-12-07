@@ -180,13 +180,17 @@ fn options<'t>(
     }
 }
 
-/// Full screen without a Space of its own (macOS): the window then covers the whole display, the
-/// notch strip included, and the system gives it the safe area. Read when the video starts, so
-/// before `sdl3::init`; the other systems ignore it.
-fn no_spaces() {
-    if !sdl3::hint::set("SDL_VIDEO_MAC_FULLSCREEN_SPACES", "0") {
+/// Starts SDL and its video. With `notch` (macOS) full screen is made without a Space of its own:
+/// the window then covers the whole display, the notch strip included, and the system gives it
+/// the safe area. The hint is read when the video starts, so it comes first; the other systems
+/// ignore it.
+fn start_video(notch: bool) -> Result<(sdl3::Sdl, sdl3::VideoSubsystem), CliError> {
+    if notch && !sdl3::hint::set("SDL_VIDEO_MAC_FULLSCREEN_SPACES", "0") {
         rustyzoo::logln!("rustyzoo: warning: full screen over the notch: the hint was refused");
     }
+    let sdl = sdl3::init()?;
+    let video = sdl.video()?;
+    Ok((sdl, video))
 }
 
 /// Writes the mode into the settings of the user folder (`[user] fullscreen`), which the next
@@ -527,14 +531,10 @@ pub fn run(
     ini: &Config,
     mut flags: Flags,
 ) -> Result<(), CliError> {
-    if flags.notch {
-        no_spaces();
-    }
-    let sdl = sdl3::init()?;
-    let video = sdl.video()?;
+    let (sdl, video) = start_video(flags.notch)?;
     let ui = follows(flags.profile).then_some(flags.ui_scale);
     let mut screen = screen::open(&video, ini, flags.size, ui)?;
-    screen.notch = flags.notch && ui.is_some();
+    screen.notch = flags.notch;
     let (mut size, mut asked) = (screen.size, screen.size); // asked: of the output it follows
     let textures = screen.canvas.texture_creator();
     let mut texture = textures.create_texture_streaming(PixelFormat::RGBA32, size.0, size.1)?;
