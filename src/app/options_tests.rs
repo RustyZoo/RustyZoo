@@ -990,3 +990,30 @@ fn the_zoom_check_runs_after_the_resize() {
         );
     });
 }
+
+/// The `insets` command moves the interface below the notch strip, and the next resize keeps it.
+#[test]
+fn the_insets_command_keeps_the_interface_clear_of_the_notch() {
+    with_options("insets", "", |t, _| {
+        t.app.follow_window("auto");
+        t.pass(&[Command::Size(3440, 1440)]);
+        t.resize(3440, 1440);
+        let y = |t: &mut T| {
+            let tree = &t.ui().tree;
+            tree.rect(tree.find(1004).unwrap()).1
+        };
+        assert_eq!(y(t), 500);
+        t.pass(&[Command::Insets(0, 64, 0, 0)]);
+        assert_eq!(y(t), 564);
+        t.pass(&[Command::Size(3000, 1400)]);
+        t.resize(3000, 1400);
+        assert_eq!(y(t), 564);
+        // Back out of full screen: no inset. A negative or huge one counts as none.
+        t.pass(&[Command::Insets(0, 0, 0, 0)]);
+        assert_eq!(y(t), 500);
+        for bad in [(0, -64, 0, 0), (0, i32::MAX, 0, 0), (0, 0, 0, 2000)] {
+            t.pass(&[Command::Insets(bad.0, bad.1, bad.2, bad.3)]);
+            assert_eq!(y(t), 500, "{bad:?}");
+        }
+    });
+}

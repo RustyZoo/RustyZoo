@@ -223,6 +223,40 @@ fn ui_scale_is_auto_or_a_number_from_1_and_the_flag_needs_one() {
 }
 
 #[test]
+fn notch_area_is_a_whole_number_and_the_flag_needs_one() {
+    let run = |words: &[&str]| {
+        let mut all = vec!["--headless", "--passes", "1", "--clock", "1"];
+        all.extend(words);
+        flags(&all)
+    };
+    let got = |text| {
+        run(&["--notch-area", text])
+            .unwrap_or_else(|_| panic!("{text}"))
+            .notch_area
+    };
+    for (text, on) in [
+        ("1", true),
+        ("2", true),
+        ("-1", true),
+        ("99999999999", true),
+        ("0", false),
+        ("-0", false),
+        ("0x1", false),
+    ] {
+        assert_eq!(got(text), Some(on), "{text:?}");
+    }
+    assert_eq!(run(&[]).unwrap_or_else(|_| panic!()).notch_area, None);
+    for bad in ["", "on", "yes", "x", "-", " "] {
+        assert!(
+            matches!(run(&["--notch-area", bad]), Err(CliError::Failed(_))),
+            "{bad:?}"
+        );
+    }
+    assert!(matches!(run(&["--notch-area"]), Err(CliError::Usage)));
+    assert!(flags(&["--headless", "--replay", "log", "--notch-area", "1"]).is_err());
+}
+
+#[test]
 fn cash_is_any_finite_number_and_the_flag_needs_one() {
     let cash = |words: &[&str]| {
         let mut all = vec!["--headless", "--passes", "1", "--clock", "1"];

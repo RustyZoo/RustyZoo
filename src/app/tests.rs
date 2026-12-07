@@ -607,6 +607,12 @@ fn commands_have_a_text_form_that_reads_back() {
         "size 800 600 1",
         "size 1.5 600",
         "size 2147483648 600",
+        "insets",
+        "insets 0 64 0",
+        "insets 0 64 0 0 0",
+        "insets 0 x 0 0",
+        "insets 0 1.5 0 0",
+        "insets 0 2147483648 0 0",
     ] {
         assert!(bad.parse::<Command>().is_err(), "{bad:?}");
     }
@@ -614,6 +620,9 @@ fn commands_have_a_text_form_that_reads_back() {
     assert_eq!("size 3440 1440".parse(), Ok(Command::Size(3440, 1440)));
     assert_eq!("size -5 0".parse(), Ok(Command::Size(-5, 0)));
     assert_eq!(Command::Size(3440, 1440).to_string(), "size 3440 1440");
+    assert_eq!("insets 0 64 0 0".parse(), Ok(Command::Insets(0, 64, 0, 0)));
+    assert_eq!("insets -1 0 0 9".parse(), Ok(Command::Insets(-1, 0, 0, 9)));
+    assert_eq!(Command::Insets(0, 64, 0, 0).to_string(), "insets 0 64 0 0");
     // A character may be written as itself.
     assert_eq!("char A".parse(), Ok(Command::Char(65)));
     assert_eq!("char 7".parse(), Ok(Command::Char(7)));

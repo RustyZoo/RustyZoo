@@ -205,6 +205,32 @@ pub(crate) fn dialog_size_on(video: &sdl3::VideoSubsystem, base: (u32, u32)) -> 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn notch_area_is_off_unless_a_whole_number_other_than_0() {
+        for (text, on) in [
+            ("1", true),
+            (" 2 ", true),
+            ("-1", true),
+            ("99999999999", true),
+            ("0", false),
+            ("-0", false),
+            ("0x1", false),
+        ] {
+            assert_eq!(parse_notch(text), Ok(on), "{text:?}");
+        }
+        for bad in ["", "on", "yes", "x", "-", " "] {
+            assert!(parse_notch(bad).is_err(), "{bad:?}");
+        }
+        // The flag wins; a setting that is not a number counts as missing; missing is off.
+        assert!(resolve_notch(Some(true), Some("0")));
+        assert!(!resolve_notch(Some(false), Some("1")));
+        assert!(resolve_notch(None, Some("1")));
+        assert!(!resolve_notch(None, Some("0")));
+        assert!(!resolve_notch(None, Some("on")));
+        assert!(!resolve_notch(None, Some("")));
+        assert!(!resolve_notch(None, None));
+    }
+
     use super::*;
 
     const ONE: UiScale = UiScale::Fixed(1.0);
