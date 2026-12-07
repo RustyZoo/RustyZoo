@@ -231,7 +231,7 @@ pub fn ini_whole(ini: &Config, section: &str, key: &str) -> Option<i32> {
 /// them: optional white space, an optional sign, decimal digits, the rest ignored. No `0x`
 /// rule: `0x1F` reads 0. `None` when the value does not start with a number. Too many digits
 /// wrap around.
-fn whole(value: &[u8]) -> Option<i32> {
+pub fn whole(value: &[u8]) -> Option<i32> {
     let value = value.trim_ascii_start();
     let (negative, digits) = match value.split_first() {
         Some((b'-', rest)) => (true, rest),

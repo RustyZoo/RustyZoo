@@ -47,7 +47,26 @@ pub enum UiScale {
     Fixed(f32),
 }
 
-pub use rustyzoo::profile::UI_SCALE_KEY;
+pub use rustyzoo::profile::{NOTCH_AREA_KEY, UI_SCALE_KEY};
+
+/// The text of `notchArea` or `--notch-area`: a whole number as the ini file's reader takes it,
+/// on when it is not 0.
+pub fn parse_notch(text: &str) -> Result<bool, String> {
+    rustyzoo::timing::whole(text.as_bytes())
+        .map(|n| n != 0)
+        .ok_or_else(|| format!("not a whole number (0 is off): {text:?}"))
+}
+
+/// `notchArea` of a run: the flag, else the setting, else off. A setting that is not a number is
+/// a warning and counts as missing.
+pub fn resolve_notch(flag: Option<bool>, setting: Option<&str>) -> bool {
+    flag.or_else(|| {
+        parse_notch(setting?)
+            .map_err(|e| eprintln!("rustyzoo: warning: [RustyZoo] {NOTCH_AREA_KEY}: {e}"))
+            .ok()
+    })
+    .unwrap_or(false)
+}
 
 impl std::fmt::Display for UiScale {
     /// The text of the setting.

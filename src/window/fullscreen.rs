@@ -52,6 +52,48 @@ pub fn scaled(out: (u32, u32), game: (u32, u32), scale: f32) -> Option<(f32, f32
     (fits(w, out.0) && fits(h, out.1)).then(|| (centre(w, out.0), centre(h, out.1), w, h))
 }
 
+/// The edges of the game picture that the display hides, in game pixels: `(left, top, right,
+/// bottom)`. `safe` is the safe area of the window, `(x, y, width, height)` in points (the part
+/// of the window that a notch or a round corner leaves free), `points` the window in points,
+/// `out` its output in pixels, `rect` where the picture of `game` pixels goes on it (from
+/// [`fit`] or [`scaled`]). Each edge is the distance, in game pixels rounded up, from the edge of
+/// the picture to the safe area; a safe area that is empty or outside the picture, or a window
+/// with no points, gives 0 everywhere.
+pub fn insets(
+    safe: (i32, i32, i32, i32),
+    points: (u32, u32),
+    out: (u32, u32),
+    rect: (f32, f32, f32, f32),
+    game: (u32, u32),
+) -> (i32, i32, i32, i32) {
+    let (x, y, w, h) = safe;
+    if points.0 == 0 || points.1 == 0 || w <= 0 || h <= 0 || rect.2 < 1.0 || rect.3 < 1.0 {
+        return (0, 0, 0, 0);
+    }
+    // The safe area in pixels of the output, then its distance to each edge of the picture.
+    let (kx, ky) = (
+        out.0 as f32 / points.0 as f32,
+        out.1 as f32 / points.1 as f32,
+    );
+    let (left, top) = (x as f32 * kx - rect.0, y as f32 * ky - rect.1);
+    let (right, bottom) = (
+        rect.0 + rect.2 - (x as f32 + w as f32) * kx,
+        rect.1 + rect.3 - (y as f32 + h as f32) * ky,
+    );
+    let in_game = |pixels: f32, factor: f32, side: u32| {
+        // A rounding of the product must not add a pixel: 0.01 of a pixel is nothing.
+        let n = ((pixels / factor) - 0.01).ceil().max(0.0);
+        n.min(side as f32) as i32
+    };
+    let (fx, fy) = (rect.2 / game.0.max(1) as f32, rect.3 / game.1.max(1) as f32);
+    (
+        in_game(left, fx, game.0),
+        in_game(top, fy, game.1),
+        in_game(right, fx, game.0),
+        in_game(bottom, fy, game.1),
+    )
+}
+
 /// The pixel of the game under the cursor at `at` (points of the window, whose size is `points`)
 /// when the picture is placed by `rect` (from [`fit`] or [`scaled`]) on `out` pixels: always
 /// inside the game.
@@ -77,6 +119,68 @@ pub fn pointer(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_notch_strip_is_an_inset_in_game_pixels() {
+        // A 1728x1117 point display at 2 pixels a point, the game 1728x1117 at factor 2: a safe
+        // area 32 points below the top is 32 game pixels.
+        let (out, game) = ((3456, 2234), (1728, 1117));
+        let rect = (0.0, 0.0, 3456.0, 2234.0);
+        let safe = (0, 32, 1728, 1085);
+        assert_eq!(insets(safe, (1728, 1117), out, rect, game), (0, 32, 0, 0));
+        // The whole window safe: no inset. Nothing known: no inset.
+        assert_eq!(
+            insets((0, 0, 1728, 1117), (1728, 1117), out, rect, game),
+            (0, 0, 0, 0)
+        );
+        assert_eq!(
+            insets((0, 0, 0, 0), (1728, 1117), out, rect, game),
+            (0, 0, 0, 0)
+        );
+        assert_eq!(
+            insets((0, -5, -1, 4), (1728, 1117), out, rect, game),
+            (0, 0, 0, 0)
+        );
+        assert_eq!(insets(safe, (0, 0), out, rect, game), (0, 0, 0, 0));
+        // All four sides, and a picture that is not at the factor 2 (a game of 1152x744 at 3):
+        // 63 pixels below the picture top are 21 game pixels, 20 at the left 6.67, rounded up.
+        let rect = (0.0, 1.0, 3456.0, 2232.0);
+        assert_eq!(
+            insets((10, 32, 1700, 1000), (1728, 1117), out, rect, (1152, 744)),
+            (7, 21, 12, 57)
+        );
+    }
+
+    #[test]
+    fn an_inset_stays_in_the_picture_whatever_the_numbers() {
+        let out = (3456, 2234);
+        let rect = (0.0, 0.0, 3456.0, 2234.0);
+        let game = (1728, 1117);
+        // A safe area beyond the window, huge or negative: cut to the picture, never negative.
+        assert_eq!(
+            insets((5000, 5000, 10, 10), (1728, 1117), out, rect, game),
+            (1728, 1117, 0, 0)
+        );
+        assert_eq!(
+            insets((i32::MAX, 0, 1, 1), (1728, 1117), out, rect, game),
+            (1728, 0, 0, 1116)
+        );
+        assert_eq!(
+            insets((-100, -100, 10, 10), (1728, 1117), out, rect, game),
+            (0, 0, 1728, 1117)
+        );
+        // A letterboxed picture: the black bars hide nothing of the game.
+        let rect = (200.0, 0.0, 800.0, 600.0);
+        assert_eq!(
+            insets((0, 0, 500, 300), (1000, 600), (1000, 600), rect, (800, 600)),
+            (0, 0, 500, 300)
+        );
+        // No picture: no inset.
+        assert_eq!(
+            insets((0, 0, 1, 1), (1, 1), (1, 1), (0.0, 0.0, 0.0, 0.0), (1, 1)),
+            (0, 0, 0, 0)
+        );
+    }
 
     #[test]
     fn the_picture_fills_the_height_or_the_width_and_is_centred() {

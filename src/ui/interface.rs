@@ -189,6 +189,16 @@ impl Interface {
         self.dirty = true;
     }
 
+    /// Keeps the interface clear of the edges `insets` (left, top, right, bottom) of a window of
+    /// `width` x `height` pixels, and resolves it again (see [`Tree::resolve`]); the insets stay
+    /// for the next resizes.
+    pub fn set_insets(&mut self, insets: (i32, i32, i32, i32), width: i32, height: i32) {
+        if self.tree.insets != insets {
+            self.tree.insets = insets;
+            self.resize(width, height);
+        }
+    }
+
     /// The colour file the minimap names, if the tree has a minimap.
     pub(crate) fn minimap_file(&self) -> Option<&[u8]> {
         self.tree.elements.iter().find_map(|e| match &e.kind {

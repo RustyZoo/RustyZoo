@@ -179,6 +179,7 @@ impl App<'_> {
                 return false;
             }
             Command::Size(w, h) => self.size_asked(w, h),
+            Command::Insets(l, t, r, b) => self.insets_asked((l, t, r, b)),
             Command::Load(file) => {
                 self.load_saved(file);
             }

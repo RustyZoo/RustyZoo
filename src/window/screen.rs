@@ -1,6 +1,7 @@
 //! The window and its renderer: the game size, the factor of the display scale, the lines that
 //! tell how they came out.
 
+use rustyzoo::app::Command;
 use rustyzoo::config::Config;
 use sdl3::pixels::{Color, PixelFormat};
 use sdl3::render::{Canvas, FRect, ScaleMode, Texture};
@@ -27,6 +28,11 @@ pub struct Screen {
     pub fullscreen: bool,
     /// The window waits for a fit to the game size.
     fit: Fit,
+    /// The full screen game uses the whole display, the notch strip included (`notchArea`, the
+    /// enhanced profile): the interface keeps clear of the safe area of the window.
+    pub notch: bool,
+    /// The insets last sent to the game, in game pixels.
+    insets: (i32, i32, i32, i32),
     /// The picture cannot be smoothed: it was warned once, and the nearest copy is used from then on.
     no_smooth: bool,
 }
@@ -192,6 +198,28 @@ impl Screen {
         Ok(())
     }
 
+    /// The `insets` command when the part of the picture that the display hides has changed since
+    /// the last one: none unless `notch` is on, and zeros out of full screen and where the window
+    /// has no safe area (a system that does not say, or no notch).
+    pub fn inset_command(&mut self) -> Option<Command> {
+        if !self.notch {
+            return None;
+        }
+        let want = match (self.fullscreen, self.canvas.output_size()) {
+            (true, Ok(out)) => {
+                let window = self.canvas.window();
+                // An error is the same as no safe area: nothing is hidden.
+                window.safe_area().map_or((0, 0, 0, 0), |r| {
+                    let safe = (r.x(), r.y(), r.width() as i32, r.height() as i32);
+                    fullscreen::insets(safe, window.size(), out, self.rect(out), self.size)
+                })
+            }
+            _ => (0, 0, 0, 0),
+        };
+        (want != std::mem::replace(&mut self.insets, want))
+            .then_some(Command::Insets(want.0, want.1, want.2, want.3))
+    }
+
     /// The pixel of the game under the cursor at `at`, in points of the window.
     pub fn pointer(&self, at: (f32, f32)) -> Result<(i32, i32), CliError> {
         let out = self.canvas.output_size()?;
@@ -283,6 +311,8 @@ pub fn open(
         ui,
         fullscreen: false,
         fit: Fit::default(),
+        notch: false,
+        insets: (0, 0, 0, 0),
         no_smooth: false,
     })
 }

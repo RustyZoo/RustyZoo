@@ -52,7 +52,10 @@ use events::{State, asleep, focused, maximised};
 use screen::Screen;
 pub(crate) use screen::{icon_pixels, set_icon};
 pub(crate) use size::follows;
-pub(crate) use size::{UI_SCALE_KEY, UiScale, dialog_size_on, resolve as resolve_ui_scale};
+pub(crate) use size::{
+    NOTCH_AREA_KEY, UI_SCALE_KEY, UiScale, dialog_size_on, parse_notch,
+    resolve as resolve_ui_scale, resolve_notch,
+};
 use size::{follow, ini_fullscreen};
 use sound::Sound;
 use wait::Wait;
@@ -85,6 +88,8 @@ pub struct Flags<'a> {
     pub profile: rustyzoo::profile::Profile,
     /// The interface scale, read by the enhanced profile.
     pub ui_scale: UiScale,
+    /// `notchArea` of the enhanced profile: the full screen game uses the whole display.
+    pub notch: bool,
     /// Send the start statistics once the game has loaded (a player's window only).
     pub stats: bool,
 }
@@ -171,6 +176,16 @@ fn options<'t>(
     // the output: the game takes its size by the logged `size W H`.
     if let (Some(asked), Some(ui), Ok(out)) = (asked, screen.ui, screen.canvas.output_size()) {
         commands.extend(follow(out, ui, asked));
+        commands.extend(screen.inset_command());
+    }
+}
+
+/// Full screen without a Space of its own (macOS): the window then covers the whole display, the
+/// notch strip included, and the system gives it the safe area. Read when the video starts, so
+/// before `sdl3::init`; the other systems ignore it.
+fn no_spaces() {
+    if !sdl3::hint::set("SDL_VIDEO_MAC_FULLSCREEN_SPACES", "0") {
+        rustyzoo::logln!("rustyzoo: warning: full screen over the notch: the hint was refused");
     }
 }
 
@@ -512,10 +527,14 @@ pub fn run(
     ini: &Config,
     mut flags: Flags,
 ) -> Result<(), CliError> {
+    if flags.notch {
+        no_spaces();
+    }
     let sdl = sdl3::init()?;
     let video = sdl.video()?;
     let ui = follows(flags.profile).then_some(flags.ui_scale);
     let mut screen = screen::open(&video, ini, flags.size, ui)?;
+    screen.notch = flags.notch && ui.is_some();
     let (mut size, mut asked) = (screen.size, screen.size); // asked: of the output it follows
     let textures = screen.canvas.texture_creator();
     let mut texture = textures.create_texture_streaming(PixelFormat::RGBA32, size.0, size.1)?;

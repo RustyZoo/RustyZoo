@@ -12,6 +12,8 @@ pub const SECTION: &str = "RustyZoo";
 pub const KEY: &str = "profile";
 /// The key of the interface scale of the enhanced profile, in the same section.
 pub const UI_SCALE_KEY: &str = "uiScale";
+/// The key of the full screen over the notch of the enhanced profile, in the same section.
+pub const NOTCH_AREA_KEY: &str = "notchArea";
 
 /// A set of defaults for the switches.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

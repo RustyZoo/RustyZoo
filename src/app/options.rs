@@ -566,6 +566,15 @@ impl App<'_> {
         }
     }
 
+    /// An `insets` command: the interface keeps clear of these edges (see
+    /// [`Tree::resolve`](crate::ui::layout::Tree::resolve)) and is resolved again at once.
+    pub(super) fn insets_asked(&mut self, insets: (i32, i32, i32, i32)) {
+        let (w, h) = (self.frame.width as i32, self.frame.height as i32);
+        if let Some(ui) = &mut self.ui {
+            ui.set_insets(insets, w, h);
+        }
+    }
+
     /// The shell resized to `size`, or `ok` is false because it could not (16.9 points 3 and 4).
     /// On success the keys are written; then, either way, the interface is resolved again and
     /// the video and zoom checks run. The scroll, zoom and rotation are not touched. Any size

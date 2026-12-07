@@ -69,6 +69,11 @@ impl Tree {
     /// its `font` and `fontsize` numbers (`None`: the default font), for `dy=fitfont`.
     ///
     /// Everything is resolved again, so it serves for a new window size too.
+    ///
+    /// The `insets` of the tree (the notch or another part of the display that hides the picture)
+    /// make the interface take the rest of the window, from the left and top inset on, while the
+    /// map view keeps the whole window. Insets that leave less than 800x600, or a negative one,
+    /// count as none.
     pub fn resolve(
         &mut self,
         width: i32,
@@ -78,12 +83,14 @@ impl Tree {
         for element in &mut self.elements {
             element.placed = None;
         }
+        let (l, t, r, b) = self.kept_insets(width, height);
+        let window = (width - l - r, height - t - b);
         let mut strict = true;
         loop {
             let (mut waiting, mut progress) = (0, false);
             for i in 0..self.elements.len() {
                 if self.elements[i].placed.is_none() {
-                    match self.place(i, (width, height), strict, &mut line_height) {
+                    match self.place(i, window, strict, &mut line_height) {
                         true => progress = true,
                         false => waiting += 1,
                     }
@@ -105,8 +112,37 @@ impl Tree {
                 strict = false;
             }
         }
+        if (l, t, r, b) != (0, 0, 0, 0) {
+            self.apply_insets((l, t), (width, height));
+        }
         self.place_scroll_bars();
         self.sort_layers();
+    }
+
+    /// The insets of the tree for a window of `width` x `height`: none when one is negative or
+    /// the rest of the window would be smaller than 800x600.
+    fn kept_insets(&self, width: i32, height: i32) -> (i32, i32, i32, i32) {
+        let (l, t, r, b) = self.insets;
+        let fits = [l, t, r, b].iter().all(|&n| n >= 0)
+            && i64::from(width) - i64::from(l) - i64::from(r) >= 800
+            && i64::from(height) - i64::from(t) - i64::from(b) >= 600;
+        if fits { (l, t, r, b) } else { (0, 0, 0, 0) }
+    }
+
+    /// The interface was resolved for the window less its insets: the root moves to the corner
+    /// `(l, t)` of what is left, and the map view takes the whole window again.
+    fn apply_insets(&mut self, (l, t): (i32, i32), (width, height): (i32, i32)) {
+        if let Some(root) = self.elements.first_mut().and_then(|e| e.placed.as_mut()) {
+            (root.x, root.y) = (l, t);
+        }
+        for i in 0..self.elements.len() {
+            if matches!(self.elements[i].kind, Kind::MapView)
+                && let Some(placed) = &mut self.elements[i].placed
+            {
+                (placed.dx, placed.dy) = (width, height);
+                self.set_screen_position(i, (0, 0));
+            }
+        }
     }
 
     /// Puts every scroll bar named by a text, a list or a scrolling region next to its owner (ui layout 4.7): as long

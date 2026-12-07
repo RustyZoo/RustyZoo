@@ -68,6 +68,9 @@ struct Flags {
     profile: Option<Profile>,
     /// `--ui-scale`: the interface scale of the enhanced profile, instead of the setting.
     ui_scale: Option<crate::window::UiScale>,
+    /// `--notch-area`: the full screen game uses the whole display (the enhanced profile), instead
+    /// of the setting.
+    notch_area: Option<bool>,
 }
 
 impl Flags {
@@ -205,6 +208,11 @@ fn parse_flags(mut words: &[&str], loose: bool) -> Result<Flags, CliError> {
                 flags.ui_scale = Some(scale.parse().map_err(|e| format!("--ui-scale: {e}"))?);
                 rest
             }
+            ("--notch-area", [on, rest @ ..]) => {
+                flags.notch_area =
+                    Some(crate::window::parse_notch(on).map_err(|e| format!("--notch-area: {e}"))?);
+                rest
+            }
             ("--out", [dir, rest @ ..]) => {
                 flags.out = Some(dir.to_string());
                 rest
@@ -222,7 +230,8 @@ fn parse_flags(mut words: &[&str], loose: bool) -> Result<Flags, CliError> {
             || size
             || flags.script.is_some()
             || flags.profile.is_some()
-            || flags.ui_scale.is_some());
+            || flags.ui_scale.is_some()
+            || flags.notch_area.is_some());
     let ok = match flags.headless {
         true => {
             flags.log.is_none()
@@ -408,16 +417,25 @@ fn load_game(
 }
 
 /// What a windowed run takes of the flags, with the commands of the script. The interface scale is
-/// the flag, else the setting of the user folder (the tests' machine's is not read), else `auto`.
+/// the flag, else the setting of the user folder (the tests' machine's is not read), else `auto`;
+/// the notch area likewise, else off.
 fn window_flags<'a>(
     flags: &'a Flags,
     profile: Profile,
     open: Option<&'a str>,
     script: Vec<(u64, Command)>,
 ) -> crate::window::Flags<'a> {
-    let setting = userdir::dir()
-        .filter(|_| !cfg!(test))
-        .and_then(|d| userdir::setting(&d, profile::SECTION, crate::window::UI_SCALE_KEY));
+    let setting = |key| {
+        userdir::dir()
+            .filter(|_| !cfg!(test))
+            .and_then(|d| userdir::setting(&d, profile::SECTION, key))
+    };
+    // The notch area belongs to the enhanced profile; the faithful one never reads it.
+    let notch = crate::window::follows(profile)
+        && crate::window::resolve_notch(
+            flags.notch_area,
+            setting(crate::window::NOTCH_AREA_KEY).as_deref(),
+        );
     crate::window::Flags {
         open,
         size: flags.size,
@@ -431,7 +449,11 @@ fn window_flags<'a>(
         map: flags.map,
         seed: flags.seed,
         profile,
-        ui_scale: crate::window::resolve_ui_scale(flags.ui_scale, setting.as_deref()),
+        ui_scale: crate::window::resolve_ui_scale(
+            flags.ui_scale,
+            setting(crate::window::UI_SCALE_KEY).as_deref(),
+        ),
+        notch,
         stats: flags.interactive() && !cfg!(test),
     }
 }

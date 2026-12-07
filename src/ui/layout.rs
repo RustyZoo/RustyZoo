@@ -532,6 +532,9 @@ pub struct Tree {
     expansions: i32,
     /// The file each layout element was read from, to name it in a warning.
     pub(crate) layout_files: HashMap<usize, String>,
+    /// The edges of the window that the interface keeps clear: left, top, right, bottom (see
+    /// [`Tree::resolve`]); none at first.
+    pub insets: (i32, i32, i32, i32),
 }
 
 /// The expansions of the install: each `xpac*.cfg` with `[expansion] id` 1 or 2 sets that bit.

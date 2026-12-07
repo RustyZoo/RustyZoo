@@ -148,6 +148,9 @@ pub enum Command {
     Scenario(&'static str),
     /// `size W H`: the game takes this size (at least 800x600), the way a resolution button asks.
     Size(i32, i32),
+    /// `insets L T R B`: the interface keeps clear of this many game pixels on each side (the notch
+    /// of a full screen display); the map view keeps the whole screen.
+    Insets(i32, i32, i32, i32),
 }
 
 impl fmt::Display for Command {
@@ -191,6 +194,7 @@ impl fmt::Display for Command {
             Command::Load(file) => write!(f, "load {file}"),
             Command::Scenario(file) => write!(f, "scenario {file}"),
             Command::Size(w, h) => write!(f, "size {w} {h}"),
+            Command::Insets(l, t, r, b) => write!(f, "insets {l} {t} {r} {b}"),
         }
     }
 }
@@ -209,6 +213,9 @@ impl FromStr for Command {
             ["award", "add", id] => Command::Award(number(id)?),
             ["month"] => Command::Month,
             ["size", w, h] => Command::Size(number(w)?, number(h)?),
+            ["insets", l, t, r, b] => {
+                Command::Insets(number(l)?, number(t)?, number(r)?, number(b)?)
+            }
             ["press", id] => Command::Press(number(id)?),
             ["save", ..] => Command::Save(file("save")?),
             ["load", ..] => Command::Load(file("load")?),
