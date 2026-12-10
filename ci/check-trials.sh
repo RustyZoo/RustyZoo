@@ -1210,9 +1210,11 @@ check expansion-trial yes "any_seed building_moved maps/scn19.zoo"
 # second click (1091) and put back by Escape (1093); the burger stand's panel read at pass 1098 shows its
 # income. Yes when for one of the seeds 1 to 24 the
 # guest picked up is the guest put back and the panel shows an income.
+# The clicked tile moved from 606 630 to 365 361 with the sold-item fix (a soda now quenches thirst, so the
+# guests are elsewhere at pass 1088): a guest stands there on 15 of the 24 seeds.
 guest_picked() { # guest_picked <map>: reads $seed
   d=$(mktemp -d)
-  printf '1086 mouse 606 630\n1087 down\n1088 up\n1090 down\n1091 up\n1093 key escape\n1096 mouse 875 230\n1097 down\n1098 up\n' >"$d/script"
+  printf '1086 mouse 365 361\n1087 down\n1088 up\n1090 down\n1091 up\n1093 key escape\n1096 mouse 875 230\n1097 down\n1098 up\n' >"$d/script"
   rz run "$1" --headless --passes 1102 --clock 67 --seed "$seed" --script "$d/script" 2>/dev/null |
     awk '$4 == "world" && $5 == "carry" { c = $6 }
       $4 == "world" && $5 == "putback" { b = $6 }
