@@ -1003,9 +1003,9 @@ fn the_notch_command_moves_only_what_is_under_the_notch() {
             let tree = &t.ui().tree;
             tree.rect(tree.find(id).unwrap()).1
         };
-        // A centred top element (x 1710 to 1730) and one that is not at the top.
+        // A centred top element (x 1710 to 1730; 1490 to 1510 after the resize) and one that is not at the top.
         assert_eq!((y(t, 1099), y(t, 1004)), (2, 500));
-        t.pass(&[Command::Notch(1700, 1760, 64)]);
+        t.pass(&[Command::Notch(1000, 2000, 64)]);
         assert_eq!((y(t, 1099), y(t, 1004)), (66, 500));
         t.pass(&[Command::Size(3000, 1400)]);
         t.resize(3000, 1400);
@@ -1015,13 +1015,13 @@ fn the_notch_command_moves_only_what_is_under_the_notch() {
         t.pass(&[Command::Notch(0, 100, 64)]);
         assert_eq!(y(t, 1099), 2);
         for bad in [
-            (1480, 1520, 0),
-            (1480, 1520, -64),
-            (1480, 1520, 700),
-            (1480, 1520, i32::MAX),
-            (1520, 1480, 64),
+            (1000, 2000, 0),
+            (1000, 2000, -64),
+            (1000, 2000, 701),
+            (1000, 2000, i32::MAX),
+            (2000, 1000, 64),
         ] {
-            t.pass(&[Command::Notch(1480, 1520, 64)]);
+            t.pass(&[Command::Notch(1000, 2000, 64)]);
             assert_eq!(y(t, 1099), 66);
             t.pass(&[Command::Notch(bad.0, bad.1, bad.2)]);
             assert_eq!(y(t, 1099), 2, "{bad:?}");
