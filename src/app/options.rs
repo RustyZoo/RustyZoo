@@ -566,12 +566,13 @@ impl App<'_> {
         }
     }
 
-    /// An `insets` command: the interface keeps clear of these edges (see
-    /// [`Tree::resolve`](crate::ui::layout::Tree::resolve)) and is resolved again at once.
-    pub(super) fn insets_asked(&mut self, insets: (i32, i32, i32, i32)) {
+    /// A `notch` command: the elements keep clear of the strip from `x0` to `x1`, `height` high
+    /// at the top (see [`Tree::resolve`](crate::ui::layout::Tree::resolve)), and the interface
+    /// is resolved again at once; a strip with no height is no notch.
+    pub(super) fn notch_asked(&mut self, x0: i32, x1: i32, height: i32) {
         let (w, h) = (self.frame.width as i32, self.frame.height as i32);
         if let Some(ui) = &mut self.ui {
-            ui.set_insets(insets, w, h);
+            ui.set_notch((height > 0).then_some((x0, x1, height)), w, h);
         }
     }
 

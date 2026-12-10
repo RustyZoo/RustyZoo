@@ -228,6 +228,7 @@ fn with_options_at(name: &str, ini: &str, passed: bool, body: impl FnOnce(&mut T
         + "[o]\ntype=UIButton\nid=1004\nx=0\ny=500\ndx=8\ndy=8\naction=3\ntarget=5\nstate=2048\n\
            [w]\ntype=UILayout\nlayout=ui/opt.lyt\nstate=1\n[hh]\ntype=UILayout\nlayout=ui/help.lyt\nstate=1\n\
            [p]\ntype=UIButton\nid=1071\nx=0\ny=520\ndx=8\ndy=8\n[y]\ntype=UIButton\nid=1072\nx=10\ny=520\ndx=8\ndy=8\nstate=16\n\
+           [n]\ntype=UIImage\nid=1099\nx=center\ny=2\ndx=20\ndy=10\n\
            [k]\ntype=UIText\nid=7003\nx=0\ny=540\ndx=10\ndy=10\ntimed=1\nstate=1025\n";
     let files = files();
     let more: Vec<(&str, Vec<u8>)> = files.iter().map(|(n, b)| (n.as_str(), b.clone())).collect();
@@ -991,29 +992,33 @@ fn the_zoom_check_runs_after_the_resize() {
     });
 }
 
-/// The `insets` command moves the interface below the notch strip, and the next resize keeps it.
+/// The `notch` command moves what is under the notch strip below it, and the next resize keeps it.
 #[test]
-fn the_insets_command_keeps_the_interface_clear_of_the_notch() {
-    with_options("insets", "", |t, _| {
+fn the_notch_command_moves_only_what_is_under_the_notch() {
+    with_options("notch", "", |t, _| {
         t.app.follow_window("auto");
         t.pass(&[Command::Size(3440, 1440)]);
         t.resize(3440, 1440);
-        let y = |t: &mut T| {
+        let y = |t: &mut T, id| {
             let tree = &t.ui().tree;
-            tree.rect(tree.find(1004).unwrap()).1
+            tree.rect(tree.find(id).unwrap()).1
         };
-        assert_eq!(y(t), 500);
-        t.pass(&[Command::Insets(0, 64, 0, 0)]);
-        assert_eq!(y(t), 564);
+        // A centred top element (x 1710 to 1730) and one that is not at the top.
+        assert_eq!((y(t, 1099), y(t, 1004)), (2, 500));
+        t.pass(&[Command::Notch(1700, 1760, 64)]);
+        assert_eq!((y(t, 1099), y(t, 1004)), (66, 500));
         t.pass(&[Command::Size(3000, 1400)]);
         t.resize(3000, 1400);
-        assert_eq!(y(t), 564);
-        // Back out of full screen: no inset. A negative or huge one counts as none.
-        t.pass(&[Command::Insets(0, 0, 0, 0)]);
-        assert_eq!(y(t), 500);
-        for bad in [(0, -64, 0, 0), (0, i32::MAX, 0, 0), (0, 0, 0, 2000)] {
-            t.pass(&[Command::Insets(bad.0, bad.1, bad.2, bad.3)]);
-            assert_eq!(y(t), 500, "{bad:?}");
+        assert_eq!(y(t, 1099), 66);
+        // Beside the notch, back out of full screen, and a strip that is empty, upside down, high
+        // as the window or negative count as none.
+        t.pass(&[Command::Notch(0, 100, 64)]);
+        assert_eq!(y(t, 1099), 2);
+        for bad in [(1480, 1520, 0), (1480, 1520, -64), (1480, 1520, 700), (1480, 1520, i32::MAX), (1520, 1480, 64)] {
+            t.pass(&[Command::Notch(1480, 1520, 64)]);
+            assert_eq!(y(t, 1099), 66);
+            t.pass(&[Command::Notch(bad.0, bad.1, bad.2)]);
+            assert_eq!(y(t, 1099), 2, "{bad:?}");
         }
     });
 }

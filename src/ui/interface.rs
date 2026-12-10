@@ -189,12 +189,12 @@ impl Interface {
         self.dirty = true;
     }
 
-    /// Keeps the interface clear of the edges `insets` (left, top, right, bottom) of a window of
-    /// `width` x `height` pixels, and resolves it again (see [`Tree::resolve`]); the insets stay
-    /// for the next resizes.
-    pub fn set_insets(&mut self, insets: (i32, i32, i32, i32), width: i32, height: i32) {
-        if self.tree.insets != insets {
-            self.tree.insets = insets;
+    /// Keeps the elements clear of the notch, the strip `(left, right, height)` at the top of a
+    /// window of `width` x `height` pixels (`None`: no notch), and resolves it again (see
+    /// [`Tree::resolve`]); the notch stays for the next resizes.
+    pub fn set_notch(&mut self, notch: Option<(i32, i32, i32)>, width: i32, height: i32) {
+        if self.tree.notch != notch {
+            self.tree.notch = notch;
             self.resize(width, height);
         }
     }

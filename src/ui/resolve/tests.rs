@@ -325,7 +325,7 @@ fn word_codes_are_numbers_and_images_set_a_size_of_zero_after_the_positions() {
 }
 
 #[test]
-fn insets_move_the_interface_and_leave_the_map_view_the_whole_window() {
+fn the_notch_moves_what_it_covers_and_nothing_else() {
     let root = format!(
         "[LayoutInfo]\nid=1\n{FULL}[m]\ntype=ZTMapView\nid=7000\n{FULL}\
          [a]\ntype=UILayout\nlayout=ui/bars.lyt\n"
@@ -334,55 +334,47 @@ fn insets_move_the_interface_and_leave_the_map_view_the_whole_window() {
         "[LayoutInfo]\nid=2\nlayer=2\n{FULL}\
          [a]\ntype=UIImage\nid=10\nx=left\ny=top\ndx=50\ndy=200\n\
          [b]\ntype=UIImage\nid=11\nx=right\ny=bottom\ndx=50\ndy=20\n\
-         [c]\ntype=UIImage\nid=12\nx=center\ny=center\ndx=100\ndy=100\n"
+         [c]\ntype=UIImage\nid=12\nx=center\ny=2\ndx=100\ndy=20\n\
+         [d]\ntype=UIImage\nid=13\nx=center\ny=100\ndx=100\ndy=20\n"
     );
     resolved(
-        "insets",
+        "notch",
         &[("ui/root.lyt", &root), ("ui/bars.lyt", &bars)],
         &[],
         &[],
         &[(1024, 768)],
         |(w, h), tree| {
-            // No inset: the bars sit on the edges of the window.
-            assert_eq!(rect(tree, 7000), (0, 0, w, h));
+            let c = (w - 100) / 2;
+            // No notch: the bars sit on the edges, the centred line at the top.
+            assert_eq!(rect(tree, 12), (c, 2, 100, 20));
+            // The strip over the middle of the top: the centred line goes down by its height,
+            // the left bar reaches the top edge, the map view and the rest stay.
+            tree.notch = Some((c + 90, c + 400, 32));
+            tree.resolve(w, h, |_| 12);
+            assert_eq!(rect(tree, 12), (c, 34, 100, 20));
             assert_eq!(rect(tree, 10), (0, 0, 50, 200));
             assert_eq!(rect(tree, 11), (w - 50, h - 20, 50, 20));
-            // The notch strip: the bars start below it, the map view is still the whole window.
-            tree.insets = (0, 64, 0, 0);
-            tree.resolve(w, h, |_| 12);
+            assert_eq!(rect(tree, 13), (c, 100, 100, 20));
             assert_eq!(rect(tree, 7000), (0, 0, w, h));
-            assert_eq!(rect(tree, 10), (0, 64, 50, 200));
-            assert_eq!(rect(tree, 11), (w - 50, h - 20, 50, 20));
-            assert_eq!(
-                rect(tree, 12),
-                ((w - 100) / 2, 64 + (h - 64 - 100) / 2, 100, 100)
-            );
-            // The four sides.
-            tree.insets = (10, 20, 30, 40);
-            tree.resolve(w, h, |_| 12);
-            assert_eq!(rect(tree, 7000), (0, 0, w, h));
-            assert_eq!(rect(tree, 10), (10, 20, 50, 200));
-            assert_eq!(rect(tree, 11), (w - 30 - 50, h - 40 - 20, 50, 20));
-            // An inset that leaves less than 800x600, a negative one and a huge one count as none.
-            for bad in [
-                (0, 169, 0, 0),
-                (225, 0, 0, 0),
-                (0, 0, 225, 0),
-                (0, 0, 0, 169),
-                (-1, 0, 0, 0),
-                (0, 0, 0, -64),
-                (i32::MAX, i32::MAX, i32::MAX, i32::MAX),
-                (i32::MIN, 0, 0, 0),
-            ] {
-                tree.insets = bad;
+            // A strip that only touches the line's edge, or is below it, moves nothing.
+            for strip in [(c + 100, c + 400, 32), (0, c, 32), (c, c + 100, 2)] {
+                tree.notch = Some(strip);
                 tree.resolve(w, h, |_| 12);
-                assert_eq!(rect(tree, 10), (0, 0, 50, 200), "{bad:?}");
-                assert_eq!(rect(tree, 7000), (0, 0, w, h), "{bad:?}");
+                assert_eq!(rect(tree, 12), (c, 2, 100, 20), "{strip:?}");
             }
-            // The largest inset that leaves 800x600 is kept.
-            tree.insets = (224, 168, 0, 0);
-            tree.resolve(w, h, |_| 12);
-            assert_eq!(rect(tree, 10), (224, 168, 50, 200));
+            // An empty, upside down, negative or huge strip counts as none.
+            for bad in [
+                (c, c, 32),
+                (c + 100, c, 32),
+                (c, c + 100, 0),
+                (c, c + 100, -32),
+                (c, c + 100, h / 2 + 1),
+                (c, c + 100, i32::MAX),
+            ] {
+                tree.notch = Some(bad);
+                tree.resolve(w, h, |_| 12);
+                assert_eq!(rect(tree, 12), (c, 2, 100, 20), "{bad:?}");
+            }
         },
     );
 }

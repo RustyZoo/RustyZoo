@@ -70,10 +70,9 @@ impl Tree {
     ///
     /// Everything is resolved again, so it serves for a new window size too.
     ///
-    /// The `insets` of the tree (the notch or another part of the display that hides the picture)
-    /// make the interface take the rest of the window, from the left and top inset on, while the
-    /// map view keeps the whole window. Insets that leave less than 800x600, or a negative one,
-    /// count as none.
+    /// The `notch` of the tree (the part of the display that hides the picture: a strip at the
+    /// top) moves down by its height every element that it would cover: one that is not a layout
+    /// or the map view, and that overlaps the strip. Nothing else moves, so the bars reach the edges.
     pub fn resolve(
         &mut self,
         width: i32,
@@ -83,14 +82,12 @@ impl Tree {
         for element in &mut self.elements {
             element.placed = None;
         }
-        let (l, t, r, b) = self.kept_insets(width, height);
-        let window = (width - l - r, height - t - b);
         let mut strict = true;
         loop {
             let (mut waiting, mut progress) = (0, false);
             for i in 0..self.elements.len() {
                 if self.elements[i].placed.is_none() {
-                    match self.place(i, window, strict, &mut line_height) {
+                    match self.place(i, (width, height), strict, &mut line_height) {
                         true => progress = true,
                         false => waiting += 1,
                     }
@@ -112,35 +109,33 @@ impl Tree {
                 strict = false;
             }
         }
-        if (l, t, r, b) != (0, 0, 0, 0) {
-            self.apply_insets((l, t), (width, height));
-        }
+        self.clear_notch(width, height);
         self.place_scroll_bars();
         self.sort_layers();
     }
 
-    /// The insets of the tree for a window of `width` x `height`: none when one is negative or
-    /// the rest of the window would be smaller than 800x600.
-    fn kept_insets(&self, width: i32, height: i32) -> (i32, i32, i32, i32) {
-        let (l, t, r, b) = self.insets;
-        let fits = [l, t, r, b].iter().all(|&n| n >= 0)
-            && i64::from(width) - i64::from(l) - i64::from(r) >= 800
-            && i64::from(height) - i64::from(t) - i64::from(b) >= 600;
-        if fits { (l, t, r, b) } else { (0, 0, 0, 0) }
-    }
-
-    /// The interface was resolved for the window less its insets: the root moves to the corner
-    /// `(l, t)` of what is left, and the map view takes the whole window again.
-    fn apply_insets(&mut self, (l, t): (i32, i32), (width, height): (i32, i32)) {
-        if let Some(root) = self.elements.first_mut().and_then(|e| e.placed.as_mut()) {
-            (root.x, root.y) = (l, t);
+    /// Moves the elements that the `notch` covers below it (see [`Tree::resolve`]). A notch that
+    /// is empty, negative or taller than half the window counts as none.
+    fn clear_notch(&mut self, width: i32, height: i32) {
+        let Some((x0, x1, h)) = self.notch else {
+            return;
+        };
+        if x1 <= x0 || h <= 0 || i64::from(h) * 2 > i64::from(height) || x0 >= width || x1 <= 0 {
+            return;
         }
         for i in 0..self.elements.len() {
-            if matches!(self.elements[i].kind, Kind::MapView)
-                && let Some(placed) = &mut self.elements[i].placed
-            {
-                (placed.dx, placed.dy) = (width, height);
-                self.set_screen_position(i, (0, 0));
+            let (kind, placed) = (&self.elements[i].kind, self.elements[i].placed);
+            let Some(placed) = placed else { continue };
+            if matches!(kind, Kind::Layout | Kind::MapView) || placed.dx <= 0 || placed.dy <= 0 {
+                continue;
+            }
+            let (x, y) = self.screen(i);
+            let covered = i64::from(x) < i64::from(x1)
+                && i64::from(x) + i64::from(placed.dx) > i64::from(x0)
+                && i64::from(y) < i64::from(h)
+                && i64::from(y) + i64::from(placed.dy) > 0;
+            if covered {
+                self.set_screen_position(i, (x, y.saturating_add(h)));
             }
         }
     }
