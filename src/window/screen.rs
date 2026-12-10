@@ -31,6 +31,9 @@ pub struct Screen {
     /// The full screen game uses the whole display, the notch strip included (`notchArea`, the
     /// enhanced profile): the interface keeps clear of the notch.
     pub notch: bool,
+    /// Points kept black at the top of a full screen window that covers the notch when `notch` is
+    /// off: the picture goes below it, as in a window the system keeps there.
+    below: f32,
     /// The notch last sent to the game, in game pixels (the height 0 is none).
     sent: (i32, i32, i32),
     /// The picture cannot be smoothed: it was warned once, and the nearest copy is used from then on.
@@ -65,10 +68,11 @@ impl Screen {
     pub fn copy(&mut self, texture: &Texture) -> Result<(), CliError> {
         let out = self.canvas.output_size()?;
         let (x, y, w, h) = self.rect(out);
+        let area = self.area(out).0;
         // At the interface scale a fractional factor is enlarged to the next whole one first.
         let k = match self.scale(out) {
             Some(s) => (s.ceil() as u32).max(1),
-            None => fullscreen::whole(out, self.size),
+            None => fullscreen::whole(area, self.size),
         };
         self.canvas.set_draw_color(Color::RGB(0, 0, 0));
         self.canvas.clear();
@@ -89,8 +93,16 @@ impl Screen {
 
     /// The interface scale on an output of `out` pixels, when the picture is placed by it.
     fn scale(&self, out: (u32, u32)) -> Option<f32> {
-        let s = self.ui?.factor(out);
-        fullscreen::scaled(out, self.size, s).map(|_| s)
+        let area = self.area(out).0;
+        let s = self.ui?.factor(area);
+        fullscreen::scaled(area, self.size, s).map(|_| s)
+    }
+
+    /// The part of an output of `out` pixels the picture may use: below the `below` strip at the
+    /// top, and the height of that strip in pixels.
+    fn area(&self, out: (u32, u32)) -> ((u32, u32), f32) {
+        let top = fullscreen::strip_pixels(self.below, self.canvas.window().size().1, out.1);
+        ((out.0, out.1 - top), top as f32)
     }
 
     /// The size of a pixel of the game on the screen, in points of the window (to a hundredth):
@@ -106,11 +118,13 @@ impl Screen {
 
     /// Where the picture goes on an output of `out` pixels.
     fn rect(&self, out: (u32, u32)) -> (f32, f32, f32, f32) {
-        match self.scale(out) {
-            Some(s) => fullscreen::scaled(out, self.size, s),
+        let (area, top) = self.area(out);
+        let (x, y, w, h) = match self.scale(out) {
+            Some(s) => fullscreen::scaled(area, self.size, s),
             None => None,
         }
-        .unwrap_or_else(|| fullscreen::fit(out, self.size))
+        .unwrap_or_else(|| fullscreen::fit(area, self.size));
+        (x, y + top, w, h)
     }
 
     /// Enlarges the game picture `k` times with the nearest pixel into the kept texture (made
@@ -210,21 +224,38 @@ impl Screen {
         Ok(())
     }
 
+    /// The notch of the display when the full screen window covers it.
+    fn notch_strip(&self) -> Option<(f32, f32, f32)> {
+        let window = self.canvas.window();
+        self.fullscreen
+            .then(|| super::notch::strip(window.position().0, window.size().1))?
+    }
+
+    /// Keeps the picture below the notch when the window covers it and `notch` is off (the system
+    /// does that itself for a window it keeps there).
+    pub fn below_notch(&mut self) {
+        self.below = match self.notch {
+            true => None,
+            false => self.notch_strip(),
+        }
+        .map_or(0.0, |s| s.2);
+    }
+
     /// The `notch` command when the part of the picture that the notch hides has changed since
-    /// the last one: none unless `notch` is on, and the height 0 out of full screen and on a
-    /// display with no notch (or a system that does not say).
+    /// the last one: none unless `notch` is on, and the height 0 out of full screen, when the
+    /// window stops below the notch and on a display with no notch (or a system that does not say).
     pub fn notch_command(&mut self) -> Option<Command> {
         if !self.notch {
             return None;
         }
-        let want = match (self.fullscreen, self.canvas.output_size()) {
-            (true, Ok(out)) => {
-                let window = self.canvas.window();
-                let strip = super::notch::strip(window.position().0);
-                strip.and_then(|s| {
-                    fullscreen::notch(s, window.size(), out, self.rect(out), self.size)
-                })
-            }
+        let want = match (self.notch_strip(), self.canvas.output_size()) {
+            (Some(s), Ok(out)) => fullscreen::notch(
+                s,
+                self.canvas.window().size(),
+                out,
+                self.rect(out),
+                self.size,
+            ),
             _ => None,
         }
         .unwrap_or((0, 0, 0));
@@ -324,6 +355,7 @@ pub fn open(
         fullscreen: false,
         fit: Fit::default(),
         notch: false,
+        below: 0.0,
         sent: (0, 0, 0),
         no_smooth: false,
     })

@@ -173,6 +173,7 @@ fn options<'t>(
         app.resized(want, ok);
     }
     screen.refit(video);
+    screen.below_notch();
     app.set_display(screen::desktop(video));
     // A resize of the window, a switch of full screen, another display or another density changes
     // the output: the game takes its size by the logged `size W H`.
@@ -182,12 +183,13 @@ fn options<'t>(
     }
 }
 
-/// Starts SDL and its video. With `notch` (macOS) full screen is made without a Space of its own:
-/// the window then covers the whole display, the notch strip included, and the system gives it
-/// the safe area. The hint is read when the video starts, so it comes first; the other systems
-/// ignore it.
+/// Starts SDL and its video. With `notch` (macOS) the full screen game covers the notch strip:
+/// from an application bundle the `Info.plist` says so and the game has a Space of its own; a bare
+/// program has no such key, and its full screen is made without a Space (the hint is read when the
+/// video starts, so it comes first; the other systems ignore it).
 fn start_video(notch: bool) -> Result<(sdl3::Sdl, sdl3::VideoSubsystem), CliError> {
-    if notch && !sdl3::hint::set("SDL_VIDEO_MAC_FULLSCREEN_SPACES", "0") {
+    let bundled = std::env::current_exe().is_ok_and(|exe| notch::in_bundle(&exe));
+    if notch && !bundled && !sdl3::hint::set("SDL_VIDEO_MAC_FULLSCREEN_SPACES", "0") {
         rustyzoo::logln!("rustyzoo: warning: full screen over the notch: the hint was refused");
     }
     let sdl = sdl3::init()?;

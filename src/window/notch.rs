@@ -3,18 +3,32 @@
 //! (`auxiliaryTopLeftArea` and `auxiliaryTopRightArea` of the screen).
 
 /// The notch of the screen whose left edge is at `screen_x` points (the display of a full screen
-/// window): `(left, right, height)` in points of that screen, from its left edge and its top.
-/// `None` on a screen with no notch, when the system cannot tell, and on the other systems.
-pub fn strip(screen_x: i32) -> Option<(f32, f32, f32)> {
+/// window `window_h` points high): `(left, right, height)` in points of that screen, from its left
+/// edge and its top. `None` on a screen with no notch, when the system cannot tell, when the
+/// window stops below the notch (the system keeps a full screen window there unless the
+/// application says otherwise, see [`in_bundle`]) and on the other systems.
+pub fn strip(screen_x: i32, window_h: u32) -> Option<(f32, f32, f32)> {
     #[cfg(target_os = "macos")]
     {
-        mac::strip(screen_x)
+        mac::strip(screen_x, window_h)
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = screen_x;
+        let _ = (screen_x, window_h);
         None
     }
+}
+
+/// Whether the program runs from an application bundle (`X.app/Contents/MacOS/X`). Only there does
+/// the `Info.plist` key `NSPrefersDisplaySafeAreaCompatibilityMode` apply: a full screen Space
+/// then has the whole display, the notch strip included.
+pub fn in_bundle(exe: &std::path::Path) -> bool {
+    exe.parent()
+        .is_some_and(|dir| dir.ends_with("Contents/MacOS"))
+        && exe
+            .ancestors()
+            .nth(3)
+            .is_some_and(|app| app.extension().is_some_and(|e| e == "app"))
 }
 
 /// The notch as the free areas of the top of a screen leave it: `left` and `right` are the free
@@ -86,7 +100,7 @@ mod mac {
         unsafe { f(object, sel(selector)) }
     }
 
-    pub fn strip(screen_x: i32) -> Option<(f32, f32, f32)> {
+    pub fn strip(screen_x: i32, window_h: u32) -> Option<(f32, f32, f32)> {
         // SAFETY: NSScreen answers these messages (the free areas are asked only after
         // `respondsToSelector:`, they exist from macOS 12), and the game runs on the main thread.
         unsafe {
@@ -110,6 +124,9 @@ mod mac {
                 if (frame.0 - f64::from(screen_x)).abs() >= 1.0 {
                     continue;
                 }
+                if f64::from(window_h) + 0.5 < frame.3 {
+                    return None;
+                }
                 let asks: unsafe extern "C" fn(Id, Sel, Sel) -> u8 =
                     std::mem::transmute::<*const (), _>(objc_msgSend as *const ());
                 let known = sel(c"auxiliaryTopLeftArea");
@@ -129,7 +146,26 @@ mod mac {
 
 #[cfg(test)]
 mod tests {
-    use super::gap;
+    use super::{gap, in_bundle};
+    use std::path::Path;
+
+    #[test]
+    fn a_bundle_is_an_app_folder_with_the_program_in_contents_macos() {
+        assert!(in_bundle(Path::new(
+            "/Applications/RustyZoo.app/Contents/MacOS/rustyzoo"
+        )));
+        assert!(in_bundle(Path::new("RustyZoo.app/Contents/MacOS/x")));
+        for no in [
+            "/home/me/rustyzoo",
+            "rustyzoo",
+            "",
+            "/Applications/RustyZoo.app/Contents/rustyzoo",
+            "/Applications/RustyZoo/Contents/MacOS/rustyzoo",
+            "/Applications/RustyZoo.app/Contents/MacOS/sub/rustyzoo",
+        ] {
+            assert!(!in_bundle(Path::new(no)), "{no:?}");
+        }
+    }
 
     #[test]
     fn the_notch_is_the_gap_between_the_free_areas_of_the_top() {

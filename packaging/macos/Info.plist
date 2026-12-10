@@ -26,5 +26,7 @@
 	<string>@CATEGORY@</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSPrefersDisplaySafeAreaCompatibilityMode</key>
+	<true/>
 </dict>
 </plist>

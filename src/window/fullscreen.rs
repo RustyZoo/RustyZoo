@@ -52,6 +52,18 @@ pub fn scaled(out: (u32, u32), game: (u32, u32), scale: f32) -> Option<(f32, f32
     (fits(w, out.0) && fits(h, out.1)).then(|| (centre(w, out.0), centre(h, out.1), w, h))
 }
 
+/// The height in output pixels of a black strip of `below` points at the top of a window `points`
+/// high whose output is `out` pixels high: never more than the output, 0 for a height that is not
+/// a positive number.
+pub fn strip_pixels(below: f32, points: u32, out: u32) -> u32 {
+    let px = (below * out as f32 / points.max(1) as f32).ceil();
+    if px.is_finite() && px > 0.0 {
+        px.min(out as f32) as u32
+    } else {
+        0
+    }
+}
+
 /// The notch in game pixels: `(left, right, height)`. `strip` is the notch of the display,
 /// `(left, right, height)` in points of the window; `points` is the window in points, `out` its
 /// output in pixels, `rect` where the picture of `game` pixels goes on it (from [`fit`] or
@@ -116,6 +128,19 @@ pub fn pointer(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_black_strip_stays_in_the_output_whatever_the_numbers() {
+        assert_eq!(strip_pixels(32.0, 1117, 2234), 64);
+        assert_eq!(strip_pixels(32.4, 1117, 2234), 65);
+        assert_eq!(strip_pixels(0.0, 1117, 2234), 0);
+        assert_eq!(strip_pixels(-32.0, 1117, 2234), 0);
+        assert_eq!(strip_pixels(f32::NAN, 1117, 2234), 0);
+        assert_eq!(strip_pixels(f32::INFINITY, 1117, 2234), 0);
+        assert_eq!(strip_pixels(1e9, 1117, 2234), 2234);
+        assert_eq!(strip_pixels(32.0, 0, 2234), 2234);
+        assert_eq!(strip_pixels(32.0, 1117, 0), 0);
+    }
 
     #[test]
     fn the_notch_is_a_strip_in_game_pixels() {
