@@ -240,6 +240,7 @@ impl Screen {
             .fullscreen
             .then(|| super::notch::band(window.position().0, window.size().1))
             .flatten();
+        if self.fullscreen { eprintln!("DBG band {:?} pos {:?} size {:?} bundled {}", band, window.position(), window.size(), super::notch::bundled()); }
         let known = self.notch && self.notch_strip().is_some();
         self.below = if known { 0.0 } else { band.unwrap_or(0.0) };
     }
