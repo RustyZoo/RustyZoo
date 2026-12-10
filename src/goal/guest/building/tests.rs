@@ -2488,7 +2488,8 @@ fn a_soda_bought_at_a_stand_applies_its_own_record_although_rsoda_shares_its_id(
         ..Default::default()
     };
     cat.items.insert("rsoda".into(), soda([0, 0, 0, -50, 5, 0]));
-    cat.items.insert("soda".into(), soda([0, 0, 0, -100, 20, 0]));
+    cat.items
+        .insert("soda".into(), soda([0, 0, 0, -100, 20, 0]));
     let mut w = zoo();
     with_cx(&cat, &mut w, |cx| {
         cx.guest().unwrap().need = Some("drink");
