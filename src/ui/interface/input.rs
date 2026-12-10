@@ -455,7 +455,8 @@ impl Interface {
     /// Showing a layout shows every sub-layout, the pages of its tab buttons among them: the
     /// radio sets inside it then deselect all members but the one the file selected (4.6), which
     /// hides the pages of the others. A selected member that is disabled gives way to the next
-    /// enabled one of the set.
+    /// enabled one of the set. The chosen one's select action runs even when it was the selected
+    /// one: two tabs can show the same page, and the other's deselect hid it (ui layout 4.6).
     pub(super) fn settle_radio_sets(&mut self, layout: usize) {
         for i in 0..self.tree.elements.len() {
             let Kind::RadioSet(buttons) = &self.tree.elements[i].kind else {
@@ -480,12 +481,9 @@ impl Interface {
                 .map(|k| members[(at + k) % members.len()])
                 .find(|&m| self.tree.elements[m].state & DISABLED == 0);
             if let (true, Some(pick)) = (inside, pick) {
-                let moved = pick != members[at];
                 self.flag(pick, SELECTED, true);
                 self.radio_select(pick);
-                if moved {
-                    self.select(pick);
-                }
+                self.select(pick);
             }
         }
     }
