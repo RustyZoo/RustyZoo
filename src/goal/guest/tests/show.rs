@@ -15,8 +15,12 @@ const STAND: &str = "[Characteristics/Floats]\ncPriceFactor=2\n[Characteristics/
     exitpos=0\nexitpos=48\ncapacity=12\n";
 
 fn types() -> Catalogue {
+    types_of(STAND)
+}
+
+fn types_of(stand: &str) -> Catalogue {
     let mut cat = Catalogue::default();
-    for (class, name, text) in [("building", "stand", STAND), ("guests", "man", "")] {
+    for (class, name, text) in [("building", "stand", stand), ("guests", "man", "")] {
         cat.push(EntityType {
             class,
             type_name: name.as_bytes().to_vec(),
@@ -34,12 +38,15 @@ fn types() -> Catalogue {
 /// Guest 1 at tile (2, 5) and grandstand 7 at (5, 5) belonging to show 1001, whose flag is
 /// `soon`.
 fn zoo(soon: bool) -> (World, Catalogue) {
-    let cat = types();
+    zoo_of(soon, types(), 4)
+}
+
+fn zoo_of(soon: bool, cat: Catalogue, rotation: u32) -> (World, Catalogue) {
     let mut w = crate::unit::testing::world_with((10, 10), |zoo| {
         zoo.entities
             .push(entity("guests", "man", 1, centre((2, 5)), 0));
         zoo.entities
-            .push(entity("building", "stand", 7, centre((5, 5)), 4));
+            .push(entity("building", "stand", 7, centre((5, 5)), rotation));
         zoo.shows.infos = vec![Some(ShowInfo {
             frequency: 90,
             index: 0,
@@ -291,4 +298,71 @@ fn a_guest_bound_for_a_rubbled_grandstand_thinks_nothing_and_clears_its_goal() {
         let (thoughts, goal, wandered) = bound_for_the_stand(rubbled, entrance);
         assert_eq!((thoughts, goal, wandered), (vec![], (None, 0), true));
     }
+}
+
+/// The twelve places of the shipped grandstands.
+const PLACES: [(i32, i32, i32); 12] = [
+    (-13, -102, 50),
+    (13, -102, 50),
+    (-13, -70, 40),
+    (13, -70, 40),
+    (-13, -38, 30),
+    (13, -38, 30),
+    (-13, -6, 21),
+    (13, -6, 21),
+    (-13, 26, 12),
+    (13, 26, 12),
+    (-13, 58, 2),
+    (13, 58, 2),
+];
+
+/// Guest 1 sat in stand 7 (rotation 2, height 32) on a draw place; the unit and the place.
+fn sat() -> (World, Catalogue, (i32, i32, i32)) {
+    let mut text = STAND.to_string() + "cHasDrawSlots=seats\n[seats]\n";
+    for (x, y, z) in PLACES {
+        text += &format!("p={x}\np={y}\np={z}\n");
+    }
+    let (mut w, cat) = zoo_of(true, types_of(&text), 2);
+    w.zoo.entities[1].common.as_mut().unwrap().z = 32;
+    w.units.get_mut(1).unwrap().goal.record.target.id = 7;
+    let mut rng = Rng::default();
+    assert!(with_cx_in(&cat, &NoData, &mut w, &mut rng, |cx| cx.add_user(7, 0)));
+    let place = PLACES[w.units.buildings[&7].seats[0].place];
+    (w, cat, place)
+}
+
+/// One movement step of guest 1.
+fn step(w: &mut World) -> (i32, i32, i32) {
+    let mut u = w.units.get(1).unwrap().clone();
+    crate::unit::movement::step(&mut u, w, 67, 0);
+    *w.units.get_mut(1).unwrap() = u;
+    let c = w.zoo.entities[0].common.as_ref().unwrap();
+    (c.x, c.y, c.z)
+}
+
+#[test]
+fn a_seated_guest_keeps_its_seat_height_through_the_steps() {
+    let (mut w, _, (px, py, pz)) = sat();
+    assert!(!w.units.get(1).unwrap().snaps);
+    // Rotation 2 (shows 4.3.1 point 2): x + py, y - px, the height of the building plus the seat.
+    let want = (5 * 64 + 32 + py, 5 * 64 + 32 - px, 32 + pz);
+    for _ in 0..3 {
+        assert_eq!(step(&mut w), want);
+    }
+}
+
+#[test]
+fn a_seated_guest_faces_along_the_rotation_of_its_grandstand() {
+    let (w, _, _) = sat();
+    assert_eq!(w.zoo.entities[0].common.as_ref().unwrap().rotation, 2);
+}
+
+#[test]
+fn a_removed_user_is_put_back_on_the_ground_by_the_next_step() {
+    let (mut w, cat, _) = sat();
+    assert!(step(&mut w).2 > 32);
+    let mut rng = Rng::default();
+    with_cx_in(&cat, &NoData, &mut w, &mut rng, |cx| cx.remove_user());
+    assert!(w.units.get(1).unwrap().snaps);
+    assert_eq!(step(&mut w).2, 0);
 }

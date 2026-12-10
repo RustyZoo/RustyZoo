@@ -138,6 +138,7 @@ fn seat(world: &mut World, id: u32, kind: &Kind, unit: u32, slot: usize, now: u3
         (u.path, u.levels, u.destination) = way;
     }
     u.hidden = kind.hide;
+    u.load_anim = Some(kind.load_anim.clone()).filter(|n| !n.is_empty());
     if kind.hide {
         world.hide_unit(at);
     }
@@ -178,6 +179,9 @@ pub(crate) fn seat_loaded(world: &mut World, cat: &Catalogue, rng: &mut Rng) {
             });
             if let (Some(seat), Some(unit_at)) = (seat, world.find(unit)) {
                 let spot = super::seat_at(&e, s, Some(seat));
+                if let Some(u) = world.units.get_mut(unit) {
+                    u.snaps = false;
+                }
                 world.place_unit(unit_at, spot, super::facing(&e, s.facing));
             }
         }

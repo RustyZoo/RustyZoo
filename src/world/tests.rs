@@ -1273,3 +1273,16 @@ fn the_index_followed_through_adds_and_removals_is_the_one_a_build_gives() {
         same(&world, "the last units removed");
     }
 }
+
+#[test]
+fn the_height_count_moves_with_the_ground_height_and_its_undo_only() {
+    let mut world = walled(&[]);
+    let at = world.heights;
+    world.begin();
+    world.set_tile(2, 2, 0, 0, 5);
+    assert_eq!(world.heights, at, "a paint keeps the heights");
+    world.set_tile(2, 2, 3, 0x05, 5);
+    assert_eq!(world.heights, at + 1);
+    assert!(!world.undo().is_empty());
+    assert_eq!(world.heights, at + 2);
+}

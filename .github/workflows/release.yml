@@ -5,6 +5,7 @@ name: Release
 # A package job publishes nothing. On a tag the last job (feed) signs the update feed and uploads it
 # with the update files and the 5 full package archives to the release of the tag (see CONTRIBUTING.md).
 # No game or trial data goes into a package.
+# The mas job builds the Mac App Store package and uploads it to App Store Connect (see its comment).
 on:
   push:
     tags: ['v*']
@@ -12,6 +13,13 @@ on:
 
 permissions:
   contents: read
+
+env:
+  # Where the opt-in crash reports and start statistics go. Public by design: they ship in the
+  # binary, which asks the player before it sends anything.
+  RUSTYZOO_CRASH_DSN: https://a5eb34b863e146f89e6ff00876987801@errors.rustyzoo.com/1
+  RUSTYZOO_STATS_URL: https://pulse.rustyzoo.com
+  RUSTYZOO_STATS_WEBSITE: 0b0d4d11-b924-4a34-b5ff-7bfe52663dd4
 
 jobs:
   package:
@@ -58,11 +66,6 @@ jobs:
       SDL_RENDER_DRIVER: software
       SDL_AUDIO_DRIVER: dummy
       MACOSX_DEPLOYMENT_TARGET: ${{ matrix.deployment }}
-      # Where the opt-in crash reports and start statistics go. Public by design: they ship in the
-      # binary, which asks the player before it sends anything.
-      RUSTYZOO_CRASH_DSN: https://a5eb34b863e146f89e6ff00876987801@errors.rustyzoo.com/1
-      RUSTYZOO_STATS_URL: https://pulse.rustyzoo.com
-      RUSTYZOO_STATS_WEBSITE: 0b0d4d11-b924-4a34-b5ff-7bfe52663dd4
       # The public key of the update feed (a repository variable, not a secret). Unset: the build never updates.
       RUSTYZOO_UPDATE_KEY: ${{ vars.RUSTYZOO_UPDATE_KEY }}
     steps:
@@ -122,7 +125,7 @@ jobs:
       # The notices of the crates compiled into the program (about.toml accepts the licences of
       # deny.toml). It fails on a licence outside that list; the packages below copy the file, so
       # none ships without it.
-      - uses: taiki-e/install-action@3a3daafd3b7f23b8f65d9f5ba2db203fb59b79e2 # v2.90.2
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: cargo-about@0.9.3
       - name: Generate the third-party notices
@@ -253,9 +256,9 @@ jobs:
           mkdir -p "dist/$NAME/vendor/nihav" "dist/$NAME/fonts"
           if [ "$RUNNER_OS" = macOS ]; then
             ditto target/app/RustyZoo.app "dist/$NAME/RustyZoo.app"
-            cp LICENSE "dist/$NAME/"
+            cp LICENSE LICENSE-EXCEPTION "dist/$NAME/"
           else
-            cp ${{ matrix.bin }} LICENSE "dist/$NAME/"
+            cp ${{ matrix.bin }} LICENSE LICENSE-EXCEPTION "dist/$NAME/"
           fi
           cp target/THIRD-PARTY-NOTICES.txt "dist/$NAME/"
           # The same files as packaging/linux/appimage.sh (its licence block): keep both lists equal.
@@ -392,6 +395,132 @@ jobs:
             dist/*.flatpak
             dist/*.flatpak.sha256
           if-no-files-found: error
+
+  # The Mac App Store build (feature `store`): signed with the Apple Distribution identity and the
+  # provisioning profile, packed as a .pkg signed with the Mac Installer Distribution identity,
+  # validated and uploaded with altool and an App Store Connect API key. It needs the secrets
+  # MAS_APP_P12, MAS_INSTALLER_P12, MAS_P12_PASSWORD, MAS_PROFILE, ASC_KEY_ID, ASC_ISSUER_ID,
+  # ASC_KEY_P8 (base64) and APPLE_TEAM_ID; without one it ends green. CFBundleVersion is
+  # <run number>.<run attempt>, so every upload (a rerun too) is greater than the last one.
+  mas:
+    name: Mac App Store
+    runs-on: macos-15
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      SDL_VIDEO_DRIVER: dummy
+      SDL_RENDER_DRIVER: software
+      SDL_AUDIO_DRIVER: dummy
+      MAS_APP_P12: ${{ secrets.MAS_APP_P12 }}
+      MAS_INSTALLER_P12: ${{ secrets.MAS_INSTALLER_P12 }}
+      MAS_P12_PASSWORD: ${{ secrets.MAS_P12_PASSWORD }}
+      MAS_PROFILE: ${{ secrets.MAS_PROFILE }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    steps:
+      - name: Check the store secrets
+        id: secrets
+        run: |
+          if [ -n "$MAS_APP_P12" ] && [ -n "$MAS_INSTALLER_P12" ] && [ -n "$MAS_P12_PASSWORD" ] && [ -n "$MAS_PROFILE" ] \
+            && [ -n "$ASC_KEY_ID" ] && [ -n "$ASC_ISSUER_ID" ] && [ -n "$ASC_KEY_P8" ] && [ -n "$TEAM_ID" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice title=Mac App Store::secrets missing, nothing is built"
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.secrets.outputs.enabled == 'true'
+        with:
+          persist-credentials: false
+
+      - name: Read the version
+        id: version
+        if: steps.secrets.outputs.enabled == 'true'
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          [ -n "$version" ] || { echo "no version in Cargo.toml"; exit 1; }
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error title=Tag::the tag $GITHUB_REF_NAME is not v$version (Cargo.toml)"
+            exit 1
+          fi
+          echo "version=$version" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Install the Rust toolchain from rust-toolchain.toml
+        if: steps.secrets.outputs.enabled == 'true'
+        run: rustup toolchain install --profile minimal
+
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        if: steps.secrets.outputs.enabled == 'true'
+        with:
+          tool: cargo-about@0.9.3
+      - name: Generate the third-party notices
+        if: steps.secrets.outputs.enabled == 'true'
+        run: |
+          cargo fetch --locked
+          mkdir -p target
+          cargo about generate --offline --locked --no-default-features --features store -o target/THIRD-PARTY-NOTICES.txt packaging/notices/about.hbs
+          [ -s target/THIRD-PARTY-NOTICES.txt ]
+
+      # One keychain holds both identities (the app and the installer); the last step deletes it.
+      - name: Import the certificates and the profile
+        id: keychain
+        if: steps.secrets.outputs.enabled == 'true'
+        run: |
+          umask 077
+          kc=$RUNNER_TEMP/rustyzoo-mas.keychain-db
+          echo "KEYCHAIN=$kc" >> "$GITHUB_ENV"
+          pw=$(openssl rand -hex 24)
+          security create-keychain -p "$pw" "$kc"
+          security set-keychain-settings -lut 3600 "$kc"
+          security unlock-keychain -p "$pw" "$kc"
+          for p12 in "$MAS_APP_P12" "$MAS_INSTALLER_P12"; do
+            printf '%s' "$p12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+            security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$MAS_P12_PASSWORD" -T /usr/bin/codesign -T /usr/bin/productbuild
+            rm -f "$RUNNER_TEMP/cert.p12"
+          done
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$pw" "$kc" > /dev/null
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          list=$(security find-identity -v "$kc")
+          app=$(sed -n "s/^ *[0-9]*) \([0-9A-F]\{40\}\) \"Apple Distribution:.*($TEAM_ID)\"\$/\1/p" <<< "$list" | head -n 1)
+          pkg=$(sed -n "s/^ *[0-9]*) \([0-9A-F]\{40\}\) \"3rd Party Mac Developer Installer:.*($TEAM_ID)\"\$/\1/p" <<< "$list" | head -n 1)
+          [ -n "$app" ] && [ -n "$pkg" ] || { echo "::error title=Signing::no Apple Distribution or Mac Installer Distribution identity for the team"; exit 1; }
+          printf '%s' "$MAS_PROFILE" | base64 --decode > "$RUNNER_TEMP/rustyzoo.provisionprofile"
+          echo "app=$app" >> "$GITHUB_OUTPUT"
+          echo "pkg=$pkg" >> "$GITHUB_OUTPUT"
+
+      # store.sh builds both slices, adds the team entitlements and embeds the profile before the seal.
+      - name: Build RustyZoo.app
+        if: steps.secrets.outputs.enabled == 'true'
+        run: |
+          umask 022  # the app and the pkg payload must be readable by everyone (altool refuses root-only files)
+          export BUILD="${{ github.run_number }}.${{ github.run_attempt }}" PROFILE="$RUNNER_TEMP/rustyzoo.provisionprofile"
+          packaging/macos/store.sh "${{ steps.version.outputs.version }}" 11.0 target/store "${{ steps.keychain.outputs.app }}"
+          # The unsigned binary: the signed app needs the store's profile to start.
+          target/universal-store/rustyzoo window-smoke
+
+      - name: Build, validate and upload the package
+        if: steps.secrets.outputs.enabled == 'true'
+        run: |
+          umask 022
+          chmod -R u+rwX,go+rX target/store/RustyZoo.app
+          productbuild --component target/store/RustyZoo.app /Applications --sign "${{ steps.keychain.outputs.pkg }}" target/store/RustyZoo.pkg
+          umask 077
+          # altool reads AuthKey_<id>.p8 from this folder.
+          mkdir -p ~/.appstoreconnect/private_keys
+          printf '%s' "$ASC_KEY_P8" | base64 --decode > ~/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8
+          auth=(--type macos --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID")
+          xcrun altool --validate-app -f target/store/RustyZoo.pkg "${auth[@]}"
+          xcrun altool --upload-app -f target/store/RustyZoo.pkg "${auth[@]}"
+
+      - name: Delete the keychain and the key
+        if: always() && steps.keychain.outcome != 'skipped'
+        run: |
+          security delete-keychain "$KEYCHAIN" || true
+          rm -rf "$RUNNER_TEMP"/*.p12 "$RUNNER_TEMP/rustyzoo.provisionprofile" ~/.appstoreconnect/private_keys
 
   # Only on a tag. Without the repository variable RUSTYZOO_UPDATE_KEY or the secret RUSTYZOO_FEED_KEY
   # (the PEM private key) it signs nothing and ends green. The release is made as a draft when the

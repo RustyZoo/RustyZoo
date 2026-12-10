@@ -1,0 +1,37 @@
+Additional permission under GNU GPL version 3 section 7
+
+RustyZoo is licensed under the GNU General Public License, version 3 or (at
+your option) any later version (see LICENSE). As additional permission under
+section 7 of the GNU GPL version 3, the copyright holders of RustyZoo give you
+the following permission.
+
+You may convey RustyZoo, or a work based on it, in object code form through an
+app store or a similar distribution service (for example the Mac App Store,
+Google Play or the Microsoft Store), notwithstanding sections 3, 6 and 10 of
+the GNU GPL, even though the service's terms of use, its usage rules or its
+technical measures place restrictions on recipients that the GNU GPL would
+otherwise not allow. Examples are a licence agreement the recipient must
+accept, a limit on the number of devices, and digital rights management or
+code signing applied by the service.
+
+This permission applies only if:
+
+1. The Corresponding Source of the work you convey is available to every
+   recipient, and to anyone else, as section 6 of the GNU GPL requires, under
+   the GNU GPL with this additional permission, through a channel that has
+   none of those restrictions (for example a public source repository). You
+   need not provide Installation Information for a device on which the keys
+   needed to install modified object code are controlled by the operator of
+   the service.
+
+2. You add no restrictions of your own. Terms that the service itself
+   requires are not terms you add.
+
+This permission does not limit what recipients may do under the GNU GPL with
+the Corresponding Source, or with copies of RustyZoo they get outside the
+service. Everywhere else the GNU GPL applies unchanged. The permission covers
+only the code written for RustyZoo; the parts listed in the README under
+"Licences" keep their own licences.
+
+As section 7 allows, when you convey a copy of RustyZoo you may remove this
+additional permission from that copy.

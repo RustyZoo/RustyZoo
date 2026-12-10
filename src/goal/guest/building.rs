@@ -509,6 +509,7 @@ impl Cx<'_, '_> {
         let spot = building::seat_at(&e, s, seat);
         let face = building::facing(&e, s.facing);
         if seat.is_some() {
+            self.unit.snaps = false;
             self.world.place_unit(self.at, spot, face);
         }
         if kind.hide {
@@ -707,6 +708,7 @@ impl Cx<'_, '_> {
     pub(in crate::goal) fn remove_user(&mut self) {
         let id = self.target().0;
         let unit = self.unit.id;
+        self.unit.snaps = true;
         let Some((e, kind)) = self.building(id) else {
             return self.show();
         };

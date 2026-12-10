@@ -215,6 +215,12 @@ pub struct Unit {
     pub gate: Option<u32>,
     /// The unit goes in or out of a building: the tile step test looks at the edge cost only.
     pub through_building: bool,
+    /// The unit is put back on the ground when its position is checked (movement 5). Not saved:
+    /// a user seated on a grandstand place clears it, and every removal of a user sets it
+    /// (shows 4.3.1 points 3 and 4).
+    pub(crate) snaps: bool,
+    /// The animation to force as the base at the next movement hook (a user reseated at load).
+    pub(crate) load_anim: Option<String>,
     /// The next tile step was refused: the goal has to give up (movement 4.7). The goals read
     /// and clear it.
     pub aborted: bool,
@@ -315,6 +321,8 @@ impl Unit {
             flip: false,
             gate: None,
             through_building: false,
+            snaps: true,
+            load_anim: None,
             aborted: false,
             use_set: None,
             sent: None,

@@ -68,6 +68,8 @@ impl App<'_> {
             self.aim(false);
         }
         playing!(self, game);
+        game.camera
+            .follow_terrain(&game.world.zoo, game.world.heights);
         // The pending object and the terrain highlights are transient items: the picture is made
         // again when they changed.
         let mut want = match game.placing.run.is_empty() {
@@ -107,6 +109,7 @@ impl App<'_> {
         want.faces.clone_from(&game.world.units.reactions);
         want.filters = game.world.filter_looks();
         want.connectors = game.world.connector_ids();
+        want.platform = game.world.platform_ids();
         // Drawing a building takes out the top user it finds in another task (9.5.1 point 4.3):
         // the buildings in the view, whose frame this is.
         let drawn = crate::building::drawn::drawn_users(

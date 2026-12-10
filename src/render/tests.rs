@@ -37,6 +37,7 @@ fn unit(x: i32, y: i32) -> Object {
         footprint: (1, 1),
         late: false,
         height: 0,
+        platform: false,
     }
 }
 
@@ -142,6 +143,7 @@ fn objects_of_a_tile_go_by_view_y_then_x_and_the_top_quadrant_goes_behind() {
         footprint: (1, 1),
         late: false,
         height: 0,
+        platform: false,
     };
     let high = unit(48, 0);
     let low = unit(16, 48);
@@ -182,6 +184,7 @@ fn a_big_object_is_painted_once_on_its_front_tile_and_in_front_of_the_units_ther
         footprint: (4, 4),
         late: false,
         height: 0,
+        platform: false,
     };
     for r in 0..4u8 {
         let mut objects = vec![building];
@@ -259,6 +262,7 @@ fn a_fence_ends_a_group_like_a_step() {
             footprint: (1, 1),
             late: false,
             height: 0,
+            platform: false,
         })
         .collect();
     assert_group_behind_first(&flat_map(5, 5), fences);
@@ -275,6 +279,7 @@ fn a_fence_stands_on_the_edge_its_facing_names_and_is_painted_once() {
         footprint: (1, 1),
         late: false,
         height: 0,
+        platform: false,
     };
     // The upper-left and the lower-right edge of tile (1,1) at rotation 0, and a second fence on
     // the first edge, which finds the slot taken: the original drops it at load.
@@ -312,6 +317,7 @@ fn an_object_takes_exactly_its_quadrants_or_none() {
         footprint,
         late: false,
         height: 0,
+        platform: false,
     };
     let quadrants = |objects: Vec<Object>| {
         let scene = Scene::new(4, 4, 0, &flat_map(4, 4), objects);
@@ -349,6 +355,7 @@ fn a_run_along_a_row_stops_at_the_tiles_of_a_big_object() {
         footprint: (4, 4),
         late: false,
         height: 0,
+        platform: false,
     };
     let scene = Scene::new(4, 4, 0, &flat_map(4, 4), vec![building]);
     let t = |x: usize, y: usize| Item::Terrain(y * 4 + x);
@@ -387,6 +394,7 @@ fn ambient_animals_are_overlays_painted_after_the_objects_of_their_tile() {
         footprint: (1, 1),
         late: false,
         height: 0,
+        platform: false,
     };
     // The bird is first in the file but holds no quadrant and is painted after the scenery.
     let scene = Scene::new(
@@ -415,6 +423,7 @@ fn flights_scene(rotation: u8, objects: &[(Kind, i32, i32)]) -> Scene {
             footprint: (1, 1),
             late: false,
             height: 0,
+            platform: false,
         })
         .collect();
     Scene::new(6, 6, rotation, &flat_map(6, 6), objects)
@@ -1821,6 +1830,7 @@ fn every_tile_and_object_is_painted_exactly_once_on_a_messy_map() {
                 ),
                 late: random(&mut seed).is_multiple_of(4),
                 height: 0,
+                platform: false,
             });
         }
         let r = (round % 4) as u8;
@@ -2444,6 +2454,77 @@ fn ripples_come_with_the_water_and_go_with_the_level_and_the_purity() {
 
 fn position(items: &[Item], wanted: impl Fn(&Item) -> bool) -> usize {
     items.iter().position(wanted).expect("the item is painted")
+}
+
+/// The tank scene with its gate on tile `(2, 2)`.
+fn gated_scene(r: u8, extra: Vec<Object>) -> Scene {
+    let mut scene = tank_scene(r, 3, 2, extra);
+    let fences: Vec<bool> = scene.objects.iter().map(|o| o.kind == Kind::Wall).collect();
+    scene.set_tanks(
+        &[TankSpec {
+            tile: (1, 1),
+            gate: (2, 2),
+            height: 3,
+            level: 2,
+        }],
+        &fences,
+    );
+    scene
+}
+
+#[test]
+fn a_unit_on_the_platform_is_drawn_after_it_and_the_others_before() {
+    // Three units of the gate tile above the water: two on the platform, the one that a sort
+    // would draw first listed last, and one on the ladder.
+    let at = |y: i32, platform: bool| Object {
+        y: 64 * 2 + y,
+        z: 48,
+        platform,
+        ..unit_on(2, 2)
+    };
+    let (low, high, ladder) = (at(40, true), at(10, true), at(20, false));
+    for r in 0..4u8 {
+        let scene = gated_scene(r, vec![low, high, ladder]);
+        let items = paint_order(&scene);
+        let platform = position(&items, |i| matches!(i, Item::Platform(_)));
+        let at = |o: usize| position(&items, |i| *i == Item::Object(o));
+        assert!(at(10) < platform, "the ladder unit is cut by the platform");
+        assert_eq!((at(8), at(9)), (platform + 1, platform + 2), "rotation {r}");
+        let count = |o: usize| items.iter().filter(|&&i| i == Item::Object(o)).count();
+        assert_eq!((count(8), count(9), count(10)), (1, 1, 1));
+    }
+}
+
+#[test]
+fn a_platform_unit_of_a_tile_by_tile_group_is_drawn_twice() {
+    // An object under the water as tall as it is deep, on the gate tile.
+    let pillar = Object {
+        kind: Kind::Fixed,
+        z: 8,
+        height: 5,
+        ..unit_on(2, 2)
+    };
+    let keeper = Object {
+        z: 48,
+        platform: true,
+        ..unit_on(2, 2)
+    };
+    let ladder = Object {
+        z: 48,
+        ..unit_on(2, 2)
+    };
+    let scene = gated_scene(0, vec![pillar, keeper, ladder]);
+    let items = paint_order(&scene);
+    let platform = position(&items, |i| matches!(i, Item::Platform(_)));
+    let seen = |o: usize| -> Vec<usize> {
+        (0..items.len())
+            .filter(|&n| items[n] == Item::Object(o))
+            .collect()
+    };
+    assert_eq!(seen(9).len(), 2, "the sorted list keeps the unit");
+    assert!(seen(9)[0] < platform && seen(9)[1] == platform + 1);
+    assert_eq!(seen(10).len(), 1);
+    assert!(seen(10)[0] < platform);
 }
 
 #[test]

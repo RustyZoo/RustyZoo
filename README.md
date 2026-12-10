@@ -58,7 +58,7 @@ Dev builds (`cargo build`) keep only line tables, so panics still show file and 
 
 ## Playing
 
-Open RustyZoo (a double-click, or `rustyzoo` with no arguments) to start at the main menu. It looks for your game in the usual install places (CD, Complete Collection, Steam, GOG, Wine and Proton prefixes). At the first start, or when the game is not found, a small launcher window shows the game folder (Browse picks another, the one with `zoo.ini`, and it is remembered; without a game, two buttons download a free trial, show its license for you to accept, and use it) and asks whether to send anonymous start statistics and crash reports (only the questions this build asks: none without a server in the build or with `RUSTYZOO_NO_CRASH_REPORTS` set, and then the launcher shows only when the game is not found); Play starts the game. To change those answers later, start with `rustyzoo --setup` (or hold Shift at a start with no arguments, on Windows and macOS) to reopen the launcher. An official build also checks for a newer version at the start (the "Check for updates" box in the launcher turns it off) and offers Install, Later or Skip this version. You can also point it at the folder, or set `ZT_DATA_DIR` once:
+Open RustyZoo (a double-click, or `rustyzoo` with no arguments) to start at the main menu. It looks for your game in the usual install places (CD, Complete Collection, Steam, GOG, Wine and Proton prefixes). A small launcher window shows at every start (until you clear its "Show this window at start" box). It shows the game folder (Browse picks another, the one with `zoo.ini`, and it is remembered; without a game, two buttons download a free trial, show its license for you to accept, and use it) and asks whether to send anonymous start statistics and crash reports (only the questions this build asks: none without a server in the build or with `RUSTYZOO_NO_CRASH_REPORTS` set, and then, with its box cleared, the launcher shows only when the game is not found); Play starts the game. To change those answers or show the window again, start with `rustyzoo --setup` (or hold Shift at a start with no arguments, on Windows and macOS) to reopen the launcher. An official build also checks for a newer version at the start (the "Check for updates" box in the launcher turns it off) and offers Install, Later or Skip this version. You can also point it at the folder, or set `ZT_DATA_DIR` once:
 
 ```sh
 rustyzoo --data "/path/to/Zoo Tycoon" run                     # start at the main menu
@@ -93,7 +93,7 @@ Bug reports, ideas and pull requests are welcome. Start with [CONTRIBUTING.md](C
 
 ## Licences
 
-RustyZoo is free software under the [GNU General Public License, version 3 or later](LICENSE). It includes two other free works, each under its own licence:
+RustyZoo is free software under the [GNU General Public License, version 3 or later](LICENSE), with an [additional permission](LICENSE-EXCEPTION) (GPL section 7) that allows conveying it through app stores, such as the Mac App Store, whose terms restrict recipients; the source stays available under the GPL. It includes two other free works, each under its own licence:
 
 | Part | Licence |
 | --- | --- |

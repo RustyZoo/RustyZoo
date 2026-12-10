@@ -206,6 +206,8 @@ pub(crate) struct Extra {
     /// The animation of the buildings that show `used` or `idledead` (entity id); the others show
     /// `idle`.
     pub looks: HashMap<u32, &'static str>,
+    /// The units (ids, ascending) on the platform of a tank: tank mode 2 (map drawing 9.7.4.2.5).
+    pub platform: Vec<u32>,
     /// The tank walls (ids, ascending) that connect a tank to a land exhibit (tank fauna 12.1).
     pub connectors: Vec<u32>,
     /// The users their building draws itself, as (building id, unit id): each is painted again

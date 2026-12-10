@@ -196,6 +196,7 @@ pub(crate) fn push_out(world: &mut World, cat: &Catalogue, id: u32) {
         };
         // The unit leaves the table for its leave, so that the world can be used freely.
         let mut u = std::mem::replace(entry, Unit::new(unit, entry.kind));
+        u.snaps = true;
         pay(world, cat, at, &mut u, id, &kind);
         world.units.building_note(format!("push {id} {unit}"));
         crate::goal::stop_use(&mut u);
@@ -232,6 +233,7 @@ pub(crate) fn pick_up(world: &mut World, cat: &Catalogue, id: u32) {
         return;
     };
     let mut u = std::mem::replace(entry, Unit::new(id, entry.kind));
+    u.snaps = true;
     if let Some(slot) = listed {
         pay(world, cat, at, &mut u, building, &kind);
         match kind.uses_exit {

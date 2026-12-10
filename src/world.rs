@@ -170,6 +170,8 @@ pub struct World {
     /// How many times the map changed; what is derived from it (the viewing areas) is built again
     /// when this moved.
     pub edits: u64,
+    /// How many times a tile's ground height changed (the camera's view box follows it).
+    pub heights: u64,
     /// The game is paused: a fill or drain of a tank is instant.
     paused: bool,
     /// The ids of the water effects the world manager made (simulation 7.2), which no save keeps.
@@ -280,6 +282,7 @@ impl World {
             fresh: false,
             dirty: false,
             edits: 0,
+            heights: 0,
             paused: false,
             waves: Default::default(),
             held_at: None,
@@ -778,6 +781,7 @@ impl World {
     /// The objects standing on tile `t` take their height from the ground again (not the ones
     /// that hold no place on the map, such as ambient animals).
     fn reheight(&mut self, t: usize) {
+        self.heights += 1;
         let width = i64::from(self.zoo.width);
         let tile = self.zoo.tiles[t];
         for (entity, shape) in self.zoo.entities.iter_mut().zip(&self.shapes) {
@@ -886,6 +890,7 @@ fn scene_object(entity: &Entity, shape: &Option<Shape>) -> Option<Object> {
         footprint: s.footprint,
         late: false,
         height: 0,
+        platform: false,
     })
 }
 
