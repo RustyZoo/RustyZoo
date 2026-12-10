@@ -261,6 +261,7 @@ impl Strings for Texts {
             13 => "Foliage".into(),
             14 => "Buildings".into(),
             2025 => "Creatures".into(),
+            2044 => "Name".into(),
             3614 => "Cares".into(),
             3297 => "none".into(),
             3298 => "exhibit".into(),
@@ -281,7 +282,9 @@ const ROOT: &str = "[LayoutInfo]\nid=1\nx=0\ny=0\ndx=whole\ndy=whole\n\
     [d]\ntype=UIButton\nid=1002\ndx=5\ndy=5\nstate=2048\naction=3\ntarget=8\n\
     [e]\ntype=UIButton\nid=1001\ndx=5\ndy=5\nstate=2048\naction=3\ntarget=4\n\
     [f]\ntype=UILayout\nlayout=ui/a.lyt\n[h]\ntype=UILayout\nlayout=ui/p.lyt\n\
-    [g]\ntype=UILayout\nlayout=ui/x.lyt\n";
+    [g]\ntype=UILayout\nlayout=ui/x.lyt\n\
+    [i]\ntype=UIButton\nid=1098\ndx=5\ndy=5\nstate=2048\naction=3\ntarget=34\n\
+    [j]\ntype=UILayout\nlayout=ui/d.lyt\n";
 
 /// One panel: the layout `id`, title, expansion button, list (with its radio set, template and
 /// bar from `list` + 1 to + 3), the tabs, the rotate buttons, the name and the cost.
@@ -391,10 +394,22 @@ pub(crate) fn interface(name: &str) -> (Interface, Vfs, Install) {
          [n]\ntype=UIText\nid=3620\ndx=50\ndy=10\n[k]\ntype=UIText\nid=3611\ndx=50\ndy=10\n\
          [d]\ntype=UIText\nid=3613\ndx=50\ndy=10\n[em]\ntype=UIText\nid=3609\ndx=50\ndy=10\n",
     );
+    let developer = panel(
+        34,
+        5001,
+        5000,
+        5003,
+        &[],
+        "[rl]\ntype=UIButton\nid=5007\ndx=5\ndy=5\nstate=1\n\
+         [rr]\ntype=UIButton\nid=5008\ndx=5\ndy=5\nstate=1\n\
+         [l9]\ntype=UIText\nid=5009\ndx=50\ndy=10\n[n]\ntype=UIText\nid=5010\ndx=50\ndy=10\n\
+         [l11]\ntype=UIText\nid=5011\ndx=50\ndy=10\n[k]\ntype=UIEditableText\nid=5012\ndx=50\ndy=10\n",
+    );
     let install = Install::new(
         &format!("build-{name}"),
         &[
             ("ui/root.lyt", ROOT.as_bytes().to_vec()),
+            ("ui/d.lyt", developer.into_bytes()),
             ("ui/a.lyt", adopt.into_bytes()),
             ("ui/p.lyt", hire.into_bytes()),
             ("ui/c.lyt", construction.into_bytes()),
@@ -661,7 +676,7 @@ fn the_objects_panel_opens_through_the_radio_set_and_the_other_closes() {
         assert_eq!(build.tool(), Some(5), "the item stays chosen");
     }
     // The other panel's step is its own.
-    assert_eq!(build.step, [0, 1, 0, 0]);
+    assert_eq!(build.step, [0, 1, 0, 0, 0]);
 }
 
 #[test]
@@ -868,7 +883,7 @@ fn a_type_that_turns_by_itself_advances_the_pending_step_and_choosing_resets_it(
         assert!(build.placed(&turns));
         assert_eq!(build.step(), want);
     }
-    assert_eq!(build.step, [2, 0, 0, 0]);
+    assert_eq!(build.step, [2, 0, 0, 0, 0]);
 }
 
 #[test]
@@ -1841,8 +1856,8 @@ fn choosing_the_selected_row_again_still_clears() {
     log.clear();
     build.pick_row(&mut ui, &vfs, &cat, 2, &mut log);
     assert_eq!(build.value(), 2);
-    assert_eq!(build.chosen, [[None; 4]; 4]);
-    assert_eq!(build.step, [0; 4]);
+    assert_eq!(build.chosen, [[None; 4]; PANEL_COUNT]);
+    assert_eq!(build.step, [0; PANEL_COUNT]);
     assert_eq!(state_of(&ui, 3053) & SELECTED, 0);
     assert_eq!(log[0], "tool expansion 2");
     assert_eq!(state_of(&ui, 152) & HIDDEN, HIDDEN);
@@ -1959,4 +1974,141 @@ fn a_user_animal_resolves_its_preferred_object_from_a_number_or_the_name_of_a_us
     // A built-in type reads the integer as it is, small or not.
     let plain = animal("lion", "m", "cPrefIconID=50\n", 5100);
     assert_eq!(preferred_object(&cat, &plain), 50);
+}
+
+// ---- The developer panel (cheats 7.1)
+
+/// A type of the developer list, or not: `members` are its `[Member]` lines.
+fn dev(class: &'static str, name: &str, members: &str, id: i32) -> EntityType {
+    let ini = format!("[Member]\n{members}\n[Icon]\nIcon=ui/h.tga\nIcon=ui/l.tga\n");
+    EntityType {
+        name_id: id,
+        ..ty(class, name, "", &ini)
+    }
+}
+
+fn dev_catalogue() -> Catalogue {
+    catalogue(vec![
+        dev("fences", "zoowall", "developer", 101),
+        dev("objects", "tree", "foliage", 102),
+        dev("objects", "gate", "developer\nall", 103),
+        dev("objects", "van", "developer\ndinosaur", 104),
+        dev("building", "tower", "developer", 105),
+    ])
+}
+
+/// The developer panel is shown on a game with `cash`, as the hidden button does.
+fn dev_open(name: &str, cash: f32) -> (Interface, Vfs, Install, Build, Vec<String>) {
+    let (mut ui, vfs, install) = interface(name);
+    let mut build = Build::new(0);
+    build.set_cash(cash);
+    let mut log = vec![];
+    assert!(ui.show(DEVELOPER));
+    build.sync(&mut ui, &vfs, &dev_catalogue(), &mut log);
+    (ui, vfs, install, build, log)
+}
+
+#[test]
+fn the_developer_list_holds_the_developer_types_in_catalogue_order_and_the_first_is_held() {
+    let (ui, _vfs, _install, build, log) = dev_open("dev-list", 1234.9);
+    // Every type with the tag, whatever its expansion, unsorted; none of the others.
+    assert_eq!(build.list, [0, 2, 3, 4]);
+    assert_eq!(log[0], "tool panel developer");
+    assert_eq!(build.tool(), Some(0));
+    assert_eq!(
+        (text(&ui, 5009), text(&ui, 5011), text(&ui, 5010), text(&ui, 5012)),
+        ("Name".into(), "Zoo Cash".into(), "Name101".into(), "1234".into())
+    );
+    assert_eq!(text(&ui, 5001), "", "nothing sets the title");
+}
+
+#[test]
+fn an_unavailable_type_is_left_out_of_the_developer_list_until_it_is_made_available() {
+    let (mut ui, vfs, _install, mut build, mut log) = dev_open("dev-avail", 0.0);
+    let mut cat = dev_catalogue();
+    cat.types[2] = EntityType {
+        name_id: 103,
+        ..ty(
+            "objects",
+            "gate",
+            "",
+            "[Global]\nAvailableAtStartup=0\n[Member]\ndeveloper\n",
+        )
+    };
+    build.refill(true, &mut ui, &vfs, &cat, &mut log);
+    assert_eq!(build.list, [0, 3, 4]);
+    assert!(build.make_all_available(&cat));
+    build.refill(true, &mut ui, &vfs, &cat, &mut log);
+    assert_eq!(build.list, [0, 2, 3, 4]);
+}
+
+#[test]
+fn clicking_a_developer_row_holds_its_type_and_the_unclick_drops_it() {
+    let (mut ui, _vfs, _install, mut build, mut log) = dev_open("dev-click", 50.0);
+    let cat = dev_catalogue();
+    build.choose_developer(&mut ui, &cat, 2, &mut log);
+    assert_eq!(build.tool(), Some(3));
+    assert_eq!(text(&ui, 5010), "Name104");
+    assert!(log.last().unwrap().starts_with("tool item developer objects/van/"));
+    // A row past the list is no click.
+    build.choose_developer(&mut ui, &cat, 9, &mut log);
+    assert_eq!(build.tool(), Some(3));
+    // Escape unclicks: no object, no texts; the next one closes the panel.
+    assert!(build.cancel_held(&mut ui, &mut log));
+    assert_eq!(build.tool(), None);
+    assert_eq!(
+        (text(&ui, 5009), text(&ui, 5011), text(&ui, 5010), text(&ui, 5012)),
+        Default::default()
+    );
+    assert!(build.cancel_held(&mut ui, &mut log));
+    assert_eq!(state_of(&ui, DEVELOPER) & HIDDEN, HIDDEN);
+    assert_eq!(build.open, None);
+}
+
+#[test]
+fn the_developer_rotate_buttons_cycle_and_refill_the_icons() {
+    let (mut ui, vfs, _install, mut build, mut log) = dev_open("dev-rotate", 0.0);
+    let cat = dev_catalogue();
+    // The zoo wall does not turn: no rotate buttons until a scenery type is clicked.
+    assert_eq!(state_of(&ui, 5007) & HIDDEN, HIDDEN);
+    build.choose_developer(&mut ui, &cat, 1, &mut log);
+    assert_eq!(state_of(&ui, 5007) & HIDDEN, 0);
+    for want in [1, 2, 3, 0, 3] {
+        let id = if want == 3 && build.step[DEV_PANEL] == 0 { 5007 } else { 5008 };
+        build.selected(&mut ui, &vfs, &cat, id, &mut log);
+        assert_eq!((build.step[DEV_PANEL], build.step()), (want, want));
+    }
+    // The selection is kept: the same row, held again.
+    assert_eq!((build.dev_row, build.tool()), (1, Some(2)));
+    assert!(log.contains(&"tool rotate developer 1".to_string()));
+}
+
+#[test]
+fn an_empty_developer_list_holds_nothing_and_a_remembered_row_is_cut_to_the_last() {
+    let (mut ui, vfs, _install, mut build, mut log) = dev_open("dev-empty", 0.0);
+    build.choose_developer(&mut ui, &dev_catalogue(), 3, &mut log);
+    let short = catalogue(vec![dev("objects", "gate", "developer", 103)]);
+    build.refill(true, &mut ui, &vfs, &short, &mut log);
+    assert_eq!((build.dev_row, build.tool()), (0, Some(0)));
+    let none = catalogue(vec![]);
+    build.refill(true, &mut ui, &vfs, &none, &mut log);
+    assert_eq!((build.dev_row, build.tool()), (0, None));
+    assert_eq!(text(&ui, 5010), "");
+}
+
+#[test]
+fn another_panel_shown_takes_the_place_of_the_developer_panel_and_hiding_it_drops_the_object() {
+    let (mut ui, vfs, _install, mut build, mut log) = dev_open("dev-swap", 0.0);
+    let cat = dev_catalogue();
+    assert!(ui.show(8));
+    build.sync(&mut ui, &vfs, &cat, &mut log);
+    assert_eq!(build.open, Some(0));
+    assert_eq!(state_of(&ui, DEVELOPER) & HIDDEN, HIDDEN);
+    assert!(ui.show(DEVELOPER));
+    build.sync(&mut ui, &vfs, &cat, &mut log);
+    assert_eq!(build.open, Some(DEV_PANEL));
+    ui.set_hidden(DEVELOPER, true);
+    build.sync(&mut ui, &vfs, &cat, &mut log);
+    assert_eq!((build.open, build.tool()), (None, None));
+    assert_eq!(text(&ui, 5010), "");
 }
