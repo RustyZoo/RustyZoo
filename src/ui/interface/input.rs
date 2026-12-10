@@ -481,9 +481,15 @@ impl Interface {
                 .map(|k| members[(at + k) % members.len()])
                 .find(|&m| self.tree.elements[m].state & DISABLED == 0);
             if let (true, Some(pick)) = (inside, pick) {
+                let moved = pick != members[at];
                 self.flag(pick, SELECTED, true);
                 self.radio_select(pick);
-                self.select(pick);
+                if moved {
+                    self.select(pick);
+                } else {
+                    // The game's code is not told of a tab that did not change.
+                    self.run_select_action(pick);
+                }
             }
         }
     }
@@ -540,6 +546,11 @@ impl Interface {
         let id = self.id(b);
         self.selected.push(id);
         self.event(format!("select {id}"));
+        self.run_select_action(b);
+    }
+
+    /// The select action of the button `b`, without telling anyone it was selected.
+    fn run_select_action(&mut self, b: usize) {
         let e = &self.tree.elements[b];
         let (action, target, layout) = (e.action, e.target, e.parent);
         match action {
