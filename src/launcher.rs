@@ -3,7 +3,8 @@
 //! found, or a start question (statistics, crash reports) without an answer. It shows the game
 //! folder with a Browse button and the questions this build would ask (none without a server or
 //! with reports turned off); Play keeps the folder and the answers in the user settings and starts
-//! the game, Quit or closing the window ends the run. It draws with the embedded fonts and loads
+//! the game, Quit or closing the window ends the run. A "Game version" choice, Original or
+//! Enhanced (the rules profile, `[RustyZoo] profile`), sits above the questions. It draws with the embedded fonts and loads
 //! nothing from the game.
 //!
 //! `rustyzoo --setup`, or Shift held at the start, shows it again whatever the answers, with the
@@ -17,6 +18,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use rustyzoo::profile::{self, Profile};
 use rustyzoo::text::{Justify, to_cp1252};
 use rustyzoo::{Framebuffer, crash, install, stats, strings, update, userdir};
 use sdl3::dialog::{DialogError, show_open_folder_dialog};
@@ -37,6 +39,8 @@ const H: i32 = 340;
 pub(crate) const SCALE: u32 = 2;
 /// The height of one question.
 const ROW: i32 = 64;
+/// The height of the "Game version" choice, which sits between the game folder and the questions.
+const PROFILE_ROW: i32 = 48;
 
 pub(crate) type Rgb = [u8; 3];
 pub(crate) const WOOD: [Rgb; 3] = [[122, 84, 46], [168, 124, 74], [70, 46, 24]];
@@ -78,6 +82,8 @@ enum Hit {
     Updates,
     /// The "Show this window at start" box.
     Show,
+    /// The Original (faithful) or Enhanced radio button.
+    Edition(Profile),
     Install,
     Later,
     Skip,
@@ -89,10 +95,12 @@ enum Hit {
 }
 
 /// Where each clickable thing is: left, top, right, bottom, inclusive.
-const PLACES: [(Hit, [i32; 4]); 12] = [
+const PLACES: [(Hit, [i32; 4]); 14] = [
     (Hit::Trial(0), [24, 130, 236, 152]),
     (Hit::Trial(1), [244, 130, 456, 152]),
     (Hit::Browse, [380, 86, 456, 108]),
+    (Hit::Edition(Profile::Faithful), [140, 148, 230, 160]),
+    (Hit::Edition(Profile::Enhanced), [250, 148, 340, 160]),
     (Hit::Answer(0, true), [24, 182, 74, 194]),
     (Hit::Answer(0, false), [84, 182, 134, 194]),
     (Hit::Answer(1, true), [24, 246, 74, 258]),
@@ -134,7 +142,7 @@ pub(crate) fn colours(fb: &Framebuffer, [l, t, r, b]: [i32; 4]) -> usize {
 
 /// The height of the drawing with `n` questions and `extra` pixels for the trial buttons.
 fn height(n: usize, extra: i32) -> i32 {
-    H - ROW * (2 - n.min(2) as i32) + extra
+    H - ROW * (2 - n.min(2) as i32) + extra + PROFILE_ROW
 }
 
 /// Where `hit` is with `n` questions: the things under them move up when fewer are asked, and
@@ -150,7 +158,11 @@ fn place(hit: Hit, n: usize, extra: i32) -> [i32; 4] {
     ) {
         H - height(n, extra)
     } else {
-        -extra * i32::from(matches!(hit, Hit::Answer(..)))
+        match hit {
+            Hit::Answer(..) => -extra - PROFILE_ROW,
+            Hit::Edition(_) => -extra,
+            _ => 0,
+        }
     };
     [l, t - up, r, b - up]
 }
@@ -198,6 +210,8 @@ struct State {
     /// The language number of the install in `folder`, when the engine can open it.
     language: Option<u32>,
     answers: [Option<bool>; 2],
+    /// The rules profile chosen, Original (faithful) or Enhanced.
+    profile: Profile,
     /// The questions this build asks.
     asks: [bool; 2],
     /// The "Check for updates" box: `None` when this build does not update.
@@ -221,6 +235,7 @@ impl State {
             folder: None,
             language: None,
             answers,
+            profile: Profile::default(),
             asks,
             updates: None,
             at_start: true,
@@ -273,6 +288,12 @@ impl State {
                 crash::keep(user, key, answer)?;
             }
         }
+        userdir::save(
+            user,
+            profile::SECTION,
+            profile::KEY,
+            &self.profile.to_string(),
+        )?;
         // Only a change: a start that never touched the box leaves the default unwritten.
         if let Some(on) = self.updates.filter(|&on| on != update::enabled(Some(user))) {
             update::set_enabled(user, on)?;
@@ -282,6 +303,12 @@ impl State {
         }
         Ok(())
     }
+}
+
+/// The profile kept in the settings folder `user`: Original when missing or not a profile.
+fn kept_profile(user: Option<&Path>) -> Profile {
+    let setting = user.and_then(|dir| userdir::setting(dir, profile::SECTION, profile::KEY));
+    profile::resolve(None, setting.as_deref())
 }
 
 /// Whether a question asked has no answer.
@@ -356,6 +383,7 @@ pub fn start(setup: bool) -> Option<Vec<OsString>> {
     state.trials = trial::Flow::new(trial::REAL, rustyzoo::trials::fetch::folder());
     state.updates = update::asked().then(|| update::enabled(user.as_deref()));
     state.at_start = shown_at_start(user.as_deref());
+    state.profile = kept_profile(user.as_deref());
     state.offer = update::pending(user.as_deref());
     let main = wanted(setup, env, state.at_start, state.missing());
     if !main && state.offer.is_none() {
@@ -509,6 +537,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                 }
             }
             Some(Hit::Show) => state.at_start = !state.at_start,
+            Some(Hit::Edition(profile)) => state.profile = profile,
             Some(Hit::Install) if !state.busy => {
                 let (offer, slot) = (state.offer.clone(), Arc::clone(&installed));
                 let Some(offer) = offer else { continue };
@@ -684,9 +713,11 @@ fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
     if state.language.is_none() && state.row {
         trial::paint_row(fb, fonts, &state.trials, n);
     }
+    paint_edition(fb, fonts, state);
     if n > 0 {
-        line(fb, (24, 138 + extra), (W - 25, 138 + extra), SAND[2]);
-        line(fb, (24, 139 + extra), (W - 25, 139 + extra), SAND[1]);
+        let y = 138 + extra + PROFILE_ROW;
+        line(fb, (24, y), (W - 25, y), SAND[2]);
+        line(fb, (24, y + 1), (W - 25, y + 1), SAND[1]);
     }
 
     paint_questions(fb, fonts, state);
@@ -728,13 +759,39 @@ fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
     );
 }
 
+/// The "Game version" choice under the game folder: Original or Enhanced, and what Enhanced does.
+fn paint_edition(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
+    let (n, extra) = (state.asked().len(), state.extra());
+    let y = 138 + extra;
+    line(fb, (24, y), (W - 25, y), SAND[2]);
+    line(fb, (24, y + 1), (W - 25, y + 1), SAND[1]);
+    write(
+        fb,
+        (&mut fonts.bold, 24, W, y + 16),
+        b"Game version",
+        INK,
+        Justify::Left,
+    );
+    for (edition, label) in [
+        (Profile::Faithful, "Original"),
+        (Profile::Enhanced, "Enhanced"),
+    ] {
+        let [x, top, ..] = place(Hit::Edition(edition), n, extra);
+        radio(fb, x, top, state.profile == edition);
+        let at = (&mut fonts.body, x + 18, W, top + 6);
+        write(fb, at, label.as_bytes(), INK, Justify::Left);
+    }
+    let at = (&mut fonts.note, 24, W, y + 33);
+    write(fb, at, ENHANCED_NOTE.as_bytes(), NOTE, Justify::Left);
+}
+
 /// The questions asked, each with its two radio buttons, and the privacy link.
 fn paint_questions(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
     let asked = state.asked();
     let (n, extra) = (asked.len(), state.extra());
     for (slot, &q) in asked.iter().enumerate() {
         let (question, note) = QUESTIONS[q];
-        let y = 154 + extra + ROW * slot as i32;
+        let y = 154 + extra + PROFILE_ROW + ROW * slot as i32;
         write(
             fb,
             (&mut fonts.bold, 24, W, y),
@@ -849,6 +906,8 @@ fn paint_update(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State, offer: &
     }
 }
 
+/// What Enhanced changes, under the choice.
+const ENHANCED_NOTE: &str = "Enhanced fills wide screens and adds optional improvements.";
 const UPDATES: &[u8] = b"Check for updates";
 const SHOW_LABEL: &[u8] = b"Show this window at start";
 /// The settings key of that box, `[RustyZoo] showLauncher`.
