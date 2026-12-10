@@ -409,6 +409,7 @@ impl App<'_> {
         let told = self.lines.tool.len();
         game.build.set_month(self.sim.calendar().date().month);
         game.build.set_hire(self.sim.hire_male);
+        game.build.set_cash(game.money.cash);
         game.build.sync(ui, vfs, cat, &mut self.lines.tool);
         if let Some(id) = selected {
             game.build.selected(ui, vfs, cat, id, &mut self.lines.tool);

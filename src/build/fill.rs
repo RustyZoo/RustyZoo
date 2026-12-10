@@ -42,6 +42,9 @@ impl Build {
         log: &mut Vec<String>,
     ) {
         let panel = &PANELS[p];
+        if p == DEV_PANEL {
+            return self.fill_developer(ui, vfs, cat, log);
+        }
         self.remember_top(ui, p);
         self.stop_gate(ui, log);
         let tab = Self::tab(ui, p);
@@ -163,7 +166,12 @@ impl Build {
     /// The release of a list item (unit placing 3.3 items 6 and 9): no name, cost, era, fence
     /// descriptor, pictures or shelter capacity. The rotate buttons are not touched.
     pub(super) fn release(ui: &mut Interface, panel: &Panel) {
-        for id in [panel.name_text, panel.cost_text] {
+        let labels = if panel.layout == DEVELOPER {
+            &DEV_LABELS[..]
+        } else {
+            &[]
+        };
+        for &id in [panel.name_text, panel.cost_text].iter().chain(labels) {
             ui.set_text(id, b"");
         }
         if panel.layout == HIRE {
@@ -330,6 +338,88 @@ impl Build {
         }
         log.push(format!(
             "tool item {tag} {}/{}/{} name={name} cost={price}",
+            ty.class,
+            String::from_utf8_lossy(&ty.type_name),
+            String::from_utf8_lossy(&ty.subtype),
+        ));
+    }
+
+    /// The developer panel's list (cheats 7.1 point 4): every available type that the `developer`
+    /// tag lists, in catalogue order and unsorted, with the icons of the panel's rotation; the
+    /// remembered row (cut to the last) is chosen again at once.
+    fn fill_developer(
+        &mut self,
+        ui: &mut Interface,
+        vfs: &Vfs,
+        cat: &Catalogue,
+        log: &mut Vec<String>,
+    ) {
+        let panel = &PANELS[DEV_PANEL];
+        self.remember_top(ui, DEV_PANEL);
+        self.listed = Some(0);
+        self.stop_gate(ui, log);
+        self.stop_bulldozer(ui, log);
+        let filter = Filter::default();
+        self.list = (0..cat.types.len())
+            .filter(|&i| self.avail.is(cat, i) && listed(&cat.types[i], "developer", filter))
+            .collect();
+        let step = self.step[DEV_PANEL];
+        let pictures: Vec<Option<Picture>> = (self.list.iter())
+            .map(|&ty| {
+                let names = icons(&cat.types[ty]);
+                ui.tree.picture(vfs, icon_at(&names, step)?)
+            })
+            .collect();
+        ui.set_items(panel.list, &pictures);
+        if self.list.is_empty() {
+            (self.held, self.dev_row) = (None, 0);
+            Self::no_item(ui, panel);
+        } else {
+            let at = self.dev_row.min(self.list.len() - 1);
+            self.choose_developer(ui, cat, at, log);
+        }
+        ui.set_top(panel.list, self.tops[DEV_PANEL][0]);
+    }
+
+    /// Row `at` of the developer list is clicked (cheats 7.1 point 6): its type is the object to
+    /// place, and the panel names it and shows the cash.
+    pub(super) fn choose_developer(
+        &mut self,
+        ui: &mut Interface,
+        cat: &Catalogue,
+        at: usize,
+        log: &mut Vec<String>,
+    ) {
+        let panel = &PANELS[DEV_PANEL];
+        let Some(&index) = self.list.get(at) else {
+            return;
+        };
+        let ty = &cat.types[index];
+        self.stop_bulldozer(ui, log);
+        self.stop_gate(ui, log);
+        self.dev_row = at;
+        self.held = Some(index);
+        if is_unit(ty) || ty.class == "building" {
+            self.made.push(index);
+        }
+        self.turn = self.step[DEV_PANEL];
+        ui.select_item(panel.list, Some(at));
+        let name = ui.string(ty.name_id);
+        let cash = (self.cash as i64).to_string();
+        let texts = [
+            (DEV_LABELS[0], ui.string(DEV_NAME_LABEL)),
+            (DEV_LABELS[1], "Zoo Cash".to_string()),
+            (panel.name_text, name.clone()),
+            (panel.cost_text, cash.clone()),
+        ];
+        for (id, text) in texts {
+            ui.set_text(id, &to_cp1252(&text));
+        }
+        for id in panel.rotate {
+            ui.set_hidden(id, !rotates(ty));
+        }
+        log.push(format!(
+            "tool item developer {}/{}/{} name={name} cost={cash}",
             ty.class,
             String::from_utf8_lossy(&ty.type_name),
             String::from_utf8_lossy(&ty.subtype),
