@@ -234,6 +234,7 @@ impl Screen {
     /// Keeps the picture below the notch when the window covers it and `notch` is off (the system
     /// does that itself for a window it keeps there).
     pub fn below_notch(&mut self) {
+        if self.fullscreen { let w = self.canvas.window(); eprintln!("DBG fs pos {:?} size {:?} strip {:?}", w.position(), w.size(), super::notch::strip(w.position().0, w.size().1)); }
         self.below = match self.notch {
             true => None,
             false => self.notch_strip(),
