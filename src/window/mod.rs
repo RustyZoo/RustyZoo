@@ -16,6 +16,7 @@ mod cursor;
 mod events;
 mod fullscreen;
 mod intro;
+mod notch;
 mod screen;
 mod size;
 mod sound;
@@ -105,6 +106,7 @@ fn switch(
 ) {
     if on != screen.fullscreen && (!ask || screen.request(on)) {
         screen.fullscreen = on;
+        screen.grab(on);
         state.exposed = true;
         commands.push(Command::Fullscreen(on));
         remember(on);
@@ -176,7 +178,7 @@ fn options<'t>(
     // the output: the game takes its size by the logged `size W H`.
     if let (Some(asked), Some(ui), Ok(out)) = (asked, screen.ui, screen.canvas.output_size()) {
         commands.extend(follow(out, ui, asked));
-        commands.extend(screen.inset_command());
+        commands.extend(screen.notch_command());
     }
 }
 

@@ -620,9 +620,15 @@ fn commands_have_a_text_form_that_reads_back() {
     assert_eq!("size 3440 1440".parse(), Ok(Command::Size(3440, 1440)));
     assert_eq!("size -5 0".parse(), Ok(Command::Size(-5, 0)));
     assert_eq!(Command::Size(3440, 1440).to_string(), "size 3440 1440");
-    assert_eq!("notch 700 1000 32".parse(), Ok(Command::Notch(700, 1000, 32)));
+    assert_eq!(
+        "notch 700 1000 32".parse(),
+        Ok(Command::Notch(700, 1000, 32))
+    );
     assert_eq!("notch -1 0 -9".parse(), Ok(Command::Notch(-1, 0, -9)));
-    assert_eq!(Command::Notch(700, 1000, 32).to_string(), "notch 700 1000 32");
+    assert_eq!(
+        Command::Notch(700, 1000, 32).to_string(),
+        "notch 700 1000 32"
+    );
     // A character may be written as itself.
     assert_eq!("char A".parse(), Ok(Command::Char(65)));
     assert_eq!("char 7".parse(), Ok(Command::Char(7)));

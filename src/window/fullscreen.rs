@@ -52,46 +52,43 @@ pub fn scaled(out: (u32, u32), game: (u32, u32), scale: f32) -> Option<(f32, f32
     (fits(w, out.0) && fits(h, out.1)).then(|| (centre(w, out.0), centre(h, out.1), w, h))
 }
 
-/// The edges of the game picture that the display hides, in game pixels: `(left, top, right,
-/// bottom)`. `safe` is the safe area of the window, `(x, y, width, height)` in points (the part
-/// of the window that a notch or a round corner leaves free), `points` the window in points,
-/// `out` its output in pixels, `rect` where the picture of `game` pixels goes on it (from
-/// [`fit`] or [`scaled`]). Each edge is the distance, in game pixels rounded up, from the edge of
-/// the picture to the safe area; a safe area that is empty or outside the picture, or a window
-/// with no points, gives 0 everywhere.
-pub fn insets(
-    safe: (i32, i32, i32, i32),
+/// The notch in game pixels: `(left, right, height)`. `strip` is the notch of the display,
+/// `(left, right, height)` in points of the window; `points` is the window in points, `out` its
+/// output in pixels, `rect` where the picture of `game` pixels goes on it (from [`fit`] or
+/// [`scaled`]). The strip is rounded outwards to whole game pixels and cut to the picture;
+/// `None` when it is empty, outside the picture or on a window with no points.
+pub fn notch(
+    strip: (f32, f32, f32),
     points: (u32, u32),
     out: (u32, u32),
     rect: (f32, f32, f32, f32),
     game: (u32, u32),
-) -> (i32, i32, i32, i32) {
-    let (x, y, w, h) = safe;
-    if points.0 == 0 || points.1 == 0 || w <= 0 || h <= 0 || rect.2 < 1.0 || rect.3 < 1.0 {
-        return (0, 0, 0, 0);
+) -> Option<(i32, i32, i32)> {
+    let (left, right, height) = strip;
+    if ![left, right, height].iter().all(|n| n.is_finite())
+        || points.0 == 0
+        || points.1 == 0
+        || game.0 == 0
+        || game.1 == 0
+        || rect.2 < 1.0
+        || rect.3 < 1.0
+    {
+        return None;
     }
-    // The safe area in pixels of the output, then its distance to each edge of the picture.
     let (kx, ky) = (
         out.0 as f32 / points.0 as f32,
         out.1 as f32 / points.1 as f32,
     );
-    let (left, top) = (x as f32 * kx - rect.0, y as f32 * ky - rect.1);
-    let (right, bottom) = (
-        rect.0 + rect.2 - (x as f32 + w as f32) * kx,
-        rect.1 + rect.3 - (y as f32 + h as f32) * ky,
-    );
-    let in_game = |pixels: f32, factor: f32, side: u32| {
-        // A rounding of the product must not add a pixel: 0.01 of a pixel is nothing.
-        let n = ((pixels / factor) - 0.01).ceil().max(0.0);
-        n.min(side as f32) as i32
-    };
-    let (fx, fy) = (rect.2 / game.0.max(1) as f32, rect.3 / game.1.max(1) as f32);
-    (
-        in_game(left, fx, game.0),
-        in_game(top, fy, game.1),
-        in_game(right, fx, game.0),
-        in_game(bottom, fy, game.1),
-    )
+    let (fx, fy) = (rect.2 / game.0 as f32, rect.3 / game.1 as f32);
+    // A rounding of the product must not add a pixel: 0.01 of a pixel is nothing.
+    let x0 = ((left * kx - rect.0) / fx + 0.01).floor().max(0.0);
+    let x1 = (((right * kx - rect.0) / fx) - 0.01)
+        .ceil()
+        .min(game.0 as f32);
+    let h = (((height * ky - rect.1) / fy) - 0.01)
+        .ceil()
+        .min(game.1 as f32);
+    (x1 > x0 && h > 0.0).then_some((x0 as i32, x1 as i32, h as i32))
 }
 
 /// The pixel of the game under the cursor at `at` (points of the window, whose size is `points`)
@@ -121,64 +118,74 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_notch_strip_is_an_inset_in_game_pixels() {
-        // A 1728x1117 point display at 2 pixels a point, the game 1728x1117 at factor 2: a safe
-        // area 32 points below the top is 32 game pixels.
+    fn the_notch_is_a_strip_in_game_pixels() {
+        // A 1728x1117 point display at 2 pixels a point, the game 1728x1117 at factor 2: a notch
+        // from 764 to 964 points and 32 points high is 764 to 964 and 32 game pixels.
         let (out, game) = ((3456, 2234), (1728, 1117));
         let rect = (0.0, 0.0, 3456.0, 2234.0);
-        let safe = (0, 32, 1728, 1085);
-        assert_eq!(insets(safe, (1728, 1117), out, rect, game), (0, 32, 0, 0));
-        // The whole window safe: no inset. Nothing known: no inset.
+        let strip = (764.0, 964.0, 32.0);
         assert_eq!(
-            insets((0, 0, 1728, 1117), (1728, 1117), out, rect, game),
-            (0, 0, 0, 0)
+            notch(strip, (1728, 1117), out, rect, game),
+            Some((764, 964, 32))
         );
-        assert_eq!(
-            insets((0, 0, 0, 0), (1728, 1117), out, rect, game),
-            (0, 0, 0, 0)
-        );
-        assert_eq!(
-            insets((0, -5, -1, 4), (1728, 1117), out, rect, game),
-            (0, 0, 0, 0)
-        );
-        assert_eq!(insets(safe, (0, 0), out, rect, game), (0, 0, 0, 0));
-        // All four sides, and a picture that is not at the factor 2 (a game of 1152x744 at 3):
-        // 63 pixels below the picture top are 21 game pixels, 20 at the left 6.67, rounded up.
+        // A game of 1152x744 at factor 3: 764 points are 509.33 pixels, rounded outwards; the
+        // picture is a pixel down, which the height takes off.
         let rect = (0.0, 1.0, 3456.0, 2232.0);
         assert_eq!(
-            insets((10, 32, 1700, 1000), (1728, 1117), out, rect, (1152, 744)),
-            (7, 21, 12, 57)
+            notch(strip, (1728, 1117), out, rect, (1152, 744)),
+            Some((509, 643, 21))
         );
+        // Nothing known: no notch.
+        assert_eq!(notch((0.0, 0.0, 0.0), (1728, 1117), out, rect, game), None);
+        assert_eq!(notch(strip, (0, 0), out, rect, game), None);
+        assert_eq!(
+            notch(strip, (1728, 1117), out, (0.0, 0.0, 0.0, 0.0), game),
+            None
+        );
+        assert_eq!(notch(strip, (1728, 1117), out, rect, (0, 0)), None);
     }
 
     #[test]
-    fn an_inset_stays_in_the_picture_whatever_the_numbers() {
+    fn a_notch_stays_in_the_picture_whatever_the_numbers() {
         let out = (3456, 2234);
         let rect = (0.0, 0.0, 3456.0, 2234.0);
         let game = (1728, 1117);
-        // A safe area beyond the window, huge or negative: cut to the picture, never negative.
+        // Cut to the picture; beyond it, upside down, negative, NaN or infinite: none.
         assert_eq!(
-            insets((5000, 5000, 10, 10), (1728, 1117), out, rect, game),
-            (1728, 1117, 0, 0)
+            notch((-50.0, 5000.0, 9999.0), (1728, 1117), out, rect, game),
+            Some((0, 1728, 1117))
         );
         assert_eq!(
-            insets((i32::MAX, 0, 1, 1), (1728, 1117), out, rect, game),
-            (1728, 0, 0, 1116)
+            notch((2000.0, 3000.0, 32.0), (1728, 1117), out, rect, game),
+            None
         );
         assert_eq!(
-            insets((-100, -100, 10, 10), (1728, 1117), out, rect, game),
-            (0, 0, 1728, 1117)
+            notch((964.0, 764.0, 32.0), (1728, 1117), out, rect, game),
+            None
         );
-        // A letterboxed picture: the black bars hide nothing of the game.
+        assert_eq!(
+            notch((764.0, 964.0, -32.0), (1728, 1117), out, rect, game),
+            None
+        );
+        assert_eq!(
+            notch((f32::NAN, 964.0, 32.0), (1728, 1117), out, rect, game),
+            None
+        );
+        assert_eq!(
+            notch((764.0, f32::INFINITY, 32.0), (1728, 1117), out, rect, game),
+            None
+        );
+        // A letterboxed picture: the black at the sides hides nothing of the game.
         let rect = (200.0, 0.0, 800.0, 600.0);
         assert_eq!(
-            insets((0, 0, 500, 300), (1000, 600), (1000, 600), rect, (800, 600)),
-            (0, 0, 500, 300)
-        );
-        // No picture: no inset.
-        assert_eq!(
-            insets((0, 0, 1, 1), (1, 1), (1, 1), (0.0, 0.0, 0.0, 0.0), (1, 1)),
-            (0, 0, 0, 0)
+            notch(
+                (100.0, 500.0, 20.0),
+                (1000, 600),
+                (1000, 600),
+                rect,
+                (800, 600)
+            ),
+            Some((0, 300, 20))
         );
     }
 

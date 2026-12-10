@@ -29,10 +29,10 @@ pub struct Screen {
     /// The window waits for a fit to the game size.
     fit: Fit,
     /// The full screen game uses the whole display, the notch strip included (`notchArea`, the
-    /// enhanced profile): the interface keeps clear of the safe area of the window.
+    /// enhanced profile): the interface keeps clear of the notch.
     pub notch: bool,
-    /// The insets last sent to the game, in game pixels.
-    insets: (i32, i32, i32, i32),
+    /// The notch last sent to the game, in game pixels (the height 0 is none).
+    sent: (i32, i32, i32),
     /// The picture cannot be smoothed: it was warned once, and the nearest copy is used from then on.
     no_smooth: bool,
 }
@@ -148,7 +148,19 @@ impl Screen {
                 if on { "full screen" } else { "a window" }
             );
         }
+        if done.is_ok() {
+            self.grab(on);
+        }
         done.is_ok()
+    }
+
+    /// Keeps the pointer in the window in full screen, so that it stops at the edge of the display
+    /// (edge scrolling) instead of going on to a second display; it is let go out of full screen.
+    /// A refusal only warns.
+    pub fn grab(&mut self, on: bool) {
+        if !self.canvas.window_mut().set_mouse_grab(on) && on {
+            rustyzoo::logln!("rustyzoo: warning: the pointer cannot be kept in the window");
+        }
     }
 
     /// Gives the game another size (16.9 point 2): the window takes the new size times the factor
@@ -198,26 +210,26 @@ impl Screen {
         Ok(())
     }
 
-    /// The `insets` command when the part of the picture that the display hides has changed since
-    /// the last one: none unless `notch` is on, and zeros out of full screen and where the window
-    /// has no safe area (a system that does not say, or no notch).
-    pub fn inset_command(&mut self) -> Option<Command> {
+    /// The `notch` command when the part of the picture that the notch hides has changed since
+    /// the last one: none unless `notch` is on, and the height 0 out of full screen and on a
+    /// display with no notch (or a system that does not say).
+    pub fn notch_command(&mut self) -> Option<Command> {
         if !self.notch {
             return None;
         }
         let want = match (self.fullscreen, self.canvas.output_size()) {
             (true, Ok(out)) => {
                 let window = self.canvas.window();
-                // An error is the same as no safe area: nothing is hidden.
-                window.safe_area().map_or((0, 0, 0, 0), |r| {
-                    let safe = (r.x(), r.y(), r.width() as i32, r.height() as i32);
-                    fullscreen::insets(safe, window.size(), out, self.rect(out), self.size)
+                let strip = super::notch::strip(window.position().0);
+                strip.and_then(|s| {
+                    fullscreen::notch(s, window.size(), out, self.rect(out), self.size)
                 })
             }
-            _ => (0, 0, 0, 0),
-        };
-        (want != std::mem::replace(&mut self.insets, want))
-            .then_some(Command::Insets(want.0, want.1, want.2, want.3))
+            _ => None,
+        }
+        .unwrap_or((0, 0, 0));
+        (want != std::mem::replace(&mut self.sent, want))
+            .then_some(Command::Notch(want.0, want.1, want.2))
     }
 
     /// The pixel of the game under the cursor at `at`, in points of the window.
@@ -312,7 +324,7 @@ pub fn open(
         fullscreen: false,
         fit: Fit::default(),
         notch: false,
-        insets: (0, 0, 0, 0),
+        sent: (0, 0, 0),
         no_smooth: false,
     })
 }

@@ -1014,7 +1014,13 @@ fn the_notch_command_moves_only_what_is_under_the_notch() {
         // as the window or negative count as none.
         t.pass(&[Command::Notch(0, 100, 64)]);
         assert_eq!(y(t, 1099), 2);
-        for bad in [(1480, 1520, 0), (1480, 1520, -64), (1480, 1520, 700), (1480, 1520, i32::MAX), (1520, 1480, 64)] {
+        for bad in [
+            (1480, 1520, 0),
+            (1480, 1520, -64),
+            (1480, 1520, 700),
+            (1480, 1520, i32::MAX),
+            (1520, 1480, 64),
+        ] {
             t.pass(&[Command::Notch(1480, 1520, 64)]);
             assert_eq!(y(t, 1099), 66);
             t.pass(&[Command::Notch(bad.0, bad.1, bad.2)]);
