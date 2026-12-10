@@ -69,7 +69,7 @@ fn find(ty: &EntityType, key: &str) -> Option<Vec<i32>> {
     }
 }
 
-/// The zookeeper type, and the `poo` type it rakes when its file has no `cDirt` (staff 3.1 point 5).
+/// The zookeeper type, and the `poo` type it rakes when its file has no `cDirt` (staff 3.1).
 const ZOOKEEPER: i32 = 9500;
 const POO: i32 = 6062;
 
