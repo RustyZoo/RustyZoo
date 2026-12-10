@@ -6,7 +6,7 @@
 /// window `window_h` points high): `(left, right, height)` in points of that screen, from its left
 /// edge and its top. `None` on a screen with no notch, when the system cannot tell, when the
 /// window stops below the notch (the system keeps a full screen window there unless the
-/// application says otherwise, see [`in_bundle`]) and on the other systems.
+/// application says otherwise, see [`bundled`]) and on the other systems.
 pub fn strip(screen_x: i32, window_h: u32) -> Option<(f32, f32, f32)> {
     #[cfg(target_os = "macos")]
     {
@@ -19,7 +19,29 @@ pub fn strip(screen_x: i32, window_h: u32) -> Option<(f32, f32, f32)> {
     }
 }
 
-/// Whether the program runs from an application bundle (`X.app/Contents/MacOS/X`). Only there does
+/// The height of the band that the system keeps free at the top of a full screen Space of the
+/// bundle (the notch and what it takes), in points, when the window covers the display and the
+/// display has one; `None` otherwise. A bundle that asks for the whole display is told there is no
+/// notch (no free area), but the usable area of the screen still leaves the band out.
+pub fn band(screen_x: i32, window_h: u32) -> Option<f32> {
+    #[cfg(target_os = "macos")]
+    {
+        bundled().then(|| mac::band(screen_x, window_h))?
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (screen_x, window_h);
+        None
+    }
+}
+
+/// Whether this program runs from an application bundle.
+pub fn bundled() -> bool {
+    static BUNDLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *BUNDLED.get_or_init(|| std::env::current_exe().is_ok_and(|exe| in_bundle(&exe)))
+}
+
+/// Whether `exe` is in an application bundle (`X.app/Contents/MacOS/X`). Only there does
 /// the `Info.plist` key `NSPrefersDisplaySafeAreaCompatibilityMode` apply: a full screen Space
 /// then has the whole display, the notch strip included.
 pub fn in_bundle(exe: &std::path::Path) -> bool {
@@ -100,9 +122,13 @@ mod mac {
         unsafe { f(object, sel(selector)) }
     }
 
-    pub fn strip(screen_x: i32, window_h: u32) -> Option<(f32, f32, f32)> {
-        // SAFETY: NSScreen answers these messages (the free areas are asked only after
-        // `respondsToSelector:`, they exist from macOS 12), and the game runs on the main thread.
+    /// The screen whose left edge is at `screen_x` points when the window of `window_h` points
+    /// covers it all: the screen and its frame and usable area.
+    ///
+    /// # Safety
+    /// On the main thread, as `strip`.
+    unsafe fn covered(screen_x: i32, window_h: u32) -> Option<(Id, Rect, Rect)> {
+        // SAFETY: NSScreen answers these messages; the caller is on the main thread.
         unsafe {
             let class = objc_getClass(c"NSScreen".as_ptr());
             if class.is_null() {
@@ -127,26 +153,90 @@ mod mac {
                 if f64::from(window_h) + 0.5 < frame.3 {
                     return None;
                 }
-                let asks: unsafe extern "C" fn(Id, Sel, Sel) -> u8 =
-                    std::mem::transmute::<*const (), _>(objc_msgSend as *const ());
-                let known = sel(c"auxiliaryTopLeftArea");
-                if asks(screen, sel(c"respondsToSelector:"), known) == 0 {
-                    return None;
-                }
-                let (l, r): (Rect, Rect) = (
-                    send(screen, c"auxiliaryTopLeftArea"),
-                    send(screen, c"auxiliaryTopRightArea"),
-                );
-                return super::gap((l.0, l.1, l.2, l.3), (r.0, r.1, r.2, r.3), frame.0);
+                return Some((screen, frame, send(screen, c"visibleFrame")));
             }
             None
         }
     }
+
+    pub fn band(screen_x: i32, window_h: u32) -> Option<f32> {
+        // SAFETY: the game runs on the main thread.
+        let (_, frame, usable) = unsafe { covered(screen_x, window_h)? };
+        let band = (frame.1 + frame.3) - (usable.1 + usable.3);
+        (band.is_finite() && band > 0.5).then_some(band as f32)
+    }
+
+    pub fn strip(screen_x: i32, window_h: u32) -> Option<(f32, f32, f32)> {
+        // SAFETY: NSScreen answers these messages (the free areas are asked only after
+        // `respondsToSelector:`, they exist from macOS 12), and the game runs on the main thread.
+        unsafe {
+            let (screen, frame, _) = covered(screen_x, window_h)?;
+            let asks: unsafe extern "C" fn(Id, Sel, Sel) -> u8 =
+                std::mem::transmute::<*const (), _>(objc_msgSend as *const ());
+            let known = sel(c"auxiliaryTopLeftArea");
+            if asks(screen, sel(c"respondsToSelector:"), known) == 0 {
+                return None;
+            }
+            let (l, r): (Rect, Rect) = (
+                send(screen, c"auxiliaryTopLeftArea"),
+                send(screen, c"auxiliaryTopRightArea"),
+            );
+            super::gap((l.0, l.1, l.2, l.3), (r.0, r.1, r.2, r.3), frame.0).or_else(|| {
+                super::band(screen_x, window_h)?;
+                helper(screen_x)
+            })
+        }
+    }
+
+    /// The notch from another program, for a bundle that is told there is none: the system tool
+    /// that runs a script reads the free areas of every screen (a line each: the left edge of the
+    /// screen, then the two areas). Run once; a failure is no answer.
+    fn helper(screen_x: i32) -> Option<(f32, f32, f32)> {
+        static SCREENS: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+        let text = SCREENS.get_or_init(|| {
+            let out = std::process::Command::new("/usr/bin/osascript")
+                .args(["-l", "JavaScript", "-e", super::SCRIPT])
+                .stdin(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .output()
+                .ok()?;
+            out.status
+                .success()
+                .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+        });
+        super::parse_screens(text.as_deref()?, f64::from(screen_x))
+    }
+}
+
+/// The script of [`mac::helper`].
+#[cfg(target_os = "macos")]
+const SCRIPT: &str = r#"ObjC.import("AppKit"); var a = $.NSScreen.screens; var o = [];
+for (var i = 0; i < a.count; i++) { var s = a.objectAtIndex(i), f = s.frame, l = s.auxiliaryTopLeftArea, r = s.auxiliaryTopRightArea;
+o.push([f.origin.x, l.origin.x, l.origin.y, l.size.width, l.size.height, r.origin.x, r.origin.y, r.size.width, r.size.height].join(" ")); }
+o.join("\n")"#;
+
+/// The notch of the screen whose left edge is at `screen_x`, from the lines of [`SCRIPT`]: nine
+/// numbers each (the left edge of the screen, the left area, the right area).
+#[cfg(any(target_os = "macos", test))]
+fn parse_screens(text: &str, screen_x: f64) -> Option<(f32, f32, f32)> {
+    text.lines().find_map(|line| {
+        let n: Vec<f64> = line
+            .split_whitespace()
+            .map(|t| t.parse().ok())
+            .collect::<Option<_>>()?;
+        let [x, a, b, c, d, e, f, g, h] = n[..] else {
+            return None;
+        };
+        if (x - screen_x).abs() >= 1.0 {
+            return None;
+        }
+        gap((a, b, c, d), (e, f, g, h), x)
+    })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{gap, in_bundle};
+    use super::{gap, in_bundle, parse_screens};
     use std::path::Path;
 
     #[test]
@@ -191,5 +281,23 @@ mod tests {
             gap((0.0, 0.0, f64::NAN, 32.0), (800.0, 0.0, 900.0, 32.0), 0.0),
             None
         );
+    }
+
+    #[test]
+    fn the_screens_of_the_helper_give_the_notch_of_the_one_asked() {
+        let text = "0 0 1085 771 32 956 1085 772 32\n1728 0 0 0 0 0 0 0 0\n";
+        assert_eq!(parse_screens(text, 0.0), Some((771.0, 956.0, 32.0)));
+        // A screen with no free area, one that is not there, and text that is not numbers.
+        assert_eq!(parse_screens(text, 1728.0), None);
+        assert_eq!(parse_screens(text, 5000.0), None);
+        for bad in [
+            "",
+            "x",
+            "0 1 2",
+            "0 0 1085 771 32 956 1085 772 nan",
+            "0 a b c d e f g h",
+        ] {
+            assert_eq!(parse_screens(bad, 0.0), None, "{bad:?}");
+        }
     }
 }

@@ -188,8 +188,7 @@ fn options<'t>(
 /// program has no such key, and its full screen is made without a Space (the hint is read when the
 /// video starts, so it comes first; the other systems ignore it).
 fn start_video(notch: bool) -> Result<(sdl3::Sdl, sdl3::VideoSubsystem), CliError> {
-    let bundled = std::env::current_exe().is_ok_and(|exe| notch::in_bundle(&exe));
-    if notch && !bundled && !sdl3::hint::set("SDL_VIDEO_MAC_FULLSCREEN_SPACES", "0") {
+    if notch && !notch::bundled() && !sdl3::hint::set("SDL_VIDEO_MAC_FULLSCREEN_SPACES", "0") {
         rustyzoo::logln!("rustyzoo: warning: full screen over the notch: the hint was refused");
     }
     let sdl = sdl3::init()?;

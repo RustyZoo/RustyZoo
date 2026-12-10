@@ -231,15 +231,17 @@ impl Screen {
             .then(|| super::notch::strip(window.position().0, window.size().1))?
     }
 
-    /// Keeps the picture below the notch when the window covers it and `notch` is off (the system
-    /// does that itself for a window it keeps there).
+    /// Keeps the picture below the band that the full screen window of a bundle covers (it is
+    /// told there is no notch): when `notch` is off, or when the notch cannot be told. The other
+    /// windows are kept below it by the system.
     pub fn below_notch(&mut self) {
-        if self.fullscreen { let w = self.canvas.window(); eprintln!("DBG fs pos {:?} size {:?} strip {:?}", w.position(), w.size(), super::notch::strip(w.position().0, w.size().1)); }
-        self.below = match self.notch {
-            true => None,
-            false => self.notch_strip(),
-        }
-        .map_or(0.0, |s| s.2);
+        let window = self.canvas.window();
+        let band = self
+            .fullscreen
+            .then(|| super::notch::band(window.position().0, window.size().1))
+            .flatten();
+        let known = self.notch && self.notch_strip().is_some();
+        self.below = if known { 0.0 } else { band.unwrap_or(0.0) };
     }
 
     /// The `notch` command when the part of the picture that the notch hides has changed since
