@@ -2016,8 +2016,18 @@ fn the_developer_list_holds_the_developer_types_in_catalogue_order_and_the_first
     assert_eq!(log[0], "tool panel developer");
     assert_eq!(build.tool(), Some(0));
     assert_eq!(
-        (text(&ui, 5009), text(&ui, 5011), text(&ui, 5010), text(&ui, 5012)),
-        ("Name".into(), "Zoo Cash".into(), "Name101".into(), "1234".into())
+        (
+            text(&ui, 5009),
+            text(&ui, 5011),
+            text(&ui, 5010),
+            text(&ui, 5012)
+        ),
+        (
+            "Name".into(),
+            "Zoo Cash".into(),
+            "Name101".into(),
+            "1234".into()
+        )
     );
     assert_eq!(text(&ui, 5001), "", "nothing sets the title");
 }
@@ -2046,10 +2056,17 @@ fn an_unavailable_type_is_left_out_of_the_developer_list_until_it_is_made_availa
 fn clicking_a_developer_row_holds_its_type_and_the_unclick_drops_it() {
     let (mut ui, _vfs, _install, mut build, mut log) = dev_open("dev-click", 50.0);
     let cat = dev_catalogue();
-    build.choose_developer(&mut ui, &cat, 2, &mut log);
+    // The third row's button, as the mouse selects it (the copies' ids are 1000000 + list * 1000 + n).
+    let button = 1_000_000 + 5003 * 1000 + 2;
+    assert_eq!(ui.item_of(5003, button), Some(2));
+    build.selected(&mut ui, &_vfs, &cat, button, &mut log);
     assert_eq!(build.tool(), Some(3));
     assert_eq!(text(&ui, 5010), "Name104");
-    assert!(log.last().unwrap().starts_with("tool item developer objects/van/"));
+    assert!(
+        log.last()
+            .unwrap()
+            .starts_with("tool item developer objects/van/")
+    );
     // A row past the list is no click.
     build.choose_developer(&mut ui, &cat, 9, &mut log);
     assert_eq!(build.tool(), Some(3));
@@ -2057,7 +2074,12 @@ fn clicking_a_developer_row_holds_its_type_and_the_unclick_drops_it() {
     assert!(build.cancel_held(&mut ui, &mut log));
     assert_eq!(build.tool(), None);
     assert_eq!(
-        (text(&ui, 5009), text(&ui, 5011), text(&ui, 5010), text(&ui, 5012)),
+        (
+            text(&ui, 5009),
+            text(&ui, 5011),
+            text(&ui, 5010),
+            text(&ui, 5012)
+        ),
         Default::default()
     );
     assert!(build.cancel_held(&mut ui, &mut log));
@@ -2074,7 +2096,11 @@ fn the_developer_rotate_buttons_cycle_and_refill_the_icons() {
     build.choose_developer(&mut ui, &cat, 1, &mut log);
     assert_eq!(state_of(&ui, 5007) & HIDDEN, 0);
     for want in [1, 2, 3, 0, 3] {
-        let id = if want == 3 && build.step[DEV_PANEL] == 0 { 5007 } else { 5008 };
+        let id = if want == 3 && build.step[DEV_PANEL] == 0 {
+            5007
+        } else {
+            5008
+        };
         build.selected(&mut ui, &vfs, &cat, id, &mut log);
         assert_eq!((build.step[DEV_PANEL], build.step()), (want, want));
     }
