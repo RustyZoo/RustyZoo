@@ -109,6 +109,9 @@ pub(crate) struct Options {
     pub(super) in_map: bool,
     /// The original's bugs are fixed (the enhanced profile's `fix_original_bugs`).
     pub(super) fixes: bool,
+    /// The `mouseScrollY` the ini had at the start, before the faithful start copies the
+    /// horizontal step over it.
+    scroll_y: i32,
     /// The interface scale of the game that follows the window, as the setting says it.
     scale: String,
     /// The scale a resolution button chose, until the shell takes it.
@@ -132,6 +135,7 @@ impl Options {
             follows: false,
             in_map: false,
             fixes: false,
+            scroll_y: 32,
             scale: String::new(),
             scale_request: None,
             ini,
@@ -210,7 +214,6 @@ impl App<'_> {
             return;
         }
         let o = &self.options;
-        let fixes = o.fixes;
         let get = |section, key, default| o.get(section, key, default);
         let (help, delay) = (get("UI", "helpType", 0), get("UI", "tooltipDelay", 1));
         let duration = get("UI", "tooltipDuration", 5000);
@@ -229,7 +232,6 @@ impl App<'_> {
             ui.pick(if help == 0 { SHORT } else { LONG });
             ui.set_slider(DELAY, (i64::from(delay) - 1) / 10);
             ui.set_slider(DURATION, (i64::from(duration) - 500) / 100);
-            ui.set_slider(SCROLL, scroll_position(scroll, fixes));
             ui.set_slider(MUSIC, 100 - (i64::from(music) - i64::from(max)) / 50);
             ui.set_slider(VOLUME, (100 - i64::from(volume) / 15).clamp(0, 100));
             ui.pick(if half == 0 { HIGH } else { LOW });
@@ -242,15 +244,26 @@ impl App<'_> {
         self.tooltip_delay((i64::from(delay) - 1) / 10);
         self.tooltip_duration((i64::from(duration) - 500) / 100);
         self.help_build();
-        // The original sets the vertical step to the horizontal one (camera 9.2).
-        let scroll_y = if self.options.fixes { scroll_y } else { scroll };
-        self.set_scroll(scroll, scroll_y);
-        self.put("UI", "mouseScrollY", scroll_y, Some(32));
+        self.options.scroll_y = scroll_y;
         self.put("UI", "mouseScrollX", scroll, Some(32));
+        self.scroll_rows();
         self.options.global = crate::music::user_term(volume);
         if (0..4).contains(&level) {
             self.terrain_level(level, true);
         }
+    }
+
+    /// The scroll slider and steps from the ini (camera 9.2): the original sets the vertical step
+    /// to the horizontal one; with the fixes `mouseScrollY` is kept and the thumb does not drift.
+    fn scroll_rows(&mut self) {
+        let scroll = self.options.get("UI", "mouseScrollX", 32);
+        let fixes = self.options.fixes;
+        let y = if fixes { self.options.scroll_y } else { scroll };
+        if let Some(ui) = &mut self.ui {
+            ui.set_slider(SCROLL, scroll_position(scroll, fixes));
+        }
+        self.set_scroll(scroll, y);
+        self.put("UI", "mouseScrollY", y, Some(32));
     }
 
     /// The tooltip's delay for the slider position `s` (16.2): `10 s + 1` ms.
@@ -430,7 +443,12 @@ impl App<'_> {
 
     /// The `fix_original_bugs` switch (see [`World::fixes`]), in the open game and in the next ones.
     pub fn fix_original_bugs(&mut self, on: bool) {
+        let flipped = self.options.fixes != on;
         self.options.fixes = on;
+        // The start rows ran at the interface build, before the switch: redo the scroll ones.
+        if flipped && self.options.started {
+            self.scroll_rows();
+        }
         if let Some(game) = &mut self.game {
             game.world.fixes = on;
             game.camera.set_fixes(on);

@@ -1065,6 +1065,26 @@ fn the_enhanced_scroll_slider_does_not_drift() {
 }
 
 #[test]
+fn the_switch_set_after_the_menu_build_still_fixes_the_scroll_rows() {
+    // `options_start` runs when the menu app is built, before the profile sets the switch.
+    let ini = "[UI]\nmouseScrollX=32\nmouseScrollY=20\n";
+    for (fixes, y, file, thumb) in [(false, 32, 32, 26), (true, 20, 20, 20)] {
+        let name = format!("late{fixes}");
+        with_options_at(&name, ini, false, |t, dir| {
+            t.app.options_start();
+            t.app.fix_original_bugs(fixes);
+            t.pass(&[]);
+            assert_eq!(written(dir, "UI", "mouseScrollY"), Some(file));
+            assert_eq!(t.app.settings.mouse_y, y);
+            let c = &t.app.game.as_ref().unwrap().camera;
+            assert_eq!((c.settings.mouse, c.settings.mouse_y), (32, y));
+            t.open(1508);
+            assert_eq!(t.slider(1515), thumb);
+        });
+    }
+}
+
+#[test]
 fn the_enhanced_tooltip_sliders_are_written_to_the_ini() {
     for fixes in [false, true] {
         with_fixes(&format!("tip{fixes}"), "", fixes, |t, dir| {
