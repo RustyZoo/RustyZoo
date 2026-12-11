@@ -325,13 +325,16 @@ impl Cx<'_, '_> {
             return self.crowded(id);
         };
         // Guest buildings 7.3: only a building that satisfies `fun` or `showtrick` refuses.
+        // Enhanced (12.2 point 20.1): a returning guest paid when it went out and is not tested.
+        let returning = self.guest().is_some_and(|g| g.returning.is_some());
         let shown = kind.satisfies("fun") || kind.satisfies("showtrick");
-        if self.guest().is_some() && kind.commerce && shown && self.mood(id, &kind) == Mood::Angry {
+        let tested = self.guest().is_some() && !(self.world.fixes && returning);
+        if tested && kind.commerce && shown && self.mood(id, &kind) == Mood::Angry {
             self.react(Mood::Angry, id);
             self.saw(id);
             // A returning guest keeps its done goal: it is turned away again at each update
             // (guest buildings 12.2 point 20, open point 13).
-            if self.guest().is_some_and(|g| g.returning.is_some()) {
+            if returning {
                 return;
             }
             self.reset();

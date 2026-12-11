@@ -680,6 +680,40 @@ fn a_returning_guest_refused_for_the_price_keeps_its_goal() {
 }
 
 #[test]
+fn the_enhanced_build_lets_a_returning_guest_in_whatever_the_price() {
+    // Guest buildings 12.2 point 20.1, #1159.
+    for (fixes, returning, enters) in [
+        (false, Some(8060), false),
+        (true, Some(8060), true),
+        (true, None, false),
+        (false, None, false),
+    ] {
+        let (cat, mut w) = lake("dolshack");
+        w.fixes = fixes;
+        let live = Live {
+            price: 1e6,
+            members: vec![1],
+            ..Default::default()
+        };
+        w.units.buildings.insert(9, live);
+        set(&mut w, |g| (g.returning, g.building) = (returning, 9));
+        w.units.get_mut(1).unwrap().goal.record.task = crate::goal::ENTRANCE;
+        if returning.is_some() {
+            set(&mut w, |g| g.slot = 1);
+        }
+        with_cx(&cat, &mut w, |cx| cx.entrance_arrived());
+        let task = w.units.get(1).unwrap().goal.record.task;
+        let went = task == crate::goal::ENTER_BUILDING;
+        assert_eq!(went, enters, "{fixes} {returning:?}");
+        assert_eq!(
+            thoughts(&w).contains(&10073),
+            !enters,
+            "{fixes} {returning:?}"
+        );
+    }
+}
+
+#[test]
 fn a_guest_turned_away_for_the_price_clears_its_goal_and_wanders_but_a_returning_one_keeps_it() {
     // Shows 30.6 point 2: the ending is the guest's clear goal, with the wandered flag; a
     // returning guest keeps its goal (guest buildings 12.2 point 20).
