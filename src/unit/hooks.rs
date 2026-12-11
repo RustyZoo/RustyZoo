@@ -137,7 +137,7 @@ impl Hooks for Standard<'_> {
         }
         unit.runner.step(&mut unit.animation, &mut env, key);
         self.building_calls(unit, world, ctx, at);
-        if unit.runner.take_ended() && world.fixes {
+        if unit.runner.take_ended(&unit.animation) && world.fixes {
             crate::goal::use_ended(unit, world, ctx, at, self.data);
         }
         if choosing {

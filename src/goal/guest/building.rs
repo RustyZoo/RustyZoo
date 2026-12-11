@@ -465,22 +465,19 @@ impl Cx<'_, '_> {
         if self.record().task != USE {
             return;
         }
-        let id = self.target().0;
-        if !self
-            .building(id)
-            .is_some_and(|(_, k)| !k.hide && !k.outside)
-        {
+        let (id, slot) = self.target();
+        let Some((e, kind)) = self.building(id).filter(|(_, k)| !k.hide && !k.outside) else {
             return;
-        }
+        };
         let unit = self.unit.id;
-        if self
-            .world
-            .units
-            .buildings
-            .get(&id)
-            .is_some_and(|l| l.users.iter().any(|u| u.0 == unit))
-        {
+        let listed = (self.world.units.buildings.get(&id))
+            .is_some_and(|l| l.users.iter().any(|u| u.0 == unit));
+        if listed {
             self.remove_user();
+        } else if kind.uses_exit && slot < kind.slots.len() {
+            // A unit that never entered is put at the exit as the updated sets leave it.
+            let (world, cat, at) = (&mut *self.world, self.ctx.cat, self.at);
+            building::leave::put_out(world, cat, at, self.unit, &e, &kind, slot);
         }
         if self.record().task == USE {
             super::super::stop_use(self.unit);

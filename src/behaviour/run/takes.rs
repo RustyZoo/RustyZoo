@@ -45,9 +45,13 @@ impl Runner {
         std::mem::take(&mut self.enter)
     }
 
-    /// Whether the top set ended in the last step, once.
-    pub(crate) fn take_ended(&mut self) -> bool {
-        std::mem::take(&mut self.ended)
+    /// Whether the top set ended and the sequences that played or waited at its end are over,
+    /// once: a play call is done when its sequence starts (guest buildings 6.4.1).
+    pub(crate) fn take_ended(&mut self, anim: &super::Animation) -> bool {
+        match self.ended {
+            Some(at) if anim.finished >= at || anim.shows_base() => self.ended.take().is_some(),
+            _ => false,
+        }
     }
 
     /// Whether an `fExitBuilding` call ran since the last time, once.
