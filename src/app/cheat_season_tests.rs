@@ -632,6 +632,24 @@ fn a_launch_adds_its_type_to_the_spawn_list_each_time_but_a_missing_type_none() 
 }
 
 #[test]
+fn the_enhanced_witch_comes_once_per_game_31_october() {
+    let mut s = crate::cheat::Season::default();
+    let count = |s: &mut crate::cheat::Season, fixes| {
+        (0..20)
+            .map(|_| s.flights(10, 31, fixes).len())
+            .sum::<usize>()
+    };
+    assert_eq!(count(&mut s, false), 20);
+    let mut s = crate::cheat::Season::default();
+    assert_eq!(count(&mut s, true), 1);
+    // Another day, or a start, lowers the flag.
+    s.flights(10, 30, true);
+    assert_eq!(s.flights(10, 31, true), [crate::cheat::Fly::Witch]);
+    s.game_started(false);
+    assert_eq!(s.flights(10, 31, true), [crate::cheat::Fly::Witch]);
+}
+
+#[test]
 fn the_enhanced_build_keeps_one_witch_entry_in_the_spawn_list_on_31_october() {
     for (fixes, with_permanent, witches, entries) in [
         (false, false, 20, 20),

@@ -864,24 +864,6 @@ mod tests {
     }
 
     #[test]
-    fn the_enhanced_witch_comes_once_per_game_31_october() {
-        let mut s = Season::default();
-        let count = |s: &mut Season, fixes| {
-            (0..20)
-                .map(|_| s.flights(10, 31, fixes).len())
-                .sum::<usize>()
-        };
-        assert_eq!(count(&mut s, false), 20);
-        let mut s = Season::default();
-        assert_eq!(count(&mut s, true), 1);
-        // Another day, or a start, lowers the flag.
-        s.flights(10, 30, true);
-        assert_eq!(s.flights(10, 31, true), [Fly::Witch]);
-        s.game_started(false);
-        assert_eq!(s.flights(10, 31, true), [Fly::Witch]);
-    }
-
-    #[test]
     fn a_start_lowers_the_loops_and_a_real_31_october_start_gives_7078_back_every_time() {
         let mut s = Season::default();
         s.flights(12, 25, false);
