@@ -263,8 +263,8 @@ fn a_scroll_by_zero_does_nothing_not_even_the_range_check() {
             BEACH,
             Settings {
                 key,
-                mouse: 32,
                 delay: 1,
+                ..Settings::default()
             },
         )
     };
@@ -623,4 +623,98 @@ fn the_faithful_camera_goes_past_the_box() {
     faithful.centre_on_point(&beach, (0, 0, 0));
     assert_eq!(faithful.scroll, faithful.scroll_for(0, 0));
     assert!(!faithful.inside);
+}
+
+/// The scroll of one edge step with the pointer at `pointer`, from the middle of the beach map.
+fn edge_delta(fixes: bool, s: Settings, pointer: (i32, i32)) -> (i32, i32) {
+    let beach = map(75, 75, 0);
+    let start = (1888, -384);
+    let mut c = camera(0, 0, start, 1, BEACH);
+    c.settings = s;
+    c.set_fixes(fixes);
+    c.edge_scroll(&beach, 0, Some(pointer));
+    (c.scroll.0 - start.0, c.scroll.1 - start.1)
+}
+
+#[test]
+fn the_enhanced_edge_scroll_steps_vertically_by_mouse_scroll_y() {
+    let s = Settings {
+        mouse: 10,
+        mouse_y: 20,
+        ..Settings::default()
+    };
+    for (pointer, faithful, enhanced) in [
+        ((512, 0), (0, -10), (0, -20)),
+        ((512, 767), (0, 10), (0, 20)),
+        ((0, 300), (-10, 0), (-10, 0)),
+        ((1023, 0), (10, -10), (10, -20)),
+    ] {
+        assert_eq!(edge_delta(false, s, pointer), faithful, "{pointer:?}");
+        assert_eq!(edge_delta(true, s, pointer), enhanced, "{pointer:?}");
+    }
+    let ini = Config::parse(b"[UI]\nmouseScrollX=10\nmouseScrollY=20\n").unwrap();
+    assert_eq!(Settings::from_config(&ini).mouse_y, 20);
+    assert_eq!(
+        Settings::from_config(&Config::default()).mouse_y,
+        32,
+        "missing"
+    );
+}
+
+#[test]
+fn the_enhanced_edge_band_is_symmetric_and_as_wide_as_mouse_scroll_threshold() {
+    let with = |threshold| Settings {
+        threshold,
+        ..Settings::default()
+    };
+    let hit = |fixes, t, x| edge_delta(fixes, with(t), (x, 300)).0;
+    // The original: 8 pixels on the left, 7 on the right, whatever the threshold.
+    for t in [0, 1, 3] {
+        assert_eq!([hit(false, t, 7), hit(false, t, 8)], [-32, 0]);
+        assert_eq!([hit(false, t, 1016), hit(false, t, 1017)], [0, 32]);
+    }
+    // Never narrower than the original's right and bottom band (7): the shipped 1, 0 and
+    // negative values give 7 pixels on all four sides; a larger value widens it.
+    for t in [0, 1, 7, -5, i32::MIN] {
+        assert_eq!(
+            [6, 7, 1016, 1017].map(|x| hit(true, t, x)),
+            [-32, 0, 0, 32],
+            "{t}"
+        );
+    }
+    assert_eq!(
+        [9, 10, 1013, 1014].map(|x| hit(true, 10, x)),
+        [-32, 0, 0, 32]
+    );
+    // A band wider than the view covers it all, the left side first; nothing panics.
+    assert_eq!([0, 500, 1023].map(|x| hit(true, i32::MAX, x)), [-32; 3]);
+    assert_eq!(
+        Settings::from_config(&Config::default()).threshold,
+        1,
+        "missing"
+    );
+    let ini = Config::parse(b"[UI]\nmouseScrollThreshold=4\n").unwrap();
+    assert_eq!(Settings::from_config(&ini).threshold, 4);
+}
+
+#[test]
+fn the_enhanced_full_screen_band_is_never_narrower_than_two_pixels() {
+    let beach = map(75, 75, 0);
+    let start = (1888, -384);
+    let hit = |threshold, x| {
+        let mut c = camera(0, 0, start, 1, BEACH);
+        c.settings.threshold = threshold;
+        c.set_fixes(true);
+        c.set_fullscreen(&beach, None, true);
+        c.edge_scroll(&beach, 0, Some((x, 300)));
+        c.scroll.0 - start.0
+    };
+    for t in [0, 1, 2, -5] {
+        assert_eq!(
+            [1, 2, 1021, 1022].map(|x| hit(t, x)),
+            [-32, 0, 0, 32],
+            "{t}"
+        );
+    }
+    assert_eq!([4, 5, 1018, 1019].map(|x| hit(5, x)), [-32, 0, 0, 32]);
 }

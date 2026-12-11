@@ -109,6 +109,9 @@ pub(crate) struct Options {
     pub(super) in_map: bool,
     /// The original's bugs are fixed (the enhanced profile's `fix_original_bugs`).
     pub(super) fixes: bool,
+    /// The `mouseScrollY` the ini had at the start, before the faithful start copies the
+    /// horizontal step over it.
+    scroll_y: i32,
     /// The interface scale of the game that follows the window, as the setting says it.
     scale: String,
     /// The scale a resolution button chose, until the shell takes it.
@@ -132,6 +135,7 @@ impl Options {
             follows: false,
             in_map: false,
             fixes: false,
+            scroll_y: 32,
             scale: String::new(),
             scale_request: None,
             ini,
@@ -152,12 +156,19 @@ impl Options {
 }
 
 /// The slider position of the map scroll speed `v` (16.2).
-fn scroll_position(v: i32) -> i64 {
+pub(super) fn scroll_position(v: i32, fixes: bool) -> i64 {
+    if fixes {
+        // The inverse of `scroll_step` (O18): the thumb does not drift at each start.
+        return (0..=100)
+            .find(|&p| scroll_step(p) >= v)
+            .unwrap_or(100)
+            .into();
+    }
     (f64::from(v) * 0.008333333333333333 * 100.0) as i64
 }
 
 /// The scroll step of the slider position `s` (16.4 point 4).
-fn scroll_step(s: i32) -> i32 {
+pub(super) fn scroll_step(s: i32) -> i32 {
     8 - (f64::from(s) * 0.01 * -120.0) as i32
 }
 
@@ -207,6 +218,7 @@ impl App<'_> {
         let (help, delay) = (get("UI", "helpType", 0), get("UI", "tooltipDelay", 1));
         let duration = get("UI", "tooltipDuration", 5000);
         let scroll = get("UI", "mouseScrollX", 32);
+        let scroll_y = get("UI", "mouseScrollY", 32);
         let (max, music) = (
             get("UI", "menuMusicMaxAttenuation", -1000),
             get("UI", "menuMusicAttenuation", -1000),
@@ -220,7 +232,6 @@ impl App<'_> {
             ui.pick(if help == 0 { SHORT } else { LONG });
             ui.set_slider(DELAY, (i64::from(delay) - 1) / 10);
             ui.set_slider(DURATION, (i64::from(duration) - 500) / 100);
-            ui.set_slider(SCROLL, scroll_position(scroll));
             ui.set_slider(MUSIC, 100 - (i64::from(music) - i64::from(max)) / 50);
             ui.set_slider(VOLUME, (100 - i64::from(volume) / 15).clamp(0, 100));
             ui.pick(if half == 0 { HIGH } else { LOW });
@@ -233,13 +244,26 @@ impl App<'_> {
         self.tooltip_delay((i64::from(delay) - 1) / 10);
         self.tooltip_duration((i64::from(duration) - 500) / 100);
         self.help_build();
-        self.set_scroll(scroll);
-        self.put("UI", "mouseScrollY", scroll, Some(32));
+        self.options.scroll_y = scroll_y;
         self.put("UI", "mouseScrollX", scroll, Some(32));
+        self.scroll_rows();
         self.options.global = crate::music::user_term(volume);
         if (0..4).contains(&level) {
             self.terrain_level(level, true);
         }
+    }
+
+    /// The scroll slider and steps from the ini (camera 9.2): the original sets the vertical step
+    /// to the horizontal one; with the fixes `mouseScrollY` is kept and the thumb does not drift.
+    fn scroll_rows(&mut self) {
+        let scroll = self.options.get("UI", "mouseScrollX", 32);
+        let fixes = self.options.fixes;
+        let y = if fixes { self.options.scroll_y } else { scroll };
+        if let Some(ui) = &mut self.ui {
+            ui.set_slider(SCROLL, scroll_position(scroll, fixes));
+        }
+        self.set_scroll(scroll, y);
+        self.put("UI", "mouseScrollY", y, Some(32));
     }
 
     /// The tooltip's delay for the slider position `s` (16.2): `10 s + 1` ms.
@@ -257,11 +281,14 @@ impl App<'_> {
         }
     }
 
-    /// Both scroll steps of the camera become `step`, now and for the games that open later.
-    fn set_scroll(&mut self, step: i32) {
-        self.settings.mouse = step;
+    /// The scroll steps of the camera become `x` and `y`, now and for the games that open later
+    /// (the faithful camera reads only `x`).
+    fn set_scroll(&mut self, x: i32, y: i32) {
+        self.settings.mouse = x;
+        self.settings.mouse_y = y;
         if let Some(game) = &mut self.game {
-            game.camera.settings.mouse = step;
+            game.camera.settings.mouse = x;
+            game.camera.settings.mouse_y = y;
         }
     }
 
@@ -416,10 +443,16 @@ impl App<'_> {
 
     /// The `fix_original_bugs` switch (see [`World::fixes`]), in the open game and in the next ones.
     pub fn fix_original_bugs(&mut self, on: bool) {
+        let flipped = self.options.fixes != on;
         self.options.fixes = on;
+        // The start rows ran at the interface build, before the switch: redo the scroll ones.
+        if flipped && self.options.started {
+            self.scroll_rows();
+        }
         self.renderer.set_fixes(on);
         if let Some(game) = &mut self.game {
             game.world.fixes = on;
+            game.camera.set_fixes(on);
         }
     }
 
@@ -668,11 +701,23 @@ impl App<'_> {
                     .saturating_add((100 - s).saturating_mul(50));
                 self.put("UI", "menuMusicAttenuation", value, None);
             }
-            DELAY => self.tooltip_delay(s.into()),
-            DURATION => self.tooltip_duration(s.into()),
+            DELAY => {
+                self.tooltip_delay(s.into());
+                if self.options.fixes {
+                    let ms = s.saturating_mul(10).saturating_add(1);
+                    self.put("UI", "tooltipDelay", ms, None);
+                }
+            }
+            DURATION => {
+                self.tooltip_duration(s.into());
+                if self.options.fixes {
+                    let ms = s.saturating_mul(100).saturating_add(500);
+                    self.put("UI", "tooltipDuration", ms, None);
+                }
+            }
             SCROLL => {
                 let step = scroll_step(s);
-                self.set_scroll(step);
+                self.set_scroll(step, step);
                 self.put("UI", "mouseScrollX", step, None);
                 self.put("UI", "mouseScrollY", step, None);
             }
