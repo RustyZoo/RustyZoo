@@ -305,6 +305,12 @@ impl Game {
         }
     }
 
+    /// A world point in the view space of the camera.
+    pub(super) fn view_of(&self, (x, y, z): (i32, i32, i32)) -> (i64, i64) {
+        let camera = &self.camera;
+        zoom_view(camera.zoom, project(camera.rotation, x, y, z))
+    }
+
     /// Places sounds (entity, file, voice, base term) at their entity's position in the view
     /// space of the camera, heard from the centre of the map view (sound 5). A sound whose entity
     /// is gone is dropped.
@@ -312,14 +318,12 @@ impl Game {
         &self,
         sounds: impl Iterator<Item = (u32, String, String, i32)>,
     ) -> Vec<UnitSound> {
-        let camera = &self.camera;
         let listener = self.listener();
         let world = &self.world;
         sounds
             .filter_map(|(id, file, voice, base)| {
                 let c = world.zoo.entities[world.find(id)?].common.as_ref()?;
-                let view = project(camera.rotation, c.x, c.y, c.z);
-                let at = zoom_view(camera.zoom, view);
+                let at = self.view_of((c.x, c.y, c.z));
                 let (distance, pan) = positional(at, listener);
                 Some(UnitSound {
                     id,
