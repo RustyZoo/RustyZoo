@@ -78,6 +78,7 @@ impl App<'_> {
             camera.set_fullscreen(&zoo, None, true);
         }
         camera.set_inside(&zoo, self.options.in_map);
+        camera.set_fixes(self.options.fixes);
         let brush = (zoo.view.brush & 0xff) as usize;
         let language = crate::strings::Language::of(self.renderer.vfs().root());
         let mut world = World::with_language(zoo, |e| self.renderer.shape(e), language);
