@@ -421,6 +421,8 @@ impl App<'_> {
         if let Some(game) = &mut self.game {
             game.world.fixes = on;
         }
+        self.cannot_open();
+        self.unopened = false;
     }
 
     /// Whether the original's bugs are fixed: the interface and the sound read it.
