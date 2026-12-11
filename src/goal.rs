@@ -38,7 +38,7 @@ mod trick;
 
 pub(crate) use animal::{DRINK, KEEPER_FOOD, SURFACE, TARGET_BUILDING};
 pub(crate) use dropped::{crate_stop, dropped, picked_up, reset_unit, stir_units};
-pub(crate) use entry::{crowd, meal, send, use_call};
+pub(crate) use entry::{crowd, meal, send, use_call, use_ended};
 use guest::Ride;
 pub(crate) use guest::{IN_BUILDING, LEAVE, rides_loaded};
 pub(crate) use object::{Goal, Sub};

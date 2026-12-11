@@ -45,6 +45,11 @@ impl Runner {
         std::mem::take(&mut self.enter)
     }
 
+    /// Whether the top set ended in the last step, once.
+    pub(crate) fn take_ended(&mut self) -> bool {
+        std::mem::take(&mut self.ended)
+    }
+
     /// Whether an `fExitBuilding` call ran since the last time, once.
     pub(crate) fn take_exit(&mut self) -> bool {
         std::mem::take(&mut self.exit)

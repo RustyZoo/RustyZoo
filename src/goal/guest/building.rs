@@ -458,6 +458,35 @@ impl Cx<'_, '_> {
         }
     }
 
+    /// Enhanced build, issue 675 (guest buildings 6.4.1): the top set of a unit in task 0x6a at a
+    /// visible-inside building ended with no stop: the unit leaves as a user, and a goal that is
+    /// still the use is reset as when the entry fails.
+    pub(in crate::goal) fn use_set_ended(&mut self) {
+        if self.record().task != USE {
+            return;
+        }
+        let id = self.target().0;
+        if !self
+            .building(id)
+            .is_some_and(|(_, k)| !k.hide && !k.outside)
+        {
+            return;
+        }
+        let unit = self.unit.id;
+        if self
+            .world
+            .units
+            .buildings
+            .get(&id)
+            .is_some_and(|l| l.users.iter().any(|u| u.0 == unit))
+        {
+            self.remove_user();
+        }
+        if self.record().task == USE {
+            super::super::stop_use(self.unit);
+        }
+    }
+
     /// `fExitBuilding` of a use set (guest buildings 6.4.1): a normal leave. A type whose users use
     /// the exit puts the unit there and resets its goal, which ends the use (6.5, 6.7).
     pub(in crate::goal) fn set_exits(&mut self) {
