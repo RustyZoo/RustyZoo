@@ -140,7 +140,10 @@ pub(crate) fn hunger(
     a.hunger_change = a.hunger_change.saturating_add(k.hunger_increment);
     // The test sees the hunger before this check's rise.
     if a.eating {
-        bite(a, k, env, rng, out, read);
+        // The enhanced build takes the one bite of the status tick only (issue 316).
+        if !env.fixes {
+            bite(a, k, env, rng, out, read);
+        }
     } else if !a.sleeping
         && a.hunger >= k.hunger_threshold
         && !(a.wants_food || env.food_task || a.rampaging)
