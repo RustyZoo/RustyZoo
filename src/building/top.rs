@@ -12,7 +12,8 @@ use crate::world::World;
 /// still in the list) whose unit exists becomes the top user if its task is entering, leaving or
 /// using; a refused one is taken out too when the list held more than one pair. `me` is the unit
 /// that leaves and its task, when the unit table does not hold it. The slot, or none when the unit
-/// was no listed user. No money and no change record.
+/// was no listed user. No money and no change record. With the fixes the scan skips the leaving
+/// unit's own pair and a top user not replaced falls back to the last listed one (issue 1636).
 pub(crate) fn yank(world: &mut World, id: u32, unit: u32, me: Option<(u32, u8)>) -> Option<usize> {
     let live = world.units.buildings.get(&id)?;
     let before = live.users.clone();
@@ -20,7 +21,7 @@ pub(crate) fn yank(world: &mut World, id: u32, unit: u32, me: Option<(u32, u8)>)
     let slot = before[i].1;
     let was_top = live.top(slot) == Some(unit);
     let first = (before.iter())
-        .find(|p| p.1 == slot && world.find(p.0).is_some())
+        .find(|p| p.1 == slot && !(world.fixes && p.0 == unit) && world.find(p.0).is_some())
         .map(|p| p.0);
     let task = first.and_then(|f| match me {
         Some((m, task)) if m == f => Some(task),
@@ -48,6 +49,13 @@ pub(crate) fn yank(world: &mut World, id: u32, unit: u32, me: Option<(u32, u8)>)
             }
             _ => {}
         }
+    }
+    if world.fixes
+        && was_top
+        && let Some(live) = world.units.buildings.get_mut(&id)
+        && live.tops.get(&slot) == Some(&unit)
+    {
+        live.tops.remove(&slot);
     }
     Some(slot)
 }

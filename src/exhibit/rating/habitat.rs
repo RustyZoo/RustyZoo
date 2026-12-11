@@ -152,7 +152,7 @@ struct Claims {
 }
 
 /// Each animal claims a shelter and a toy (5.4); each walk adds the building's value again (an
-/// original bug, kept).
+/// original bug, kept unless `input.fixes`, issue 307).
 fn claims(input: &Input, of: &[usize], listed: &[&Item], scores: &mut Scores) -> Claims {
     let (shelter_room, toy_room): (Vec<i32>, Vec<i32>) = (listed.iter())
         .map(|it| it.rooms.unwrap_or_default())
@@ -175,7 +175,9 @@ fn claims(input: &Input, of: &[usize], listed: &[&Item], scores: &mut Scores) ->
             };
             let mut claimed = false;
             for (k, &it) in listed.iter().enumerate() {
-                scores.sums[r] += per_slot(l, it);
+                if !input.fixes {
+                    scores.sums[r] += per_slot(l, it);
+                }
                 if need && value(l, it) >= 0 && room[k] != 0 {
                     room[k] -= 1;
                     claimed = true;
