@@ -57,15 +57,21 @@ fn a_question_not_asked_neither_shows_nor_waits() {
     let state = State::new(state.folder, none, [false, false]);
     assert!(state.asked().is_empty() && state.playable());
     // No empty gap: the rest moves up, the first slot holds the one question.
-    assert_eq!(height(2, 0), H);
-    assert_eq!(height(1, 0), H - ROW);
-    assert_eq!(height(0, 0), H - 2 * ROW);
+    assert_eq!(height(2, 0), H + PROFILE_ROW);
+    assert_eq!(height(1, 0), H + PROFILE_ROW - ROW);
+    assert_eq!(height(0, 0), H + PROFILE_ROW - 2 * ROW);
     assert_eq!(place(Hit::Play, 1, 0)[3], place(Hit::Play, 2, 0)[3] - ROW);
-    assert_eq!(hit(30, 188, &[1], 0), Some(Hit::Answer(1, true)));
-    assert_eq!(hit(30, 230, &[1], 0), None);
+    assert_eq!(
+        hit(30, 188 + PROFILE_ROW, &[1], 0),
+        Some(Hit::Answer(1, true))
+    );
+    assert_eq!(hit(30, 230 + PROFILE_ROW, &[1], 0), None);
     assert_eq!(hit(30, 150, &[], 0), None);
-    assert_eq!(hit(W - 50, 276 - 2 * ROW, &[], 0), None);
-    assert_eq!(hit(50, 310 - 2 * ROW, &[], 0), Some(Hit::Quit));
+    assert_eq!(hit(W - 50, 276 + PROFILE_ROW - 2 * ROW, &[], 0), None);
+    assert_eq!(
+        hit(50, 310 + PROFILE_ROW - 2 * ROW, &[], 0),
+        Some(Hit::Quit)
+    );
 }
 
 #[test]
@@ -121,11 +127,20 @@ fn play_keeps_the_folder_and_the_answers() {
 #[test]
 fn clicks_land_on_their_places() {
     assert_eq!(hit(400, 97, &[0, 1], 0), Some(Hit::Browse));
-    assert_eq!(hit(30, 188, &[0, 1], 0), Some(Hit::Answer(0, true)));
-    assert_eq!(hit(100, 252, &[0, 1], 0), Some(Hit::Answer(1, false)));
-    assert_eq!(hit(50, 310, &[0, 1], 0), Some(Hit::Quit));
-    assert_eq!(hit(W - 30, 329, &[0, 1], 0), Some(Hit::Play));
-    assert_eq!(hit(W - 50, 276, &[0, 1], 0), Some(Hit::Privacy));
+    assert_eq!(
+        hit(30, 188 + PROFILE_ROW, &[0, 1], 0),
+        Some(Hit::Answer(0, true))
+    );
+    assert_eq!(
+        hit(100, 252 + PROFILE_ROW, &[0, 1], 0),
+        Some(Hit::Answer(1, false))
+    );
+    assert_eq!(hit(50, 310 + PROFILE_ROW, &[0, 1], 0), Some(Hit::Quit));
+    assert_eq!(hit(W - 30, 329 + PROFILE_ROW, &[0, 1], 0), Some(Hit::Play));
+    assert_eq!(
+        hit(W - 50, 276 + PROFILE_ROW, &[0, 1], 0),
+        Some(Hit::Privacy)
+    );
     assert_eq!(hit(200, 200, &[0, 1], 0), None);
     assert_eq!(hit(-1, -1, &[0, 1], 0), None);
     assert_eq!(hit(i32::MAX, i32::MIN, &[0, 1], 0), None);
@@ -155,10 +170,19 @@ fn the_update_page_has_three_choices_and_the_box() {
         assert!(update_places(n, 0)[3].1[3] < place(Hit::Quit, n, 0)[1]);
     }
     // On the launcher the box sits between Quit and Play, and moves up with them.
-    assert_eq!(hit(200, 323, &[0, 1], 0), Some(Hit::Updates));
-    assert_eq!(hit(200, 323 - ROW, &[1], 0), Some(Hit::Updates));
-    assert_eq!(hit(200, 323 - 2 * ROW, &[], 0), Some(Hit::Updates));
-    assert_eq!(hit(200, 305 - 2 * ROW, &[], 0), Some(Hit::Show));
+    assert_eq!(hit(200, 323 + PROFILE_ROW, &[0, 1], 0), Some(Hit::Updates));
+    assert_eq!(
+        hit(200, 323 + PROFILE_ROW - ROW, &[1], 0),
+        Some(Hit::Updates)
+    );
+    assert_eq!(
+        hit(200, 323 + PROFILE_ROW - 2 * ROW, &[], 0),
+        Some(Hit::Updates)
+    );
+    assert_eq!(
+        hit(200, 305 + PROFILE_ROW - 2 * ROW, &[], 0),
+        Some(Hit::Show)
+    );
 }
 
 #[test]
@@ -334,7 +358,7 @@ fn the_text_is_smoothed_at_every_display_scale_and_readable() {
     let state = State::new(Some(install(&tree)), [None, None], [true, true]);
     let mut fonts = Fonts::new();
     // The note under the first question: 11 ppem, 14 and 17 in the band drawn without smoothing.
-    let note = [24, 163, 300, 174];
+    let note = [24, 163 + PROFILE_ROW, 300, 174 + PROFILE_ROW];
     for pixels in [480, 600, 720, 960] {
         let (pw, ph) = picture_size(pixels, height(2, 0));
         let mut fb = Framebuffer::new(pw, ph);
@@ -371,9 +395,10 @@ fn the_show_box_is_kept_in_the_settings() {
     assert!(shown_at_start(None) && shown_at_start(Some(&user)));
     let mut state = State::new(None, [None, None], [false, false]);
     assert!(state.at_start);
-    // Untouched: nothing is written.
+    // Untouched: the box is not written (only the version choice is, see below).
     state.save(&user).unwrap();
-    assert!(!user.join("zoo.ini").exists());
+    let ini = std::fs::read_to_string(user.join("zoo.ini")).unwrap();
+    assert!(!ini.contains("showLauncher"), "{ini}");
     state.at_start = false;
     state.save(&user).unwrap();
     assert!(!shown_at_start(Some(&user)));
@@ -392,4 +417,82 @@ fn the_show_box_is_kept_in_the_settings() {
         fb.pixels
     };
     assert_ne!(draw(true), draw(false));
+}
+
+/// The ini text of the settings folder.
+fn ini(user: &Path) -> String {
+    std::fs::read_to_string(user.join("zoo.ini")).unwrap_or_default()
+}
+
+#[test]
+fn the_version_choice_is_preselected_from_the_setting() {
+    let tree = Temp::new("launcher-edition-preselect");
+    let user = tree.0.join("user");
+    let (f, e) = (Profile::Faithful, Profile::Enhanced);
+    // Missing: Original.
+    assert_eq!(kept_profile(None), f);
+    assert_eq!(kept_profile(Some(&user)), f);
+    for (text, want) in [
+        ("enhanced", e),
+        ("faithful", f),
+        ("fast", f),
+        ("", f),
+        ("0", f),
+    ] {
+        userdir::save(&user, profile::SECTION, profile::KEY, text).unwrap();
+        assert_eq!(kept_profile(Some(&user)), want, "{text:?}");
+    }
+    // The chosen radio button is the one drawn on.
+    let game = install(&tree);
+    let dot = |p: Profile, shown: Profile| {
+        let mut state = State::new(Some(game.clone()), [None, None], [false, false]);
+        state.profile = shown;
+        let mut fb = Framebuffer::new(W as u32, height(0, 0) as u32);
+        paint(&mut fb, &mut Fonts::new(), &state);
+        let [x, top, ..] = place(Hit::Edition(p), 0, 0);
+        let at = ((top + 6) * W + x + 6) as usize * 4;
+        <[u8; 3]>::try_from(&fb.pixels[at..at + 3]).unwrap()
+    };
+    assert_eq!((dot(f, f), dot(e, f)), (LEAF[2], FIELD));
+    assert_eq!((dot(f, e), dot(e, e)), (FIELD, LEAF[2]));
+    assert_eq!(hit(150, 154, &[0, 1], 0), Some(Hit::Edition(f)));
+    assert_eq!(hit(260, 154, &[], 0), Some(Hit::Edition(e)));
+    assert_eq!(
+        hit(260, 154 + trial::ROW, &[1], trial::ROW),
+        Some(Hit::Edition(e))
+    );
+}
+
+#[test]
+fn play_keeps_the_version_and_quit_does_not() {
+    let tree = Temp::new("launcher-edition-save");
+    let game = install(&tree);
+    let user = tree.0.join("user");
+    let none = [false, false];
+    for (chosen, text) in [
+        (Profile::Enhanced, "profile=enhanced"),
+        (Profile::Faithful, "profile=faithful"),
+    ] {
+        let mut state = State::new(Some(game.clone()), [None, None], none);
+        state.profile = chosen;
+        // Quit changes nothing.
+        let before = ini(&user);
+        assert_eq!(finish(Ok(false), true, state, Some(&user)), None);
+        assert_eq!(ini(&user), before);
+        let mut state = State::new(Some(game.clone()), [None, None], none);
+        state.profile = chosen;
+        finish(Ok(true), true, state, Some(&user)).unwrap();
+        assert!(ini(&user).contains(text), "{}", ini(&user));
+        // The next start preselects it, and a run without a flag takes it; the flag still wins.
+        let kept = kept_profile(Some(&user));
+        assert_eq!(kept, chosen);
+        let setting = userdir::setting(&user, profile::SECTION, profile::KEY);
+        assert_eq!(profile::resolve(None, setting.as_deref()), chosen);
+        let other = if chosen == Profile::Faithful {
+            Profile::Enhanced
+        } else {
+            Profile::Faithful
+        };
+        assert_eq!(profile::resolve(Some(other), setting.as_deref()), other);
+    }
 }

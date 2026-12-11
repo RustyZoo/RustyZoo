@@ -48,13 +48,20 @@ pub(crate) const CONSTRUCTION: i32 = 8;
 pub(crate) const OBJECTS: i32 = 4;
 pub(crate) const ADOPT: i32 = 3;
 pub(crate) const HIRE: i32 = 10;
+/// The developer panel's layout (cheats 7.1), shown by the hidden button of the game screen.
+pub(crate) const DEVELOPER: i32 = 34;
+/// Its two labels: the one over the name (string 2044) and the one over the cash field.
+const DEV_LABELS: [i32; 2] = [5009, 5011];
+const DEV_NAME_LABEL: i32 = 2044;
 /// The Hire panel's title (string 3697) and the text of the duties of the chosen staff type
 /// (unit placing 4.1; its salary goes to the panel's cost text).
 const HIRE_TITLE: i32 = 3697;
 const HIRE_DUTIES: i32 = 3613;
-const PANEL_COUNT: usize = 4;
+const PANEL_COUNT: usize = 5;
 /// The position of the Hire panel in [`PANELS`].
 const HIRE_PANEL: usize = 3;
+/// The position of the developer panel in [`PANELS`].
+const DEV_PANEL: usize = 4;
 /// The position of the Adopt panel in [`PANELS`].
 const ADOPT_PANEL: usize = 2;
 /// The string of the Animals tab's sub-title while the expansion selector is on All.
@@ -161,6 +168,9 @@ pub(crate) struct Build {
     /// placing 17.2 points 11 and 12).
     hire_closed: bool,
     adopt_emptied: bool,
+    /// The row the developer list remembers, and the cash its field shows when a row is chosen.
+    dev_row: usize,
+    cash: f32,
 }
 
 impl Build {
@@ -194,6 +204,8 @@ impl Build {
             made: Vec::new(),
             hire_closed: false,
             adopt_emptied: false,
+            dev_row: 0,
+            cash: 0.0,
         }
     }
 
@@ -238,6 +250,11 @@ impl Build {
             .for_each(|e| self.entries.push(e));
         self.set(i32::try_from(stored).unwrap_or(0));
         self
+    }
+
+    /// The zoo's cash, which the developer list shows for a chosen row.
+    pub(crate) fn set_cash(&mut self, cash: f32) {
+        self.cash = cash;
     }
 
     /// The month of the game's date, 1 to 12.
@@ -540,11 +557,15 @@ impl Build {
         self.watch_selector(ui);
         self.notice_bulldozer(ui, log);
         self.notice_gate(ui, log);
-        let shown = PANELS.iter().position(|p| {
+        let visible = |p: usize| {
             ui.tree
-                .find(p.layout)
+                .find(PANELS[p].layout)
                 .is_some_and(|i| ui.tree.elements[i].state & HIDDEN == 0)
-        });
+        };
+        // A panel shown while another is open takes its place.
+        let shown = (0..PANEL_COUNT)
+            .find(|&p| visible(p) && Some(p) != self.open)
+            .or(self.open.filter(|&p| visible(p)));
         if shown == self.open {
             return;
         }
@@ -571,6 +592,10 @@ impl Build {
         ui.touch();
         self.close_selector(ui);
         self.stop_gate(ui, log);
+        if p == DEV_PANEL {
+            ui.set_items(PANELS[p].list, &[]);
+            Self::release(ui, &PANELS[p]);
+        }
         (self.open, self.held, self.terrain, self.drag) = (None, None, None, None);
         log.push("tool panel none".into());
     }
@@ -615,7 +640,7 @@ impl Build {
                 ui.select_item(PANELS[p].list, None);
                 // The Adopt list's own release hides the details (unit placing 3.3 item 9); the
                 // rotate buttons follow the tab.
-                if PANELS[p].layout == ADOPT {
+                if matches!(PANELS[p].layout, ADOPT | DEVELOPER) {
                     Self::release(ui, &PANELS[p]);
                 }
                 log.push("tool drop".into());
@@ -646,7 +671,10 @@ impl Build {
             log.push(format!("tool rotate {} {}", panel.name, self.step[p]));
             self.fill(ui, vfs, cat, p, log);
         } else if let Some(at) = ui.item_of(panel.list, id) {
-            self.choose(ui, vfs, cat, p, at, log);
+            match p {
+                DEV_PANEL => self.choose_developer(ui, cat, at, log),
+                _ => self.choose(ui, vfs, cat, p, at, log),
+            }
         }
     }
 }

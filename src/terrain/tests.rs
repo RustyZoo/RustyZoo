@@ -1337,3 +1337,13 @@ fn the_cursor_follows_the_mode_and_the_button() {
     tool.pressed = true;
     assert_eq!(tool.cursor(), Some(206));
 }
+
+#[test]
+fn the_brush_is_cut_to_the_largest_size_only_when_above_it() {
+    let mut tool = Tool::new(vec![], 8.0);
+    for (size, want) in [(0, 0), (3, 3), (5, 5), (6, 5), (usize::MAX, 5)] {
+        tool.size = size;
+        tool.cut_size();
+        assert_eq!(tool.size(), want);
+    }
+}

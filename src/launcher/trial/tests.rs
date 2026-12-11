@@ -274,7 +274,7 @@ fn the_trial_row_makes_room_and_its_buttons_and_the_license_buttons_are_hit() {
         let [_, t, _, b] = area(n, ROW);
         assert!(b > t + 40 && b < place(Hit::Quit, n, ROW)[1]);
     }
-    assert_eq!(H, height(2, 0));
+    assert_eq!(H + super::super::PROFILE_ROW, height(2, 0));
     assert_eq!(QUESTION_ROW, 64);
 }
 
