@@ -409,12 +409,15 @@ impl App<'_> {
         let told = self.lines.tool.len();
         game.build.set_month(self.sim.calendar().date().month);
         game.build.set_hire(self.sim.hire_male);
+        game.build.set_cash(game.money.cash);
         game.build.sync(ui, vfs, cat, &mut self.lines.tool);
+        let mut again = false;
         if let Some(id) = selected {
             game.build.selected(ui, vfs, cat, id, &mut self.lines.tool);
             self.terrain_pressed(id);
+            again = crate::build::terrain::is_tab(id);
         }
-        self.terrain_sync();
+        self.terrain_sync(again);
         self.make_pending();
         // Every change of the tool or the step tells a line. Choosing an item ends a move (8.6).
         if self.lines.tool.len() != told {

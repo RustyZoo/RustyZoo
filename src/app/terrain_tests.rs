@@ -62,7 +62,9 @@ const CONSTRUCTION: &str = "[LayoutInfo]\nid=8\nx=0\ny=0\ndx=40\ndy=90\nstate=1\
     [a]\ntype=UIButton\nid=3251\nx=32\ny=2\ndx=6\ndy=6\nstate=4096\nstate=8\nstringData=fence\n\
     layer=3\ntransparent=0\n\
     [b]\ntype=UIButton\nid=3362\nx=32\ny=10\ndx=6\ndy=6\nstate=4096\nlayer=3\ntransparent=0\n\
+    action=3\ntarget=7\n\
     [c]\ntype=UIButton\nid=3361\nx=32\ny=18\ndx=6\ndy=6\nstate=4096\nlayer=3\ntransparent=0\n\
+    action=3\ntarget=7\n\
     [p]\ntype=UILayout\nlayout=ui/t.lyt\nstate=1\n";
 const TERRAIN: &str = "[LayoutInfo]\nid=7\nx=0\ny=0\ndx=30\ndy=90\nlayer=2\nstate=1\n\
     [a]\ntype=UIText\nid=3305\nx=0\ny=40\ndx=28\ndy=6\n\
@@ -476,6 +478,48 @@ fn the_brush_size_buttons_and_keys_stay_between_1_and_5_and_are_kept() {
         // The pointer over the map puts a brush of that size: 9 tiles.
         s.hover(s.tile(20, 20));
         assert_eq!(s.game().marks.len(), 9);
+    });
+}
+
+/// The terrain panel as the paint tab leaves it: whole, with the list and its scroll bar, and
+/// none of the four mode buttons drawn (terrain editing 3.3 points 2 and 5).
+fn assert_paint_panel(s: &mut Session) {
+    let ui = s.app.interface().unwrap();
+    for id in [3305, 3304, 3306, 3302, 3303, 3310, 3314, 3321, 3350, 3355] {
+        assert!(ui.shown(id), "{id} is shown");
+    }
+    for id in [3315, 3316] {
+        assert!(!ui.shown(id), "{id} is hidden");
+    }
+}
+
+#[test]
+fn the_panel_comes_back_whole_when_it_reopens_on_the_paint_tab() {
+    with_game("reopen", |s| {
+        s.click((112, 82));
+        s.click((35, 13));
+        assert_paint_panel(s);
+        // Close the construction panel, then open it again on the tab it was closed on.
+        s.click((112, 82));
+        assert!(!s.app.interface().unwrap().shown(8));
+        assert_eq!(s.game().terrain.mode(), None);
+        s.click((112, 82));
+        assert_eq!(s.game().terrain.mode(), Some(Mode::Paint));
+        assert_paint_panel(s);
+    });
+}
+
+#[test]
+fn a_second_click_on_the_paint_tab_keeps_the_mode_buttons_hidden() {
+    with_game("again", |s| {
+        s.click((112, 82));
+        s.click((35, 13));
+        s.click((35, 13));
+        assert_paint_panel(s);
+        s.click((112, 82));
+        s.click((112, 82));
+        s.click((35, 13));
+        assert_paint_panel(s);
     });
 }
 

@@ -255,3 +255,17 @@ fn the_panel_cash_field_sets_the_cash_and_books_the_difference_as_a_donation() {
         assert_eq!(cash_and_donations(app), (big, -1000.0 + big));
     });
 }
+
+#[test]
+fn ctrl_d_off_hides_the_shown_panel_with_the_button() {
+    with_game("dev-panel-off", false, true, |app, _| {
+        app.pass(20, &[Command::DevMode]);
+        click(app, 40, (2, 2));
+        assert!(shown(app, 34));
+        app.pass(60, &[Command::DevMode]);
+        assert!(!shown(app, 34) && !shown(app, research::DEV_BUTTON));
+        // On again: the button is back, the panel stays hidden until it is pressed.
+        app.pass(80, &[Command::DevMode]);
+        assert!(shown(app, research::DEV_BUTTON) && !shown(app, 34));
+    });
+}

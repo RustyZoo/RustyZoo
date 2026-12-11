@@ -51,9 +51,9 @@ use cursor::Cursors;
 use events::{State, asleep, focused, maximised};
 use screen::Screen;
 pub(crate) use screen::{icon_pixels, set_icon};
+use size::follow;
 pub(crate) use size::follows;
 pub(crate) use size::{UI_SCALE_KEY, UiScale, dialog_size_on, resolve as resolve_ui_scale};
-use size::{follow, ini_fullscreen};
 use sound::Sound;
 use wait::Wait;
 
@@ -100,6 +100,9 @@ fn switch(
 ) {
     if on != screen.fullscreen && (!ask || screen.request(on)) {
         screen.fullscreen = on;
+        if !ask {
+            screen.grab(on); // a switch the window made: no request grabbed
+        }
         state.exposed = true;
         commands.push(Command::Fullscreen(on));
         remember(on);
@@ -533,8 +536,7 @@ pub fn run(
     // The ini file starts the game in full screen; the camera is told before the first pass, so
     // it applies the zoom limit of a full screen to the stored zoom (camera 4.2, 8.3). The mode
     // is not written back: it is what the settings already say.
-    if ini_fullscreen(ini) && screen.request(true) {
-        screen.fullscreen = true;
+    if screen.start(ini) {
         commands.push(Command::Fullscreen(true));
     }
     let mut log = open_log(flags.log, size, flags.profile)?;

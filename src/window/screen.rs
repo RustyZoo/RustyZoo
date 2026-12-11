@@ -154,7 +154,25 @@ impl Screen {
                 if on { "full screen" } else { "a window" }
             );
         }
+        if done.is_ok() {
+            self.grab(on);
+        }
         done.is_ok()
+    }
+
+    /// Keeps the pointer in the window in full screen, so that it stops at the edge of the display
+    /// (edge scrolling) instead of going on to a second display; it is let go in a window. A
+    /// refusal only warns.
+    pub fn grab(&mut self, on: bool) {
+        if !self.canvas.window_mut().set_mouse_grab(on) && on {
+            rustyzoo::logln!("rustyzoo: warning: the pointer cannot be kept in the window");
+        }
+    }
+
+    /// Starts in full screen when the ini file says so; whether it did.
+    pub fn start(&mut self, ini: &Config) -> bool {
+        self.fullscreen = super::size::ini_fullscreen(ini) && self.request(true);
+        self.fullscreen
     }
 
     /// Gives the game another size (16.9 point 2): the window takes the new size times the factor
@@ -338,6 +356,72 @@ pub(crate) fn set_icon(window: &mut Window) {
 
 #[cfg(test)]
 mod tests {
+    /// A screen on the dummy driver, never a real display.
+    #[cfg(not(target_os = "macos"))] // SDL video needs the main thread there
+    fn dummy() -> (
+        std::sync::MutexGuard<'static, ()>,
+        sdl3::Sdl,
+        sdl3::VideoSubsystem,
+    ) {
+        // One window system at a time: the tests run in parallel threads.
+        static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let guard = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        assert!(sdl3::hint::set_with_priority(
+            "SDL_VIDEO_DRIVER",
+            "dummy",
+            &sdl3::hint::Hint::Override
+        ));
+        let sdl = sdl3::init().unwrap();
+        let video = sdl.video().unwrap();
+        (guard, sdl, video)
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn the_pointer_is_kept_in_the_window_in_full_screen_only() {
+        let (_guard, _sdl, video) = dummy();
+        let mut screen = super::open(&video, &Config::default(), Some((640, 480)), None)
+            .ok()
+            .unwrap();
+        assert!(!screen.canvas.window().mouse_grab());
+        assert!(screen.request(true));
+        assert!(screen.canvas.window().mouse_grab());
+        assert!(screen.request(false));
+        assert!(!screen.canvas.window().mouse_grab());
+        // A switch the window manager made is followed by the same call.
+        screen.grab(true);
+        assert!(screen.canvas.window().mouse_grab());
+        screen.grab(false);
+        assert!(!screen.canvas.window().mouse_grab());
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn a_start_in_full_screen_keeps_the_pointer_in_the_window() {
+        let (_guard, _sdl, video) = dummy();
+        for (value, full) in [
+            ("1", true),
+            ("0", false),
+            ("-1", true),
+            ("999999999999", true),
+            ("x", false),
+        ] {
+            let ini = Config::parse(format!("[user]\nfullscreen={value}\n").as_bytes()).unwrap();
+            let mut screen = super::open(&video, &ini, Some((640, 480)), None)
+                .ok()
+                .unwrap();
+            assert_eq!(screen.start(&ini), full, "{value}");
+            assert_eq!(screen.fullscreen, full, "{value}");
+            assert_eq!(screen.canvas.window().mouse_grab(), full, "{value}");
+        }
+        // Missing: a window.
+        let ini = Config::default();
+        let mut screen = super::open(&video, &ini, Some((640, 480)), None)
+            .ok()
+            .unwrap();
+        assert!(!screen.start(&ini) && !screen.canvas.window().mouse_grab());
+    }
+
     #[test]
     fn the_cursor_factor_is_in_points_of_the_window() {
         for (factor, density, want) in [
