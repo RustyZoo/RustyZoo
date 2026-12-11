@@ -131,8 +131,15 @@ fn a_refused_trick_is_booed_and_counted_as_possible_only_with_the_fixes() {
         // Both orcas refuse an item of satisfaction 3: no cue, nothing done, even with the fixes.
         let want = if fixes { 2 } else { 0 };
         assert_eq!(bad.len(), want, "fixes {fixes}");
-        assert!(bad.iter().all(|e| (e.2, e.3, e.4, e.5) == (0, WORLD_CHANNEL, 0, 0)));
-        assert_eq!((show.possible, show.done), (3 * want as u32, 0), "fixes {fixes}");
+        assert!(
+            bad.iter()
+                .all(|e| (e.2, e.3, e.4, e.5) == (0, WORLD_CHANNEL, 0, 0))
+        );
+        assert_eq!(
+            (show.possible, show.done),
+            (3 * want as u32, 0),
+            "fixes {fixes}"
+        );
     }
 }
 
