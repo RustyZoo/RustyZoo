@@ -82,6 +82,28 @@ fn a_breath_counter_that_runs_out_above_the_water_never_runs_again() {
 }
 
 #[test]
+fn the_enhanced_breath_counter_restarts_above_the_water_and_the_animal_breathes_again() {
+    let k = Keys {
+        breath_increment: 10,
+        ..keys()
+    };
+    let at = |mode| Env {
+        fixes: true,
+        ..swimmer(mode, None)
+    };
+    let mut a = animal();
+    for mode in [3, 0, 2] {
+        a.counters[BREATH] = 0;
+        run(&mut a, &k, &Class::default(), &at(mode));
+        // Restarted, and nothing gained out of the water.
+        assert_eq!((a.breath, a.counters[BREATH] >= 0), (0, true), "{mode}");
+    }
+    a.counters[BREATH] = 0;
+    run(&mut a, &k, &Class::default(), &at(4));
+    assert_eq!((a.breath, a.counters[BREATH] >= 0), (10, true));
+}
+
+#[test]
 fn murky_water_costs_happiness_and_health_by_the_band_of_the_purity() {
     let k = keys();
     let cost = |purity| {
@@ -586,10 +608,12 @@ struct Meal {
 }
 
 /// Manta 1 in the tank (tiles x 2 to 5, y 2 to 4) with a pile of food at tile (4, 3), species key
-/// `keys`: it swims at random from tile (3, 3), gets hungry at step `delay`, and has 300 steps.
-fn manta_meal(keys: &str, seed: u32, delay: usize) -> Meal {
+/// `keys`: it swims at random from tile (3, 3), gets hungry at step `delay`, and has 300 steps;
+/// `fixes` is the enhanced build.
+fn manta_meal(keys: &str, seed: u32, delay: usize, fixes: bool) -> Meal {
     use crate::unit::testing::tank_world;
     let mut w = tank_world(5, 4, &[(1, (3, 3), 32)]);
+    w.fixes = fixes;
     crate::unit::testing::still_water(&mut w);
     let species = |class: &'static str, name: &[u8], sub: &[u8], keys: &str, id| EntityType {
         class,
@@ -691,7 +715,7 @@ fn a_keep_moving_swimmer_on_the_neighbour_edge_is_carried_past_and_keeps_its_foo
     // A seed whose swim reaches that edge in the step it needs; the ripples of the walls draw
     // from the same generator, so a change to their draws needs another seed.
     const SEED: u32 = 3;
-    let m = manta_meal("cKeepMoving=1\n", SEED, 60);
+    let m = manta_meal("cKeepMoving=1\n", SEED, 60, false);
     // The food task is set on the neighbour (4, 2), 63 of 64 along its southern edge, still moving.
     let set = m.set.expect("the food task was set");
     assert_eq!(
@@ -703,8 +727,16 @@ fn a_keep_moving_swimmer_on_the_neighbour_edge_is_carried_past_and_keeps_its_foo
     assert!(!m.ate);
     // The same hunger without the key: it eats on the neighbour; with it, but earlier in the
     // walk, too.
-    assert!(manta_meal("cKeepMoving=0\n", SEED, 60).ate);
-    assert!(manta_meal("cKeepMoving=1\n", SEED, 0).ate);
+    assert!(manta_meal("cKeepMoving=0\n", SEED, 60, false).ate);
+    assert!(manta_meal("cKeepMoving=1\n", SEED, 0, false).ate);
+}
+
+/// The enhanced build leaves the walk on the neighbour: the same swimmer eats there (issue 1013).
+#[test]
+fn an_enhanced_keep_moving_swimmer_on_the_neighbour_edge_eats_there() {
+    let m = manta_meal("cKeepMoving=1\n", 3, 60, true);
+    assert!(m.ate);
+    assert_eq!(m.set.map(|s| s.task), Some(crate::goal::KEEPER_FOOD));
 }
 
 /// Animals needs 5.3 points 4 and 7: the first bite of a keep-moving swimmer takes the random
@@ -712,13 +744,13 @@ fn a_keep_moving_swimmer_on_the_neighbour_edge_is_carried_past_and_keeps_its_foo
 #[test]
 fn the_first_bite_of_a_keep_moving_swimmer_takes_the_random_walk_and_queues_nothing() {
     const SEED: u32 = 3;
-    let m = manta_meal("cOnlyUnderwater=1\ncKeepMoving=1\n", SEED, 0);
+    let m = manta_meal("cOnlyUnderwater=1\ncKeepMoving=1\n", SEED, 0, false);
     assert!(m.ate);
     assert_eq!(m.end.1, crate::goal::RANDOM);
     assert_eq!(m.bite, (false, None));
     let huge = format!("cKeepMoving={}\n", i32::MAX);
     for keys in ["", "cKeepMoving=0\n", "cKeepMoving=-1\n", &huge] {
-        let m = manta_meal(&format!("cOnlyUnderwater=1\n{keys}"), SEED, 0);
+        let m = manta_meal(&format!("cOnlyUnderwater=1\n{keys}"), SEED, 0, false);
         assert!(m.ate, "{keys}");
         assert_eq!(m.end.1, crate::goal::KEEPER_FOOD, "{keys}");
         assert_eq!(m.bite, (true, Some("bEat".to_string())), "{keys}");

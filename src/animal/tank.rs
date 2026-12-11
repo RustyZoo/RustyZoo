@@ -10,14 +10,18 @@ use crate::world::World;
 
 /// 10.1: every `cBreathCheck` status ticks an animal under water (tank mode 4) gains breath. The
 /// counter restarts only when it runs out under water: out of it the check never runs again (the
-/// original's bug, 10.3, kept).
+/// original's bug, 10.3, kept unless `fixes`).
 pub(crate) fn breath(a: &mut Animal, k: &Keys, class: &Class, env: &Env) {
     let was = a.counters[BREATH];
     a.counters[BREATH] = was.wrapping_sub(1);
-    if was != 0 || env.tank_mode != 4 {
+    // The enhanced build restarts the counter wherever the animal is (issue 328).
+    if was != 0 || (env.tank_mode != 4 && !env.fixes) {
         return;
     }
     a.counters[BREATH] = class.periods[BREATH].wrapping_sub(1);
+    if env.tank_mode != 4 {
+        return;
+    }
     a.breath = a.breath.saturating_add(k.breath_increment).clamp(0, 100);
 }
 

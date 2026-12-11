@@ -228,7 +228,10 @@ impl Cx<'_, '_> {
             if !self.path_to(t, false) {
                 continue;
             }
-            if keeps_moving {
+            // Standing in the neighbour already, the unit would be carried past the pile before
+            // the arrival test (issue 1013): the enhanced build leaves the walk at the neighbour.
+            let here = self.tile() == Some(t);
+            if keeps_moving && !(self.world.fixes && here) {
                 self.unit.path.push(to);
                 let level = self.unit.levels.last().copied();
                 self.unit.levels.extend(level);
