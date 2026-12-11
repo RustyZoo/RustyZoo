@@ -580,7 +580,7 @@ impl Cx<'_, '_> {
             g.items[s] = Some(item.id);
             g.gift &= s != 3;
             if item.now {
-                self.consume(item.id);
+                self.consume_item(item);
             }
         }
     }
@@ -597,11 +597,17 @@ impl Cx<'_, '_> {
         building::leave::react(world, cat, at, self.unit, mood, building);
     }
 
-    /// Guests 9.3: the guest consumes the item of name id `id`.
+    /// Guests 9.3: the guest consumes the first item of name id `id` (guests 9.1 point 3).
     fn consume(&mut self, id: i32) {
-        let Some(item) = self.ctx.cat.items.values().find(|i| i.id == id).cloned() else {
-            return;
-        };
+        if let Some(item) = self.ctx.cat.items.values().find(|i| i.id == id).cloned() {
+            self.consume_item(item);
+        }
+    }
+
+    /// Guests 9.3: the guest consumes this very item; a sale passes the one it found by name
+    /// (guest buildings 7.4 point 4).
+    fn consume_item(&mut self, item: Item) {
+        let id = item.id;
         let Item {
             record,
             remove,

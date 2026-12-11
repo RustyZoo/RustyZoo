@@ -47,11 +47,15 @@ fn ty(class: &'static str, name: &str, id: i32, keys: &str) -> EntityType {
 }
 
 fn catalogue() -> Catalogue {
+    catalogue_with("cDirt=6062\ncDirt=6093")
+}
+
+fn catalogue_with(keeper_keys: &str) -> Catalogue {
     let mut cat = Catalogue::default();
     for t in [
         ty("animals", "zebra", 1, ""),
         ty("animals", "dino", 2, "cKeeper=9551"),
-        ty("keeper", "keeper", 9500, "cDirt=6062\ncDirt=6093"),
+        ty("keeper", "keeper", 9500, keeper_keys),
         ty("objects", "other", 6062, ""),
         ty("animals", "frog", 3, "cUnderwater=1"),
         ty("keeper", "scient", 9551, ""),
@@ -294,6 +298,28 @@ fn his_dung_in_a_centre_slot_and_an_amphibious_neighbour_are_reasons_to_go() {
         [(true, true), (false, true), (true, false)].map(|f| code(&w, f)),
         [0, 0, 2]
     );
+}
+
+#[test]
+fn a_zookeeper_file_without_cdirt_rakes_the_poo_type_and_an_explicit_key_wins() {
+    let rakes = |keys: &str| {
+        let (mut w, [_, _, empty, _]) = world();
+        let cat = catalogue_with(keys);
+        w.add(entity("objects", "other", (2, 4), 0, 301), Some(fixed()));
+        let keeper = type_of(&cat, &w.zoo.entities[w.find(KEEPER).unwrap()]).unwrap();
+        let scientist = type_of(&cat, &w.zoo.entities[w.find(SCIENTIST).unwrap()]).unwrap();
+        let marine = type_of(&cat, &w.zoo.entities[w.find(MARINE).unwrap()]).unwrap();
+        [keeper, scientist, marine].map(|t| block_service(&w, &cat, empty, t, (true, true)) == 0)
+    };
+    assert_eq!(
+        rakes(""),
+        [true, false, false],
+        "no key: the zookeeper only"
+    );
+    assert_eq!(rakes("cDirt=6062"), [true, false, false]);
+    assert_eq!(rakes("cDirt=6093"), [false; 3], "own list only");
+    assert_eq!(rakes("cDirt=0"), [false; 3], "an explicit key wins");
+    assert_eq!(rakes("cDirt="), [false; 3], "an empty explicit key wins");
 }
 
 #[test]
