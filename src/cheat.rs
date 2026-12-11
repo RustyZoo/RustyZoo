@@ -311,6 +311,8 @@ pub(crate) struct Season {
     /// The sleigh and the biplane are out (their loops run until a file load or a start).
     sleigh: bool,
     biplane: bool,
+    /// The witch is out (the enhanced build only: one per game 31 October, cheats 6.2 point 2).
+    witch: bool,
     /// The snowman and the holiday tree are available for 25 December.
     snow: bool,
     /// The jack-o'-lantern is available for 31 October.
@@ -356,17 +358,20 @@ impl Season {
 
     /// The flying objects of a guest created on the game date `month`/`day` (cheats 6.2 steps 1 to
     /// 3): the sleigh on 25 December and the biplane on 15 September once while their flag is down,
-    /// a witch on 31 October at every creation. Another day lowers the flag.
-    pub(crate) fn flights(&mut self, month: u32, day: u32) -> Vec<Fly> {
+    /// a witch on 31 October at every creation. Another day lowers the flag. The enhanced build
+    /// (`fixes`) gives the witch a flag too: one witch per game 31 October.
+    pub(crate) fn flights(&mut self, month: u32, day: u32, fixes: bool) -> Vec<Fly> {
         let mut out = Vec::new();
         let christmas = (month, day) == (12, 25);
         if christmas && !self.sleigh {
             out.push(Fly::Sleigh);
         }
         self.sleigh = christmas;
-        if (month, day) == (10, 31) {
+        let halloween = (month, day) == (10, 31);
+        if halloween && !(fixes && self.witch) {
             out.push(Fly::Witch);
         }
+        self.witch = halloween;
         let september = (month, day) == (9, 15);
         if september && !self.biplane {
             out.push(Fly::Biplane);
@@ -377,7 +382,7 @@ impl Season {
 
     /// The loops of the sleigh and the biplane stop (every file load and game end, cheats 6.5.1).
     pub(crate) fn loops_stopped(&mut self) {
-        (self.sleigh, self.biplane) = (false, false);
+        (self.sleigh, self.biplane, self.witch) = (false, false, false);
     }
 
     /// The start hook of a game (cheats 6.3.3): the loops stop, the four items become unavailable
@@ -533,14 +538,17 @@ pub(crate) fn guest_flights(
     vehicles: &mut Vec<(u32, &'static str, i32)>,
 ) {
     let date = sim.calendar().date();
-    for fly in season.flights(date.month, date.day) {
+    for fly in season.flights(date.month, date.day, world.fixes) {
         sim.note(fly.line());
         let Some(id) = fly.type_id() else { continue };
         let Some(ty) = flight::ambient(cat, id) else {
             sim.note(format!("flight {id} missing"));
             continue;
         };
-        sim.spawns.add(id);
+        // Enhanced: a type already in the list is not added again (ambients 3.1 point 1).
+        if !(world.fixes && sim.spawns.has(id)) {
+            sim.spawns.add(id);
+        }
         let made = flight::launch(world, cat, ty, data.set_files(ty), &mut sim.rng);
         if let (Some(flight), Some((file, base))) = (made, fly.loop_sound()) {
             vehicles.push((flight, file, base));
@@ -840,26 +848,44 @@ mod tests {
     #[test]
     fn the_flights_of_the_game_date_follow_the_flags_of_the_sleigh_and_the_biplane() {
         let mut s = Season::default();
-        assert_eq!(s.flights(12, 25), [Fly::Sleigh]);
-        assert_eq!(s.flights(12, 25), []);
-        assert_eq!(s.flights(12, 24), []);
-        assert_eq!(s.flights(12, 25), [Fly::Sleigh]);
-        assert_eq!(s.flights(9, 15), [Fly::Biplane]);
-        assert_eq!(s.flights(9, 15), []);
+        assert_eq!(s.flights(12, 25, false), [Fly::Sleigh]);
+        assert_eq!(s.flights(12, 25, false), []);
+        assert_eq!(s.flights(12, 24, false), []);
+        assert_eq!(s.flights(12, 25, false), [Fly::Sleigh]);
+        assert_eq!(s.flights(9, 15, false), [Fly::Biplane]);
+        assert_eq!(s.flights(9, 15, false), []);
         // The same day of another month is no date.
-        assert_eq!(s.flights(8, 15), []);
-        assert_eq!(s.flights(9, 15), [Fly::Biplane]);
+        assert_eq!(s.flights(8, 15, false), []);
+        assert_eq!(s.flights(9, 15, false), [Fly::Biplane]);
         // The witch at every creation; the permanent flag does not matter.
-        assert_eq!(s.flights(10, 31), [Fly::Witch]);
+        assert_eq!(s.flights(10, 31, false), [Fly::Witch]);
         s.halloween = true;
-        assert_eq!(s.flights(10, 31), [Fly::Witch]);
+        assert_eq!(s.flights(10, 31, false), [Fly::Witch]);
+    }
+
+    #[test]
+    fn the_enhanced_witch_comes_once_per_game_31_october() {
+        let mut s = Season::default();
+        let count = |s: &mut Season, fixes| {
+            (0..20)
+                .map(|_| s.flights(10, 31, fixes).len())
+                .sum::<usize>()
+        };
+        assert_eq!(count(&mut s, false), 20);
+        let mut s = Season::default();
+        assert_eq!(count(&mut s, true), 1);
+        // Another day, or a start, lowers the flag.
+        s.flights(10, 30, true);
+        assert_eq!(s.flights(10, 31, true), [Fly::Witch]);
+        s.game_started(false);
+        assert_eq!(s.flights(10, 31, true), [Fly::Witch]);
     }
 
     #[test]
     fn a_start_lowers_the_loops_and_a_real_31_october_start_gives_7078_back_every_time() {
         let mut s = Season::default();
-        s.flights(12, 25);
-        s.flights(9, 15);
+        s.flights(12, 25, false);
+        s.flights(9, 15, false);
         let (set, fly) = s.game_started(true);
         assert_eq!((s.sleigh, s.biplane), (false, false));
         assert_eq!(set.last(), Some(&(JACK_O_LANTERN, true)));

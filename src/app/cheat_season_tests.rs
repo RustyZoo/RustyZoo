@@ -632,6 +632,33 @@ fn a_launch_adds_its_type_to_the_spawn_list_each_time_but_a_missing_type_none() 
 }
 
 #[test]
+fn the_enhanced_build_keeps_one_witch_entry_in_the_spawn_list_on_31_october() {
+    for (fixes, with_permanent, witches, entries) in [
+        (false, false, 20, 20),
+        (true, false, 1, 1),
+        (false, true, 20, 21),
+        (true, true, 1, 1),
+    ] {
+        fly("cFrequency=20\n", |app| {
+            app.fix_original_bugs(fixes);
+            today(app, 10, 31);
+            if with_permanent {
+                app.sim.real_day = real_halloween;
+                app.game_started();
+            }
+            let before = creatures(app).len();
+            (0..20).for_each(|_| created(app));
+            assert_eq!(
+                creatures(app).len() - before,
+                witches,
+                "{fixes} {with_permanent}"
+            );
+            assert_eq!(spawned(app, 30).len(), entries, "{fixes} {with_permanent}");
+        });
+    }
+}
+
+#[test]
 fn a_type_that_is_missing_makes_no_flight_and_no_loop_and_a_line_says_so() {
     run(|app, _| {
         app.sim.take_lines();
