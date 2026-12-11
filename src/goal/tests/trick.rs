@@ -614,6 +614,31 @@ fn a_toy_deleted_while_the_animal_walks_in_drops_the_goal_without_aborting_the_i
 }
 
 #[test]
+fn with_the_fixes_a_toy_deleted_while_the_animal_walks_in_aborts_the_item() {
+    // Shows 30.6 point 1, issue 1123: the check done of 0x68 that drops the goal tells the show.
+    let (cat, mut w, mut rng) = (
+        types_with("", PERFORMS),
+        zoo(trick(1, "wave")),
+        Rng::default(),
+    );
+    w.fixes = true;
+    assert_eq!(ask(&mut w, &cat, &mut rng, &NoData), 0);
+    w.zoo.entities.pop();
+    on(&cat, &mut w, &mut rng, &Sets::walking(), |cx| {
+        cx.set_task(ENTER_BUILDING, 0, 9, None);
+        for _ in 0..500 {
+            if cx.record().task != ENTER_BUILDING {
+                break;
+            }
+            cx.enter_check_done();
+        }
+    });
+    assert_eq!(unit(&w).goal.record.task, NONE);
+    let kinds: Vec<u16> = w.units.posts.iter().map(|e| e.kind).collect();
+    assert_eq!(kinds, [event::FAILED]);
+}
+
+#[test]
 fn a_toy_deleted_before_the_animal_is_inside_aborts_the_item_at_the_arrival() {
     // Shows 30.6 point 1, the arrival first: the complete of 0x68 clears the goal.
     let (cat, mut w, mut rng) = (

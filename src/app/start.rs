@@ -78,6 +78,7 @@ impl App<'_> {
             camera.set_fullscreen(&zoo, None, true);
         }
         camera.set_inside(&zoo, self.options.in_map);
+        camera.set_fixes(self.options.fixes);
         let brush = (zoo.view.brush & 0xff) as usize;
         let language = crate::strings::Language::of(self.renderer.vfs().root());
         let mut world = World::with_language(zoo, |e| self.renderer.shape(e), language);
@@ -205,7 +206,7 @@ impl App<'_> {
         if let (Some(tree), Some(flags), Some(game)) = (tree, flags, &mut self.game) {
             let ini = scenario_ui::reward_ini(&self.menu, self.renderer.vfs());
             let life = tree.loaded_life(self.renderer.catalogue(), forced, section_life);
-            crate::animal::lengthen(&mut game.world, &life);
+            crate::animal::lengthen_loaded(&mut game.world, &life);
             game.build.start_research(self.renderer.catalogue(), &flags);
             // The resumed scenario sets the selector over the file's value if it has a rule for it.
             game.build.set_scenario(tree.off, tree.selection);

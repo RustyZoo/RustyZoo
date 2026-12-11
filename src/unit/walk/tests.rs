@@ -104,6 +104,22 @@ fn no_path_tile_on_the_ring_sends_the_unit_to_its_far_corner() {
 }
 
 #[test]
+fn with_the_fixes_no_path_tile_on_the_ring_is_no_destination() {
+    let mut w = world((40, 30), |_, e| {
+        paths(e, [(20, 20)]);
+        e.push(entity("guests", "", 1, centre((20, 20)), 2));
+    });
+    w.fixes = true;
+    let mut r = rng(7);
+    let rx = r.pick(5) as i32 + 2;
+    let ry = r.pick(5) as i32 + 2;
+    let (_, after) = walk(&mut w, 1, 7);
+    // The fallbacks ran (more draws than the two of the ring) and none of them is the corner.
+    assert_ne!(after, r, "the fallbacks draw");
+    assert_ne!(goes_to(&w, 1), Some(tile_of(&w, (20 + rx, 20 + ry))));
+}
+
+#[test]
 fn an_animal_walks_to_a_dry_tile_of_its_exhibit_with_one_draw() {
     let mut w = world((30, 30), |_, e| {
         fences(e, (10, 10), (12, 12));
