@@ -293,6 +293,31 @@ fn the_social_check_judges_the_number_the_room_and_the_guests() {
 }
 
 #[test]
+fn an_enhanced_social_counter_restarts_during_a_show() {
+    let k = Keys {
+        habitat_size: 100,
+        number_min: 3,
+        number_max: 2,
+        ..keys()
+    };
+    let few = Env {
+        species: 2,
+        fixes: true,
+        ..in_exhibit()
+    };
+    let mut a = Animal {
+        in_show: true,
+        ..animal()
+    };
+    fires(&mut a, SOCIAL, &k, &few);
+    // Restarted, without the changes of the show.
+    assert!(a.counters[SOCIAL] >= 0 && a.happiness_change == 0);
+    a.in_show = false;
+    (0..100).for_each(|_| _ = run(&mut a, &k, &Class::default(), &few));
+    assert!(a.counters[SOCIAL] >= 0 && a.happiness_change < 0);
+}
+
+#[test]
 fn the_too_many_limit_is_rounded_to_single_precision() {
     // Size 7, habitat size 3, maximum 27: the limit is 62.999996, not 63 (animals 5.1).
     let k = Keys {
@@ -2041,6 +2066,31 @@ fn eating_takes_a_bite_per_tick_and_two_on_a_hunger_check_tick() {
     };
     let out = super::run(&mut a, &k, &Class::default(), &at, &mut Rng::default());
     assert!(!a.eating && out.meal.stop && a.fed == 777 && out.meal.bites == 0);
+}
+
+#[test]
+fn an_enhanced_eater_takes_one_bite_on_a_hunger_check_tick_and_keeps_the_increment() {
+    let k = hungry_zebra();
+    let fixed = Env {
+        fixes: true,
+        meal: Meal {
+            left: 60,
+            in_set: true,
+            has_set: true,
+            ..Meal::default()
+        },
+        ..Env::default()
+    };
+    let mut a = Animal {
+        hunger: 60,
+        eating: true,
+        ..animal()
+    };
+    let out = hunger_check(&mut a, &k, &fixed);
+    assert_eq!(
+        (out.meal.left, out.meal.bites, a.hunger_change),
+        (55, 5, k.hunger_increment - 5)
+    );
 }
 
 /// Animals needs 5.3 point 7: a bite that leaves food queues another `bEat`, except for a species
