@@ -206,6 +206,35 @@ fn shelters_toys_and_stink_follow_the_counts() {
 }
 
 #[test]
+fn a_lean_to_adds_its_value_again_for_every_zebra_in_the_faithful_build_and_once_with_the_fixes() {
+    // A lean-to for two, worth 3 on one slot: 300 in the tile pass over 100 for 25 tiles.
+    for (zebras, fixes, objects) in [
+        (0, false, 3.0),
+        (1, false, 9.0),
+        (2, false, 15.0),
+        (2, true, 3.0),
+        (1, true, 3.0),
+        (1000, true, 3.0),
+        (1000, false, 100.0),
+    ] {
+        let mut input = flat();
+        input.animals = vec![0; zebras];
+        input.fixes = fixes;
+        put(&mut input, item(9400, 0, 1, 's'), &[0]);
+        input.site.listed = vec![0];
+        assert_eq!(only(&input).objects, objects, "{zebras} {fixes}");
+    }
+    // A building the species dislikes: the penalty (times 50) does not grow with the fixes.
+    for (fixes, objects) in [(false, -25000.0), (true, -5000.0)] {
+        let mut input = flat();
+        input.fixes = fixes;
+        put(&mut input, item(9414, 0, 1, 't'), &[0]);
+        input.site.listed = vec![0];
+        assert_eq!(only(&input).objects, objects, "{fixes}");
+    }
+}
+
+#[test]
 fn a_tank_is_rated_by_its_depth_and_water() {
     let mut input = flat();
     let mut likes = zebra();
