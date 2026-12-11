@@ -208,11 +208,14 @@ pub(crate) fn load(world: &mut World, cat: &Catalogue, rng: &mut Rng, at: usize)
         return;
     };
     // The life is cut by the type as the file leaves it: the research of the file comes after the
-    // animals and lengthens them ([`lengthen`], save games 15.5).
-    let (k, subtype) = (
-        keys_over(world, cat, at, &Default::default()),
-        entity.subtype.clone(),
-    );
+    // animals and lengthens them ([`lengthen`], save games 15.5). The enhanced build cuts by the
+    // researched type and lengthens nothing (issue 1460).
+    let over = if world.fixes {
+        &world.research
+    } else {
+        &Default::default()
+    };
+    let (k, subtype) = (keys_over(world, cat, at, over), entity.subtype.clone());
     let mut animal = Animal::create(&k, &world.units.class, &subtype, rng);
     animal.restore(&saved, &k, &world.units.class);
     // The chase stamp is the entity base's: a stored 0 becomes the current tick (animals 20.8).

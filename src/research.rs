@@ -319,13 +319,18 @@ impl Tree {
 
     /// The changes of the life counter a load gives the live animals (save games 15.5): those of a
     /// forced research of the whole tree when the scenario's `[resume]` forces it (6.8, every
-    /// program, in tree order), then the `section` ones of the programs the file completes.
+    /// program, in tree order), then the `section` ones of the programs the file completes. None
+    /// in the enhanced build (`fixes`): the animals were cut by the researched type (issue 1460).
     pub(crate) fn loaded_life(
         &self,
         cat: &Catalogue,
+        fixes: bool,
         forced: bool,
         section: Vec<Life>,
     ) -> Vec<Life> {
+        if fixes {
+            return Vec::new();
+        }
         let mut scratch = Overlay::default();
         let all = self
             .programs()

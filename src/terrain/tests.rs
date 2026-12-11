@@ -386,6 +386,24 @@ fn cancel_gives_back_the_type_only_when_the_tile_accepts_it_before_its_shape() {
 }
 
 #[test]
+fn the_enhanced_cancel_gives_a_sloped_water_tile_its_type_back() {
+    for (fixes, want) in [(false, GRASS), (true, FRESH)] {
+        let mut world = world(vec![]);
+        world.fixes = fixes;
+        world.set_tile(1, 1, 0, 0b11_00_00_00, FRESH);
+        let (mut tool, mut lines) = (tool(), Vec::new());
+        tool.enter(Mode::Paint);
+        tool.set_kind(GRASS);
+        tool.set_size(1);
+        tool.press(&mut world, &habits, (0, 0), Some((1, 1)), &mut lines);
+        assert_eq!(terrain_of(&world, 1, 1), GRASS);
+        tool.cancel(&mut world, &habits, &mut lines);
+        assert_eq!(terrain_of(&world, 1, 1), want, "{fixes}");
+        assert_eq!(world.zoo.tiles[9].shape, 0b11_00_00_00, "{fixes}");
+    }
+}
+
+#[test]
 fn a_tile_painted_twice_costs_the_last_type_only_and_painted_back_nothing() {
     let mut world = world(vec![]);
     let (mut tool, mut lines) = (tool(), Vec::new());
