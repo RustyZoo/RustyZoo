@@ -54,7 +54,7 @@ impl App<'_> {
                 game.grid = !game.grid;
                 game.choice = game.grid;
             }
-            (Command::DevMode, Some(_)) if keys => {
+            (Command::DevMode, Some(game)) if keys => {
                 if self.timers.speed.toggle() {
                     let on = self.timers.speed.developer();
                     self.lines.dev.push(if on { "on" } else { "off" }.into());
@@ -62,6 +62,13 @@ impl App<'_> {
                     // The same press shows or hides the developer button (main loop 5.2).
                     if let Some(ui) = &mut self.ui {
                         ui.reveal(research::DEV_BUTTON, on);
+                        // Off: the panel goes with it, and the brush is cut to 5 (cheats 7.1).
+                        if !on {
+                            ui.set_hidden(crate::build::DEVELOPER, true);
+                        }
+                    }
+                    if !on {
+                        game.terrain.cut_size();
                     }
                 }
             }

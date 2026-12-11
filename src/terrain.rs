@@ -458,6 +458,11 @@ impl Tool {
         true
     }
 
+    /// The brush is cut to the largest size when above it (cheats 7.1 point 1).
+    pub(crate) fn cut_size(&mut self) {
+        self.size = self.size.min(MAX_SIZE);
+    }
+
     /// Chooses the paint type; refused for a type that is not in the list.
     pub(crate) fn set_kind(&mut self, kind: u8) -> bool {
         match self.types.iter().any(|t| t.kind == kind && t.listed) {
