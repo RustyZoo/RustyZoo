@@ -232,7 +232,8 @@ impl Cx<'_, '_> {
     // ---- gathering and releasing
 
     /// 8: every guest within `cCrowdRadius` tiles draws `cFollowChance` and, while the group has
-    /// room, is offered to follow. The sex bonus of the original never applies.
+    /// room, is offered to follow. The sex bonus of the original never applies; the enhanced build
+    /// raises the chance by 15 for a man with a woman guide and by 10 for a woman with a man guide.
     fn gather(&mut self) {
         let k = Crowd::of(self.who(), &self.world.research);
         // A member that left the map is forgotten.
@@ -259,11 +260,19 @@ impl Cx<'_, '_> {
             .filter_map(|(id, t)| near(t).map(|xy| (xy, id)))
             .collect();
         found.sort_by_key(|f| f.0);
+        let sex = self.world.zoo.entities[self.at].subtype.clone();
         for (_, id) in found {
             let room = self
                 .guide_state(|s| !full(s.members.len()))
                 .unwrap_or(false);
-            if self.ctx.rng.chance(k.chance) && room {
+            let female = matches!(self.world.units.get(id).map(|u| &u.part),
+                Some(Part::Guest(g)) if g.female);
+            let bonus = match (self.world.fixes, sex.as_str(), female) {
+                (true, "f", false) => 15,
+                (true, "m", true) => 10,
+                _ => 0,
+            };
+            if self.ctx.rng.chance(k.chance.saturating_add(bonus)) && room {
                 self.offer(id);
             }
         }
