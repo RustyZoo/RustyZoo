@@ -673,12 +673,19 @@ fn the_enhanced_edge_band_is_symmetric_and_as_wide_as_mouse_scroll_threshold() {
         assert_eq!([hit(false, t, 7), hit(false, t, 8)], [-32, 0]);
         assert_eq!([hit(false, t, 1016), hit(false, t, 1017)], [0, 32]);
     }
-    // The shipped 1: one pixel on each side.
-    assert_eq!([0, 1, 1022, 1023].map(|x| hit(true, 1, x)), [-32, 0, 0, 32]);
-    assert_eq!([2, 3, 1020, 1021].map(|x| hit(true, 3, x)), [-32, 0, 0, 32]);
-    for t in [0, -5, i32::MIN] {
-        assert_eq!([0, 1023].map(|x| hit(true, t, x)), [0, 0], "{t}");
+    // Never narrower than the original's right and bottom band (7): the shipped 1, 0 and
+    // negative values give 7 pixels on all four sides; a larger value widens it.
+    for t in [0, 1, 7, -5, i32::MIN] {
+        assert_eq!(
+            [6, 7, 1016, 1017].map(|x| hit(true, t, x)),
+            [-32, 0, 0, 32],
+            "{t}"
+        );
     }
+    assert_eq!(
+        [9, 10, 1013, 1014].map(|x| hit(true, 10, x)),
+        [-32, 0, 0, 32]
+    );
     // A band wider than the view covers it all, the left side first; nothing panics.
     assert_eq!([0, 500, 1023].map(|x| hit(true, i32::MAX, x)), [-32; 3]);
     assert_eq!(
@@ -688,4 +695,26 @@ fn the_enhanced_edge_band_is_symmetric_and_as_wide_as_mouse_scroll_threshold() {
     );
     let ini = Config::parse(b"[UI]\nmouseScrollThreshold=4\n").unwrap();
     assert_eq!(Settings::from_config(&ini).threshold, 4);
+}
+
+#[test]
+fn the_enhanced_full_screen_band_is_never_narrower_than_two_pixels() {
+    let beach = map(75, 75, 0);
+    let start = (1888, -384);
+    let hit = |threshold, x| {
+        let mut c = camera(0, 0, start, 1, BEACH);
+        c.settings.threshold = threshold;
+        c.set_fixes(true);
+        c.set_fullscreen(&beach, None, true);
+        c.edge_scroll(&beach, 0, Some((x, 300)));
+        c.scroll.0 - start.0
+    };
+    for t in [0, 1, 2, -5] {
+        assert_eq!(
+            [1, 2, 1021, 1022].map(|x| hit(t, x)),
+            [-32, 0, 0, 32],
+            "{t}"
+        );
+    }
+    assert_eq!([4, 5, 1018, 1019].map(|x| hit(5, x)), [-32, 0, 0, 32]);
 }

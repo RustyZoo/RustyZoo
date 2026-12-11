@@ -21,7 +21,8 @@ pub struct Settings {
     pub mouse: i32,
     /// `mouseScrollY`: the vertical edge step, used only by the enhanced profile (9.2).
     pub mouse_y: i32,
-    /// `mouseScrollThreshold`: the width of the edge band, used only by the enhanced profile (9.2).
+    /// `mouseScrollThreshold`: the width of the edge band, used only by the enhanced profile (9.2),
+    /// which never makes the band narrower than the original's right and bottom one.
     pub threshold: i32,
     /// `mouseScrollDelay`: the minimum time between two edge steps, in ms.
     pub delay: i32,
@@ -375,8 +376,12 @@ impl Camera {
             return;
         }
         if self.fixes {
-            // Symmetric band of `threshold` pixels (none for 0 or less), a step per axis.
-            let t = self.settings.threshold;
+            // Symmetric band of `threshold` pixels, never narrower than the original's right and
+            // bottom band, a step per axis.
+            let t = self
+                .settings
+                .threshold
+                .max(if self.fullscreen { FULL_BAND } else { BAND });
             let axis = |p: i32, len: i32, step: i32| match p {
                 _ if p < t => -step,
                 _ if p >= len.saturating_sub(t.max(0)) => step,
