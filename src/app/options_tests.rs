@@ -776,6 +776,23 @@ fn the_view_in_map_switch_pulls_a_stray_view_in_and_a_resize_keeps_it_in() {
 }
 
 #[test]
+fn the_fix_original_bugs_switch_reaches_the_open_game_and_the_next_ones() {
+    with_options("fixes", "", |t, _| {
+        t.app.set_display(Some((1280, 1024, 32)));
+        assert!(!t.app.fixes());
+        t.open(1507);
+        assert!(!t.app.game.as_ref().unwrap().world.fixes);
+        t.app.fix_original_bugs(true);
+        assert!(t.app.fixes());
+        assert!(t.app.game.as_ref().unwrap().world.fixes);
+        t.open(1507);
+        assert!(t.app.game.as_ref().unwrap().world.fixes);
+        t.app.fix_original_bugs(false);
+        assert!(!t.app.game.as_ref().unwrap().world.fixes);
+    });
+}
+
+#[test]
 fn a_resolution_resizes_the_game_at_once_and_writes_its_keys_only_then() {
     with_options("resize", "", |t, dir| {
         t.app.set_display(Some((1280, 1024, 32)));

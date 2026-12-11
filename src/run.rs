@@ -671,6 +671,7 @@ pub fn run(
     };
     follow_window(&mut app, profile, flags.ui_scale);
     app.view_in_map(profile.on("view_in_map") == Some(true));
+    app.fix_original_bugs(profile.on("fix_original_bugs") == Some(true));
     let mut lines = Flushed::new(|l: &str| report.line(format_args!("{l}")));
     // A button of the options window asked for the other mode: the switch is made at the next pass.
     let mut asked = None;

@@ -135,6 +135,10 @@ impl TankKind {
 
 pub struct World {
     pub zoo: Zoo,
+    /// The original's bugs are fixed (the enhanced profile's `fix_original_bugs`; not saved, not
+    /// hashed). Each fix reads it as `if world.fixes { new } else { old }`: the old path stays as
+    /// it was, and each value has a test.
+    pub fixes: bool,
     /// The live state of the animals, guests and staff of `zoo.entities`; it follows the list.
     pub units: Units,
     /// The shape of every entity of `zoo.entities`; `None` for one that has no body or no type.
@@ -264,6 +268,7 @@ impl World {
         let shapes: Vec<_> = zoo.entities.iter().map(shape).collect();
         let (scene, owner) = index(&zoo, &shapes);
         let mut world = World {
+            fixes: false,
             in_zoo: vec![true; zoo.tiles.len()],
             exhibits: Exhibits::default(),
             events: Vec::new(),

@@ -81,6 +81,7 @@ impl App<'_> {
         let brush = (zoo.view.brush & 0xff) as usize;
         let language = crate::strings::Language::of(self.renderer.vfs().root());
         let mut world = World::with_language(zoo, |e| self.renderer.shape(e), language);
+        world.fixes = self.options.fixes;
         let staged = self.renderer.stage(&world.zoo, camera.rotation, false)?;
         self.drawn_at = Some((camera.scroll, camera.zoom, camera.rotation, false));
         self.painted = None;
