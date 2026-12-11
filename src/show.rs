@@ -274,6 +274,20 @@ pub(crate) fn in_show_now(world: &World, cat: &Catalogue, unit: &Unit, at: usize
     in_show(world, cat, unit, at, held)
 }
 
+/// Whether the enhanced build leaves the show of `unit` alone when its pick-up, fright or chase
+/// would abort it (shows 21.6 points 2 to 4, issues 1088 and 1153): an animal aborts the show of
+/// its show id only while that show is announced or running and the animal is on the unit list of
+/// its species.
+pub(crate) fn stale_abort(world: &World, unit: &Unit) -> bool {
+    let listed = |i: &ShowInfo| {
+        let on = |r: &crate::zoo::TypeRecord| r.key == i.show.species && r.units.contains(&unit.id);
+        i.show.species != 0 && i.records.iter().any(on)
+    };
+    world.fixes
+        && matches!(unit.part, Part::Animal(_))
+        && !info_by_id(world, unit.show).is_some_and(listed)
+}
+
 /// `abort_show` (shows 21.6): the show of the show id `id` is aborted when it has an info. The
 /// events it posts go out with the next step's.
 pub(crate) fn abort_show(world: &mut World, cat: &Catalogue, id: u16) {

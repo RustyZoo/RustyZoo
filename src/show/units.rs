@@ -32,6 +32,9 @@ pub(crate) enum Move {
         on: bool,
         near: Vec<u32>,
     },
+    /// Enhanced (issue 1147): the animals of show tank `.0` that no longer stand where its walk
+    /// reaches it leave its unit lists.
+    Prune(u32),
     /// A show decision ended: the grandstands facing a show tank take its show id (shows 31.2).
     Associate,
     /// An exhibit that held a show info is gone: its show id and the tiles it held (shows 30.4).
@@ -68,6 +71,7 @@ pub(crate) fn settle(world: &mut World, cat: &Catalogue) {
                     walk(world, cat, x, id, ty, false, &mut Vec::new());
                 }
             }
+            Move::Prune(show) => prune(world, show),
             Move::Associate => super::associate(world, cat),
             Move::Gone { show, tiles } => super::exhibit_gone(world, cat, show, &tiles),
             Move::Link {
@@ -91,6 +95,49 @@ pub(crate) fn settle(world: &mut World, cat: &Catalogue) {
                     }
                 }
             }
+        }
+    }
+}
+
+/// Whether the walk of [`walk`] from exhibit `x` ends in the show info of `show`.
+fn reaches(world: &World, x: u32, show: u32, seen: &mut Vec<u32>) -> bool {
+    if x == show {
+        return true;
+    }
+    if seen.contains(&x) || super::info_slot(world, x).is_some() {
+        return false;
+    }
+    seen.push(x);
+    let Some(e) = world.exhibits().get(x) else {
+        return false;
+    };
+    let land = e.tank.is_none() && e.show_near.is_empty();
+    let near = if land { &e.amphibious } else { &e.show_near };
+    near.iter().any(|&y| reaches(world, y, show, seen))
+}
+
+/// The animals listed in show tank `show` that stand outside its reach leave the lists of its
+/// species (the marine specialist's list stays).
+fn prune(world: &mut World, show: u32) {
+    let Some(n) = super::info_slot(world, show) else {
+        return;
+    };
+    let away = |u: &u32| {
+        let at = world
+            .find(*u)
+            .filter(|&at| world.zoo.entities[at].class == "animals");
+        at.is_some_and(|at| {
+            !(world.exhibit_of(at)).is_some_and(|x| reaches(world, x, show, &mut Vec::new()))
+        })
+    };
+    let info = world.zoo.shows.infos[n].as_ref();
+    let gone: Vec<u32> = (info.into_iter().flat_map(|i| &i.records))
+        .filter(|r| r.key != super::KEEPER)
+        .flat_map(|r| r.units.iter().copied().filter(away))
+        .collect();
+    if let Some(info) = world.zoo.shows.infos[n].as_mut() {
+        for r in info.records.iter_mut().filter(|r| r.key != super::KEEPER) {
+            r.units.retain(|u| !gone.contains(u));
         }
     }
 }

@@ -91,8 +91,13 @@ impl World {
         // An exhibit that is gone is forgotten by its neighbours (31.5 point 1).
         for &x in &ids {
             if let Some(e) = self.exhibits.get_mut(x) {
+                let lost = e.show_near.iter().any(|n| !ids.contains(n));
                 e.show_near.retain(|n| ids.contains(n));
                 e.portals.retain(|p| ids.contains(&p.to));
+                // Enhanced (issue 1147): the animals of the plain tank that went leave the show.
+                if self.fixes && lost && e.tank.is_some_and(|t| t.show) {
+                    self.show_moves.push(crate::show::Move::Prune(x));
+                }
             }
         }
         let reach = std::mem::take(&mut self.reach);
@@ -108,6 +113,9 @@ impl World {
         };
         let mut shows: Vec<u32> = Vec::new();
         for x in from {
+            if self.fixes {
+                self.drop_stale(x);
+            }
             let across = match is_show(self, x) {
                 true => vec![x],
                 false if self.exhibits.get(x).is_none() => continue,
@@ -209,6 +217,43 @@ impl World {
         }
         if let Some(e) = self.exhibits.get_mut(s) {
             e.portals = now;
+        }
+        if self.fixes {
+            self.show_moves.push(crate::show::Move::Prune(s));
+        }
+    }
+
+    /// Enhanced (issue 1146, shows 31.5 point 3): a tank that stopped being a show tank without
+    /// being deleted drops its links to the other plain tanks, and the flags of their portals.
+    fn drop_stale(&mut self, x: u32) {
+        let plain = |w: &World, y: u32| {
+            w.exhibits
+                .get(y)
+                .is_some_and(|e| !e.tank.is_some_and(|t| t.show))
+        };
+        if !plain(self, x) {
+            return;
+        }
+        let stale: Vec<u32> = (self.exhibits.get(x).map(|e| e.show_near.clone()))
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|&n| plain(self, n))
+            .collect();
+        for n in stale {
+            let mut pieces = Vec::new();
+            for (a, b) in [(x, n), (n, x)] {
+                let Some(e) = self.exhibits.get_mut(a) else {
+                    continue;
+                };
+                e.show_near.retain(|&y| y != b);
+                let (gone, kept) = e.portals.iter().partition(|p| p.to == b);
+                e.portals = kept;
+                pieces.extend(gone.iter().flat_map(|p: &Portal| [p.mine, p.theirs]));
+            }
+            let found: Vec<usize> = pieces.into_iter().filter_map(|p| self.find(p)).collect();
+            for at in found {
+                self.set_flag(at, false);
+            }
         }
     }
 
