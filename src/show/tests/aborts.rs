@@ -135,3 +135,25 @@ fn a_refused_trick_is_booed_and_counted_as_possible_only_with_the_fixes() {
         assert_eq!((show.possible, show.done), (3 * want as u32, 0), "fixes {fixes}");
     }
 }
+
+#[test]
+fn an_abort_takes_a_performer_out_of_its_show_toy_only_with_the_fixes() {
+    for fixes in [false, true] {
+        let (mut w, cat, mut events) = started(vec![item(0, 3, 5), item(0, 3, 5)]);
+        w.fixes = fixes;
+        // Orca 21 is a user of a toy 9 (slot 0), inside its use set.
+        let live = crate::building::Live {
+            users: vec![(21, 0, 0)],
+            ..Default::default()
+        };
+        w.units.buildings.insert(9, live);
+        let u = w.units.get_mut(21).unwrap();
+        (u.goal.record.task, u.goal.record.target.id) = (crate::goal::USE, 9);
+        w.units.get_mut(30).unwrap().show = 1001;
+        events.clear();
+        crate::goal::picked_up(&mut w, &cat, &mut Rng::default(), &NoData, 30);
+        let users = &w.units.buildings[&9].users;
+        assert_eq!(users.len(), usize::from(!fixes), "fixes {fixes}");
+        assert_eq!(w.units.get(21).unwrap().goal.record.task, 0);
+    }
+}
