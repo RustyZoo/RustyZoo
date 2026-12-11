@@ -267,6 +267,8 @@ struct Simple {
     ids: Vec<i32>,
     kind: i32,
     value: i32,
+    /// The goal is a freeform award goal the file gives no `value` (scenarios 6, awards 6.4).
+    care: bool,
     sticky: bool,
     trigger: Trigger,
 }
@@ -297,18 +299,34 @@ impl Simple {
     fn read(&self, env: &Env, states: &[u8], gui: &Gui) -> i32 {
         match self.rule[0] {
             13 => rules::research(&self.ids, env),
-            _ => rules::eval(&self.rule, self.value, env, states, gui),
+            _ => rules::eval(&self.rule, self.value(env), env, states, gui),
         }
     }
 
+    /// The `value` of the goal: with the fixes, the animal care award goals the file gives none
+    /// take 3 sick animals (awards 6.4 point 1).
+    fn value(&self, env: &Env) -> i32 {
+        match self.care && env.game.is_some_and(|g| g.world.fixes) {
+            true => 3,
+            false => self.value,
+        }
+    }
+
+    /// With the fixes, a goal of rule 1 of a "below" type waits for its month (awards 6.4 point 2).
+    fn waits(&self, env: &Env) -> bool {
+        let below = matches!(self.kind, 1 | 4 | 7);
+        let fixes = env.game.is_some_and(|g| g.world.fixes);
+        fixes && below && self.rule[0] == 1 && self.rule[2] > env.total_months()
+    }
+
     /// The state the rule value gives (4.2), or none for a type that is not 0 to 8.
-    fn judge(&self, r: i32) -> Option<u8> {
+    fn judge(&self, r: i32, value: i32) -> Option<u8> {
         let (met, yes, no) = match self.kind {
             0..=8 => {
                 let met = match self.kind % 3 {
-                    0 => r >= self.value,
-                    1 => r < self.value,
-                    _ => r == self.value,
+                    0 => r >= value,
+                    1 => r < value,
+                    _ => r == value,
                 };
                 match self.kind / 3 {
                     0 => (met, 1, 0),
@@ -323,7 +341,7 @@ impl Simple {
 }
 
 impl Goal {
-    fn make(cfg: &Config, name: &[u8], depth: u32, left: &mut u32) -> Option<Goal> {
+    fn make(cfg: &Config, name: &[u8], awards: bool, depth: u32, left: &mut u32) -> Option<Goal> {
         if depth > MAX_DEPTH || *left == 0 {
             return None;
         }
@@ -332,7 +350,9 @@ impl Goal {
         let s = cfg.section(name);
         let children = |left: &mut u32| -> Vec<Goal> {
             let names = s.map_or(&[][..], |s| s.get_all("child"));
-            let made = names.iter().map(|n| Goal::make(cfg, n, depth + 1, left));
+            let made = names
+                .iter()
+                .map(|n| Goal::make(cfg, n, awards, depth + 1, left));
             made.flatten().collect()
         };
         let body = match int(s, "rtype") {
@@ -347,6 +367,9 @@ impl Goal {
                     .collect(),
                 kind: int(s, "type"),
                 value: int(s, "value"),
+                care: awards
+                    && s.is_some_and(|s| s.get("value").is_none())
+                    && matches!(name, b"animal_care" | b"animal_care_popup"),
                 sticky: int(s, "sticky") != 0,
                 trigger: Trigger::read(cfg, name),
             }),
@@ -453,7 +476,10 @@ impl Goal {
         if s.sticky && self.state != 0 {
             return false;
         }
-        let Some(new) = s.judge(s.read(env, states, gui)) else {
+        if s.waits(env) {
+            return false;
+        }
+        let Some(new) = s.judge(s.read(env, states, gui), s.value(env)) else {
             return false;
         };
         let fire = matches!(new, 1..=3) && new != self.state;
@@ -527,7 +553,7 @@ impl Scenario {
         }
         // An `extragoals` value is a pattern: the text before its last dot is the prefix, the dot
         // and the rest the suffix. A value with no dot, or ending in one, lists nothing.
-        let extra = |s: Option<&Section>| -> Vec<Config> {
+        let extra = |s: Option<&Section>| -> Vec<(String, Config)> {
             let values = s.map_or(&[][..], |s| s.get_all("extragoals"));
             let names = values.iter().flat_map(|v| {
                 let value = String::from_utf8_lossy(v);
@@ -536,12 +562,14 @@ impl Scenario {
                     _ => Vec::new(),
                 }
             });
-            names.filter_map(|n| read(&n)).collect()
+            names.filter_map(|n| Some((n.clone(), read(&n)?))).collect()
         };
         Some(Scenario::build(file, &main, &extra(main.section("start"))))
     }
 
-    fn build(file: &str, main: &Config, extras: &[Config]) -> Scenario {
+    /// `extras` are the extra goal files with their names; the goals of `freeform/awards.scn` get
+    /// the award fixes (awards 6.4).
+    fn build(file: &str, main: &Config, extras: &[(String, Config)]) -> Scenario {
         let mut left = MAX_GOALS;
         let months = int(main.section("duration"), "nummonths");
         let timer = Goal {
@@ -552,12 +580,16 @@ impl Scenario {
             body: Body::Timer(months),
         };
         let mut goals = vec![timer];
-        for cfg in std::iter::once(main).chain(extras) {
+        let files = std::iter::once((false, main));
+        let extra = extras
+            .iter()
+            .map(|(n, c)| (n.eq_ignore_ascii_case("freeform/awards.scn"), c));
+        for (awards, cfg) in files.chain(extra) {
             let names = cfg.section("goals").map_or(&[][..], |s| s.get_all("goal"));
             goals.extend(
                 names
                     .iter()
-                    .filter_map(|n| Goal::make(cfg, n, 0, &mut left)),
+                    .filter_map(|n| Goal::make(cfg, n, awards, 0, &mut left)),
             );
         }
         let listed = |section: &str| -> Vec<(String, Trigger)> {

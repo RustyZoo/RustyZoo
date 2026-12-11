@@ -632,6 +632,34 @@ fn rule_13_counts_the_listed_ids_that_are_complete() {
 }
 
 #[test]
+fn rule_13_counts_a_branch_complete_when_all_its_categories_are_with_the_fixes() {
+    let mut p = Parts::new(world(), zoo_types());
+    p.research = Some(tree());
+    let set = |p: &mut Parts, fixes: bool, progress: f32| {
+        p.world.fixes = fixes;
+        let t = p.research.as_mut().unwrap();
+        for c in &mut t.branches[0].categories {
+            for g in &mut c.programs {
+                g.progress = progress;
+            }
+        }
+    };
+    // Every program complete: never counted in the faithful game, counted with the fixes.
+    set(&mut p, false, 5.0);
+    assert_eq!(research_of(&p, &[10]), 0);
+    set(&mut p, true, 5.0);
+    assert_eq!(research_of(&p, &[10, 10]), 2);
+    // One program short.
+    set(&mut p, true, 4.0);
+    assert_eq!(research_of(&p, &[10]), 0);
+    // A branch with no category is complete.
+    p.research.as_mut().unwrap().branches[0].categories.clear();
+    assert_eq!(research_of(&p, &[10]), 1);
+    p.world.fixes = false;
+    assert_eq!(research_of(&p, &[10]), 0);
+}
+
+#[test]
 fn rule_13_reads_every_arga_of_the_goal_section_and_no_other_key() {
     use crate::scenario::Scenario;
     let text = "[goals]\ngoal=r\n[r]\nrulea=13\nruleb=5\narga=31\narga=32\narga=31\nargb=21\n\
@@ -661,6 +689,61 @@ fn rule_13_reads_every_arga_of_the_goal_section_and_no_other_key() {
     let mut s = Scenario::build("s.scn", &main, &[]);
     p.research.as_mut().unwrap().branches[0].categories[0].programs[0].progress = 0.0;
     assert_eq!(pass(&mut s, &p), 0);
+}
+
+/// The state of the first goal of a freeform award file `goals` (a goal named `animal_care`, a rule 1
+/// goal that the file gives `extra` keys), in `month`, in the file `file`.
+fn care_state(file: &str, extra: &str, month: i32, fixes: bool) -> u32 {
+    use crate::scenario::Scenario;
+    let main = Config::parse(b"[desc]\nname=1\n").unwrap();
+    let text =
+        format!("[goals]\ngoal=animal_care\n[animal_care]\nrulea=1\nruleb=5\narga=11\n{extra}");
+    let cfg = Config::parse(text.as_bytes()).unwrap();
+    let mut s = Scenario::build("s.scn", &main, &[(file.to_string(), cfg)]);
+    let mut p = Parts::new(world(), zoo_types());
+    p.world.fixes = fixes;
+    let game = Game {
+        world: &p.world,
+        cat: &p.cat,
+        money: &p.money,
+        status: &p.status,
+        research: None,
+    };
+    s.update(
+        crate::scenario::PERIOD,
+        &Env::new(month, 0, Some(game)),
+        &mut Vec::new(),
+    );
+    s.states()[1]
+}
+
+#[test]
+fn with_the_fixes_the_animal_care_award_goal_takes_three_sick_animals_and_waits_for_its_month() {
+    let file = "freeform/awards.scn";
+    // Faithful: no value reads 0, "below 0" never holds.
+    assert_eq!(care_state(file, "type=4\n", 11, false), 0);
+    assert_eq!(care_state(file, "type=4\n", 12, false), 0);
+    // Enhanced: not before total month 11, then the no sick animal is below 3.
+    assert_eq!(care_state(file, "type=4\n", 10, true), 0);
+    assert_eq!(care_state(file, "type=4\n", 0, true), 0);
+    assert_eq!(care_state(file, "type=4\n", 11, true), 2);
+    assert_eq!(care_state(file, "type=4\n", 12, true), 2);
+    // A value the file gives is kept, and another file's goal gets no default.
+    assert_eq!(care_state(file, "type=4\nvalue=0\n", 11, true), 0);
+    assert_eq!(care_state("freeform/other.scn", "type=4\n", 11, true), 0);
+}
+
+#[test]
+fn with_the_fixes_a_below_goal_of_rule_1_waits_for_its_month_and_others_do_not() {
+    // A given value of 3: faithful, the goal holds from the first pass; enhanced, from month 11.
+    let file = "freeform/other.scn";
+    assert_eq!(care_state(file, "type=4\nvalue=3\n", 10, false), 2);
+    assert_eq!(care_state(file, "type=4\nvalue=3\n", 10, true), 0);
+    assert_eq!(care_state(file, "type=4\nvalue=3\n", 11, true), 2);
+    // Types 1 and 7 wait too; type 3 ("at least") is not a below goal and is read as before.
+    assert_eq!(care_state(file, "value=3\ntype=1\n", 10, true), 0);
+    assert_eq!(care_state(file, "value=3\ntype=7\n", 10, true), 0);
+    assert_eq!(care_state(file, "value=0\ntype=3\n", 10, true), 2);
 }
 
 /// A show info 1000 with two typed records (keys 5400 scripted and 5402 not), 2000 with one.
@@ -766,13 +849,16 @@ fn full_game_scn32_research_goals_and_unlock02_show_goals() {
             .collect();
         assert_eq!(ids.len(), 1, "{name}");
         assert_eq!(s.get("rulea").and_then(to_int), Some(13), "{name}");
-        assert!(!tree.id_complete(ids[0]), "{name} starts incomplete");
+        assert!(!tree.id_complete(ids[0], false), "{name} starts incomplete");
         for p in tree.branches.iter_mut().flat_map(|b| &mut b.categories) {
             for p in p.programs.iter_mut().filter(|p| p.name == ids[0]) {
                 p.progress = p.cost;
             }
         }
-        assert!(tree.id_complete(ids[0]), "{name} is complete at its cost");
+        assert!(
+            tree.id_complete(ids[0], false),
+            "{name} is complete at its cost"
+        );
     }
     let cfg = Config::parse(&vfs.read("freeform/unlock02.scn").unwrap()).unwrap();
     let shows = [

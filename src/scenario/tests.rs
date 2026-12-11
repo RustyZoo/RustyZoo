@@ -2,7 +2,7 @@ use super::*;
 
 fn build(main: &str, extras: &[&str]) -> Scenario {
     let parse = |t: &str| Config::parse(t.as_bytes()).unwrap();
-    let extras: Vec<Config> = extras.iter().map(|t| parse(t)).collect();
+    let extras: Vec<(String, Config)> = extras.iter().map(|t| (String::new(), parse(t))).collect();
     Scenario::build("s.scn", &parse(main), &extras)
 }
 
