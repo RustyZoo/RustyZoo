@@ -28,6 +28,8 @@ pub struct Graph {
     pub points: Vec<Point>,
     /// The currency symbol the money labels are written with.
     pub symbol: String,
+    /// The axis minimum of -99 to -10 rounds down, not toward zero (the fixed build).
+    pub fixes: bool,
     pub vert_padding: i32,
     pub horiz_padding: i32,
     pub x_label_padding: i32,
@@ -69,6 +71,7 @@ impl Graph {
             },
             points: Vec::new(),
             symbol: String::new(),
+            fixes: false,
             vert_padding: int("VertPaddingPixels", 5),
             horiz_padding: int("HorizPaddingPixels", 20),
             x_label_padding: int("XValLabelPadding", 5),
@@ -98,6 +101,7 @@ impl Graph {
         let (low, high) = (values.clone().min().unwrap_or(0), values.max().unwrap_or(0));
         let (low, high) = (low.min(0), high.max(0));
         let min = match self.forced_min {
+            -1 if self.fixes => down_fixed(low),
             -1 => down(low),
             forced => i64::from(forced),
         };
@@ -221,6 +225,14 @@ pub fn down(v: i64) -> i64 {
             let p = power(v);
             v / p * p
         }
+    }
+}
+
+/// [`down`] with -99 to -10 rounded down too (-57 is -60): the lowest point stays above the axis.
+pub fn down_fixed(v: i64) -> i64 {
+    match v {
+        -99..=-10 => (v / 10 - i64::from(v % 10 != 0)) * 10,
+        _ => down(v),
     }
 }
 

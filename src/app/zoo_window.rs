@@ -183,15 +183,21 @@ impl App<'_> {
     }
 
     /// The price field was edited (21.2 step 6): the typed number is the price, limited; the
-    /// field then shows the typed number, not the limited price, until the next refresh.
+    /// field then shows the typed number, not the limited price, until the next refresh (the
+    /// fixed build shows the limited price).
     pub(super) fn zoo_price_typed(&mut self) {
         let Some(ui) = &self.ui else { return };
         let typed = building_panel::typed_number(ui, info::PRICE);
         self.sim.status.set_price(typed as f32);
         self.zoo_prices();
+        let shown = if self.fixes() {
+            f64::from(self.sim.status.price)
+        } else {
+            typed
+        };
         if let Some(ui) = &mut self.ui {
             let symbol = Symbol::new(ui.string(SYMBOL));
-            ui.set_text(info::PRICE, &to_cp1252(&money_cents(&symbol, typed, false)));
+            ui.set_text(info::PRICE, &to_cp1252(&money_cents(&symbol, shown, false)));
         }
     }
 
@@ -202,7 +208,7 @@ impl App<'_> {
         let symbol = ui.string(SYMBOL);
         for (n, id) in graphs::GRAPHS.into_iter().enumerate() {
             let points = graphs::points(&game.money, n, &words);
-            ui.set_graph(id, points, &symbol);
+            ui.set_graph(id, points, &symbol, game.world.fixes);
         }
     }
 
