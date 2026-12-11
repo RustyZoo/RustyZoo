@@ -7,7 +7,7 @@ use crate::animal::home::home;
 use crate::behaviour::Target;
 use crate::entity::type_of;
 use crate::exhibit::rating::Likes;
-use crate::show::{abort_show_for, event, exhibit_of, in_show_now, info_of, portal};
+use crate::show::{abort_show_for, event, exhibit_of, in_show_now, info_of, portal, stale_abort};
 use crate::sim::{Event, SHOW_CHANNEL, UNIT_CHANNEL, WORLD_CHANNEL};
 use crate::staff::ladder::edge;
 use crate::unit::Part;
@@ -133,6 +133,14 @@ impl Cx<'_, '_> {
         let names = vec![self.name_of(self.unit.id), self.exhibit_name(x)];
         let message = if held { HELD } else { TROUBLE };
         self.world.units.post_named(message, self.unit.id, names);
+    }
+
+    /// The abort of a fright or a chase (shows 21.6 point 3); the enhanced build spares a show the
+    /// animal no longer takes part in (issues 1088 and 1153).
+    pub(crate) fn abort_own_show(&mut self) {
+        if !stale_abort(self.world, self.unit) {
+            self.abort_show();
+        }
     }
 
     /// `abort_show` (shows 21.6): the show of the animal's show id is aborted. The unit goes back

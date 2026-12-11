@@ -149,8 +149,11 @@ pub(crate) fn picked_up(
         cx.unit.predator = 0;
     });
     // Shows 21.6 point 2: any unit picked up aborts the show of its show id.
-    let show = world.units.get(id).map_or(0, |u| u.show);
-    crate::show::abort_show(world, cat, show);
+    let unit = world.units.get(id);
+    if unit.is_some_and(|u| crate::show::stale_abort(world, u)) {
+        return;
+    }
+    crate::show::abort_show(world, cat, unit.map_or(0, |u| u.show));
 }
 
 /// Unit placing 8.5: the drop rule of the unit `id`, put down on the map.
@@ -183,7 +186,11 @@ impl Cx<'_, '_> {
             0 => find_prey(self.world, self.ctx.cat, self.unit, self.at, 0),
             threat => threat,
         };
-        let show = self.world.units.get(found).map_or(0, |u| u.show);
+        let other = self.world.units.get(found);
+        let show = other.map_or(0, |u| u.show);
+        if other.is_some_and(|u| crate::show::stale_abort(self.world, u)) {
+            return;
+        }
         abort_show_for(self.world, self.ctx.cat, self.unit, show);
     }
 
