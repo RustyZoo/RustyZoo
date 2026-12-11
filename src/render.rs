@@ -406,7 +406,8 @@ pub struct MapRenderer<'a> {
     /// The three limits of `tanks.cfg`, each from its own key, and whether the enhanced build
     /// draws the water by them (the key `veryMurkyWaterPurity` is lost in the original).
     limits: (i32, i32, i32),
-    fixes: bool,
+    /// The original's bugs are fixed (`World::fixes`): the tank water follows the three limits and a full trash can shows its full picture.
+    pub(crate) fixes: bool,
     /// `[advanced] useTankShadows` of the ini file: units cast shadows on the floor of a tank.
     tank_shadows: bool,
     /// The pictures of the tiles of the last staging, for the next one.

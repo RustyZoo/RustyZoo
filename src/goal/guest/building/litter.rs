@@ -87,8 +87,12 @@ impl Cx<'_, '_> {
     }
 
     /// Guests 10 point 3: the litter is put down on the guest's tile. The failure is remembered;
-    /// a tile that takes no litter changes nothing.
+    /// a tile that takes no litter changes nothing. The original drops with no litter held too
+    /// (the second search of the shortcut, #1368); the enhanced build drops only a held item.
     pub(super) fn drop_litter(&mut self) {
+        if self.world.fixes && self.guest().is_none_or(|g| g.items[4].is_none()) {
+            return;
+        }
         let (cat, at, id) = (self.ctx.cat, self.at, self.unit.id);
         let Some(dropped) = litter::drop(self.world, cat, at, id, self.ctx.rng) else {
             return;

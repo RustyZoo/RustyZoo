@@ -543,3 +543,33 @@ fn pushing_a_guest_out_of_its_building_puts_back_the_cost_over_a_loaded_word() {
     crate::goal::stop_use(u);
     assert_eq!((u.mover.word, u.mover.emergency), (None, false));
 }
+
+#[test]
+fn the_trash_check_costs_happiness_only_under_litter_in_the_enhanced_build() {
+    // Guests 6.8, #318: two pieces lie on the guest's tile; the original always charges -10, the
+    // enhanced build only from `cTrashInTileThreshold` pieces (shipped 4).
+    for (key, charged) in [
+        ("", false),
+        ("cTrashInTileThreshold=3", false),
+        ("cTrashInTileThreshold=2", true),
+        ("cTrashInTileThreshold=1", true),
+        ("cTrashInTileThreshold=0", true),
+        ("cTrashInTileThreshold=-5", true),
+        ("cTrashInTileThreshold=2147483647", false),
+    ] {
+        for fixes in [false, true] {
+            let mut w = zoo("lion", (4, 4), false, (10, 10));
+            w.fixes = fixes;
+            for (id, (dx, dy)) in [(900, (16, 16)), (901, (48, 48))] {
+                let mut piece = entity("objects", "other", id, (10 * 64 + dx, 10 * 64 + dy), 0);
+                piece.subtype = "trash".into();
+                let shape = crate::unit::testing::shape(&piece);
+                assert!(w.add(piece, shape).is_some());
+            }
+            guest(&mut w).countdowns[7] = 0;
+            checks(&mut w, &cat(key), GUEST);
+            let want = if charged || !fixes { -10 } else { 0 };
+            assert_eq!(guest(&mut w).pending[0], want, "{key} {fixes}");
+        }
+    }
+}

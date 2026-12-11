@@ -92,11 +92,11 @@ fn a_failed_new_trip_goes_into_the_sit_shortcut_and_the_caller_thinks_again() {
     );
 }
 
-#[test]
-fn a_can_deleted_on_the_way_drops_the_litter_before_the_second_search() {
-    // (c) The only other can has no path to its entrance: the shortcut's search takes it, its
-    // update fails and the litter is put down.
+/// The guest of [`littered`] on its way to can 11, which is deleted; the only other can has no
+/// path to its entrance. The trash check's seek then runs; the world, with the fixes on or off.
+fn deleted_can(fixes: bool) -> (World, (u8, bool, u32, usize)) {
     let (cat, mut w) = (types(), littered(true));
+    w.fixes = fixes;
     w.zoo
         .entities
         .push(entity("building", "can", 12, centre((8, 6)), 4));
@@ -108,9 +108,26 @@ fn a_can_deleted_on_the_way_drops_the_litter_before_the_second_search() {
     delete(&mut w, &cat, 11);
     assert_eq!(pieces(&w), 0);
     let (_, task, wandered, building, draws) = seek(&cat, &mut w, "trash");
+    (w, (task, wandered, building, draws))
+}
+
+#[test]
+fn a_can_deleted_on_the_way_drops_the_litter_before_the_second_search() {
+    // (c) The only other can has no path to its entrance: the shortcut's search takes it, its
+    // update fails and the litter is put down.
+    let (w, (task, wandered, building, draws)) = deleted_can(false);
     assert_eq!((task, wandered, building), (0, true, 0));
     // The shortcut dropped it, and the trash check's second search drops again (the drop makes a
     // piece whether or not one is held, guests 10 point 3).
     assert_eq!((pieces(&w), guest(&w).items[4]), (2, None));
     assert_eq!(draws, 5);
+}
+
+#[test]
+fn the_second_search_drops_nothing_when_no_litter_is_held_in_the_enhanced_build() {
+    // #1368: the drop is made only while the litter item is held.
+    let (w, (task, wandered, building, draws)) = deleted_can(true);
+    assert_eq!((task, wandered, building), (0, true, 0));
+    assert_eq!((pieces(&w), guest(&w).items[4]), (1, None));
+    assert_eq!(draws, 4);
 }
