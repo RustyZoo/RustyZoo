@@ -301,6 +301,7 @@ impl Game {
             rotation: self.camera.rotation,
             zoom: self.camera.zoom,
             global: self.global,
+            fixes: self.world.fixes,
         }
     }
 
