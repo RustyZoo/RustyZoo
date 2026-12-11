@@ -366,7 +366,7 @@ impl World {
 
     /// The same without the rule of show tanks when `show` is false: what the water of tank `id`
     /// does not allow (3.10).
-    pub(super) fn unfit(&self, id: u32, show: bool) -> Vec<u32> {
+    pub(crate) fn unfit(&self, id: u32, show: bool) -> Vec<u32> {
         let mut found: Vec<usize> = Vec::new();
         for t in self.tiles_of(id) {
             let units = self.scene.units_on(t).iter().map(|&o| self.owner[o]);

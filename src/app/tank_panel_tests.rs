@@ -140,6 +140,22 @@ fn an_object_that_cannot_be_in_water_refuses_the_fill_and_keeps_the_price() {
     });
 }
 
+/// The enhanced build checks the tank first and charges only when the fill starts.
+#[test]
+fn the_enhanced_build_charges_a_refused_fill_nothing() {
+    for (fixes, cash) in [(false, 50_000.0 - 7.5), (true, 50_000.0)] {
+        with_game("tank-fill-bench-fixed", "", |s| {
+            s.app.fix_original_bugs(fixes);
+            gated(s);
+            s.app.game.as_mut().unwrap().world.drain(1);
+            s.add(8, 20 * 64 + 16, 20 * 64 + 16, 0);
+            s.app.tank_fill(true);
+            assert_eq!((water(s), s.cash()), ((5, 0, false, true), cash), "{fixes}");
+            assert!(told(s).contains(&"tool message 10550".to_string()));
+        });
+    }
+}
+
 #[test]
 fn an_animal_in_the_tank_refuses_the_drain_with_10551() {
     with_game("tank-drain", "", |s| {
