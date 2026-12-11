@@ -43,11 +43,10 @@ impl Seen {
     }
 }
 
-/// The values of the key in the first section (own subtype, default subtype, plain) that has it.
-fn list(ty: &EntityType, key: &str) -> Vec<i32> {
-    let Some(config) = ty.config.as_deref() else {
-        return Vec::new();
-    };
+/// The values of the key in the first section (own subtype, default subtype, plain) that has
+/// them; `None` when no section has the key at all, even without a value.
+fn find(ty: &EntityType, key: &str) -> Option<Vec<i32>> {
+    let config = ty.config.as_deref()?;
     let default = config
         .section("Global")
         .and_then(|g| g.get("DefaultSubtype"));
@@ -55,19 +54,32 @@ fn list(ty: &EntityType, key: &str) -> Vec<i32> {
         true => b"Characteristics/Integers".to_vec(),
         false => [p, b"/Characteristics/Integers"].concat(),
     };
-    [&ty.subtype[..], default.unwrap_or_default(), b""]
+    let sections: Vec<_> = [&ty.subtype[..], default.unwrap_or_default(), b""]
         .into_iter()
         .filter_map(|p| config.section(named(p)))
+        .collect();
+    let values = sections
+        .iter()
         .map(|s| s.get_all(key))
-        .find(|v| !v.is_empty())
-        .map_or_else(Vec::new, |v| {
-            v.iter().filter_map(|x| crate::config::to_int(x)).collect()
-        })
+        .find(|v| !v.is_empty());
+    let ints = |v: &[Vec<u8>]| v.iter().filter_map(|x| crate::config::to_int(x)).collect();
+    match values {
+        Some(v) => Some(ints(v)),
+        None => sections.iter().any(|s| s.has(key)).then(Vec::new),
+    }
 }
 
-/// The object types the keeper rakes (`cDirt`, staff 3).
+/// The zookeeper type, and the `poo` type it rakes when its file has no `cDirt` (staff 3.1).
+const ZOOKEEPER: i32 = 9500;
+const POO: i32 = 6062;
+
+/// The object types the keeper rakes (`cDirt`, staff 3). The zookeeper whose file has no `cDirt`
+/// key rakes the `poo` type; an explicit key always wins and no other keeper has a default.
 pub(crate) fn dirt_ids(who: &EntityType) -> Vec<i32> {
-    list(who, "cDirt")
+    match find(who, "cDirt") {
+        None if who.name_id == ZOOKEEPER => vec![POO],
+        found => found.unwrap_or_default(),
+    }
 }
 
 /// `x`, `y` of a tile.
