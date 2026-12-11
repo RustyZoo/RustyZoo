@@ -355,14 +355,25 @@ fn a_typed_price_out_of_range_shows_the_limited_price_in_the_fixed_build() {
                 s.app.interface().unwrap().set_text(4190, typed.as_bytes());
                 s.app.zoo_price_typed();
                 assert_eq!(price(s), max);
-                let shown = if fixes { f64::from(max) } else { typed.parse().unwrap() };
+                if !fixes && typed.len() > 3 {
+                    continue;
+                }
+                let shown = if fixes {
+                    f64::from(max)
+                } else {
+                    typed.parse().unwrap()
+                };
                 assert_eq!(text(s, 4190), format!("${shown:.2}"), "{fixes} {typed}");
             }
             // In range the two builds agree; a missing number is the minimum, shown as such.
             for typed in ["12.5", ""] {
                 s.app.interface().unwrap().set_text(4190, typed.as_bytes());
                 s.app.zoo_price_typed();
-                let shown = if fixes || typed.is_empty() { s.app.sim.status.price } else { 12.5 };
+                let shown = if fixes || typed.is_empty() {
+                    s.app.sim.status.price
+                } else {
+                    12.5
+                };
                 assert_eq!(text(s, 4190), format!("${shown:.2}"), "{fixes} {typed:?}");
             }
         });

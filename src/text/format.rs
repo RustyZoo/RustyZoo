@@ -326,6 +326,16 @@ fn names() -> &'static Names {
 /// the user's regional settings, as in the original, English where the system gives none or
 /// [`ENGLISH_DATES`] is `1`.
 pub(crate) fn date(pattern: &str, date: &Date) -> String {
+    written(pattern, date, true)
+}
+
+/// [`date`] for the game's own dates; `whole_year` shows the game year (the calendar year less
+/// 2000) in `y`, which the original cuts to its last two digits (text 8.4).
+pub(crate) fn game_date(pattern: &str, date: &Date, whole_year: bool) -> String {
+    written(pattern, date, !whole_year)
+}
+
+fn written(pattern: &str, date: &Date, two_digits: bool) -> String {
     let names = names();
     let month = (date.month as usize).wrapping_sub(1);
     let weekday = date.weekday as usize;
@@ -368,7 +378,8 @@ pub(crate) fn date(pattern: &str, date: &Date) -> String {
             ('M', 2) => out.push_str(&format!("{:02}", date.month)),
             ('M', 3) => out.push_str(name(&names.short_months, month)),
             ('M', _) => out.push_str(name(&names.months, month)),
-            (_, 1) => out.push_str(&(date.year % 100).to_string()),
+            (_, 1) if two_digits => out.push_str(&(date.year % 100).to_string()),
+            (_, 1) => out.push_str(&date.year.saturating_sub(2000).to_string()),
             (_, 2) => out.push_str(&format!("{:02}", date.year % 100)),
             _ => out.push_str(&format!("{:04}", date.year)),
         }

@@ -103,6 +103,7 @@ impl Tree {
                     select_color: color(s, "selectcolor").unwrap_or([0; 3]),
                     gray_color: color(s, "graycolor").unwrap_or([0; 3]),
                     repeating: s.get("repeating").is_some(),
+                    repeating_value: flag("repeating", false),
                 })
             }
             b"UIText" => Kind::Text(Text {

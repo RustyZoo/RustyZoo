@@ -72,7 +72,14 @@ fn the_axis_minimum_between_minus_99_and_minus_10_rounds_toward_zero_unless_fixe
     assert_eq!(g.range().0, -50);
     g.fixes = true;
     assert_eq!(g.range().0, -60);
-    for (value, fixed) in [(-10, -10), (-50, -50), (-51, -60), (-99, -100), (-9, -10), (0, 0)] {
+    for (value, fixed) in [
+        (-10, -10),
+        (-50, -50),
+        (-51, -60),
+        (-99, -100),
+        (-9, -10),
+        (0, 0),
+    ] {
         assert_eq!(super::down_fixed(value), fixed, "{value}");
     }
     // Outside the band the fixed build changes nothing.

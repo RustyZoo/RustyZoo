@@ -417,6 +417,9 @@ impl App<'_> {
     /// The `fix_original_bugs` switch (see [`World::fixes`]), in the open game and in the next ones.
     pub fn fix_original_bugs(&mut self, on: bool) {
         self.options.fixes = on;
+        if let Some(ui) = &mut self.ui {
+            ui.fixes = on;
+        }
         if let Some(game) = &mut self.game {
             game.world.fixes = on;
         }
