@@ -374,3 +374,29 @@ fn interface_without_line() -> Interface {
     let tree = Tree::load(&Vfs::open(&install.0).unwrap(), "ui/root.lyt", 0);
     Interface::new(tree, Box::new(NoTexts))
 }
+
+#[test]
+fn a_list_only_text_cuts_the_shown_message_short_unless_the_enhanced_build_keeps_it() {
+    for keep in [false, true] {
+        let (mut ui, _) = history("keeps-line", "");
+        ui.message(b"A", 3);
+        ui.update(1000);
+        ui.post(Message::new(b"dialog", 3).listed_only().keeping_line(keep));
+        assert_eq!(
+            ui.tree.elements[2].countdown == Some(0),
+            !keep,
+            "keep {keep}"
+        );
+        ui.update(1033);
+        assert_eq!(line(&ui).1, keep, "keep {keep}");
+        assert_eq!(ui.history().len(), 2, "the list keeps it");
+    }
+    // Paused, the kept message and its count hold as with nothing waiting.
+    let (mut ui, _) = history("keeps-line-paused", "");
+    ui.message(b"A", 3);
+    ui.update(1000);
+    ui.hold_message(true);
+    ui.post(Message::new(b"dialog", 3).listed_only().keeping_line(true));
+    ui.update(7000);
+    assert_eq!((line(&ui), ui.waiting), ((b"A".to_vec(), true), 0));
+}
