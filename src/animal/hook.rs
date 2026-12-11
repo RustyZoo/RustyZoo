@@ -196,6 +196,14 @@ pub(crate) fn lengthen(world: &mut World, changes: &[crate::research::Life]) {
     }
 }
 
+/// What the research of a load adds to the life of the animals it read: nothing in the enhanced
+/// build, which cut them by the researched type already (issue 1460).
+pub(crate) fn lengthen_loaded(world: &mut World, changes: &[crate::research::Life]) {
+    if !world.fixes {
+        lengthen(world, changes);
+    }
+}
+
 /// Creates the animal at position `at` of a loaded map as the loader does (animals 3.5): it gets
 /// its creation, with its draws, and then the values its record stores. The caller goes in file
 /// order before the first step; the first turn of the animal draws nothing.
@@ -208,11 +216,14 @@ pub(crate) fn load(world: &mut World, cat: &Catalogue, rng: &mut Rng, at: usize)
         return;
     };
     // The life is cut by the type as the file leaves it: the research of the file comes after the
-    // animals and lengthens them ([`lengthen`], save games 15.5).
-    let (k, subtype) = (
-        keys_over(world, cat, at, &Default::default()),
-        entity.subtype.clone(),
-    );
+    // animals and lengthens them ([`lengthen`], save games 15.5). The enhanced build cuts by the
+    // researched type and lengthens nothing (issue 1460).
+    let over = if world.fixes {
+        &world.research
+    } else {
+        &Default::default()
+    };
+    let (k, subtype) = (keys_over(world, cat, at, over), entity.subtype.clone());
     let mut animal = Animal::create(&k, &world.units.class, &subtype, rng);
     animal.restore(&saved, &k, &world.units.class);
     // The chase stamp is the entity base's: a stored 0 becomes the current tick (animals 20.8).
@@ -417,6 +428,7 @@ pub(crate) fn checks(
         food_task: matches!(task, 114 | 115),
         meal,
         sets,
+        fixes: world.fixes,
         boost: world.units.cheat.breeding_boost
             && crate::entity::type_of(ctx.cat, entity)
                 .is_some_and(|t| crate::cheat::BREEDERS.contains(&t.name_id)),

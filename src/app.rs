@@ -302,6 +302,9 @@ pub struct App<'a> {
     menu_held: bool,
     /// The warning about user-made types is open (main menu 3.5 point 6.4).
     warned: bool,
+    /// The command line named a file that does not open and the enhanced profile has not been
+    /// applied yet (main menu 3.5 point 5.3): its message waits for the switch.
+    unopened: bool,
     /// Whether the end dialog of a scenario is open.
     ending: bool,
     /// The save dialog, while it is open, and the list of saved games, while it is shown.
@@ -462,6 +465,7 @@ impl<'a> App<'a> {
             report_wanted: false,
             asked: None,
             warned: false,
+            unopened: false,
             menu_held: false,
             ending: false,
             saving: None,

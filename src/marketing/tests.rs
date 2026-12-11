@@ -100,7 +100,7 @@ fn no_key_or_an_unreadable_outer_file_makes_no_configuration() {
     let (mut m, mut cash) = (Marketing::default(), money(100.0));
     m.step(100_000, &mut cash);
     m.fund(true);
-    assert_eq!((cash.cash, m.benefit(), m.saved()), (100.0, 0, 0));
+    assert_eq!((cash.cash, m.benefit(false), m.saved()), (100.0, 0, 0));
 }
 
 #[test]
@@ -112,7 +112,7 @@ fn an_unreadable_level_file_leaves_an_empty_list_that_does_nothing() {
     m.step(100_000, &mut cash);
     for up in [true, false] {
         m.fund(up);
-        assert_eq!((m.config().unwrap().level, m.benefit()), (0, 0));
+        assert_eq!((m.config().unwrap().level, m.benefit(false)), (0, 0));
     }
     assert_eq!(cash.cash, 100.0);
     // A file with no `marketing` key at all is the same.
@@ -186,13 +186,35 @@ fn a_share_the_cash_cannot_cover_is_skipped_and_never_owed() {
 }
 
 #[test]
+fn the_enhanced_build_drops_the_benefit_while_the_last_share_was_skipped() {
+    let mut m = at(2);
+    // Nothing skipped yet: the bonus counts, fixed or not.
+    assert_eq!((m.benefit(false), m.benefit(true)), (15, 15));
+    let mut broke = money(0.0);
+    m.step(3000, &mut broke);
+    assert_eq!((m.benefit(false), m.benefit(true)), (15, 0));
+    // Cash comes in and the next share is paid: the bonus is back.
+    let mut rich = money(100.0);
+    m.step(3000, &mut rich);
+    assert_eq!((m.benefit(false), m.benefit(true)), (15, 15));
+    // A load starts a new count.
+    m.step(3000, &mut broke);
+    m.load(2);
+    assert_eq!(m.benefit(true), 15);
+}
+
+#[test]
 fn the_benefit_counts_whether_or_not_the_shares_are_paid() {
     let mut m = at(2);
     let mut cash = money(0.0);
     m.step(3000, &mut cash);
-    assert_eq!((cash.total[MARKETING], m.benefit()), (0.0, 15));
+    assert_eq!((cash.total[MARKETING], m.benefit(false)), (0.0, 15));
     assert_eq!(
-        (at(0).benefit(), at(1).benefit(), at(3).benefit()),
+        (
+            at(0).benefit(false),
+            at(1).benefit(false),
+            at(3).benefit(false)
+        ),
         (0, 5, 30)
     );
 }

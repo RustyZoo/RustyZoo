@@ -88,7 +88,9 @@ use hook::find;
 pub(crate) use hook::shelters;
 #[cfg(test)]
 use hook::{census, read_exhibit, trample};
-pub(crate) use hook::{checks, exhibit_animals, keys, lengthen, load, needs, start};
+pub(crate) use hook::{
+    checks, exhibit_animals, keys, lengthen, lengthen_loaded, load, needs, start,
+};
 use life::Sets;
 
 /// The messages "not happy" and "dislikes its exhibit": string numbers whose text holds the name.
@@ -573,6 +575,8 @@ pub(crate) struct Env {
     pub keeper_working: bool,
     /// The breeding cheat is up and the species is one it works for (cheats 4.5).
     pub boost: bool,
+    /// The enhanced build fixes the original's bugs (`World::fixes`).
+    pub fixes: bool,
     /// Its subtype is `m` or `f` (an adult, animals-needs 11.2).
     pub adult: bool,
     /// Its subtype is `y` (it grows up, 12).

@@ -457,6 +457,8 @@ impl App<'_> {
             game.world.fixes = on;
             game.camera.set_fixes(on);
         }
+        self.cannot_open();
+        self.unopened = false;
     }
 
     /// Whether the original's bugs are fixed: the interface and the sound read it.

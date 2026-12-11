@@ -31,7 +31,7 @@ pub(crate) const LAYOUT: i32 = 26;
 const BACKGROUND: i32 = 7100;
 const CONTINUE: i32 = 7113;
 /// The string of the message when the file Continue names cannot be opened.
-const CANNOT_OPEN: i32 = 318;
+pub(crate) const CANNOT_OPEN: i32 = 318;
 pub(crate) const LOAD: i32 = 7112;
 const ZOO_ITEMS: i32 = 7114;
 const EXIT: i32 = 7116;

@@ -82,10 +82,14 @@ pub(super) fn social(
     // issue 317: an animal whose counter ends during a show never checks again).
     let old = a.counters[SOCIAL];
     a.counters[SOCIAL] = old.wrapping_sub(1);
-    if old != 0 || a.egg || a.in_show {
+    // The enhanced build restarts it during a show too, without the changes (issue 317).
+    if old != 0 || a.egg || (a.in_show && !env.fixes) {
         return;
     }
     a.counters[SOCIAL] = class.periods[SOCIAL].wrapping_sub(1);
+    if a.in_show {
+        return;
+    }
     if few {
         a.change(k.number_min_change);
     } else if many {

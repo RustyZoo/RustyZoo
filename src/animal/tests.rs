@@ -293,6 +293,31 @@ fn the_social_check_judges_the_number_the_room_and_the_guests() {
 }
 
 #[test]
+fn an_enhanced_social_counter_restarts_during_a_show() {
+    let k = Keys {
+        habitat_size: 100,
+        number_min: 3,
+        number_max: 2,
+        ..keys()
+    };
+    let few = Env {
+        species: 2,
+        fixes: true,
+        ..in_exhibit()
+    };
+    let mut a = Animal {
+        in_show: true,
+        ..animal()
+    };
+    fires(&mut a, SOCIAL, &k, &few);
+    // Restarted, without the changes of the show.
+    assert!(a.counters[SOCIAL] >= 0 && a.happiness_change == 0);
+    a.in_show = false;
+    (0..100).for_each(|_| _ = run(&mut a, &k, &Class::default(), &few));
+    assert!(a.counters[SOCIAL] >= 0 && a.happiness_change < 0);
+}
+
+#[test]
 fn the_too_many_limit_is_rounded_to_single_precision() {
     // Size 7, habitat size 3, maximum 27: the limit is 62.999996, not 63 (animals 5.1).
     let k = Keys {
@@ -2043,6 +2068,31 @@ fn eating_takes_a_bite_per_tick_and_two_on_a_hunger_check_tick() {
     assert!(!a.eating && out.meal.stop && a.fed == 777 && out.meal.bites == 0);
 }
 
+#[test]
+fn an_enhanced_eater_takes_one_bite_on_a_hunger_check_tick_and_keeps_the_increment() {
+    let k = hungry_zebra();
+    let fixed = Env {
+        fixes: true,
+        meal: Meal {
+            left: 60,
+            in_set: true,
+            has_set: true,
+            ..Meal::default()
+        },
+        ..Env::default()
+    };
+    let mut a = Animal {
+        hunger: 60,
+        eating: true,
+        ..animal()
+    };
+    let out = hunger_check(&mut a, &k, &fixed);
+    assert_eq!(
+        (out.meal.left, out.meal.bites, a.hunger_change),
+        (55, 5, k.hunger_increment - 5)
+    );
+}
+
 /// Animals needs 5.3 point 7: a bite that leaves food queues another `bEat`, except for a species
 /// that keeps moving.
 #[test]
@@ -3275,6 +3325,61 @@ fn a_free_life_program_changes_the_animals_the_map_placed() {
     assert_eq!(changes.len(), 1, "only the free program is complete");
     lengthen(&mut world, &changes);
     assert_eq!(life(&world), 6250);
+}
+
+#[test]
+fn a_load_does_not_lengthen_the_life_of_researched_animals_again_when_fixed() {
+    use crate::research::{Branch, Category, Program, Tree};
+    // Longevity +25 % complete in the file; the animal of the file holds 4000, or 6000.
+    for (fixes, stored, want) in [
+        (false, 4000, 5000),
+        (false, 6000, 6250),
+        (true, 4000, 4000),
+        (true, 6000, 6000),
+        (true, 9000, 6250),
+    ] {
+        let (mut world, cat) = (pens(), zebras());
+        world.fixes = fixes;
+        let program = Program {
+            name: 1,
+            effect: 4,
+            vals: [4, 25, 2],
+            order: 1,
+            ..Program::default()
+        };
+        let mut tree = Tree {
+            branches: vec![Branch {
+                name: 1,
+                categories: vec![Category {
+                    name: 1,
+                    tick: true,
+                    programs: vec![program],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+            ..Tree::default()
+        };
+        let (_, section) = tree.apply(&cat, &mut world.research);
+        for e in &mut world.zoo.entities {
+            if e.class == "animals" {
+                e.common.as_mut().unwrap().animal = Some(Box::new(AnimalRecord {
+                    life: Some(stored),
+                    ..record()
+                }));
+            }
+        }
+        let mut sim = Sim::new(b"");
+        sim.set_seed(1);
+        sim.start_game(64, Clocks::default());
+        sim.load(&mut world, &cat);
+        let life = tree.loaded_life(&cat, false, section);
+        lengthen_loaded(&mut world, &life);
+        let Part::Animal(a) = &world.units.get(500).unwrap().part else {
+            panic!("not an animal");
+        };
+        assert_eq!(a.life, want, "{fixes} {stored}");
+    }
 }
 
 #[test]

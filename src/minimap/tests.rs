@@ -12,6 +12,7 @@ fn grid(n: i64, rotation: u8) -> Grid {
         w: n,
         h: n,
         rotation,
+        fixes: false,
     }
 }
 
@@ -19,6 +20,7 @@ const BEACH: Grid = Grid {
     w: 75,
     h: 75,
     rotation: 0,
+    fixes: false,
 };
 
 #[test]
@@ -487,4 +489,66 @@ fn the_picture_is_due_on_a_view_move_and_every_interval() {
     assert!(m.due(6, &moved) && !m.due(7, &moved));
     moved.rotation = 2;
     assert!(m.due(8, &moved));
+}
+
+#[test]
+fn the_enhanced_turns_use_the_sizes_minus_one_and_the_original_ones_the_sizes() {
+    for (fixes, want) in [
+        (false, [(9, 50), (50, 41), (41, 50), (50, 9)]),
+        (true, [(9, 49), (49, 40), (40, 49), (49, 9)]),
+    ] {
+        let g = |rotation| Grid {
+            fixes,
+            ..grid(50, rotation)
+        };
+        let got = [
+            g(1).tile(0, 9),
+            g(2).tile(0, 9),
+            g(2).tile(9, 0),
+            g(3).tile(9, 0),
+        ];
+        assert_eq!(got.to_vec(), want.to_vec(), "fixes {fixes}");
+    }
+    // Every cell of the map shows a tile of the map, and the turns go back.
+    for rotation in 1..4 {
+        let g = Grid {
+            fixes: true,
+            ..grid(50, rotation)
+        };
+        for (c, r) in [(0, 0), (0, 49), (49, 0), (49, 49), (11, 20)] {
+            let (x, y) = g.tile(c, r);
+            assert!(
+                (0..50).contains(&x) && (0..50).contains(&y),
+                "rotation {rotation}"
+            );
+            assert_eq!(g.cell(x, y), (c, r), "rotation {rotation}");
+        }
+    }
+}
+
+#[test]
+fn a_turned_picture_has_no_black_edge_line_only_in_the_enhanced_build() {
+    let sand = fill_color([231, 190, 91])[..3].to_vec();
+    let view = View {
+        rotation: 2,
+        ..View::default()
+    };
+    let camera = Camera::open(&view, (1024, 768), Settings::default());
+    for fixes in [false, true] {
+        let mut w = world(vec![]);
+        w.fixes = fixes;
+        for t in &mut w.zoo.tiles {
+            t.terrain = 2;
+        }
+        let mut m = minimap();
+        let picture = m.draw(&w, &camera, None, (139, 69), [255, 0, 255]);
+        let (_, block) = m.shown.unwrap();
+        let (x, y) = block.at(0, 4);
+        let at = (y as usize * 139 + x as usize) * 4;
+        assert_eq!(
+            picture.pixels[at..at + 3] == sand[..],
+            fixes,
+            "fixes {fixes}"
+        );
+    }
 }

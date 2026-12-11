@@ -206,7 +206,7 @@ impl App<'_> {
         if let (Some(tree), Some(flags), Some(game)) = (tree, flags, &mut self.game) {
             let ini = scenario_ui::reward_ini(&self.menu, self.renderer.vfs());
             let life = tree.loaded_life(self.renderer.catalogue(), forced, section_life);
-            crate::animal::lengthen(&mut game.world, &life);
+            crate::animal::lengthen_loaded(&mut game.world, &life);
             game.build.start_research(self.renderer.catalogue(), &flags);
             // The resumed scenario sets the selector over the file's value if it has a rule for it.
             game.build.set_scenario(tree.off, tree.selection);
