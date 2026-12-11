@@ -385,8 +385,6 @@ pub struct MapRenderer<'a> {
     blend: Vec<bool>,
     /// The ground blends its neighbours (`[advanced] level` above 0, map drawing 12).
     blending: bool,
-    /// The original's bugs are fixed (`World::fixes`): a full trash can shows its full picture.
-    pub(crate) fixes: bool,
     /// The cliff pieces 1 to 15, as the names of their root bitmaps.
     fringe: HashMap<u32, String>,
     /// For each shape (decimal), the north and east grid sprites and the highlight.
@@ -408,7 +406,8 @@ pub struct MapRenderer<'a> {
     /// The three limits of `tanks.cfg`, each from its own key, and whether the enhanced build
     /// draws the water by them (the key `veryMurkyWaterPurity` is lost in the original).
     limits: (i32, i32, i32),
-    fixes: bool,
+    /// The original's bugs are fixed (`World::fixes`): the tank water follows the three limits and a full trash can shows its full picture.
+    pub(crate) fixes: bool,
     /// `[advanced] useTankShadows` of the ini file: units cast shadows on the floor of a tank.
     tank_shadows: bool,
     /// The pictures of the tiles of the last staging, for the next one.
@@ -537,7 +536,6 @@ impl<'a> MapRenderer<'a> {
             catalogue,
             blend: terrain_blend(vfs),
             blending: true,
-            fixes: false,
             fringe,
             grid,
             flats: HashMap::new(),
