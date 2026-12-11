@@ -1,6 +1,6 @@
 [package]
 name = "rustyzoo"
-version = "2026.12.0"
+version = "2026.12.1101"
 edition = "2024"
 description = "Open-source engine that loads the original Zoo Tycoon game data"
 license = "GPL-3.0-or-later AND AGPL-3.0-or-later"
