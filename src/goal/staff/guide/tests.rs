@@ -613,11 +613,11 @@ fn the_sex_bonus_of_a_tour_guide_applies_only_in_the_enhanced_build() {
             (60..70).contains(&(r.rand() as i32 % 100))
         })
         .unwrap();
-    let draw = (|| {
+    let draw = {
         let mut r = Rng::default();
         r.seed(seed);
         r.rand() as i32 % 100
-    })();
+    };
     let offered = |fixes: bool, guide: &str, female: bool, keys: &str| {
         let mut g = crowd_of(keys, TALK, &[(3, (5, 5))]);
         g.w.fixes = fixes;
