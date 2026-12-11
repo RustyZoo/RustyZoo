@@ -7,7 +7,8 @@ use rustyzoo::app::App;
 use rustyzoo::config::Config;
 use rustyzoo::intro::{Intro, attenuation};
 use rustyzoo::music::{
-    LoopTurn, Music, START_LIMIT, global_term, loop_turn, scene_turn, vehicle_turn,
+    LoopTurn, Music, START_LIMIT, base, exhibit_term, global_term, loop_turn, scene_turn,
+    vehicle_turn,
 };
 use rustyzoo::timing::ini_whole;
 use rustyzoo::vfs::Vfs;
@@ -41,6 +42,8 @@ pub struct Sound {
     /// The global term `G`, from `userAttenuation`: the attenuation sum of the click, whose `B` and
     /// `F` are 0.
     click_sum: i32,
+    /// `[UI] completedExhibitAttenuation` (100 when absent), the exhibit sound's `B` with the fixes.
+    exhibit_atten: i32,
     /// The output is silent because the window has no focus.
     quiet: Quiet,
     /// The game is paused: the voices that were playing at its start are muted (sound 10).
@@ -68,18 +71,6 @@ fn use_8_bit(ini: &Config) -> bool {
     ini_whole(ini, "advanced", "use8BitSound").is_some_and(|n| n != 0)
 }
 
-/// The base term `B` of an interface sound: 1,200 for the smile and 1,000 for the frown of an
-/// exhibit's animals, 100 for the completed exhibit (the key `completedExhibitAttenuation` is
-/// read and dropped by the original, sound 4.4), 0 for the others (sound 4.4, 7).
-fn base(name: &str) -> i32 {
-    match name {
-        "smile" => 1200,
-        "frown" => 1000,
-        "exhibit" => 100,
-        _ => 0,
-    }
-}
-
 impl Sound {
     /// Opens the default output device; a failure is a warning and silence.
     pub fn open(sdl: &sdl3::Sdl, ini: &Config) -> Sound {
@@ -105,6 +96,7 @@ impl Sound {
             failed: HashSet::new(),
             tried: HashSet::new(),
             click_sum: global_term(ini),
+            exhibit_atten: exhibit_term(ini),
             quiet: Quiet::default(),
             paused: false,
         }
@@ -188,7 +180,9 @@ impl Sound {
     pub fn clicks(&mut self, vfs: &Vfs, app: &App) {
         let Some(audio) = &self.audio else { return };
         for name in app.sounds() {
-            let sum = self.click_sum.saturating_add(base(name));
+            let sum = self
+                .click_sum
+                .saturating_add(base(name, app.fixes(), self.exhibit_atten));
             if let Some(voice) = self.clicks.get(name)
                 && voice.playing()
             {
@@ -317,7 +311,8 @@ impl Sound {
 
     /// Keeps the world loop and the crowd loop (sound 8.1): a loop that is no longer asked for is
     /// stopped; one is tried once, at its start, which needs `S = G + B + F` not over 6,000 (so
-    /// the crowd loop never starts with the slider below 100, the original's bug); one that plays
+    /// the crowd loop never starts with the slider below 100, the original's bug, unless the fixes
+    /// are on: then it always starts); one that plays
     /// takes the sum of the model when it changes. A file that cannot be read or decoded is a
     /// warning.
     pub fn scene(&mut self, vfs: &Vfs, app: &App) {
@@ -327,15 +322,18 @@ impl Sound {
         self.scape_tried
             .retain(|key| wanted.iter().any(|s| s.voice == *key));
         let Some(audio) = &self.audio else { return };
+        let fixes = app.fixes();
         for s in wanted {
             let sum = self.click_sum.saturating_add(s.terms);
             let tried = self.scape_tried.contains(&s.voice);
-            match scene_turn(tried, self.scape.contains_key(&s.voice), sum) {
+            match scene_turn(tried, self.scape.contains_key(&s.voice), sum, fixes) {
                 LoopTurn::Start => {
                     self.scape_tried.insert(s.voice.clone());
-                    match (audio.load(vfs, &s.file))
-                        .and_then(|wave| audio.play(wave, sum, true, false))
-                    {
+                    // A start over the limit is only asked for by the fixes: it is not refused.
+                    match (audio.load(vfs, &s.file)).and_then(|wave| match fixes {
+                        true => audio.start(wave, sum, true, false).map(Some),
+                        false => audio.play(wave, sum, true, false),
+                    }) {
                         Ok(voice) => self.scape.extend(voice.map(|v| (s.voice, (v, sum)))),
                         Err(e) => rustyzoo::logln!("rustyzoo: {e}"),
                     }
@@ -434,13 +432,6 @@ mod tests {
         ] {
             assert!(!ini(off), "{off:?}");
         }
-    }
-
-    #[test]
-    fn the_smile_and_the_frown_are_quieter_than_the_other_interface_sounds() {
-        assert_eq!([base("smile"), base("frown")], [1200, 1000]);
-        assert_eq!(base("exhibit"), 100);
-        assert_eq!([base("uiclick"), base(""), base("Smile")], [0, 0, 0]);
     }
 
     #[test]

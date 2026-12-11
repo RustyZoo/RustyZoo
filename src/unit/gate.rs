@@ -126,7 +126,10 @@ fn heard(world: &World, cat: &Catalogue, at: usize, open: bool) -> Option<Heard>
         true => ("cOpenSound", "cOpenSoundAtten"),
         false => ("cCloseSound", "cCloseSoundAtten"),
     };
-    heard_of(ty, key, atten, key)
+    // The expansion gates ship `cClosedSoundAtten`, which the original never reads (movement 6.2):
+    // with the fixes it stands in for a missing `cCloseSoundAtten`.
+    let typo = world.fixes && !open && crate::build::number(ty, atten).is_none();
+    heard_of(ty, key, if typo { "cClosedSoundAtten" } else { atten }, key)
 }
 
 /// The sound a type names under `key` in its characteristics, with the base attenuation of
@@ -289,6 +292,31 @@ mod tests {
         // Closing a closed gate plays it again all the same.
         w.units.close_gate(7);
         assert_eq!(run(&mut w, &cat, 1), [Some(2)]);
+    }
+
+    #[test]
+    fn the_close_sound_of_a_gate_with_the_shipped_typo_key_is_attenuated_in_the_enhanced_build() {
+        for (fixes, want) in [(false, 0), (true, 1600)] {
+            let (mut w, mut cat) = gate_world();
+            w.fixes = fixes;
+            let ini = "[g/Characteristics/Integers]\ncOpenSound=sounds/open.wav\ncOpenSoundAtten=1600\n\
+                       cCloseSound=close\ncClosedSoundAtten=1600\n";
+            cat.types[0].config = Some(std::sync::Arc::new(Config::parse(ini.as_bytes()).unwrap()));
+            w.units.open_gate(7);
+            run(&mut w, &cat, 6);
+            w.units.take_sounds();
+            w.units.close_gate(7);
+            run(&mut w, &cat, 1);
+            assert_eq!(w.units.take_sounds()[0].1.base, want, "fixes {fixes}");
+        }
+        // The right key wins, and an open sound never reads the typo.
+        let (mut w, cat) = gate_world();
+        w.fixes = true;
+        assert_eq!(
+            heard(&w, &cat, 0, false).unwrap().base,
+            0,
+            "no atten key at all"
+        );
     }
 
     #[test]
