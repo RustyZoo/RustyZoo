@@ -170,7 +170,7 @@ impl App<'_> {
                 }
                 // An escape opens the alert, which lists its text and does not put it on the line.
                 if message == crate::animal::ESCAPED {
-                    research::dialog(ui, vfs, post);
+                    research::dialog(ui, vfs, post, game.world.fixes);
                 } else {
                     ui.post(post);
                 }

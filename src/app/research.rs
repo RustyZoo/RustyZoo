@@ -20,11 +20,11 @@ pub(super) fn exclaim(ui: &mut Interface, vfs: &Vfs) {
 
 /// The non-modal dialog asked with the message option (ui layout 4.15): the text is posted to the
 /// history only, never to the line, just before the dialog opens with the exclamation picture.
-pub(super) fn dialog(ui: &mut Interface, vfs: &Vfs, m: Message) {
+pub(super) fn dialog(ui: &mut Interface, vfs: &Vfs, m: Message, fixes: bool) {
     exclaim(ui, vfs);
     let text = m.text;
     if !text.is_empty() {
-        ui.post(m.listed_only());
+        ui.post(m.listed_only().keeping_line(fixes));
     }
     ui.notify(QUESTION, text, Buttons::OK);
 }
@@ -69,6 +69,7 @@ impl App<'_> {
                 continue;
             };
             let vfs = self.renderer.vfs();
+            let fixes = game.world.fixes;
             if d.effect == 1
                 && let Some((target, up)) = self.sim.research_upgrade(d.name)
             {
@@ -101,14 +102,24 @@ impl App<'_> {
                 game.window.completed.add(tree, d.name);
             }
             let text = ui.string(COMPLETED).replacen("%r", &ui.string(d.name), 1);
-            dialog(ui, vfs, Message::new(&to_cp1252(&text), kinds::PLAIN));
+            dialog(
+                ui,
+                vfs,
+                Message::new(&to_cp1252(&text), kinds::PLAIN),
+                fixes,
+            );
             // A branch with no program left says so in a second dialog (5.4).
             let idle = self.sim.research().and_then(|t| t.branch_of(d.name));
             if let Some(branch) = idle.filter(|b| b.current.is_none()) {
                 let text = ui
                     .string(ALL_DONE)
                     .replacen("%s", &ui.string(branch.name), 1);
-                dialog(ui, vfs, Message::new(&to_cp1252(&text), kinds::PLAIN));
+                dialog(
+                    ui,
+                    vfs,
+                    Message::new(&to_cp1252(&text), kinds::PLAIN),
+                    fixes,
+                );
             }
         }
     }
