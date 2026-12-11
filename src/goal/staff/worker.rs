@@ -262,8 +262,12 @@ impl Cx<'_, '_> {
                     self.work_finish();
                 }
             }
-            // Nothing left to bag on the grounds or in an empty exhibit ends the walk (staff 8.6).
-            pool::ZOO_DOO if !self.poo_left() => self.work_finish(),
+            // Nothing left to bag on the grounds or in an empty exhibit ends the walk (staff 8.6);
+            // the enhanced build ends it only when the object on its own tile is gone (#322).
+            pool::ZOO_DOO if self.world.fixes && chores::centre(self.world, tile).is_none() => {
+                self.work_finish();
+            }
+            pool::ZOO_DOO if !self.world.fixes && !self.poo_left() => self.work_finish(),
             pool::TRASH_PILE | pool::ZOO_DOO if self.tile() == Some(tile) => {
                 self.record().job_done = true;
             }
