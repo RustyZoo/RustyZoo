@@ -327,7 +327,7 @@ impl Cx<'_, '_> {
 
     /// The guest looks for its place by the guide's target tile (guests visit 10.1): the tile
     /// itself, or the first of the tiles beside it from a drawn one (the original never tries the
-    /// ones before it, #315) that is on the zoo grounds and has a path.
+    /// ones before it but the first, #315; the enhanced build wraps round) that is on the zoo grounds and has a path.
     fn follow_tile(&mut self, target: usize, itself: bool) -> Option<()> {
         if itself {
             return self.path_to(target, false).then_some(());
@@ -336,8 +336,10 @@ impl Cx<'_, '_> {
             .filter_map(|d| self.world.neighbour(target, d))
             .collect();
         let start = self.ctx.rng.pick(beside.len() as u32) as usize;
+        // Enhanced: every tile beside it is tried once, wrapping round.
+        let end = if self.world.fixes { start } else { 1 };
         let tries = (start..beside.len())
-            .chain([0])
+            .chain(0..end)
             .filter_map(|i| beside.get(i).copied());
         let tries: Vec<usize> = tries
             .filter(|&t| self.world.exhibits().region(t) == Some(GROUNDS))

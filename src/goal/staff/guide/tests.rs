@@ -247,9 +247,15 @@ fn a_guide_with_nobody_on_a_viewing_area_walks_at_random() {
 
 /// Runs `f` on the goal update context of unit `id`.
 fn with_cx<R>(g: &mut Game, id: u32, f: impl FnOnce(&mut Cx) -> R) -> R {
+    with_seed(g, id, None, f)
+}
+
+/// The same with the generator seeded with `seed`, if any.
+fn with_seed<R>(g: &mut Game, id: u32, seed: Option<u32>, f: impl FnOnce(&mut Cx) -> R) -> R {
     let at = g.w.find(id).unwrap();
     let mut u = g.w.units.get(id).unwrap().clone();
     let (events, mut removals, mut rng) = (Events::default(), Vec::new(), Rng::default());
+    seed.into_iter().for_each(|s| rng.seed(s));
     let mut ctx = Ctx {
         rng: &mut rng,
         events: &events,
@@ -566,4 +572,22 @@ fn a_goal_reset_empties_the_path_and_keeps_the_moving_flag_and_the_speed() {
     with_cx(&mut g, GUIDE, |cx| cx.reset());
     let u = g.w.units.get(GUIDE).unwrap();
     assert!(u.path.is_empty() && u.moving && u.speed == speed && u.anim_speed == anim_speed);
+}
+
+#[test]
+fn a_guest_tries_the_tiles_before_the_drawn_one_only_in_the_enhanced_build() {
+    // Guests visit 10.1, #315: the original tries the neighbours from the drawn one to the end and
+    // then the first, so a free tile before the drawn one is missed; the enhanced build wraps.
+    let follows = |fixes: bool, (seed, target): (u32, usize)| {
+        let mut g = crowd("", LEG);
+        g.w.fixes = fixes;
+        with_seed(&mut g, 1, Some(seed), |cx| {
+            cx.follow_tile(target, false).is_some()
+        })
+    };
+    let cases: Vec<(u32, usize)> = (1..6).flat_map(|s| (0..100).map(move |t| (s, t))).collect();
+    let missed = cases.iter().filter(|&&c| !follows(false, c) && follows(true, c));
+    assert!(missed.count() > 0);
+    // Nothing the original found is lost.
+    assert!(cases.iter().all(|&c| !follows(false, c) || follows(true, c)));
 }
