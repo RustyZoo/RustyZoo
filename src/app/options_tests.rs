@@ -1011,3 +1011,77 @@ fn the_zoom_check_runs_after_the_resize() {
         );
     });
 }
+
+/// The ini keys of the game with the profile's switch, after the first pass.
+fn with_fixes(name: &str, ini: &str, fixes: bool, body: impl FnOnce(&mut T, &Path)) {
+    with_options_at(name, ini, false, |t, dir| {
+        t.app.fix_original_bugs(fixes);
+        t.pass(&[]);
+        body(t, dir);
+    });
+}
+
+#[test]
+fn the_enhanced_start_keeps_mouse_scroll_y() {
+    let ini = "[UI]\nmouseScrollX=10\nmouseScrollY=20\n";
+    for (fixes, y) in [(false, 10), (true, 20)] {
+        with_fixes(&format!("scroll-y{fixes}"), ini, fixes, |t, dir| {
+            assert_eq!(written(dir, "UI", "mouseScrollY"), Some(y));
+            let c = &t.app.game.as_ref().unwrap().camera;
+            assert_eq!((c.settings.mouse, c.settings.mouse_y), (10, y));
+            assert_eq!(t.app.settings.mouse_y, y, "a game that opens later");
+        });
+    }
+}
+
+#[test]
+fn the_enhanced_scroll_slider_does_not_drift() {
+    // The faithful thumb of 8 + 1.2 s is set from v / 1.2: 32 shows 26, and the next move gives 51.
+    for (fixes, thumb) in [(false, 26), (true, 20)] {
+        with_fixes(&format!("drift{fixes}"), "", fixes, |t, _| {
+            t.open(1508);
+            assert_eq!(t.slider(1515), thumb);
+        });
+    }
+    // Every step the slider can give is shown at the thumb that gives it, and any value is held.
+    for s in 0..=100 {
+        let v = super::options::scroll_step(s);
+        assert_eq!(
+            super::options::scroll_step(super::options::scroll_position(v, true) as i32),
+            v,
+            "{s}"
+        );
+    }
+    for v in [i32::MIN, -5, 0, 7, 8, 128, 129, i32::MAX] {
+        assert!(
+            (0..=100).contains(&super::options::scroll_position(v, true)),
+            "{v}"
+        );
+    }
+}
+
+#[test]
+fn the_enhanced_tooltip_sliders_are_written_to_the_ini() {
+    for fixes in [false, true] {
+        with_fixes(&format!("tip{fixes}"), "", fixes, |t, dir| {
+            t.open(1508);
+            t.nudge(1523, true);
+            t.nudge(1525, true);
+            let want = |v| fixes.then_some(v);
+            assert_eq!(written(dir, "UI", "tooltipDelay"), want(101));
+            assert_eq!(written(dir, "UI", "tooltipDuration"), want(100 * 55 + 500));
+            t.nudge(1523, false);
+            assert_eq!(written(dir, "UI", "tooltipDelay"), want(1));
+        });
+    }
+    // The saved values come back at the next start.
+    with_fixes(
+        "tip-back",
+        "[UI]\ntooltipDelay=101\ntooltipDuration=6000\n",
+        true,
+        |t, _| {
+            t.open(1508);
+            assert_eq!((t.slider(1523), t.slider(1525)), (10, 55));
+        },
+    );
+}

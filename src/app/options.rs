@@ -152,12 +152,16 @@ impl Options {
 }
 
 /// The slider position of the map scroll speed `v` (16.2).
-fn scroll_position(v: i32) -> i64 {
+pub(super) fn scroll_position(v: i32, fixes: bool) -> i64 {
+    if fixes {
+        // The inverse of `scroll_step` (O18): the thumb does not drift at each start.
+        return ((f64::from(v) - 8.0) / 1.2).round().clamp(0.0, 100.0) as i64;
+    }
     (f64::from(v) * 0.008333333333333333 * 100.0) as i64
 }
 
 /// The scroll step of the slider position `s` (16.4 point 4).
-fn scroll_step(s: i32) -> i32 {
+pub(super) fn scroll_step(s: i32) -> i32 {
     8 - (f64::from(s) * 0.01 * -120.0) as i32
 }
 
@@ -203,10 +207,12 @@ impl App<'_> {
             return;
         }
         let o = &self.options;
+        let fixes = o.fixes;
         let get = |section, key, default| o.get(section, key, default);
         let (help, delay) = (get("UI", "helpType", 0), get("UI", "tooltipDelay", 1));
         let duration = get("UI", "tooltipDuration", 5000);
         let scroll = get("UI", "mouseScrollX", 32);
+        let scroll_y = get("UI", "mouseScrollY", 32);
         let (max, music) = (
             get("UI", "menuMusicMaxAttenuation", -1000),
             get("UI", "menuMusicAttenuation", -1000),
@@ -220,7 +226,7 @@ impl App<'_> {
             ui.pick(if help == 0 { SHORT } else { LONG });
             ui.set_slider(DELAY, (i64::from(delay) - 1) / 10);
             ui.set_slider(DURATION, (i64::from(duration) - 500) / 100);
-            ui.set_slider(SCROLL, scroll_position(scroll));
+            ui.set_slider(SCROLL, scroll_position(scroll, fixes));
             ui.set_slider(MUSIC, 100 - (i64::from(music) - i64::from(max)) / 50);
             ui.set_slider(VOLUME, (100 - i64::from(volume) / 15).clamp(0, 100));
             ui.pick(if half == 0 { HIGH } else { LOW });
@@ -233,8 +239,10 @@ impl App<'_> {
         self.tooltip_delay((i64::from(delay) - 1) / 10);
         self.tooltip_duration((i64::from(duration) - 500) / 100);
         self.help_build();
-        self.set_scroll(scroll);
-        self.put("UI", "mouseScrollY", scroll, Some(32));
+        // The original sets the vertical step to the horizontal one (camera 9.2).
+        let scroll_y = if self.options.fixes { scroll_y } else { scroll };
+        self.set_scroll(scroll, scroll_y);
+        self.put("UI", "mouseScrollY", scroll_y, Some(32));
         self.put("UI", "mouseScrollX", scroll, Some(32));
         self.options.global = crate::music::user_term(volume);
         if (0..4).contains(&level) {
@@ -257,11 +265,14 @@ impl App<'_> {
         }
     }
 
-    /// Both scroll steps of the camera become `step`, now and for the games that open later.
-    fn set_scroll(&mut self, step: i32) {
-        self.settings.mouse = step;
+    /// The scroll steps of the camera become `x` and `y`, now and for the games that open later
+    /// (the faithful camera reads only `x`).
+    fn set_scroll(&mut self, x: i32, y: i32) {
+        self.settings.mouse = x;
+        self.settings.mouse_y = y;
         if let Some(game) = &mut self.game {
-            game.camera.settings.mouse = step;
+            game.camera.settings.mouse = x;
+            game.camera.settings.mouse_y = y;
         }
     }
 
@@ -419,6 +430,7 @@ impl App<'_> {
         self.options.fixes = on;
         if let Some(game) = &mut self.game {
             game.world.fixes = on;
+            game.camera.set_fixes(on);
         }
     }
 
@@ -667,11 +679,23 @@ impl App<'_> {
                     .saturating_add((100 - s).saturating_mul(50));
                 self.put("UI", "menuMusicAttenuation", value, None);
             }
-            DELAY => self.tooltip_delay(s.into()),
-            DURATION => self.tooltip_duration(s.into()),
+            DELAY => {
+                self.tooltip_delay(s.into());
+                if self.options.fixes {
+                    let ms = s.saturating_mul(10).saturating_add(1);
+                    self.put("UI", "tooltipDelay", ms, None);
+                }
+            }
+            DURATION => {
+                self.tooltip_duration(s.into());
+                if self.options.fixes {
+                    let ms = s.saturating_mul(100).saturating_add(500);
+                    self.put("UI", "tooltipDuration", ms, None);
+                }
+            }
             SCROLL => {
                 let step = scroll_step(s);
-                self.set_scroll(step);
+                self.set_scroll(step, step);
                 self.put("UI", "mouseScrollX", step, None);
                 self.put("UI", "mouseScrollY", step, None);
             }

@@ -19,6 +19,10 @@ pub struct Settings {
     /// `mouseScrollX`: the edge step on both axes (the original overwrites `mouseScrollY` with
     /// it, 9.2).
     pub mouse: i32,
+    /// `mouseScrollY`: the vertical edge step, used only by the enhanced profile (9.2).
+    pub mouse_y: i32,
+    /// `mouseScrollThreshold`: the width of the edge band, used only by the enhanced profile (9.2).
+    pub threshold: i32,
     /// `mouseScrollDelay`: the minimum time between two edge steps, in ms.
     pub delay: i32,
 }
@@ -29,6 +33,8 @@ impl Default for Settings {
         Settings {
             key: (64, 64),
             mouse: 32,
+            mouse_y: 32,
+            threshold: 1,
             delay: 1,
         }
     }
@@ -41,6 +47,8 @@ impl Settings {
         Settings {
             key: (get("keyScrollX", d.key.0), get("keyScrollY", d.key.1)),
             mouse: get("mouseScrollX", d.mouse),
+            mouse_y: get("mouseScrollY", d.mouse_y),
+            threshold: get("mouseScrollThreshold", d.threshold),
             delay: get("mouseScrollDelay", d.delay),
         }
     }
@@ -79,6 +87,9 @@ pub(crate) struct Camera {
     viewed: bool,
     /// The enhanced profile's `view_in_map`: the view stays inside the map's box on the screen.
     inside: bool,
+    /// The enhanced profile's `fix_original_bugs`: the edge scroll uses `mouseScrollY` and a
+    /// symmetric band of `mouseScrollThreshold` pixels (9.2).
+    fixes: bool,
     /// The highest ground of the map's edge, in world units (0 or more): the box of `inside`
     /// reaches that much higher on the screen.
     lift: i32,
@@ -143,9 +154,15 @@ impl Camera {
             next_edge: 0,
             viewed: false,
             inside: false,
+            fixes: false,
             lift: 0,
             lift_at: None,
         }
+    }
+
+    /// Turns the `fix_original_bugs` edge scrolling on or off (9.2).
+    pub(crate) fn set_fixes(&mut self, on: bool) {
+        self.fixes = on;
     }
 
     /// Turns the `view_in_map` rule on or off (see [`Camera::keep_inside`]) and applies it.
@@ -355,6 +372,21 @@ impl Camera {
         let Some((x, y)) = pointer else { return };
         let (w, h) = self.size;
         if x < 0 || y < 0 || x >= w || y >= h {
+            return;
+        }
+        if self.fixes {
+            // Symmetric band of `threshold` pixels (none for 0 or less), a step per axis.
+            let t = self.settings.threshold;
+            let axis = |p: i32, len: i32, step: i32| match p {
+                _ if p < t => -step,
+                _ if p >= len.saturating_sub(t.max(0)) => step,
+                _ => 0,
+            };
+            let (dx, dy) = (
+                axis(x, w, self.settings.mouse),
+                axis(y, h, self.settings.mouse_y),
+            );
+            self.scroll_by(map, dx, dy);
             return;
         }
         let step = self.settings.mouse;
