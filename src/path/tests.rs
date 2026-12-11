@@ -572,10 +572,19 @@ fn the_distance_threshold_keeps_the_first_width_and_measures_on_the_map() {
 fn with_the_fixes_the_distance_threshold_is_the_width_of_the_current_map() {
     let mut finder = Finder::default();
     let first = world(|_, _| {});
-    assert!(finder.request(&first, &unit(Kind::Keeper, (2, 2)), t((2, 2)), false).ok);
+    assert!(
+        finder
+            .request(&first, &unit(Kind::Keeper, (2, 2)), t((2, 2)), false)
+            .ok
+    );
     let mut w = sized((20, 5), |_, e| {
         for i in -1..=1 {
-            for (x, y, side) in [(13 + i, 1, 0), (13 + i, 3, 4), (12, 2 + i, 6), (14, 2 + i, 2)] {
+            for (x, y, side) in [
+                (13 + i, 1, 0),
+                (13 + i, 3, 4),
+                (12, 2 + i, 6),
+                (14, 2 + i, 2),
+            ] {
                 e.push(entity("fences", "", "f", (x, y), side));
             }
         }
