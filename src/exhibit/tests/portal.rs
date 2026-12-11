@@ -633,3 +633,37 @@ fn a_fence_morphed_into_an_exhibit_fence_recomputes_the_show_tank() {
     world.swap(id, e.clone(), tank_shape(&e)).unwrap();
     assert!(!is_open(&world, at));
 }
+
+/// The show tank of `trio(4, false)` stops being one: one of its walls is a plain one.
+fn unshow(fixes: bool) -> (World, u32, u32) {
+    let mut world = trio(4, false);
+    world.fixes = fixes;
+    let (plain, show) = (id_at(&world, 1, 2), id_at(&world, 3, 2));
+    // A plain wall on its north side: the lines no longer all pass.
+    let north = at(&world, 3, 2, 0);
+    let mut wall = entity("tank", 3, 2, 0);
+    wall.subtype = "f".into();
+    let shape = tank_shape(&wall);
+    world.swap(north, wall, shape).unwrap();
+    (world, plain, show)
+}
+
+#[test]
+fn a_tank_that_stops_being_a_show_tank_keeps_its_links_and_flags() {
+    // 31.5 point 3 (O23), the faithful build, issue 1146.
+    let (world, plain, show) = unshow(false);
+    assert!(crate::show::info_of(&world, show).is_none());
+    assert_eq!(world.exhibits().get(show).unwrap().show_near, [plain]);
+    assert_eq!(world.exhibits().get(plain).unwrap().show_near, [show]);
+    assert!(flag(&world, 3, 3, 6) && flag(&world, 2, 3, 2));
+}
+
+#[test]
+fn with_the_fixes_a_tank_that_stops_being_a_show_tank_drops_its_links_and_flags() {
+    let (world, plain, show) = unshow(true);
+    assert!(crate::show::info_of(&world, show).is_none());
+    assert!(world.exhibits().get(show).unwrap().show_near.is_empty());
+    assert!(world.exhibits().get(show).unwrap().portals.is_empty());
+    assert!(world.exhibits().get(plain).unwrap().show_near.is_empty());
+    assert!(!flag(&world, 3, 3, 6) && !flag(&world, 2, 3, 2));
+}

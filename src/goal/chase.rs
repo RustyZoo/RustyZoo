@@ -162,7 +162,7 @@ impl Cx<'_, '_> {
         if self.unit.frightened && task != AVOID && !chain {
             let p = self.predator(0);
             if p != 0 {
-                self.abort_show();
+                self.abort_own_show();
                 self.start_avoid(p);
                 return Some(false);
             }
@@ -204,7 +204,7 @@ impl Cx<'_, '_> {
         }
         let q = find_prey(self.world, self.ctx.cat, self.unit, self.at, 0);
         if q != 0 && q != kept && self.predator(0) == 0 {
-            self.abort_show();
+            self.abort_own_show();
             self.set_task(CHASE, 3, q, None);
             return Some(false);
         }
@@ -223,7 +223,7 @@ impl Cx<'_, '_> {
     pub(crate) fn escape_dispatch(&mut self, task: u8) {
         if self.predator(0) != 0 {
             if !self.unit.frightened {
-                self.abort_show();
+                self.abort_own_show();
                 self.unit.frightened = true;
             }
             return;
@@ -245,7 +245,7 @@ impl Cx<'_, '_> {
         };
         let free = !(self.unit.caught || a.tranq || a.playing || task == CHASE || task == AVOID);
         if free && find_prey(self.world, self.ctx.cat, self.unit, self.at, 0) != 0 {
-            self.abort_show();
+            self.abort_own_show();
             self.mark(|a| a.playing = true);
         }
     }
