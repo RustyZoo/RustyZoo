@@ -1181,7 +1181,12 @@ fn a_worker_bags_the_pile_left_in_an_emptied_exhibit_only_in_the_enhanced_build(
         g.calm();
         g.dung((4, 3), "poo", true);
         g.run(600);
-        let piles = g.w.zoo.entities.iter().filter(|e| e.subtype == "poo").count();
+        let piles =
+            g.w.zoo
+                .entities
+                .iter()
+                .filter(|e| e.subtype == "poo")
+                .count();
         if fixes {
             assert_eq!((g.jobs(), piles), (vec!["ZooDoo", "BagDoo", "none"], 0));
         } else {

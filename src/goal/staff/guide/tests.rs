@@ -586,8 +586,14 @@ fn a_guest_tries_the_tiles_before_the_drawn_one_only_in_the_enhanced_build() {
         })
     };
     let cases: Vec<(u32, usize)> = (1..6).flat_map(|s| (0..100).map(move |t| (s, t))).collect();
-    let missed = cases.iter().filter(|&&c| !follows(false, c) && follows(true, c));
+    let missed = cases
+        .iter()
+        .filter(|&&c| !follows(false, c) && follows(true, c));
     assert!(missed.count() > 0);
     // Nothing the original found is lost.
-    assert!(cases.iter().all(|&c| !follows(false, c) || follows(true, c)));
+    assert!(
+        cases
+            .iter()
+            .all(|&c| !follows(false, c) || follows(true, c))
+    );
 }
