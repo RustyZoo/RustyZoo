@@ -107,6 +107,8 @@ pub(crate) struct Options {
     follows: bool,
     /// The view stays inside the map (the enhanced profile's `view_in_map`).
     pub(super) in_map: bool,
+    /// The original's bugs are fixed (the enhanced profile's `fix_original_bugs`).
+    pub(super) fixes: bool,
     /// The interface scale of the game that follows the window, as the setting says it.
     scale: String,
     /// The scale a resolution button chose, until the shell takes it.
@@ -129,6 +131,7 @@ impl Options {
             size: None,
             follows: false,
             in_map: false,
+            fixes: false,
             scale: String::new(),
             scale_request: None,
             ini,
@@ -409,6 +412,19 @@ impl App<'_> {
         if let Some(game) = &mut self.game {
             game.camera.set_inside(&game.world.zoo, on);
         }
+    }
+
+    /// The `fix_original_bugs` switch (see [`World::fixes`]), in the open game and in the next ones.
+    pub fn fix_original_bugs(&mut self, on: bool) {
+        self.options.fixes = on;
+        if let Some(game) = &mut self.game {
+            game.world.fixes = on;
+        }
+    }
+
+    /// Whether the original's bugs are fixed: the interface and the sound read it.
+    pub fn fixes(&self) -> bool {
+        self.options.fixes
     }
 
     /// The interface scale a resolution button chose, once: the shell takes it, as the text of the

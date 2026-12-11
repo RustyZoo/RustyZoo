@@ -31,7 +31,8 @@ pub struct Switch {
 }
 
 /// Every switch. `fit_screen` is read by the window (`window::size::follows`), `view_in_map` by
-/// the camera (`App::view_in_map`).
+/// the camera (`App::view_in_map`), `fix_original_bugs` by the simulation and the interface
+/// (`World::fixes`, `App::fixes`).
 pub const SWITCHES: &[Switch] = &[
     Switch {
         name: "fit_screen",
@@ -40,6 +41,11 @@ pub const SWITCHES: &[Switch] = &[
     },
     Switch {
         name: "view_in_map",
+        faithful: false,
+        enhanced: true,
+    },
+    Switch {
+        name: "fix_original_bugs",
         faithful: false,
         enhanced: true,
     },
@@ -131,6 +137,8 @@ mod tests {
         assert_eq!(Profile::Enhanced.on("fit_screen"), Some(true));
         assert_eq!(Profile::Faithful.on("view_in_map"), Some(false));
         assert_eq!(Profile::Enhanced.on("view_in_map"), Some(true));
+        assert_eq!(Profile::Faithful.on("fix_original_bugs"), Some(false));
+        assert_eq!(Profile::Enhanced.on("fix_original_bugs"), Some(true));
         assert_eq!(Profile::Enhanced.on("nothing"), None);
     }
 }

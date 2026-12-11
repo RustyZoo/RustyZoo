@@ -436,13 +436,15 @@ fn window_flags<'a>(
     }
 }
 
-/// The enhanced profile in a headless run: the game follows a window that is not there, so the
-/// resolution buttons choose the interface scale of the flag, else `auto` (never the setting, so
-/// that a replay does not depend on the machine).
-fn follow_window(app: &mut App, profile: Profile, flag: Option<crate::window::UiScale>) {
+/// The switches of the profile reach a headless game. The enhanced one follows a window that is
+/// not there, so the resolution buttons choose the interface scale of the flag, else `auto`
+/// (never the setting, so that a replay does not depend on the machine).
+fn apply_profile(app: &mut App, profile: Profile, flag: Option<crate::window::UiScale>) {
     if crate::window::follows(profile) {
         app.follow_window(&flag.unwrap_or(crate::window::UiScale::Auto).to_string());
     }
+    app.view_in_map(profile.on("view_in_map") == Some(true));
+    app.fix_original_bugs(profile.on("fix_original_bugs") == Some(true));
 }
 
 /// Plays the intro movies on the passes of the clock, until the end of each or a command that
@@ -669,8 +671,7 @@ pub fn run(
             app
         }
     };
-    follow_window(&mut app, profile, flags.ui_scale);
-    app.view_in_map(profile.on("view_in_map") == Some(true));
+    apply_profile(&mut app, profile, flags.ui_scale);
     let mut lines = Flushed::new(|l: &str| report.line(format_args!("{l}")));
     // A button of the options window asked for the other mode: the switch is made at the next pass.
     let mut asked = None;
