@@ -348,8 +348,9 @@ impl Finder {
             return reply(false, None, Dest::Keep);
         };
         // The threshold keeps the width of the first map that asked (O5); the distance itself is
-        // measured on the current map.
-        let threshold = *self.width.get_or_insert(w.zoo.width as i32) as usize;
+        // measured on the current map. With the fixes the threshold is the current width.
+        let first = *self.width.get_or_insert(w.zoo.width as i32);
+        let threshold = if w.fixes { w.zoo.width as usize } else { first as usize };
         let width = (w.zoo.width as usize).max(1);
         let near = |t: usize| (t % width, t / width);
         let ((fx, fy), (tx, ty)) = (near(from), near(to));
