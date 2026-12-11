@@ -1252,10 +1252,12 @@ fn a_trash_can_shows_empty_up_to_12_pieces_and_half_from_13_and_never_full() {
     );
     let vfs = Vfs::open(&install.0).unwrap();
     let catalogue = Catalogue::load(&vfs).unwrap();
-    let drawn = |pieces: i32| {
+    let drawn = |pieces: i32, fixes: bool| {
         let mut zoo = tile_with(&[("building", "building", "trshcan")]);
         zoo.entities[0].common.as_mut().unwrap().food = pieces;
-        let staged = MapRenderer::new(&vfs, &catalogue)
+        let mut renderer = MapRenderer::new(&vfs, &catalogue);
+        renderer.fixes = fixes;
+        let staged = renderer
             .stage_with(&zoo, 0, false, &Extra::default())
             .unwrap();
         let pics: Vec<_> = staged
@@ -1276,7 +1278,31 @@ fn a_trash_can_shows_empty_up_to_12_pieces_and_half_from_13_and_never_full() {
         (i32::MAX, "a/half/N"),
         (-1, "a/idle/N"),
     ] {
-        assert_eq!(drawn(pieces), member, "{pieces} pieces");
+        assert_eq!(drawn(pieces, false), member, "{pieces} pieces");
+    }
+    assert_eq!(drawn(24, true), "a/half/N");
+    assert_eq!(drawn(25, true), "a/full/N");
+}
+
+#[test]
+fn a_trash_can_shows_full_above_24_pieces_in_the_enhanced_build() {
+    // #319: the original tests `half` first; the enhanced build shows `full` above 24.
+    let rest = |pieces, fixes| {
+        let can = crate::fixtures::ty("building", "building", "trshcan", "");
+        rest_name(&can, None, false, pieces, fixes).unwrap()
+    };
+    for (pieces, want) in [
+        (0, "empty"),
+        (12, "empty"),
+        (13, "half"),
+        (24, "half"),
+        (25, "full"),
+        (i32::MAX, "full"),
+        (-1, "empty"),
+        (i32::MIN, "empty"),
+    ] {
+        assert_eq!(rest(pieces, true), want, "{pieces} pieces");
+        assert_eq!(rest(pieces, false), want.replace("full", "half"));
     }
 }
 
@@ -3537,7 +3563,7 @@ fn a_building_in_use_shows_used_and_a_fence_plays_its_idle_frames() {
 #[test]
 fn a_dung_pile_shows_small_giant_or_idle_by_its_size() {
     let poo = crate::fixtures::ty("objects", "other", "poo", "");
-    let name = |size| rest_name(&poo, None, false, size).unwrap();
+    let name = |size| rest_name(&poo, None, false, size, false).unwrap();
     for (size, want) in [
         (0, "idle"),
         (1, "small"),
