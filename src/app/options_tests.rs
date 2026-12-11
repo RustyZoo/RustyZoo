@@ -1024,9 +1024,13 @@ fn with_fixes(name: &str, ini: &str, fixes: bool, body: impl FnOnce(&mut T, &Pat
 #[test]
 fn the_enhanced_start_keeps_mouse_scroll_y() {
     let ini = "[UI]\nmouseScrollX=10\nmouseScrollY=20\n";
-    for (fixes, y) in [(false, 10), (true, 20)] {
+    for (fixes, y, file) in [(false, 10, Some(10)), (true, 20, None)] {
         with_fixes(&format!("scroll-y{fixes}"), ini, fixes, |t, dir| {
-            assert_eq!(written(dir, "UI", "mouseScrollY"), Some(y));
+            assert_eq!(
+                written(dir, "UI", "mouseScrollY"),
+                file,
+                "the ini holds 20 already"
+            );
             let c = &t.app.game.as_ref().unwrap().camera;
             assert_eq!((c.settings.mouse, c.settings.mouse_y), (10, y));
             assert_eq!(t.app.settings.mouse_y, y, "a game that opens later");

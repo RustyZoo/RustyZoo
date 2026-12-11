@@ -155,7 +155,10 @@ impl Options {
 pub(super) fn scroll_position(v: i32, fixes: bool) -> i64 {
     if fixes {
         // The inverse of `scroll_step` (O18): the thumb does not drift at each start.
-        return ((f64::from(v) - 8.0) / 1.2).round().clamp(0.0, 100.0) as i64;
+        return (0..=100)
+            .find(|&p| scroll_step(p) >= v)
+            .unwrap_or(100)
+            .into();
     }
     (f64::from(v) * 0.008333333333333333 * 100.0) as i64
 }
