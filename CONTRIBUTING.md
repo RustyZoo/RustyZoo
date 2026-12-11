@@ -61,8 +61,8 @@ Tests that need real game data are marked `#[ignore]` and read the install path 
 
 ## Versions
 
-- Releases use calendar versions `YEAR.MONTH.N`, without leading zeros (Cargo requires it): `2026.11.0`, then `2026.11.1`; January is `2027.1.0`.
-- The tag is `vYEAR.MONTH.N`, and `version` in `Cargo.toml` matches it.
+- Releases use calendar versions `YEAR.MONTH.DDNN`: `DD` is the day and `NN` a two-digit counter of the releases that day, from `01`. The third number has no leading zero (Cargo requires it): `2026.12.1101` is the first release of 11 December, `2026.12.1102` the second, and 1 January 2027 is `2027.1.101`.
+- The tag is `vYEAR.MONTH.DDNN`, and `version` in `Cargo.toml` matches it.
 
 ## Update feed
 
