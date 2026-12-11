@@ -196,6 +196,14 @@ pub(crate) fn lengthen(world: &mut World, changes: &[crate::research::Life]) {
     }
 }
 
+/// What the research of a load adds to the life of the animals it read: nothing in the enhanced
+/// build, which cut them by the researched type already (issue 1460).
+pub(crate) fn lengthen_loaded(world: &mut World, changes: &[crate::research::Life]) {
+    if !world.fixes {
+        lengthen(world, changes);
+    }
+}
+
 /// Creates the animal at position `at` of a loaded map as the loader does (animals 3.5): it gets
 /// its creation, with its draws, and then the values its record stores. The caller goes in file
 /// order before the first step; the first turn of the animal draws nothing.

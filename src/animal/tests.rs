@@ -3373,8 +3373,8 @@ fn a_load_does_not_lengthen_the_life_of_researched_animals_again_when_fixed() {
         sim.set_seed(1);
         sim.start_game(64, Clocks::default());
         sim.load(&mut world, &cat);
-        let life = tree.loaded_life(&cat, fixes, false, section);
-        lengthen(&mut world, &life);
+        let life = tree.loaded_life(&cat, false, section);
+        lengthen_loaded(&mut world, &life);
         let Part::Animal(a) = &world.units.get(500).unwrap().part else {
             panic!("not an animal");
         };
