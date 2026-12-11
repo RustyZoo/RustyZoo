@@ -435,6 +435,22 @@ fn a_marine_animal_keeps_the_exhibit_tooltip_of_the_animal_shown_before_it() {
 }
 
 #[test]
+fn with_the_fixes_a_marine_animals_exhibit_button_shows_the_first_tooltip() {
+    let (mut ui, vfs, mut world) = panel_in_game("animal-panel-marine-fixed");
+    world.fixes = true;
+    let mut panel = Panel::default();
+    let mut tip = |keeper: i32| {
+        panel.select(1);
+        panel.refresh(&mut ui, &world, &kept_by(keeper), &vfs, 0);
+        kind_view(&ui).0[2]
+    };
+    assert_eq!(tip(9551), 3199);
+    assert_eq!(tip(9552), 3197, "after a scientist's animal");
+    assert_eq!(tip(9500), 3197);
+    assert_eq!(tip(9552), 3197, "after a zookeeper's");
+}
+
+#[test]
 fn the_clocks_refreshes_leave_the_recommendations_button_alone() {
     let (mut ui, vfs, world) = panel_in_game("animal-panel-kind-show");
     let mut panel = Panel::default();

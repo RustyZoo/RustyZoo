@@ -54,6 +54,14 @@ const HOUR: i64 = 3_600_000;
 const RECENT: i64 = 1440;
 const SHORT: i64 = 8640;
 
+/// "Use tooltip `kind`" (information panels 6.5): an index outside the list keeps the tooltip, or
+/// with `fixes` (point 8) takes the first entry.
+fn use_tooltip(ui: &mut Interface, id: i32, kind: usize, fixes: bool) {
+    if !ui.use_tooltip(id, kind) && fixes {
+        ui.use_tooltip(id, 0);
+    }
+}
+
 /// The percentage of `v` between `lo` and `hi`, truncated; 0 when the limits meet.
 pub(crate) fn percent(v: i32, lo: i32, hi: i32) -> i32 {
     let span = i64::from(hi) - i64::from(lo);
@@ -166,7 +174,7 @@ impl Panel {
             keeper_kind(number(t, "cKeeper").map_or(9500, |v| v as i32))
         });
         for id in KIND_TIPS {
-            ui.use_tooltip(id, kind);
+            use_tooltip(ui, id, kind, world.fixes);
         }
         let none = Words::new(|_| String::new());
         for (&bar, value) in BARS.iter().zip(shown.values) {
@@ -195,7 +203,7 @@ impl Panel {
             ui.set_button(FOLLOW, false, !carried);
             // Only at show: the clock's refreshes leave the recommendations button as it is.
             ui.set_image(RECOMMENDATIONS, kind);
-            ui.use_tooltip(RECOMMENDATIONS, kind);
+            use_tooltip(ui, RECOMMENDATIONS, kind, world.fixes);
         }
         if fresh || self.clock.forced {
             set_follow_icon(ui, vfs, FOLLOW, ty, animal_animation(a.egg, a.crated));
