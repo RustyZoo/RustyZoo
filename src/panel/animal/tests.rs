@@ -485,3 +485,35 @@ fn an_egg_has_the_tooltips_of_its_keeper_kind_too() {
     panel.refresh(&mut ui, &world, &cat, &vfs, 0);
     assert_eq!(kind_view(&ui).0[0], 3843);
 }
+
+fn rv_short_lists(picture: bool) {
+    let (mut ui, vfs, mut world) = panel_in_game("animal-panel-short");
+    world.fixes = true;
+    for id in [3107, 3109, 3122] {
+        let i = ui.tree.find(id).unwrap();
+        ui.tree.elements[i].helps.truncate(2);
+        ui.tree.elements[i].look.animation.truncate(2);
+    }
+    let mut panel = Panel::default();
+    let mut view = |keeper: i32| {
+        panel.select(1);
+        panel.refresh(&mut ui, &world, &kept_by(keeper), &vfs, 0);
+        kind_view(&ui)
+    };
+    assert_eq!(view(9551), ([3843, 3844, 3199, 3124], 1));
+    let (tips, shown) = view(9552);
+    match picture {
+        true => assert_eq!(shown, 0),
+        false => assert_eq!(tips, [3107, 3109, 3197, 3123]),
+    }
+}
+
+#[test]
+fn rv_short_lists_tooltips_use_the_first_entry_with_the_fixes() {
+    rv_short_lists(false);
+}
+
+#[test]
+fn rv_short_lists_picture_use_the_first_entry_with_the_fixes() {
+    rv_short_lists(true);
+}

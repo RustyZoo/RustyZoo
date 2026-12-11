@@ -55,7 +55,7 @@ const RECENT: i64 = 1440;
 const SHORT: i64 = 8640;
 
 /// "Use tooltip `kind`" (information panels 6.5): an index outside the list keeps the tooltip, or
-/// with `fixes` (point 8) takes the first entry.
+/// with `fixes` (point 8) takes the first entry; the recommendations picture does the same.
 fn use_tooltip(ui: &mut Interface, id: i32, kind: usize, fixes: bool) {
     if !ui.use_tooltip(id, kind) && fixes {
         ui.use_tooltip(id, 0);
@@ -202,7 +202,9 @@ impl Panel {
             ui.set_text(NAME, &to_cp1252(name));
             ui.set_button(FOLLOW, false, !carried);
             // Only at show: the clock's refreshes leave the recommendations button as it is.
-            ui.set_image(RECOMMENDATIONS, kind);
+            if !ui.set_image(RECOMMENDATIONS, kind) && world.fixes {
+                ui.set_image(RECOMMENDATIONS, 0);
+            }
             use_tooltip(ui, RECOMMENDATIONS, kind, world.fixes);
         }
         if fresh || self.clock.forced {
