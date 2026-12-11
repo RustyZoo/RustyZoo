@@ -75,26 +75,36 @@ struct Grid {
     w: i64,
     h: i64,
     rotation: u8,
+    /// The enhanced build turns with the sizes minus one (`World::fixes`).
+    fixes: bool,
 }
 
 impl Grid {
-    /// The tile that cell `(c, r)` shows; the turns use the sizes, not the sizes minus one (10.4
-    /// point 3).
+    /// The sizes the turns use: the original's use the sizes, not the sizes minus one (10.4
+    /// point 3), and the enhanced build the sizes minus one.
+    fn turn(self) -> (i64, i64) {
+        let off = i64::from(self.fixes);
+        (self.w - off, self.h - off)
+    }
+
+    /// The tile that cell `(c, r)` shows (10.4 point 3).
     fn tile(self, c: i64, r: i64) -> (i64, i64) {
+        let (w, h) = self.turn();
         match self.rotation {
-            1 => (r, self.w - c),
-            2 => (self.w - c, self.h - r),
-            3 => (self.h - r, c),
+            1 => (r, w - c),
+            2 => (w - c, h - r),
+            3 => (h - r, c),
             _ => (c, r),
         }
     }
 
     /// The cell that shows tile `(x, y)`.
     fn cell(self, x: i64, y: i64) -> (i64, i64) {
+        let (w, h) = self.turn();
         match self.rotation {
-            1 => (self.h - y, x),
-            2 => (self.w - x, self.h - y),
-            3 => (y, self.w - x),
+            1 => (h - y, x),
+            2 => (w - x, h - y),
+            3 => (y, w - x),
             _ => (x, y),
         }
     }
@@ -264,6 +274,7 @@ impl Minimap {
             w: i64::from(world.zoo.width),
             h: i64::from(world.zoo.height),
             rotation: camera.rotation,
+            fixes: world.fixes,
         };
         let (wx, wy, _) = camera.centre_point(&world.zoo);
         let (gx, gy) = grid.cell(wx / 64, wy / 64);
