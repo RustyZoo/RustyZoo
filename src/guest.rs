@@ -127,6 +127,9 @@ pub(crate) struct Keys {
     /// `cLeaveChanceLow`, `Med`, `High` and `Done`, and `cAngryTrashChange`.
     pub leave: [i32; 4],
     pub trash: i32,
+    /// `cTrashInTileThreshold`: the pieces of litter on its tile from which the trash check costs
+    /// a guest happiness in the enhanced build (guests 6.8, #318); the original never reads it.
+    pub litter: i32,
     /// `cBuySouvenirChanceMed` and `High`.
     pub souvenir: [i32; 2],
     pub view: View,
@@ -215,6 +218,7 @@ impl Keys {
                 int("cLeaveChanceDone", 5),
             ],
             trash: int("cAngryTrashChange", -10),
+            litter: int("cTrashInTileThreshold", 4),
             souvenir: [
                 int("cBuySouvenirChanceMed", 60),
                 int("cBuySouvenirChanceHigh", 90),

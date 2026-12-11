@@ -47,11 +47,14 @@ pub fn vehicle_turn(seen: bool, playing: bool, sum: i32) -> LoopTurn {
 /// The turn of a loop with no position, as the soundscape's (sound 8.1): it is tried once, at its
 /// start (`tried`: it was), so one that did not start, for a sum over [`START_LIMIT`], never does
 /// later; a playing one takes its new volume, unless the sum is over 10,000, which keeps the
-/// volume it had (sound 4.1). It is never stopped by its sum.
-pub fn scene_turn(tried: bool, playing: bool, sum: i32) -> LoopTurn {
+/// volume it had (sound 4.1). It is never stopped by its sum. With `fixes` (the enhanced build) the
+/// start is not subject to the limit: the loop starts whatever the user volume, and its fade-in
+/// is heard (sound 8.1, the original's bug).
+pub fn scene_turn(tried: bool, playing: bool, sum: i32, fixes: bool) -> LoopTurn {
     match (tried, playing, sum) {
         (_, true, ..=10_000) => LoopTurn::Refresh,
         (false, false, ..=START_LIMIT) => LoopTurn::Start,
+        (false, false, _) if fixes => LoopTurn::Start,
         _ => LoopTurn::Idle,
     }
 }
@@ -92,6 +95,26 @@ pub(crate) fn user_term(u: i32) -> i32 {
     } else {
         (100 - slider) * 15
     }
+}
+
+/// The base term `B` of an interface sound: 1,200 for the smile and 1,000 for the frown of an
+/// exhibit's animals, 100 for the completed exhibit (the key `completedExhibitAttenuation` is
+/// read and dropped by the original, sound 4.4; its value `exhibit` is used with the fixes), 0 for
+/// the others (sound 4.4, 7).
+pub fn base(name: &str, fixes: bool, exhibit: i32) -> i32 {
+    match name {
+        "smile" => 1200,
+        "frown" => 1000,
+        "exhibit" if fixes => exhibit,
+        "exhibit" => 100,
+        _ => 0,
+    }
+}
+
+/// `[UI] completedExhibitAttenuation` (100 when absent or not a number): the value `base` uses for
+/// the exhibit sound with the fixes.
+pub fn exhibit_term(ini: &Config) -> i32 {
+    ini_whole(ini, "UI", "completedExhibitAttenuation").unwrap_or(100)
 }
 
 /// The global term `G` of the `[UI] userAttenuation` setting of the ini file (0 when absent).
@@ -228,6 +251,39 @@ impl Music {
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_smile_and_the_frown_are_quieter_than_the_other_interface_sounds() {
+        assert_eq!(
+            [base("smile", false, 7), base("frown", true, 7)],
+            [1200, 1000]
+        );
+        assert_eq!(base("exhibit", false, 7), 100);
+        assert_eq!(
+            [
+                base("uiclick", true, 7),
+                base("", true, 7),
+                base("Smile", true, 7)
+            ],
+            [0, 0, 0]
+        );
+    }
+
+    #[test]
+    fn the_exhibit_sound_takes_its_ini_value_in_the_enhanced_build_only() {
+        for (value, want) in [(0, 0), (-300, -300), (i32::MAX, i32::MAX), (250, 250)] {
+            assert_eq!(base("exhibit", true, value), want);
+            assert_eq!(base("exhibit", false, value), 100, "faithful: dropped");
+        }
+        let ini = |text: &str| exhibit_term(&Config::parse(text.as_bytes()).unwrap());
+        assert_eq!(ini("[UI]\ncompletedExhibitAttenuation=250\n"), 250);
+        assert_eq!(ini(""), 100, "missing");
+        assert_eq!(
+            ini("[UI]\ncompletedExhibitAttenuation=x\n"),
+            100,
+            "not a number"
+        );
+    }
+
     fn music(ini: &str) -> Option<Music> {
         Music::from_config(&Config::parse(ini.as_bytes()).unwrap())
     }
@@ -262,16 +318,35 @@ mod tests {
     #[test]
     fn a_soundscape_loop_is_tried_once_and_its_start_needs_a_sum_not_over_6000() {
         use LoopTurn::*;
-        assert_eq!(scene_turn(false, false, START_LIMIT), Start);
-        assert_eq!(scene_turn(false, false, START_LIMIT + 1), Idle);
+        assert_eq!(scene_turn(false, false, START_LIMIT, false), Start);
+        assert_eq!(scene_turn(false, false, START_LIMIT + 1, false), Idle);
         // The crowd loop with a slider below 100: 600 + 1,500 + 4,500, and never later at a lower fade.
-        assert_eq!(scene_turn(true, false, 2100), Idle);
-        assert_eq!(scene_turn(true, false, i32::MIN), Idle);
+        assert_eq!(scene_turn(true, false, 2100, false), Idle);
+        assert_eq!(scene_turn(true, false, i32::MIN, false), Idle);
         // A playing one follows its sum, never stops, and keeps its volume over 10,000.
-        assert_eq!(scene_turn(true, true, REFRESH_LIMIT + 1), Refresh);
-        assert_eq!(scene_turn(true, true, 10_000), Refresh);
-        assert_eq!(scene_turn(true, true, 10_001), Idle);
-        assert_eq!(scene_turn(true, true, i32::MIN), Refresh);
+        assert_eq!(scene_turn(true, true, REFRESH_LIMIT + 1, false), Refresh);
+        assert_eq!(scene_turn(true, true, 10_000, false), Refresh);
+        assert_eq!(scene_turn(true, true, 10_001, false), Idle);
+        assert_eq!(scene_turn(true, true, i32::MIN, false), Refresh);
+    }
+
+    #[test]
+    fn the_crowd_loop_starts_at_any_user_volume_in_the_enhanced_build() {
+        use LoopTurn::*;
+        for (sum, fixes, want) in [
+            (START_LIMIT, false, Start),
+            (START_LIMIT + 1, false, Idle),
+            (START_LIMIT + 1, true, Start),
+            (10_000 + 6_000, true, Start),
+            (i32::MAX, true, Start),
+            (0, true, Start),
+            (-5, true, Start),
+        ] {
+            assert_eq!(scene_turn(false, false, sum, fixes), want, "{sum} {fixes}");
+        }
+        // Still tried once, and a playing one is not started again.
+        assert_eq!(scene_turn(true, false, 7000, true), Idle);
+        assert_eq!(scene_turn(true, true, 7000, true), Refresh);
     }
 
     #[test]

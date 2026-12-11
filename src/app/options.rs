@@ -420,6 +420,7 @@ impl App<'_> {
         if let Some(ui) = &mut self.ui {
             ui.fixes = on;
         }
+        self.renderer.set_fixes(on);
         if let Some(game) = &mut self.game {
             game.world.fixes = on;
         }

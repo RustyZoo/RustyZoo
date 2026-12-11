@@ -1170,3 +1170,47 @@ fn the_dung_job_adds_the_amphibious_neighbours_counts_recomputed_first() {
     );
     assert!(!dirty(&g, next));
 }
+
+#[test]
+fn a_worker_bags_the_pile_left_in_an_emptied_exhibit_only_in_the_enhanced_build() {
+    // Staff 8.6, #322: the check done of job 11 counts no pile in an exhibit, so the original
+    // clears the job at its first check; the enhanced build ends it when its tile is empty.
+    for fixes in [false, true] {
+        let mut g = Game::with_seed(13, "", &[(WORKER, (1, 9))], &pen(PEN));
+        g.w.fixes = fixes;
+        g.calm();
+        g.dung((4, 3), "poo", true);
+        g.run(600);
+        let piles =
+            g.w.zoo
+                .entities
+                .iter()
+                .filter(|e| e.subtype == "poo")
+                .count();
+        if fixes {
+            assert_eq!((g.jobs(), piles), (vec!["ZooDoo", "BagDoo", "none"], 0));
+        } else {
+            assert_eq!(piles, 1, "{:?}", g.jobs());
+            assert!(!g.jobs().contains(&"BagDoo"), "{:?}", g.jobs());
+        }
+    }
+}
+
+#[test]
+fn a_worker_stops_at_once_when_the_pile_of_its_exhibit_is_gone_in_the_enhanced_build() {
+    let mut g = Game::with_seed(13, "", &[(WORKER, (1, 9))], &pen(PEN));
+    g.w.fixes = true;
+    g.calm();
+    g.dung((4, 3), "poo", true);
+    g.run(20);
+    let id =
+        g.w.zoo
+            .entities
+            .iter()
+            .find(|e| e.subtype == "poo")
+            .unwrap();
+    let id = id.common.as_ref().unwrap().id;
+    assert!(g.w.remove(id));
+    g.run(600);
+    assert_eq!(g.jobs(), ["ZooDoo", "none"], "{:?}", g.lines(&["staff"]));
+}
