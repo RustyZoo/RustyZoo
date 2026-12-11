@@ -449,6 +449,7 @@ impl App<'_> {
         if flipped && self.options.started {
             self.scroll_rows();
         }
+        self.renderer.set_fixes(on);
         if let Some(game) = &mut self.game {
             game.world.fixes = on;
             game.camera.set_fixes(on);

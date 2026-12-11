@@ -403,6 +403,11 @@ pub struct MapRenderer<'a> {
     groups: Rc<Config>,
     /// The purities below which tank water is murky and very murky (`tanks.cfg`).
     murky: (i32, i32),
+    /// The three limits of `tanks.cfg`, each from its own key, and whether the enhanced build
+    /// draws the water by them (the key `veryMurkyWaterPurity` is lost in the original).
+    limits: (i32, i32, i32),
+    /// The original's bugs are fixed (`World::fixes`): the tank water follows the three limits and a full trash can shows its full picture.
+    pub(crate) fixes: bool,
     /// `[advanced] useTankShadows` of the ini file: units cast shadows on the floor of a tank.
     tank_shadows: bool,
     /// The pictures of the tiles of the last staging, for the next one.
@@ -433,6 +438,11 @@ enum Entry {
 }
 
 impl<'a> MapRenderer<'a> {
+    /// Whether the enhanced build's fixes draw the tank water by the three limits of `tanks.cfg`.
+    pub(crate) fn set_fixes(&mut self, on: bool) {
+        self.fixes = on;
+    }
+
     /// The files of the game this renders from.
     pub(crate) fn vfs(&self) -> &'a Vfs {
         self.vfs
@@ -512,6 +522,11 @@ impl<'a> MapRenderer<'a> {
         let very_murky = limit("extremelyMurkyWaterPurity")
             .or_else(|| limit("veryMurkyWaterPurity"))
             .unwrap_or(30);
+        let limits = (
+            murky,
+            limit("veryMurkyWaterPurity").unwrap_or(30),
+            limit("extremelyMurkyWaterPurity").unwrap_or(1),
+        );
         let tank_shadows = Config::parse(vfs.ini())
             .ok()
             .and_then(|c| ini_whole(&c, "advanced", "useTankShadows"))
@@ -531,6 +546,8 @@ impl<'a> MapRenderer<'a> {
             palettes: HashMap::new(),
             groups,
             murky: (murky, very_murky),
+            limits,
+            fixes: false,
             tank_shadows,
             grounds: None,
             tile_order: None,

@@ -108,7 +108,7 @@ pub(crate) fn needs(unit: &mut Unit, world: &mut World, ctx: &mut Ctx, at: usize
 pub(crate) fn run(g: &mut Guest, k: &Keys, wandered: bool, skip: bool, rng: &mut Rng) -> Out {
     countdowns(g, k);
     let mut out = needs_part(g, k, wandered, skip, rng);
-    trash(g, k, (wandered, skip), &mut out);
+    trash(g, k, (wandered, skip, true), &mut out);
     rest(g, k, (wandered, skip), rng, &mut out);
     out
 }
@@ -224,14 +224,15 @@ fn needs_part(g: &mut Guest, k: &Keys, wandered: bool, skip: bool, rng: &mut Rng
     out
 }
 
-/// The trash check (6.8): every guest pays for it, unless it is on its way to a trash can; one
-/// that holds litter and is not heading for a need building looks for a can.
-fn trash(g: &mut Guest, k: &Keys, (wandered, skip): (bool, bool), out: &mut Out) {
+/// The trash check (6.8): every guest pays for it, unless it is on its way to a trash can (the
+/// enhanced build: unless the litter on its tile is under `cTrashInTileThreshold`, `littered`);
+/// one that holds litter and is not heading for a need building looks for a can.
+fn trash(g: &mut Guest, k: &Keys, (wandered, skip, littered): (bool, bool, bool), out: &mut Out) {
     if skip {
         return;
     }
     let fired = !wandered && tick(&mut g.countdowns[TRASH], k.periods[TRASH]);
-    if fired && g.need != Some("trash") {
+    if fired && g.need != Some("trash") && littered {
         g.pending[HAPPINESS] = g.pending[HAPPINESS].saturating_add(k.trash);
     }
     out.trash = (fired || wandered) && g.items[4].is_some() && !g.stand;
@@ -303,6 +304,10 @@ pub(crate) fn checks(
     let wandered = unit.goal.wandered;
     let region = tile.and_then(|t| world.exhibits().region(t));
     let grounds = matches!(region, Some(GROUNDS | EXTERIOR));
+    let littered = !world.fixes
+        || tile.is_some_and(|t| {
+            crate::staff::chores::litter_in(world, t).len() as i64 >= i64::from(k.litter)
+        });
     // The seek parts look at the guest as it stands, in the order of the checks.
     let mut cx = Cx {
         unit: &mut *unit,
@@ -323,7 +328,7 @@ pub(crate) fn checks(
         cx.think(text, None);
     }
     g = seeks(&mut cx, g, 0..ENERGY_SEEK + 1, &out);
-    trash(&mut g, &k, (wandered, skip), &mut out);
+    trash(&mut g, &k, (wandered, skip, littered), &mut out);
     g = with(&mut cx, g, |cx| {
         if out.trash {
             cx.seek_trash();

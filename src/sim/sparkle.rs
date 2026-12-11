@@ -76,8 +76,8 @@ impl Sim {
             t as i32 / world.zoo.width as i32,
         );
         // A type that floats at the surface is lifted to it; the other stays on the floor, which
-        // is where the fresh water ones sit (original bug, kept).
-        let lift = if shape.tank.surface {
+        // is where the fresh water ones sit (original bug, kept unless the fixes are on).
+        let lift = if shape.tank.surface || world.fixes {
             16 * tank.level as i32
         } else {
             0
@@ -155,6 +155,23 @@ mod tests {
             let floor = ground_height(&world.zoo.tiles[2 * 12 + 2], 32, 32);
             let ok = |(n, h): &(String, i32)| n == name && *h == floor + lift * level;
             assert!(list.iter().all(ok), "{list:?} on {floor}");
+        }
+    }
+
+    /// The enhanced build lifts the fresh water sparkles to the surface like the salt ones.
+    #[test]
+    fn the_enhanced_build_lifts_fresh_sparkles_to_the_surface() {
+        let cat = catalogue();
+        for fixes in [false, true] {
+            let (mut world, mut sim, id) = setup(false);
+            world.fixes = fixes;
+            run(&mut world, &mut sim, &cat, 200);
+            let list = found(&world);
+            assert!(!list.is_empty());
+            let level = world.tank(id).unwrap().level as i32;
+            let floor = ground_height(&world.zoo.tiles[2 * 12 + 2], 32, 32);
+            let want = floor + if fixes { 16 * level } else { 0 };
+            assert!(list.iter().all(|s| s.1 == want), "{fixes} {list:?} {want}");
         }
     }
 
