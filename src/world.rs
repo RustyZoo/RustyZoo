@@ -135,9 +135,8 @@ impl TankKind {
 
 pub struct World {
     pub zoo: Zoo,
-    /// The original's bugs are fixed (the enhanced profile's `fix_original_bugs`; not saved, not
-    /// hashed). Each fix reads it as `if world.fixes { new } else { old }`: the old path stays as
-    /// it was, and each value has a test.
+    /// The original's bugs are fixed (`fix_original_bugs`; not saved, not hashed). Each fix is
+    /// `if world.fixes { new } else { old }`, the old path unchanged, one test per value.
     pub fixes: bool,
     /// The live state of the animals, guests and staff of `zoo.entities`; it follows the list.
     pub units: Units,
@@ -194,11 +193,9 @@ pub struct World {
     /// The tanks whose water level or wall height moved since the last [`World::take_wet`]: the
     /// objects on their tiles are validated again (guest buildings 11.1.1; not saved).
     wet: Vec<u32>,
-    /// The draws the water and the edits owe, in the order the original makes them: ripple
-    /// set-ups and fence start times (map drawing 9.7.8 point 3; not saved).
+    /// The ripple set-ups and fence start times owed, in the original's order (map drawing 9.7.8 point 3).
     draws: Vec<Draw>,
-    /// The only-underwater animals of a tank that goes (or is drained by a merge), crated where
-    /// they stand at the next `wet_changed` (tank fauna 14.1; not saved).
+    /// The only-underwater animals of a gone or merge-drained tank, crated at the next `wet_changed`.
     crates: Vec<u32>,
     /// The tanks made filled at once while the game was paused, which hold no ripples until their
     /// next set-up (map drawing 9.7.8 open point a; not saved).
