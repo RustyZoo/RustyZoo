@@ -4026,15 +4026,20 @@ fn the_enhanced_build_reads_each_murky_limit_into_its_own_setting() {
         }
         sets
     };
-    let shipped = "[tank]\nmurkyWaterPurity=60\nveryMurkyWaterPurity=20\nextremelyMurkyWaterPurity=1\n";
+    let shipped =
+        "[tank]\nmurkyWaterPurity=60\nveryMurkyWaterPurity=20\nextremelyMurkyWaterPurity=1\n";
     let [old, new] = cfg(shipped).try_into().unwrap();
     assert_eq!(
         old,
-        ["salt", "salt", "saltls", "saltls", "saltls", "saltls", "saltls", "saltes", "salt"]
+        [
+            "salt", "salt", "saltls", "saltls", "saltls", "saltls", "saltls", "saltes", "salt"
+        ]
     );
     assert_eq!(
         new,
-        ["salt", "salt", "saltls", "saltls", "salths", "salths", "saltes", "saltes", "salt"]
+        [
+            "salt", "salt", "saltls", "saltls", "salths", "salths", "saltes", "saltes", "salt"
+        ]
     );
     // A missing file keeps 60, 30 and 1; a limit of 0, a negative and a huge one never panic.
     let [_, none] = cfg("").try_into().unwrap();
