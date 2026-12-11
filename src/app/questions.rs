@@ -129,7 +129,7 @@ impl App<'_> {
         if let (Some(game), Some(ui)) = (&mut self.game, &mut self.ui)
             && (game.build.cancel_modes(ui, &mut self.lines.tool) || close_plaques(ui))
         {
-            self.terrain_sync();
+            self.terrain_sync(false);
             return self.aim(false);
         }
         // A unit carried by hand is the pending entity, after the plaques (step 7).
@@ -138,7 +138,7 @@ impl App<'_> {
         }
         if let (Some(game), Some(ui)) = (&mut self.game, &mut self.ui) {
             if game.build.cancel_held(ui, &mut self.lines.tool) {
-                self.terrain_sync();
+                self.terrain_sync(false);
                 return self.aim(false);
             }
             // The main panel is part of the game screen: only the panels opened from it close.

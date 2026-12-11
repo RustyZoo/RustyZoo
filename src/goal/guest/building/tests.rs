@@ -2477,3 +2477,26 @@ fn a_leave_complete_with_no_slot_leaves_the_building_untouched() {
     });
     assert_eq!(w.units.buildings[&7].users.len(), 1);
 }
+
+#[test]
+fn a_soda_bought_at_a_stand_applies_its_own_record_although_rsoda_shares_its_id() {
+    let mut cat = types_with(&STAND.replace("hotdog", "soda"));
+    let soda = |record| Item {
+        id: 6304,
+        record,
+        now: true,
+        ..Default::default()
+    };
+    cat.items.insert("rsoda".into(), soda([0, 0, 0, -50, 5, 0]));
+    cat.items
+        .insert("soda".into(), soda([0, 0, 0, -100, 20, 0]));
+    let mut w = zoo();
+    with_cx(&cat, &mut w, |cx| {
+        cx.guest().unwrap().need = Some("drink");
+        let (_, kind) = cx.building(7).unwrap();
+        cx.sell(7, &kind, 2.0);
+    });
+    let g = guest(&w);
+    assert_eq!(g.items[1], Some(6304));
+    assert_eq!((g.pending[THIRST], g.pending[BATHROOM]), (-100, 20));
+}

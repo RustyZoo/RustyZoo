@@ -48,12 +48,14 @@ impl App<'_> {
     /// The tool follows the tab the construction panel has selected: the tool left is accepted
     /// when the cash covers it and cancelled, with a message, when it does not (terrain editing
     /// 8.6); the tool entered clears its session. The tools force the grid on and give it back
-    /// to the player's choice (input 4.8).
-    pub(super) fn terrain_sync(&mut self) {
+    /// to the player's choice (input 4.8). `again`: a terrain tab was selected, which hides and
+    /// shows the panel whole even when it already was the tool (terrain editing 3.3 points 2
+    /// to 4 and 7).
+    pub(super) fn terrain_sync(&mut self, again: bool) {
         playing!(self, game, ui);
         let wanted = game.build.terrain_mode();
         let mut short = false;
-        if wanted != game.terrain.mode() {
+        if wanted != game.terrain.mode() || (again && wanted.is_some()) {
             if game.terrain.mode().is_some() {
                 let lines = &mut self.lines.terrain;
                 let cat = self.renderer.catalogue();

@@ -59,6 +59,11 @@ pub(crate) fn pressed(ui: &Interface, id: i32) -> Option<Press> {
     })
 }
 
+/// Whether `id` is one of the two terrain tabs of the construction panel.
+pub(crate) fn is_tab(id: i32) -> bool {
+    TABS.iter().any(|&(tab, _)| tab == id)
+}
+
 /// Shows or hides the panel for the tab of the construction panel that is selected, and tells
 /// which mode that is: none when the tab is one of the item lists (`listed`).
 pub(crate) fn tab(ui: &mut Interface, listed: bool) -> Option<Mode> {
