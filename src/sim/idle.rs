@@ -332,7 +332,7 @@ impl Idles {
             let off = looks.iter().any(|l| l.id == c.id && l.off);
             // A change of the amount restarts the animation, even in the same state (3.6).
             let state = ty
-                .and_then(|t| rest_name(t, life, off, c.food))
+                .and_then(|t| rest_name(t, life, off, c.food, world.fixes))
                 .map(|n| (n, c.food));
             if known.is_some_and(|k| k.state == state) {
                 continue;

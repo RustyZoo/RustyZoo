@@ -780,14 +780,14 @@ fn the_fix_original_bugs_switch_reaches_the_open_game_and_the_next_ones() {
     with_options("fixes", "", |t, _| {
         assert!(!t.app.fixes());
         t.app.fix_original_bugs(true);
-        assert!(t.app.fixes());
+        assert!(t.app.fixes() && t.app.renderer.fixes);
         assert!(t.app.game.as_ref().unwrap().world.fixes);
         t.app
             .open_game(map(), crate::money::Money::default())
             .unwrap();
         assert!(t.app.game.as_ref().unwrap().world.fixes);
         t.app.fix_original_bugs(false);
-        assert!(!t.app.fixes());
+        assert!(!t.app.fixes() && !t.app.renderer.fixes);
         assert!(!t.app.game.as_ref().unwrap().world.fixes);
         t.app
             .open_game(map(), crate::money::Money::default())
