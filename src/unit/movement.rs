@@ -3,7 +3,8 @@
 //! and the height above the ground.
 //!
 //! Kept as the original has it: the remainder of the distance is lost at every step (engine issue
-//! 301) and a long diagonal step of a unit that may not go diagonally does not move it (issue 302).
+//! 301) and a long diagonal step of a unit that may not go diagonally does not move it (issue 302);
+//! with `World::fixes` the remainder is carried and the long step is shortened to 0.7072 of its length.
 //! The move call of a behaviour set (8.2) starts a walk with the rate, the animation and the
 //! animation speed of its speed band, and ends it; a guest walks at its own pace ([`guest_speed`]). Entering a tile opens the gate ahead of a unit
 //! that is not an animal and closes the gate behind it (6.2), and has a swimmer that changes
@@ -153,12 +154,17 @@ fn turning(travel: i32, wanted: i32, (px, py): (i32, i32), m: i32) -> i32 {
 
 /// 4.4: the displacement of a step of `distance` in direction `dir`. The shortening of a long
 /// diagonal step of a unit that may not go diagonally multiplies the direction by a factor the
-/// original truncates to 0: such a step does not move (issue 302).
-fn displacement(dir: i32, distance: i32, diagonals: bool, m: i32) -> (i32, i32) {
+/// original truncates to 0: such a step does not move (issue 302). With `fixes` the step is
+/// scaled to 0.7072 of its distance on each axis.
+fn displacement(dir: i32, distance: i32, (diagonals, fixes): (bool, bool), m: i32) -> (i32, i32) {
     let Some(&(ux, uy)) = usize::try_from(dir).ok().and_then(|d| DIR.get(d)) else {
         return (0, 0);
     };
     if dir % 2 == 1 && !diagonals && distance >= (32 - m) * 2 {
+        if fixes {
+            let scaled = |u: i32| (f64::from(u * distance) * 0.7072) as i32;
+            return (scaled(ux), scaled(uy));
+        }
         return (0, 0);
     }
     (ux * distance, uy * distance)
@@ -174,14 +180,27 @@ pub(crate) fn step(unit: &mut Unit, world: &mut World, ms: u32, at: usize) {
     if unit.hidden && !off_map {
         return;
     }
+    if !(unit.moving && unit.speed > 0) {
+        unit.carry = 0;
+    }
     if unit.moving && unit.speed > 0 {
-        // The remainder of the division is lost (issue 301).
-        let distance = (unit.speed.wrapping_mul(ms) / 1000).max(1);
+        let product = unit.speed.wrapping_mul(ms);
+        let distance = if world.fixes {
+            // The remainder of the division goes to the next step (issue 301); a step too short
+            // to cover a whole unit moves nothing.
+            let total = u64::from(unit.carry) + u64::from(product);
+            unit.carry = (total % 1000) as u32;
+            (total / 1000) as u32
+        } else {
+            // The remainder of the division is lost (issue 301).
+            (product / 1000).max(1)
+        };
         let mode = world.zoo.entities[at]
             .common
             .as_ref()
             .map_or(2, |c| c.movement_mode);
         let done = match mode {
+            _ if distance == 0 => false,
             3 => swim::progress(unit, world, distance, at),
             1 if unit.kind == Kind::Heli => crate::staff::heli::fly(unit, world, distance, at),
             1 => fly(unit, world, distance, at),
@@ -709,7 +728,7 @@ fn progress(unit: &mut Unit, world: &mut World, mut distance: u32, at: usize) ->
     };
     let m = margin(world, at);
     let dir = turning(unit.travel, wanted, (x.rem_euclid(64), y.rem_euclid(64)), m);
-    let (dx, dy) = displacement(dir, distance as i32, diagonals, m);
+    let (dx, dy) = displacement(dir, distance as i32, (diagonals, world.fixes), m);
     let (nx, ny) = (x + dx, y + dy);
     let entered = tile_of(world, (nx, ny));
     // The unit does not leave its last tile, unless it may go diagonally and the tile it enters is

@@ -569,6 +569,34 @@ fn the_distance_threshold_keeps_the_first_width_and_measures_on_the_map() {
 }
 
 #[test]
+fn with_the_fixes_the_distance_threshold_is_the_width_of_the_current_map() {
+    let mut finder = Finder::default();
+    let first = world(|_, _| {});
+    assert!(
+        finder
+            .request(&first, &unit(Kind::Keeper, (2, 2)), t((2, 2)), false)
+            .ok
+    );
+    let mut w = sized((20, 5), |_, e| {
+        for i in -1..=1 {
+            for (x, y, side) in [
+                (13 + i, 1, 0),
+                (13 + i, 3, 4),
+                (12, 2 + i, 6),
+                (14, 2 + i, 2),
+            ] {
+                e.push(entity("fences", "", "f", (x, y), side));
+            }
+        }
+    });
+    w.fixes = true;
+    let m = Mover::new(Kind::Keeper, Some(41));
+    // 12 tiles away is below the width 20 of this map, whatever the first map was.
+    assert!(!finder.request(&w, &m, 2 * 20 + 13, false).ok);
+    assert_eq!(finder.failures(2 * 20 + 13), Some(1));
+}
+
+#[test]
 fn an_object_in_a_tank_blocks_only_its_own_levels() {
     use crate::unit::testing::tank_world;
     // The tank of 4 by 3 tiles from (2, 2), walls 9 high, water to 8; 12 tiles wide.

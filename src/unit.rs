@@ -188,6 +188,9 @@ pub struct Unit {
     /// Whether the unit is moving, and at which speed in movement units per second.
     pub moving: bool,
     pub speed: u32,
+    /// The thousandths of a movement unit the last step did not cover; carried to the next step
+    /// only with the fixes on (movement 3, original bug 301). Not saved.
+    pub(crate) carry: u32,
     /// The percentage that scales the step of the animation while the unit moves.
     pub anim_speed: u16,
     /// The point the unit goes to, in movement units; `None` for the original's invalid position.
@@ -322,6 +325,7 @@ impl Unit {
             gate: None,
             through_building: false,
             snaps: true,
+            carry: 0,
             load_anim: None,
             aborted: false,
             use_set: None,
