@@ -89,7 +89,11 @@ impl App<'_> {
                     told("remove", spot, " undo")
                 }
                 Step::Copied(spot, entity) => {
-                    let price = type_of(cat, entity).map_or(0.0, cost);
+                    // The copy was free: the enhanced build gives back nothing (an original bug).
+                    let price = match game.world.fixes {
+                        true => 0.0,
+                        false => type_of(cat, entity).map_or(0.0, cost),
+                    };
                     game.money.undo_charge(CONSTRUCTION, price);
                     told("remove", spot, " undo")
                 }

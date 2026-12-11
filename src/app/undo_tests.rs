@@ -506,3 +506,22 @@ fn the_wall_that_made_a_tank_is_undone_with_its_price() {
         assert_eq!(world(s).zoo.entities.len(), 3);
     });
 }
+
+/// A second tank built against the first one gets a free copy of the wall on their line; undoing
+/// the press gives back the last wall, and the original also the price of that free copy.
+#[test]
+fn undoing_a_tank_wall_step_refunds_the_free_copy_only_in_the_original() {
+    for (fixes, cash) in [(false, 49_500.0), (true, 49_400.0)] {
+        with_game("tank-copy-undo", "", |s| {
+            s.app.fix_original_bugs(fixes);
+            four_tank_walls(s);
+            for (lx, ly) in [(32, 4), (60, 32), (32, 60)] {
+                s.click_log(s.at(21, 20, lx, ly));
+            }
+            assert_eq!(world(s).exhibits().list().len(), 2);
+            assert_eq!(s.cash(), 49_300.0, "the copy was free");
+            s.log(&[BACKSPACE]);
+            assert_eq!(s.cash(), cash, "{fixes}");
+        });
+    }
+}
