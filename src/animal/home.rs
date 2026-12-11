@@ -68,6 +68,13 @@ pub(crate) fn home(world: &World, cat: &Catalogue, x: u32, likes: &Likes) -> Opt
     (h.gate.is_some() && !h.tank.is_some_and(|t| t.show)).then_some(home)
 }
 
+/// The bits of an animal after the pass: the animal's own checks kept, the others from the record.
+/// With `fixes` bit 56 (crowded by guests) stays too: the original clears it (issue 308).
+fn rewrite(old: u64, own: u64, fixes: bool) -> u64 {
+    let keep = if fixes { CHECKS | 1 << 56 } else { CHECKS };
+    old & keep | own & !CHECKS
+}
+
 /// Settles the bits of the animals of exhibit `x`, rated just now.
 pub(crate) fn settle(world: &mut World, cat: &Catalogue, x: u32) {
     let Some(e) = world.exhibits().get(x) else {
@@ -89,8 +96,24 @@ pub(crate) fn settle(world: &mut World, cat: &Catalogue, x: u32) {
         if let Some(Part::Animal(a)) = world.units.get_mut(id).map(|u| &mut u.part)
             && !a.egg
         {
-            a.advice = a.advice & CHECKS | own.advice & !CHECKS;
-            a.important = a.important & CHECKS | own.important & !CHECKS;
+            a.advice = rewrite(a.advice, own.advice, world.fixes);
+            a.important = rewrite(a.important, own.important, world.fixes);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rewrite;
+
+    #[test]
+    fn the_pass_clears_the_crowding_bit_in_the_faithful_build_and_keeps_it_with_the_fixes() {
+        let (old, own) = (1 << 56 | 1 << 3 | 1 << 20, 1 << 21);
+        assert_eq!(rewrite(old, own, false), 1 << 3 | 1 << 21);
+        assert_eq!(rewrite(old, own, true), 1 << 56 | 1 << 3 | 1 << 21);
+        // The record's own bit 56 (gunnite past 3 percent) still shows.
+        assert_eq!(rewrite(0, 1 << 56, true), 1 << 56);
+        assert_eq!(rewrite(0, 1 << 56, false), 1 << 56);
+        assert_eq!(rewrite(0, 0, true), 0);
     }
 }

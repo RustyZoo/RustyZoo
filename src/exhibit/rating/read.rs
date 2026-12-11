@@ -90,6 +90,7 @@ pub fn input(world: &World, catalogue: &Catalogue, id: u32) -> Input {
         neighbours,
         show_linked: !exhibit.show_near.is_empty(),
         show,
+        fixes: world.fixes,
     }
 }
 
