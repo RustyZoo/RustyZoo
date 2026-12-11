@@ -112,7 +112,8 @@ impl App<'_> {
     /// The fill buttons (4.7), enabled while the tank is empty and not filled: the cash is
     /// checked, the salinity set (a change drains first; an animal in the tank refuses that with
     /// 10551, and the rest goes on), the price paid, then the tank filled. An object that may not
-    /// be in water refuses the fill with 10550 naming it; the price stays paid. Both messages
+    /// be in water refuses the fill with 10550 naming it; the price stays paid (the enhanced build
+    /// charges nothing then). Both messages
     /// need a gate.
     pub(super) fn tank_fill(&mut self, salt: bool) {
         let Some((id, prices)) = self.panel_tank() else {
@@ -128,6 +129,12 @@ impl App<'_> {
         }
         // An animal in the empty tank refuses the drain and says so, but the rest goes on.
         let told = !game.world.set_salinity(id, salt);
+        // The enhanced build charges only when the fill starts (an original bug).
+        let price = if game.world.fixes && !game.world.unfit(id, false).is_empty() {
+            0.0
+        } else {
+            price
+        };
         game.money.charge(CONSTRUCTION, price);
         let refused = game.world.fill(id);
         game.world.note_water(id, None, false, price);

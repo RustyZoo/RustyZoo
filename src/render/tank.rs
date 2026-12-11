@@ -129,13 +129,17 @@ impl MapRenderer<'_> {
     /// The water and glass sets of a tank of this salinity and purity.
     pub(super) fn look(&self, salt: bool, purity: u32) -> Look {
         let (murky, very_murky) = self.murky;
+        let (extreme, very_murky) = match self.fixes {
+            true => (self.limits.2, self.limits.1),
+            false => (1, very_murky),
+        };
         let purity = i64::from(purity);
         let water = if salt { "salt" } else { "fresh" };
         let (suffix, glass, scum) = if purity >= i64::from(murky) {
             ("", "glass", None)
         } else if purity >= i64::from(very_murky) {
             ("ls", "glassls", Some(([220, 230, 240], 200)))
-        } else if purity > 1 {
+        } else if purity > i64::from(extreme) {
             ("hs", "glasshs", Some(([200, 220, 240], 180)))
         } else {
             ("es", "glasses", Some(([180, 210, 230], 150)))

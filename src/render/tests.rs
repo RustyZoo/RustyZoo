@@ -4030,3 +4030,53 @@ fn a_building_is_in_view_when_a_picture_of_it_meets_the_enlarged_window() {
     // Another entity, or none: never.
     assert!(!staged.in_view(9, (4, 4), (x, y), 0));
 }
+
+/// The water set by purity: the original reads `extremelyMurkyWaterPurity` into the very murky
+/// limit and keeps 1 as the extreme one; the enhanced build reads each key into its own limit.
+#[test]
+fn the_enhanced_build_reads_each_murky_limit_into_its_own_setting() {
+    let cfg = |text: &str| {
+        let install = cache_install_with(
+            "render-murky-limits",
+            frame_file(),
+            &[("tanks.cfg", text.as_bytes().to_vec())],
+        );
+        let vfs = Vfs::open(&install.0).unwrap();
+        let catalogue = Catalogue::default();
+        let mut renderer = MapRenderer::new(&vfs, &catalogue);
+        let mut sets = Vec::new();
+        for fixes in [false, true] {
+            renderer.set_fixes(fixes);
+            let water = |p| renderer.look(true, p).water;
+            sets.push([100, 60, 59, 20, 19, 2, 1, 0, u32::MAX].map(water));
+        }
+        sets
+    };
+    let shipped =
+        "[tank]\nmurkyWaterPurity=60\nveryMurkyWaterPurity=20\nextremelyMurkyWaterPurity=1\n";
+    let [old, new] = cfg(shipped).try_into().unwrap();
+    assert_eq!(
+        old,
+        [
+            "salt", "salt", "saltls", "saltls", "saltls", "saltls", "saltls", "saltes", "salt"
+        ]
+    );
+    assert_eq!(
+        new,
+        [
+            "salt", "salt", "saltls", "saltls", "salths", "salths", "saltes", "saltes", "salt"
+        ]
+    );
+    // A missing file keeps 60, 30 and 1; a limit of 0, a negative and a huge one never panic.
+    let [_, none] = cfg("").try_into().unwrap();
+    assert_eq!(none[3], "salths");
+    assert_eq!(none[2], "saltls");
+    for text in [
+        "[tank]\nveryMurkyWaterPurity=0\nextremelyMurkyWaterPurity=0\n",
+        "[tank]\nveryMurkyWaterPurity=-5\nextremelyMurkyWaterPurity=-9\n",
+        "[tank]\nveryMurkyWaterPurity=2147483647\nextremelyMurkyWaterPurity=2147483647\n",
+    ] {
+        let [_, new] = cfg(text).try_into().unwrap();
+        assert_eq!(new.len(), 9);
+    }
+}
