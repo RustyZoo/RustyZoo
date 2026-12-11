@@ -53,15 +53,38 @@ impl App<'_> {
     }
 
     /// Opens the saved game `path` as Continue does, but `lastfile` stays: a path that is empty
-    /// tries nothing, one that does not open fails silently, one that does not load shows the
-    /// loader's message over the menu (main menu 3.5 points 4.3 to 4.7, 5.2).
+    /// tries nothing, one that does not open fails silently (with the fixes, with string 318), one
+    /// that does not load shows the loader's message over the menu (main menu 3.5 points 4.3 to 4.7, 5.2).
     fn command_line(&mut self, path: Option<&str>) -> Line {
         let Some(path) = path.filter(|p| !p.is_empty()) else {
             return Line::Idle;
         };
+        if !self.menu.as_ref().is_some_and(|m| m.has_file(path)) {
+            // Enhanced fix (point 5.3): the profile is applied after the start-up, so the
+            // message waits for it.
+            self.unopened = true;
+            self.cannot_open();
+            return Line::Failed;
+        }
         match self.open_file(&Start::load(path)) {
             true => Line::Started,
             false => Line::Failed,
+        }
+    }
+
+    /// With the fixes, a command line path that did not open says what Continue says, once:
+    /// at once when the switch is on, else when it comes on ([`App::fix_original_bugs`]).
+    pub(super) fn cannot_open(&mut self) {
+        if !self.unopened || !self.fixes() {
+            return;
+        }
+        self.unopened = false;
+        if let Some(text) = self
+            .ui
+            .as_ref()
+            .map(|ui| ui.string(crate::menu::CANNOT_OPEN))
+        {
+            self.say(&text);
         }
     }
 

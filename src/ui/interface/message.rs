@@ -24,6 +24,9 @@ pub(crate) struct Message<'a> {
     show: bool,
     /// Taken out of the list when the line is done with it (the pause string, 4.14 point 5).
     replace: bool,
+    /// A listed-only text that leaves the message on the line its full time (the enhanced
+    /// build, `World::fixes`; the original cuts it short, 4.15 point 6).
+    keeps_line: bool,
 }
 
 impl<'a> Message<'a> {
@@ -34,6 +37,7 @@ impl<'a> Message<'a> {
             entity: None,
             show: true,
             replace: false,
+            keeps_line: false,
         }
     }
 
@@ -44,6 +48,12 @@ impl<'a> Message<'a> {
 
     pub fn listed_only(mut self) -> Self {
         self.show = false;
+        self
+    }
+
+    /// With `keep`, the message shown on the line is not cut short by this one.
+    pub fn keeping_line(mut self, keep: bool) -> Self {
+        self.keeps_line = keep && !self.show;
         self
     }
 
@@ -65,6 +75,8 @@ pub(super) struct Entry {
     pub(super) found: bool,
     pub(super) show: bool,
     pub(super) replace: bool,
+    /// See [`Message::keeping_line`].
+    pub(super) keeps_line: bool,
 }
 
 impl Interface {
@@ -118,13 +130,16 @@ impl Interface {
             found: true,
             show: m.show,
             replace: m.replace,
+            keeps_line: m.keeps_line,
         });
         if shown {
             // One place less than the list (after all three steps) wait, for the shown message;
             // the removed pause string does not count (4.14 point 5).
             let places = self.messages.len().saturating_sub(1);
             self.waiting = (self.waiting + 1).min(places);
-            self.tree.elements[i].countdown = Some(0);
+            if !m.keeps_line {
+                self.tree.elements[i].countdown = Some(0);
+            }
         } else if m.show && !m.text.is_empty() {
             self.put_message(i, 0);
             self.tree.elements[i].countdown = None;
@@ -202,7 +217,9 @@ impl Interface {
     /// the oldest waiting message to show is shown with a fresh count (the others stop waiting);
     /// with none, a pause string goes and the line empties and hides.
     pub(super) fn message_due(&mut self, i: usize) {
-        if self.message_paused && self.waiting == 0 {
+        // Texts that keep the line only wait to be skipped: they do not end a pause's hold.
+        if self.message_paused && (self.messages.iter().take(self.waiting)).all(|e| e.keeps_line) {
+            self.waiting = 0;
             self.tree.elements[i].countdown = None;
             return;
         }

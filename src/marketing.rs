@@ -32,6 +32,8 @@ pub(crate) struct Funding {
 pub(crate) struct Marketing {
     acc: u32,
     config: Option<Funding>,
+    /// The last update skipped its share (the cash did not cover it). Not saved.
+    unpaid: bool,
 }
 
 impl Marketing {
@@ -53,6 +55,7 @@ impl Marketing {
         Marketing {
             acc: 0,
             config: Some(Funding { levels, level: 0 }),
+            unpaid: false,
         }
     }
 
@@ -60,7 +63,11 @@ impl Marketing {
     #[cfg(test)]
     pub(crate) fn with_levels(levels: Vec<Level>) -> Marketing {
         let config = Some(Funding { levels, level: 0 });
-        Marketing { acc: 0, config }
+        Marketing {
+            acc: 0,
+            config,
+            unpaid: false,
+        }
     }
 
     /// The configuration, if there is one.
@@ -74,8 +81,12 @@ impl Marketing {
         c.levels.get(c.level)
     }
 
-    /// The rating the current level adds to the new guest check (5): 0 without a level.
-    pub(crate) fn benefit(&self) -> i32 {
+    /// The rating the current level adds to the new guest check (5): 0 without a level. The
+    /// enhanced build (`fixes`) drops it while the last share was skipped (issue 1449).
+    pub(crate) fn benefit(&self, fixes: bool) -> i32 {
+        if fixes && self.unpaid {
+            return 0;
+        }
         self.current().map_or(0, |l| l.benefit)
     }
 
@@ -92,6 +103,7 @@ impl Marketing {
         // One single-precision operation after the other (main loop 5.4).
         let pay = minutes as f32 * level.cost * PER_MINUTE;
         // A share the cash cannot cover is skipped and never owed (4.2).
+        self.unpaid = money.cash < pay;
         if money.cash >= pay {
             money.spend(MARKETING, pay);
         }
@@ -115,6 +127,7 @@ impl Marketing {
     /// The word a file stores (7.2): the level when it is below the list's count, else 0; dropped
     /// without a configuration.
     pub(crate) fn load(&mut self, level: u32) {
+        self.unpaid = false;
         if let Some(c) = &mut self.config {
             c.level = usize::try_from(level)
                 .ok()
