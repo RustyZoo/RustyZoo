@@ -248,11 +248,13 @@ impl Tree {
 
     /// Whether the record named `id` is complete (scenarios 6.1): the first match in tree order
     /// decides. A program is complete at its cost, a category when all its programs are, a branch
-    /// never (the original's bug), and an unknown id is not.
-    pub(crate) fn id_complete(&self, id: i32) -> bool {
+    /// never (the original's bug; with `fixes` when all its categories are), and an unknown id is
+    /// not.
+    pub(crate) fn id_complete(&self, id: i32, fixes: bool) -> bool {
         for b in &self.branches {
             if b.name == id {
-                return false;
+                let all = |c: &Category| c.programs.iter().all(Program::done);
+                return fixes && b.categories.iter().all(all);
             }
             for c in &b.categories {
                 if c.name == id {

@@ -632,6 +632,34 @@ fn rule_13_counts_the_listed_ids_that_are_complete() {
 }
 
 #[test]
+fn rule_13_counts_a_branch_complete_when_all_its_categories_are_with_the_fixes() {
+    let mut p = Parts::new(world(), zoo_types());
+    p.research = Some(tree());
+    let mut set = |p: &mut Parts, fixes: bool, progress: f32| {
+        p.world.fixes = fixes;
+        let t = p.research.as_mut().unwrap();
+        for c in &mut t.branches[0].categories {
+            for g in &mut c.programs {
+                g.progress = progress;
+            }
+        }
+    };
+    // Every program complete: never counted in the faithful game, counted with the fixes.
+    set(&mut p, false, 5.0);
+    assert_eq!(research_of(&p, &[10]), 0);
+    set(&mut p, true, 5.0);
+    assert_eq!(research_of(&p, &[10, 10]), 2);
+    // One program short.
+    set(&mut p, true, 4.0);
+    assert_eq!(research_of(&p, &[10]), 0);
+    // A branch with no category is complete.
+    p.research.as_mut().unwrap().branches[0].categories.clear();
+    assert_eq!(research_of(&p, &[10]), 1);
+    p.world.fixes = false;
+    assert_eq!(research_of(&p, &[10]), 0);
+}
+
+#[test]
 fn rule_13_reads_every_arga_of_the_goal_section_and_no_other_key() {
     use crate::scenario::Scenario;
     let text = "[goals]\ngoal=r\n[r]\nrulea=13\nruleb=5\narga=31\narga=32\narga=31\nargb=21\n\
@@ -766,13 +794,13 @@ fn full_game_scn32_research_goals_and_unlock02_show_goals() {
             .collect();
         assert_eq!(ids.len(), 1, "{name}");
         assert_eq!(s.get("rulea").and_then(to_int), Some(13), "{name}");
-        assert!(!tree.id_complete(ids[0]), "{name} starts incomplete");
+        assert!(!tree.id_complete(ids[0], false), "{name} starts incomplete");
         for p in tree.branches.iter_mut().flat_map(|b| &mut b.categories) {
             for p in p.programs.iter_mut().filter(|p| p.name == ids[0]) {
                 p.progress = p.cost;
             }
         }
-        assert!(tree.id_complete(ids[0]), "{name} is complete at its cost");
+        assert!(tree.id_complete(ids[0], false), "{name} is complete at its cost");
     }
     let cfg = Config::parse(&vfs.read("freeform/unlock02.scn").unwrap()).unwrap();
     let shows = [
