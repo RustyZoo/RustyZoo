@@ -408,6 +408,28 @@ fn the_script_keeps_the_satisfactions_the_pass_gave_and_they_can_differ_from_the
 }
 
 #[test]
+fn with_the_fixes_the_script_stores_the_satisfactions_the_panel_shows() {
+    let mut r = rig("ed-example-fixed", &[]);
+    r.w.fixes = true;
+    for row in [0, 0, 1, 0] {
+        r.add(row);
+    }
+    assert_eq!(text(&r.ui, 11120), "+6");
+    r.close();
+    let id = r.script().0;
+    let script = r.w.zoo.shows.scripts.iter().find(|s| s.id == id).unwrap();
+    let now: Vec<(u16, i32)> = script.items.iter().map(|i| (i.id, i.current)).collect();
+    // The panel's values row by row: hoop 4, 1, tail 3, hoop -2; the script adds up to the +6.
+    let want = [HOOP, FOOD, HOOP, FOOD, TAIL, HOOP, FOOD];
+    assert_eq!(now.iter().map(|x| x.0).collect::<Vec<_>>(), want);
+    let hoops: Vec<i32> = now.iter().filter(|x| x.0 == HOOP).map(|x| x.1).collect();
+    assert_eq!(hoops, [4, 1, -2]);
+    assert_eq!(now.iter().map(|x| x.1).sum::<i32>(), 6);
+    // The benefit shown after the write is the same.
+    assert_eq!(text(&r.ui, 11120), "+6");
+}
+
+#[test]
 fn a_set_exhibit_loses_the_edits_not_written_yet() {
     let mut r = rig("ed-lost", &[TAIL]);
     r.add(0);
@@ -417,6 +439,26 @@ fn a_set_exhibit_loses_the_edits_not_written_yet() {
     assert_eq!(r.shown(), ["Tail"]);
     r.close();
     assert_eq!(r.script(), (2000, vec![TAIL]));
+}
+
+#[test]
+fn with_the_fixes_a_set_exhibit_or_a_refresh_without_species_writes_the_edits_first() {
+    let mut r = rig("ed-kept", &[TAIL]);
+    r.w.fixes = true;
+    r.add(0);
+    r.open();
+    assert_eq!(r.shown(), ["Tail", "Hoop"]);
+    assert_eq!(r.script().1, [TAIL, HOOP, FOOD]);
+    // The last animal of the species leaves: the refresh empties the panel, the edit is kept.
+    r.add(1);
+    info_mut(&mut r.w).lookup(SEAL, 0).units.clear();
+    r.p.refresh(&mut r.ui, &mut r.w, &r.cat, &r.vfs);
+    assert_eq!(r.p.species, None);
+    assert_eq!(r.script().1, [TAIL, HOOP, FOOD, TAIL]);
+    // Nothing changed since: closing writes nothing more.
+    let id = r.script().0;
+    r.close();
+    assert_eq!(r.script().0, id);
 }
 
 #[test]

@@ -543,7 +543,7 @@ impl Cycle<'_> {
         performer::read_events(self.world, self.cat, self.events, u, st);
         let r = self.run_current_item(u, st, count);
         if r != 0 {
-            self.abort_item(u, st);
+            self.abort_item(u, st, r);
         }
     }
 
@@ -565,7 +565,7 @@ impl Cycle<'_> {
             ready = st.ready;
             let r = self.validate_item(st.item);
             if r != 0 {
-                self.abort_item(u, st);
+                self.abort_item(u, st, r);
                 return r;
             }
             if !ready {
@@ -604,11 +604,34 @@ impl Cycle<'_> {
     }
 
     /// The item of `u` ends aborted (shows 5.4 `abort_item`). A refused trick (8) asks a trick
-    /// event with no state, which does nothing.
-    fn abort_item(&mut self, u: u32, st: &mut ItemState) {
+    /// event with no state, which does nothing; with the fixes it counts the item's satisfaction as
+    /// possible and tells the audience a bad trick (8.1 point 5, issue 975).
+    fn abort_item(&mut self, u: u32, st: &mut ItemState, code: i32) {
         (st.finished, st.aborted) = (true, true);
         self.post(event::ITEM_ABORTED, 0, WORLD_CHANNEL, 0, 0);
         self.post(event::ITEM_ABORTED, u, UNIT_CHANNEL, 0, 0);
+        if code == 8 && self.world.fixes {
+            self.refused_trick(st);
+        }
+    }
+
+    /// The trick event of an aborted state (shows 8.1 point 5): the item's satisfaction is added
+    /// to the possible sum and a bad reaction of value 0 is told; nothing is counted done, and no
+    /// cue is posted.
+    fn refused_trick(&mut self, st: &ItemState) {
+        let script = self.info.show.script;
+        let item = (self.world.zoo.shows.scripts.iter())
+            .find(|s| s.id == script)
+            .and_then(|s| s.items.get(usize::try_from(st.item).ok()?));
+        let Some((kind, satisfaction)) = item.map(|i| (i.marker, i.satisfaction)) else {
+            return;
+        };
+        if kind == 3 {
+            return;
+        }
+        let show = &mut self.info.show;
+        show.possible = show.possible.wrapping_add(satisfaction as u32);
+        self.post(event::BAD, 0, WORLD_CHANNEL, 0, 0);
     }
 
     /// A finished item that was not aborted is scored and told as a reaction (shows 8.1).
