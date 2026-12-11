@@ -6,12 +6,14 @@ use super::*;
 
 /// The animation a filter, a dung pile, a trash can or a food object shows by its state (sprite
 /// drawing 3.6): `life` is the filter's health, `off` that it is switched off, `food` the
-/// units left (or the size of a dung pile). `None` for any other type.
+/// units left (or the size of a dung pile). `fixes`: the enhanced build shows a full trash can
+/// (#319). `None` for any other type.
 pub(crate) fn rest_name(
     ty: &EntityType,
     life: Option<i32>,
     off: bool,
     food: i32,
+    fixes: bool,
 ) -> Option<String> {
     Some(match ty.class {
         // A tank filter shows `off` without water, else `broken`, `decayed` or `idle` by its
@@ -35,8 +37,12 @@ pub(crate) fn rest_name(
         }
         .into(),
         // A trash can shows `empty` up to 12 pieces and `half` from 13; `full` is never shown
-        // (guest buildings 8). Its counter holds the pieces.
-        "building" if ty.subtype == b"trshcan" => ["empty", "half"][usize::from(food >= 13)].into(),
+        // (guest buildings 8; the enhanced build shows it above 24, #319). Its counter holds the
+        // pieces.
+        "building" if ty.subtype == b"trshcan" => {
+            let full = fixes && food > 24;
+            ["empty", "half", "full"][usize::from(food >= 13) + usize::from(full)].into()
+        }
         // Food shows `empty`, `half` or `full` by its units left (animals-needs 5.1).
         "food" => {
             let max = crate::build::number(ty, "cMaxFoodUnits").unwrap_or(0.0) as i32;
@@ -85,7 +91,7 @@ impl<'a> MapRenderer<'a> {
             "animals" | "guests" | "keeper" | "maint" | "tour" => {
                 meta.shown.map_or("idle", |(name, _)| name).to_string()
             }
-            _ => rest_name(ty, meta.life, meta.off, meta.food)
+            _ => rest_name(ty, meta.life, meta.off, meta.food, self.fixes)
                 // A building in use or dead shows that animation.
                 .unwrap_or_else(|| meta.look.unwrap_or("").into()),
         };

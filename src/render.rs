@@ -385,6 +385,8 @@ pub struct MapRenderer<'a> {
     blend: Vec<bool>,
     /// The ground blends its neighbours (`[advanced] level` above 0, map drawing 12).
     blending: bool,
+    /// The original's bugs are fixed (`World::fixes`): a full trash can shows its full picture.
+    pub(crate) fixes: bool,
     /// The cliff pieces 1 to 15, as the names of their root bitmaps.
     fringe: HashMap<u32, String>,
     /// For each shape (decimal), the north and east grid sprites and the highlight.
@@ -521,6 +523,7 @@ impl<'a> MapRenderer<'a> {
             catalogue,
             blend: terrain_blend(vfs),
             blending: true,
+            fixes: false,
             fringe,
             grid,
             flats: HashMap::new(),
