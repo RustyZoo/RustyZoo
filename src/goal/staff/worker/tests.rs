@@ -1203,7 +1203,12 @@ fn a_worker_stops_at_once_when_the_pile_of_its_exhibit_is_gone_in_the_enhanced_b
     g.calm();
     g.dung((4, 3), "poo", true);
     g.run(20);
-    let id = g.w.zoo.entities.iter().find(|e| e.subtype == "poo").unwrap();
+    let id =
+        g.w.zoo
+            .entities
+            .iter()
+            .find(|e| e.subtype == "poo")
+            .unwrap();
     let id = id.common.as_ref().unwrap().id;
     assert!(g.w.remove(id));
     g.run(600);
