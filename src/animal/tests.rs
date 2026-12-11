@@ -3328,6 +3328,61 @@ fn a_free_life_program_changes_the_animals_the_map_placed() {
 }
 
 #[test]
+fn a_load_does_not_lengthen_the_life_of_researched_animals_again_when_fixed() {
+    use crate::research::{Branch, Category, Program, Tree};
+    // Longevity +25 % complete in the file; the animal of the file holds 4000, or 6000.
+    for (fixes, stored, want) in [
+        (false, 4000, 5000),
+        (false, 6000, 6250),
+        (true, 4000, 4000),
+        (true, 6000, 6000),
+        (true, 9000, 6250),
+    ] {
+        let (mut world, cat) = (pens(), zebras());
+        world.fixes = fixes;
+        let program = Program {
+            name: 1,
+            effect: 4,
+            vals: [4, 25, 2],
+            order: 1,
+            ..Program::default()
+        };
+        let mut tree = Tree {
+            branches: vec![Branch {
+                name: 1,
+                categories: vec![Category {
+                    name: 1,
+                    tick: true,
+                    programs: vec![program],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+            ..Tree::default()
+        };
+        let (_, section) = tree.apply(&cat, &mut world.research);
+        for e in &mut world.zoo.entities {
+            if e.class == "animals" {
+                e.common.as_mut().unwrap().animal = Some(Box::new(AnimalRecord {
+                    life: Some(stored),
+                    ..record()
+                }));
+            }
+        }
+        let mut sim = Sim::new(b"");
+        sim.set_seed(1);
+        sim.start_game(64, Clocks::default());
+        sim.load(&mut world, &cat);
+        let life = tree.loaded_life(&cat, false, section);
+        lengthen_loaded(&mut world, &life);
+        let Part::Animal(a) = &world.units.get(500).unwrap().part else {
+            panic!("not an animal");
+        };
+        assert_eq!(a.life, want, "{fixes} {stored}");
+    }
+}
+
+#[test]
 fn a_held_animal_is_saved_and_loaded_held() {
     let cat = zebras();
     let mut world = pens();

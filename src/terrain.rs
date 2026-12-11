@@ -239,11 +239,13 @@ impl Session {
     }
 
     /// Puts every touched tile back and forgets them (terrain editing 8.5): elevations and shape
-    /// always, the type only when the tile accepts it as it is now, before its shape is put back.
+    /// always, the type only when the tile accepts it as it is now, before its shape is put back
+    /// (always in the enhanced build).
     pub(crate) fn restore(&mut self, world: &mut World, habits: Habits, types: &[Type]) {
         for (t, old) in std::mem::take(&mut self.touched) {
             let width = world.zoo.width as usize;
-            let terrain = if accepts(world, habits, types, t, old.terrain) {
+            // The enhanced build gives the type back unconditionally (issue 195).
+            let terrain = if world.fixes || accepts(world, habits, types, t, old.terrain) {
                 old.terrain
             } else {
                 world.zoo.tiles[t].terrain
