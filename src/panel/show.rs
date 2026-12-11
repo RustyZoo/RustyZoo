@@ -151,6 +151,11 @@ impl Panel {
         vfs: &Vfs,
         x: Option<u32>,
     ) {
+        // The edits of the open panel are written before it is refilled (19.9.6 point 5, issue
+        // 1319); the original drops them.
+        if world.fixes {
+            self.flush_tricks(ui, world, cat);
+        }
         self.exhibit = x;
         self.told.clear();
         self.clock.force = true;
@@ -163,6 +168,9 @@ impl Panel {
     /// `fill_exhibit()` (19.4): no species, the trick editor empty, the frequency of the exhibit
     /// selected, the species list collected and its first species selected.
     fn fill_exhibit(&mut self, ui: &mut Interface, world: &mut World, cat: &Catalogue, vfs: &Vfs) {
+        if world.fixes {
+            self.flush_tricks(ui, world, cat);
+        }
         self.species = None;
         self.update_admission(ui, world, cat);
         self.clear_tricks(ui);
