@@ -235,3 +235,28 @@ fn a_top_user_that_left_stays_the_top_user_until_it_is_taken_out_of_a_slot_of_th
     assert_eq!(yank(&mut w, 10, 4, Some((4, USE))), Some(0));
     assert_eq!(w.units.buildings[&10].users, [(3, 0, 0)]);
 }
+
+#[test]
+fn with_the_fixes_a_leaving_top_user_is_replaced_by_another_listed_user() {
+    let types = [("drift", VISIBLE.to_string() + ONE + "4\n")];
+    let (mut w, cat) = village(&types, 0);
+    w.fixes = true;
+    users(&mut w, 10, &[(1, 0), (2, 0), (3, 0)]);
+    (1..=3).for_each(|u| set_task(&mut w, u, USE));
+    assert_eq!(yank(&mut w, 10, 3, Some((3, USE))), Some(0));
+    assert_eq!(w.units.buildings[&10].top(0), Some(1));
+    // The next one to leave hands the place over to the first other listed user.
+    assert_eq!(yank(&mut w, 10, 1, Some((1, USE))), Some(0));
+    let live = &w.units.buildings[&10];
+    assert_eq!((live.users.len(), live.top(0)), (1, Some(2)));
+    assert_eq!(draw(&w, &cat).pad, [(10, 2)]);
+    // A replacement in no building task is taken out too, and the leaver is not kept as top.
+    users(&mut w, 10, &[(1, 0), (2, 0), (3, 0)]);
+    set_task(&mut w, 1, NONE);
+    assert_eq!(yank(&mut w, 10, 3, Some((3, USE))), Some(0));
+    assert_eq!(w.units.buildings[&10].users, [(2, 0, 0)]);
+    assert_eq!(w.units.buildings[&10].top(0), Some(2));
+    // Nobody else left in the slot: no top user.
+    assert_eq!(yank(&mut w, 10, 2, Some((2, USE))), Some(0));
+    assert_eq!(w.units.buildings[&10].top(0), None);
+}

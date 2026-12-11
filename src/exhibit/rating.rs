@@ -178,6 +178,8 @@ pub struct Input {
     /// (5.1 point 4, 9.2).
     pub show_linked: bool,
     pub(crate) show: Vec<Likes>,
+    /// The enhanced build: each building counts once in the objects score (issue 307).
+    pub fixes: bool,
 }
 
 /// The record of one species in an exhibit (rule 3): its part scores and the recommendation

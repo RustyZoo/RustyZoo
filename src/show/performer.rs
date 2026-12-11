@@ -47,9 +47,26 @@ pub(super) fn read_events(
 }
 
 /// The show is over for `animal`: its goal is reset and it is sent home (shows 5.6 `reinit`).
+/// With the fixes an animal inside a show toy is taken out of it first (shows 30.7, issue 1122);
+/// the reset forgets the toy and the original leaves the animal listed there.
 pub(super) fn release(world: &mut World, cat: &Catalogue, animal: u32) {
+    if world.fixes {
+        leave_toy(world, animal);
+    }
     reset_unit(world, cat, animal);
     if let Some(u) = world.units.get_mut(animal) {
         (u.back, u.called) = (true, false);
+    }
+}
+
+/// The animal stops being a listed user of the building its goal aims at.
+fn leave_toy(world: &mut World, animal: u32) {
+    let Some(building) = world.units.get(animal).map(|u| u.goal.record.target.id) else {
+        return;
+    };
+    let listed = (world.units.buildings.get(&building))
+        .is_some_and(|l| l.users.iter().any(|u| u.0 == animal));
+    if listed {
+        crate::building::top::take_out(world, building, animal);
     }
 }

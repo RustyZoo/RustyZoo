@@ -417,6 +417,7 @@ pub(crate) fn checks(
         food_task: matches!(task, 114 | 115),
         meal,
         sets,
+        fixes: world.fixes,
         boost: world.units.cheat.breeding_boost
             && crate::entity::type_of(ctx.cat, entity)
                 .is_some_and(|t| crate::cheat::BREEDERS.contains(&t.name_id)),
