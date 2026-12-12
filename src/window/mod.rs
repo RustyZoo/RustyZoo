@@ -49,7 +49,7 @@ use crate::CliError;
 use crate::boot::{Booted, boot};
 use crate::probe;
 use cursor::Cursors;
-pub(crate) use display::{pick as pick_display, place, saved_in as saved_display};
+pub(crate) use display::{Saved, pick as pick_display, place};
 use events::{State, asleep, focused, maximised};
 use screen::Screen;
 pub(crate) use screen::{icon_pixels, set_icon};

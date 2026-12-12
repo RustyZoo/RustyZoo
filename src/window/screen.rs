@@ -29,8 +29,8 @@ pub struct Screen {
     fit: Fit,
     /// The picture cannot be smoothed: it was warned once, and the nearest copy is used from then on.
     no_smooth: bool,
-    /// The id of the display the settings hold for the next start.
-    display: Option<u32>,
+    /// The display the settings hold for the next start.
+    display: display::Saved,
 }
 
 /// When the window is fitted to the game size: at once in a window, and when a full screen is
@@ -178,7 +178,7 @@ impl Screen {
     }
 
     /// Gives the game another size (16.9 point 2): the window takes the new size times the factor
-    /// of the display and is centred on the primary screen. In full screen the picture is scaled
+    /// of the display and is centred on the display the window is on. In full screen the picture is scaled
     /// to the display, so only the size changes, and the window is fitted when it is left
     /// ([`Screen::refit`]). Whether it was done; a failure warns and changes nothing.
     pub fn resize(&mut self, video: &sdl3::VideoSubsystem, size: (u32, u32)) -> bool {
@@ -228,12 +228,16 @@ impl Screen {
     /// Keeps the display the window is on in the settings, when it is not the one they hold: the
     /// next start opens there.
     pub fn remember_display(&mut self) {
-        let Ok(id) = self.canvas.window().get_display().map(|d| d.to_ll().0) else {
+        let Ok(on) = self.canvas.window().get_display() else {
             return;
         };
-        if self.display != Some(id) {
-            self.display = Some(id);
-            display::remember(id);
+        let now = display::Saved {
+            id: Some(on.to_ll().0),
+            name: on.get_name().ok(),
+        };
+        if self.display != now {
+            self.display = now;
+            display::remember(&on);
         }
     }
 
@@ -286,8 +290,8 @@ pub fn open(
     size: Option<(u32, u32)>,
     ui: Option<UiScale>,
 ) -> Result<Screen, CliError> {
-    let saved = display::saved(ini);
-    let (display, usable) = display::pick(video, saved)?;
+    let saved = display::Saved::from_ini(ini);
+    let (display, usable) = display::pick(video, &saved)?;
     // The scale of the display, before there is a window: its content scale and pixel density.
     let density = display.get_mode().map_or(1.0, |m| m.pixel_density);
     let scale = display.get_content_scale().unwrap_or(1.0) * density;

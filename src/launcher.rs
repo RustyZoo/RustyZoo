@@ -505,7 +505,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
     let (h, sdl) = (height(n, extra), sdl3::init()?);
     let video = sdl.video()?;
     // On the display of the last run, else the primary one.
-    let display = crate::window::pick_display(&video, crate::window::saved_display(user))
+    let display = crate::window::pick_display(&video, &crate::window::Saved::in_folder(user))
         .ok()
         .map(|(d, _)| d);
     let size =

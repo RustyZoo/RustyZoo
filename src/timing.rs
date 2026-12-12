@@ -199,7 +199,7 @@ impl Timers {
 }
 
 /// The value of a key of a section of the ini file; section and key names ignore case.
-pub(crate) fn ini_value<'a>(ini: &'a Config, section: &str, key: &str) -> Option<&'a [u8]> {
+pub fn ini_value<'a>(ini: &'a Config, section: &str, key: &str) -> Option<&'a [u8]> {
     ini_values(ini, section, key).first().map(Vec::as_slice)
 }
 
@@ -231,7 +231,7 @@ pub fn ini_whole(ini: &Config, section: &str, key: &str) -> Option<i32> {
 /// them: optional white space, an optional sign, decimal digits, the rest ignored. No `0x`
 /// rule: `0x1F` reads 0. `None` when the value does not start with a number. Too many digits
 /// wrap around.
-fn whole(value: &[u8]) -> Option<i32> {
+pub fn whole(value: &[u8]) -> Option<i32> {
     let value = value.trim_ascii_start();
     let (negative, digits) = match value.split_first() {
         Some((b'-', rest)) => (true, rest),
