@@ -356,7 +356,8 @@ fn the_form_is_drawn_in_both_languages_with_the_dialog_over_it() {
 #[test]
 fn the_french_form_points_to_the_french_privacy_page() {
     assert_eq!(policy_url(false), crash::POLICY);
-    assert_eq!(policy_url(true), "https://rustyzoo.com/fr/confidentialite/");
+    assert_eq!(policy_url(true), crash::POLICY_FR);
+    assert_ne!(crash::POLICY_FR, crash::POLICY);
 }
 
 #[test]
