@@ -210,7 +210,6 @@ impl Tree {
         }
         let border = int("border", 0);
         let button = matches!(kind, Kind::Button(_));
-        let text = matches!(kind, Kind::Text(_));
         let own_background = owns_background(&kind);
         let mut look = Look {
             animation: Vec::new(),
@@ -219,7 +218,7 @@ impl Tree {
             text_id: Vec::new(),
             text_name: Vec::new(),
             justify: Justify::Left,
-            shadow_text: button || text,
+            shadow_text: button || matches!(kind, Kind::Text(_)),
             fore_color: [0; 3],
             back_color: if button { [0; 3] } else { [255; 3] },
             highlight_color: [255, 255, 0],
