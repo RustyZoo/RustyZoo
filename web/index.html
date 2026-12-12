@@ -58,7 +58,7 @@
   a { color: var(--link); }
   footer { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; justify-content: space-between; padding: 12px 14px; background: var(--sand); }
   footer .links { display: flex; flex-wrap: wrap; gap: 6px 16px; }
-  #play { min-width: 9rem; font-size: 1.15rem; }
+  #play { min-width: 9rem; margin-left: auto; font-size: 1.15rem; }
   #game { margin: -24px -16px; }
   canvas { display: block; }
   #saves { padding: 1em; color: #ccc; background: #000; }
@@ -114,8 +114,8 @@
     <label>Import a saved game <input id="import" type="file" accept=".zoo"></label>
     <a href="?setup">Launcher</a>
   </div>
+  <pre id="log"></pre>
 </div>
-<pre id="log"></pre>
 <script src="files.js"></script>
 <script>
   // The launcher's words: the strings that the native launcher also has are the same as in its
