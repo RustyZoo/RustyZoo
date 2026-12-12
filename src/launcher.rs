@@ -40,10 +40,10 @@ mod draw;
 mod notes;
 mod panels;
 mod press;
-mod text;
+pub(crate) mod text;
 mod trial;
 pub(crate) use draw::{
-    Fonts, Look, bevel, button, checkbox, disc, fit, icon, line, picture_size, write,
+    Face, Fonts, Look, bevel, button, checkbox, disc, fit, icon, line, picture_size, write,
 };
 use panels::{paint_edition, paint_log, paint_questions, paint_update};
 

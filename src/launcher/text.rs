@@ -1,18 +1,18 @@
-//! The launcher's own words, English and French: one table, one entry per string. A string with
+//! The launcher's own words (and those of the bug report form), English and French: one table, one entry per string. A string with
 //! `{}` holes is filled by [`Tr::fill`]. Strings that come from elsewhere (the notes, the license
 //! of a trial, the errors of the network and the disk) are not in it.
 
 /// One string in both languages.
-pub(super) struct Tr(&'static str, &'static str);
+pub(crate) struct Tr(&'static str, &'static str);
 
 impl Tr {
     /// The string in French when `french`, else in English.
-    pub(super) fn get(&self, french: bool) -> &'static str {
+    pub(crate) fn get(&self, french: bool) -> &'static str {
         if french { self.1 } else { self.0 }
     }
 
     /// The string with each `{}` replaced by the next of `args`.
-    pub(super) fn fill(&self, french: bool, args: &[&str]) -> String {
+    pub(crate) fn fill(&self, french: bool, args: &[&str]) -> String {
         let mut out = String::new();
         let mut args = args.iter();
         for (n, part) in self.get(french).split("{}").enumerate() {
@@ -27,10 +27,10 @@ impl Tr {
 
 macro_rules! table {
     ($($name:ident = $en:literal, $fr:literal;)*) => {
-        $(pub(super) const $name: Tr = Tr($en, $fr);)*
+        $(pub(crate) const $name: Tr = Tr($en, $fr);)*
         /// Every string, to test the table as a whole.
         #[cfg(test)]
-        pub(super) const ALL: &[(&str, &Tr)] = &[$((stringify!($name), &$name)),*];
+        pub(crate) const ALL: &[(&str, &Tr)] = &[$((stringify!($name), &$name)),*];
     };
 }
 
@@ -91,6 +91,27 @@ table! {
     LANG_PORTUGUESE = "Portuguese", "portugais";
     LANG_SWEDISH = "Swedish", "suédois";
     LANG_OTHER = "language {}", "langue {}";
+    FORM_TITLE = "Report a bug", "Signaler un bogue";
+    FORM_WHAT = "What happened? (required)", "Que s'est-il passé ? (obligatoire)";
+    FORM_EMAIL = "Email (optional, only to answer you)", "E-mail (facultatif, seulement pour vous répondre)";
+    FORM_LOG = "Attach the log (the last warnings the game printed)", "Joindre le journal (les derniers avertissements du jeu)";
+    FORM_SAVE = "Attach my current save (up to {} MB)", "Joindre ma sauvegarde actuelle (jusqu'à {} Mo)";
+    FORM_NOTE_1 = "Sent to the RustyZoo team: your text, your email, the version of the game,", "Envoyé à l'équipe RustyZoo : votre texte, votre e-mail, la version du jeu,";
+    FORM_NOTE_2 = "your system and what you ticked. Folders of your computer are left out;", "votre système et ce que vous avez coché. Les dossiers de votre ordinateur";
+    FORM_NOTE_3 = "no game file is sent, only your save when ticked.", "sont omis ; aucun fichier du jeu n'est envoyé, seulement votre sauvegarde si cochée.";
+    FORM_NOTE_4 = "Your text may be a public GitHub issue: no personal data. Email is never published.", "Votre texte peut être public sur GitHub : aucune donnée personnelle. E-mail non publié.";
+    FORM_PRIVACY = "Privacy policy: {}", "Politique de confidentialité : {}";
+    FORM_SAY = "Say what happened first.", "Dites d'abord ce qui s'est passé.";
+    FORM_BAD_EMAIL = "The email address does not look right.", "L'adresse e-mail ne semble pas correcte.";
+    FORM_SENDING = "Sending...", "Envoi en cours...";
+    FORM_NOT_SENT = "Not sent: {} Nothing was sent.", "Non envoyé : {} Rien n'a été envoyé.";
+    FORM_SEND = "Send", "Envoyer";
+    FORM_CANCEL = "Cancel", "Annuler";
+    SENT_TITLE = "Thank you!", "Merci !";
+    SENT_BODY = "Your report was sent to the RustyZoo team.", "Votre rapport a été envoyé à l'équipe RustyZoo.";
+    SENT_ID = "Report id: {}", "Identifiant du rapport : {}";
+    SENT_NO_SAVE = "Sent without the save, over {} MB.", "Envoyé sans la sauvegarde, de plus de {} Mo.";
+    OK_BUTTON = "OK", "OK";
 }
 
 #[cfg(test)]
@@ -100,7 +121,7 @@ mod tests {
     #[test]
     fn every_string_has_both_languages_with_the_same_holes() {
         // Words that are the same in both languages.
-        let same = ["ORIGINAL"];
+        let same = ["ORIGINAL", "OK_BUTTON"];
         assert!(ALL.len() > 50);
         for (name, tr) in ALL {
             let (en, fr) = (tr.get(false), tr.get(true));
