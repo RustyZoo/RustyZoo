@@ -210,6 +210,7 @@ fn at(at: usize, anchor: usize) -> Caret {
 const FREE: Limits = Limits {
     numeric: false,
     limit: 0,
+    mark: 0,
 };
 
 #[test]
@@ -277,12 +278,14 @@ fn a_typed_byte_replaces_the_selection_within_the_limits() {
     let digits = Limits {
         numeric: true,
         limit: 0,
+        mark: 0,
     };
     assert_eq!(put("1", at(1, 1), b'x', digits).2, Edited::Ignored);
     assert_eq!(put("1", at(1, 1), b'2', digits).0, "12");
     let two = Limits {
         numeric: false,
         limit: 2,
+        mark: 0,
     };
     assert_eq!(put("ab", at(2, 2), b'c', two).2, Edited::Ignored);
     assert_eq!(
@@ -294,6 +297,7 @@ fn a_typed_byte_replaces_the_selection_within_the_limits() {
     let none = Limits {
         numeric: false,
         limit: 0,
+        mark: 0,
     };
     assert_eq!(put("abc", at(3, 3), b'd', none).0, "abcd", "0 is no limit");
     // A text already over the limit (set by the code) loses nothing but takes nothing.
@@ -320,6 +324,7 @@ fn a_numeric_field_takes_a_leading_minus_and_one_point() {
     let digits = Limits {
         numeric: true,
         limit: 0,
+        mark: 0,
     };
     let put = |t, c, b| typed(t, c, EditKey::Char(b), false, digits);
     assert_eq!(put("5", at(0, 0), b'-').0, "-5");
@@ -401,4 +406,28 @@ fn the_keys_skip_hidden_rows_and_the_selection_scrolls_by_shown_rows() {
         map: Some(vec![]),
     };
     assert!(!none.select_by_key(ListKey::Down, &empty) && none.selected.is_none());
+}
+
+#[test]
+fn a_numeric_field_takes_the_host_mark_as_the_one_decimal_mark_only_when_asked() {
+    let with = |mark| Limits {
+        numeric: true,
+        limit: 0,
+        mark,
+    };
+    let put = |t, c, b, m| typed(t, c, EditKey::Char(b), false, with(m)).0;
+    assert_eq!(put("12", at(2, 2), b',', b','), "12,");
+    assert_eq!(
+        put("12", at(2, 2), b',', 0),
+        "12",
+        "refused without the mark"
+    );
+    // One mark in all: not after a point, not after a mark; a point not after the mark.
+    assert_eq!(put("1.5", at(3, 3), b',', b','), "1.5");
+    assert_eq!(put("1,5", at(3, 3), b',', b','), "1,5");
+    assert_eq!(put("1,5", at(3, 3), b'.', b','), "1,5");
+    // A selection that covers the first one makes room for the second.
+    assert_eq!(put("1,5", at(1, 2), b'.', b','), "1.5");
+    // The comma is not a mark when it is not the host's.
+    assert_eq!(put("12", at(2, 2), b',', b';'), "12");
 }

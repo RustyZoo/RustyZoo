@@ -87,12 +87,12 @@ fn open(name: &str) -> (World, Catalogue, Interface, Panel, u32, Vfs) {
 
 #[test]
 fn the_typed_text_loses_the_first_symbol_and_every_separator() {
-    let typed = |t: &str| show::typed(t.as_bytes(), b"$", b",");
+    let typed = |t: &str| show::typed(t.as_bytes(), b"$", b",", b"");
     assert_eq!(typed("$1,234,567.50"), 1_234_567.5);
     // A second symbol stops the number, as atof does.
     assert_eq!(typed("$$5"), 0.0);
     assert_eq!((typed("-3"), typed("1e30"), typed("")), (-3.0, 1e30, 0.0));
-    assert_eq!(show::typed(b"5.5", b"", b""), 5.5);
+    assert_eq!(show::typed(b"5.5", b"", b"", b""), 5.5);
 }
 
 #[test]
@@ -262,4 +262,15 @@ fn no_exhibit_hides_the_window() {
     assert!(!ui.shown(show::LAYOUT));
     assert_eq!((p.species, text(&ui, 11104)), (None, "$0.00".into()));
     assert!(!on(&ui, 11105) && !on(&ui, 11106));
+}
+
+#[test]
+fn the_enhanced_profile_reads_a_decimal_comma_in_the_admission() {
+    let typed = |t: &str, decimal: &[u8]| show::typed(t.as_bytes(), b"$", b".", decimal);
+    assert_eq!([typed("12,50", b""), typed("12,50", b",")], [12.0, 12.5]);
+    assert_eq!(typed("1.234,5", b","), 1234.5);
+    assert_eq!(
+        [typed("", b","), typed("x", b","), typed("-2,5", b",")],
+        [0.0, 0.0, -2.5]
+    );
 }

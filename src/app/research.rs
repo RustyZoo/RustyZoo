@@ -154,7 +154,9 @@ impl App<'_> {
             &symbol
         };
         let group = crate::text::format::money_group();
-        let amount = crate::panel::building::typed(&text, &to_cp1252(symbol), &to_cp1252(group));
+        let decimal = crate::panel::building::decimal(self.options.fixes);
+        let (symbol, group) = (to_cp1252(symbol), to_cp1252(group));
+        let amount = crate::panel::building::typed(&text, &symbol, &group, &decimal);
         game.money.set_cash_donation(amount as f32);
     }
 
