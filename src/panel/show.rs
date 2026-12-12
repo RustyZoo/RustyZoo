@@ -6,7 +6,6 @@
 //! world; the admission and the frequency write into it. What shows and hides the window is
 //! [`crate::app`]'s.
 
-use crate::config::to_double;
 use crate::entity::Catalogue;
 use crate::money::{SYMBOL, Symbol};
 use crate::panel::exhibit::Clock;
@@ -90,12 +89,13 @@ pub(crate) fn typed(text: &[u8], symbol: &[u8], group: &[u8], decimal: &[u8]) ->
     {
         text.drain(at..at + symbol.len());
     }
-    while !group.is_empty()
-        && let Some(at) = find(&text, group)
-    {
-        text.drain(at..at + group.len());
-    }
-    to_double(&crate::panel::building::point(&text, decimal))
+    crate::panel::building::read(&text, decimal, |t| {
+        while !group.is_empty()
+            && let Some(at) = find(t, group)
+        {
+            t.drain(at..at + group.len());
+        }
+    })
 }
 
 /// Whether `t` is the type id of an animal type.

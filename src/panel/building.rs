@@ -114,7 +114,7 @@ pub(crate) fn figures(live: &Live, months: i64) -> ([i64; 3], [i64; 3]) {
 /// The number the player typed into the price field (guest buildings 7.2): the first currency
 /// `symbol` and then the first money group separator `group` (the host's, in the field's code
 /// page) cut out, the rest read as `atof` does. A non-empty `decimal` (the Enhanced profile) is
-/// then read as a decimal point, like the comma ([`point`]).
+/// then read as a decimal point, like the comma ([`read`]).
 pub(crate) fn typed(text: &[u8], symbol: &[u8], group: &[u8], decimal: &[u8]) -> f64 {
     let mut text = text.to_vec();
     let cut = |text: &mut Vec<u8>, part: &[u8]| {
@@ -125,10 +125,43 @@ pub(crate) fn typed(text: &[u8], symbol: &[u8], group: &[u8], decimal: &[u8]) ->
     if !symbol.is_empty() {
         cut(&mut text, symbol);
     }
-    if !group.is_empty() {
-        cut(&mut text, group);
+    read(&text, decimal, |t| {
+        if !group.is_empty() {
+            cut(t, group);
+        }
+    })
+}
+
+/// Reads `text` (its symbol already cut) after `group` cut the group marks. With a non-empty
+/// `decimal` (the Enhanced profile) a last "," or "." followed by 1 or 2 digits is the decimal
+/// mark on every host, decided before the group cut; followed by 3 digits it is a group mark.
+pub(crate) fn read(text: &[u8], decimal: &[u8], group: impl Fn(&mut Vec<u8>)) -> f64 {
+    let mut t = text.to_vec();
+    if !decimal.is_empty() {
+        if let Some(at) = t.iter().rposition(|&b| b == b',' || b == b'.') {
+            match t[at + 1..]
+                .iter()
+                .take_while(|b| b.is_ascii_digit())
+                .count()
+            {
+                1 | 2 => {
+                    let tail = t.split_off(at + 1);
+                    t.pop();
+                    group(&mut t);
+                    t = point(&t, decimal);
+                    t.push(b'.');
+                    t.extend(tail);
+                    return to_double(&t);
+                }
+                3 => {
+                    t.remove(at);
+                }
+                _ => {}
+            }
+        }
     }
-    to_double(&point(&text, decimal))
+    group(&mut t);
+    to_double(&point(&t, decimal))
 }
 
 /// `text` with the host `decimal` mark and every comma turned into a point, for the Enhanced

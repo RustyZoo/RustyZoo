@@ -431,3 +431,18 @@ fn a_numeric_field_takes_the_host_mark_as_the_one_decimal_mark_only_when_asked()
     // The comma is not a mark when it is not the host's.
     assert_eq!(put("12", at(2, 2), b',', b';'), "12");
 }
+
+#[test]
+fn a_numeric_field_with_the_comma_mark_takes_both_marks_once() {
+    let comma = Limits {
+        numeric: true,
+        limit: 0,
+        mark: b',',
+    };
+    let put = |t, c, b| typed(t, c, EditKey::Char(b), false, comma).0;
+    assert_eq!(put("12", at(2, 2), b','), "12,");
+    assert_eq!(put("12", at(2, 2), b'.'), "12.");
+    assert_eq!(put("12,5", at(4, 4), b'.'), "12,5");
+    assert_eq!(put("12.5", at(4, 4), b','), "12.5");
+    assert_eq!(put("", at(0, 0), b','), ",");
+}

@@ -357,7 +357,7 @@ pub(crate) enum Edited {
 pub(crate) struct Limits {
     pub numeric: bool,
     pub limit: usize,
-    /// A second decimal mark a numeric field takes (the Enhanced profile's host mark), 0 for none.
+    /// A second decimal mark a numeric field takes (the Enhanced profile's comma), 0 for none.
     pub mark: u8,
 }
 

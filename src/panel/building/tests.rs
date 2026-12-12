@@ -708,3 +708,22 @@ fn the_enhanced_profile_reads_the_host_mark_and_the_comma_as_a_decimal_point() {
     assert_eq!(decimal(false), b"");
     assert_eq!(decimal(true), format::money_decimal().as_bytes());
 }
+
+#[test]
+fn a_trailing_mark_with_one_or_two_digits_is_the_decimal_mark_on_every_host() {
+    // A "." host (group ",") and a "," host (group "."), each reading both marks.
+    let hosts: [(&[u8], &[u8]); 2] = [(b",", b"."), (b".", b",")];
+    for (group, decimal) in hosts {
+        let t = |text: &[u8]| typed(text, b"$", group, decimal);
+        assert_eq!(
+            [t(b"12,50"), t(b"12.50"), t(b"$12,5"), t(b"1,2")],
+            [12.5, 12.5, 12.5, 1.2]
+        );
+        // Three digits are a group mark; a lone mark and no digits read 0.
+        assert_eq!([t(b"1,250"), t(b"1.250")], [1250.0, 1250.0]);
+        assert_eq!([t(b","), t(b"12,"), t(b"-3,50")], [0.0, 12.0, -3.5]);
+    }
+    // The group mark before the decimal one is still cut, and the original reads none of it.
+    assert_eq!(typed(b"1,234,50", b"$", b",", b"."), 1234.5);
+    assert_eq!(typed(b"12,50", b"$", b",", b""), 1250.0);
+}

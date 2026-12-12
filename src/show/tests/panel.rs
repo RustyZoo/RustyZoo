@@ -274,3 +274,19 @@ fn the_enhanced_profile_reads_a_decimal_comma_in_the_admission() {
         [0.0, 0.0, -2.5]
     );
 }
+
+#[test]
+fn a_trailing_mark_with_one_or_two_digits_is_the_admission_decimal_on_every_host() {
+    let hosts: [(&[u8], &[u8]); 2] = [(b",", b"."), (b".", b",")];
+    for (group, decimal) in hosts {
+        let t = |text: &str| show::typed(text.as_bytes(), b"$", group, decimal);
+        assert_eq!(
+            [t("12,50"), t("12.50"), t("$1,2"), t("1,250")],
+            [12.5, 12.5, 1.2, 1250.0]
+        );
+        assert_eq!([t("5,"), t("-2,5")], [5.0, -2.5]);
+    }
+    assert_eq!(show::typed(b"1,234,567.5", b"$", b",", b"."), 1_234_567.5);
+    assert_eq!(show::typed(b"1.234.567,5", b"$", b".", b","), 1_234_567.5);
+    assert_eq!(show::typed(b"12,50", b"$", b",", b""), 1250.0);
+}
