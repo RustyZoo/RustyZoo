@@ -255,7 +255,7 @@ mod tests {
             text,
             r#"{"type":"event","payload":{"website":"site-id","hostname":"game.rustyzoo.com","url":"/start","name":"start","data":{"version":"1.2.3","build":"release","os":"linux","arch":"x86_64","profile":"enhanced"}}}"#
         );
-        let original = payload("s", "1", "debug", ("linux", "x86_64"), Profile::Faithful);
+        let original = super::payload("s", "1", "debug", ("linux", "x86_64"), Profile::Faithful);
         assert!(original.contains(r#""profile":"original""#), "{original}");
         assert_eq!(
             user_agent("1.2.3", "linux", "x86_64"),
