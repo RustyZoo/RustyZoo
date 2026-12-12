@@ -23,16 +23,13 @@ async function serve(dir) {
   return server;
 }
 
-// Opens the page of `server` with `query` and picks the game folder `game` (a link is followed:
-// Chromium picks nothing in a link to a folder). The page's output goes into `lines`.
-async function start(page, server, query, game, lines) {
-  page.on('console', (m) => lines.push(m.text()));
-  page.on('pageerror', (e) => lines.push(`pageerror: ${e.message}`));
-  await page.goto(`http://127.0.0.1:${server.address().port}/${query}`);
+// Picks the game folder `game` on the page (a link is followed: Chromium picks nothing in a link
+// to a folder).
+async function pick(page, game) {
   await page.setInputFiles('#folder', fs.realpathSync(game));
 }
 
-module.exports = { serve, start };
+module.exports = { serve, pick };
 
 if (require.main === module) {
   const [dir, game, out, seconds = '20'] = process.argv.slice(2);
@@ -46,7 +43,10 @@ if (require.main === module) {
     try {
       const page = await browser.newPage({ viewport: { width: 1024, height: 900 } });
       const lines = [];
-      await start(page, server, '', game, lines);
+      page.on('console', (m) => lines.push(m.text()));
+      page.on('pageerror', (e) => lines.push(`pageerror: ${e.message}`));
+      await page.goto(`http://127.0.0.1:${server.address().port}/`);
+      await pick(page, game);
       await page.waitForTimeout(Number(seconds) * 1000);
       const shot = await page.locator('#canvas').screenshot({ path: out });
       // The share of pixels that are not black, counted by the page itself.
