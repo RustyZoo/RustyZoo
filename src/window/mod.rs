@@ -171,6 +171,9 @@ fn options<'t>(
         app.resized(want, ok);
     }
     screen.refit(video);
+    if take(&mut state.display_changed) {
+        screen.remember_display();
+    }
     app.set_display(screen::desktop(screen, video));
     // A resize of the window, a switch of full screen, another display or another density changes
     // the output: the game takes its size by the logged `size W H`.
@@ -613,9 +616,6 @@ pub fn run(
         while let Some(event) = pump.poll_event() {
             state.note(event, &mut commands);
         }
-        if take(&mut state.display_changed) {
-            screen.remember_display();
-        }
         state.mouse_commands(|at| screen.pointer(at), &mut commands)?;
         // Without the focus the sound is silent, the voices running on.
         sound.focus(focused(screen.canvas.window().window_flags().into()));
@@ -677,7 +677,6 @@ pub fn run(
         }
         wait.next(&mut pump, &app, start, &mut state, &mut commands);
     }
-    screen.remember_display();
     if let Some(mut log) = log {
         log.flush()?;
     }

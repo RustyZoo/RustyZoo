@@ -1,4 +1,4 @@
-//! Which display a window opens on: the one it was on at the end of the last run (`[user]
+//! Which display a window opens on: the one it was on last time (`[user]
 //! display` of the settings), else the primary one. The sizes are read from that display, and
 //! full screen goes to the display the window is on.
 //!
