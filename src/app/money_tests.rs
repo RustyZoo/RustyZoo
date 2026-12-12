@@ -619,7 +619,9 @@ fn the_status_bar_tooltip_follows_the_day() {
         // A game day lasts 12 s of clock; the tooltip is the weekday and the day at each refresh.
         for pass in 0..=250 {
             app.pass(pass * 200, &[]);
-            let Some(tip) = tip(app, pass * 200, 5, 8) else { continue };
+            let Some(tip) = tip(app, pass * 200, 5, 8) else {
+                continue;
+            };
             if !tip.contains('%') && seen.last() != Some(&tip) {
                 seen.push(tip);
             }
