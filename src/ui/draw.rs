@@ -427,8 +427,10 @@ impl Painter {
     }
 
     /// The icon of a button, placed like the button's picture, at the frame of its own clock. An
-    /// icon with a sprite file (the unit's picture on a panel's follow button) is centred in the
-    /// button and clipped to its rectangle.
+    /// icon with a sprite file (the unit's picture on a panel's follow button) has its anchor at
+    /// the button's centre, moved down by half the first frame's y offset (divided by the zoom
+    /// when zoomed out), and is drawn at the icon zoom of the unit's type, clipped only to the
+    /// screen (information panels 4.3.1.1).
     fn icon(
         &mut self,
         pictures: &Pictures,
@@ -440,19 +442,33 @@ impl Painter {
         let Some(icon) = e.look.icon else { return };
         let file = e.look.icon_file;
         let at = file.and_then(|_| self.icons.get(&i)).map_or(0, |f| f.0);
-        let Some(cut) = self.cut(pictures, icon, file.unwrap_or(0), at) else {
+        if let (Picture::Animation(a), Some(file)) = (icon, file) {
+            let Some(animation) = pictures.animations.get(a) else {
+                return;
+            };
+            let frames = animation.sprites.get(file).map_or(0, |s| s.0.frames.len());
+            let (zoom, shift) = (e.look.icon_zoom, animation.icon_shift(file));
+            let shift = match zoom {
+                ..=-2 => shift / zoom.saturating_neg(),
+                2.. => shift.saturating_mul(zoom),
+                _ => shift,
+            };
+            let anchor = (sx + w / 2, sy + h / 2 + shift);
+            let view = crate::anim::View {
+                file,
+                mirror: false,
+            };
+            animation.draw_icon(view, if at < frames { at } else { 0 }, frame, anchor, zoom);
+            return;
+        }
+        let Some(cut) = self.cut(pictures, icon, 0, at) else {
             return;
         };
         let (x, y) = match cut.animation {
             true => (sx + w / 2 + cut.origin.0, sy + h / 2 + cut.origin.1),
             false => (sx, sy),
         };
-        if file.is_none() || w <= 0 || h <= 0 {
-            return blit(frame, &cut.pixels, (x, y), None);
-        }
-        let mut inside = Framebuffer::new(w as u32, h as u32);
-        blit(&mut inside, &cut.pixels, (x - sx, y - sy), None);
-        blit(frame, &inside, (sx, sy), None);
+        blit(frame, &cut.pixels, (x, y), None);
     }
 
     /// Whether the point (`x`, `y`) of the screen is on an opaque pixel of what the element shows:

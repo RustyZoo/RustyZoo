@@ -1,5 +1,6 @@
 //! The picture of the follow button of the unit panels.
 
+use crate::build::number;
 use crate::entity::EntityType;
 use crate::panel::exhibit::list_icon;
 use crate::ui::interface::Interface;
@@ -12,6 +13,19 @@ pub(crate) fn animal_animation(egg: bool, crated: bool) -> &'static str {
         (true, _) => "egg_idle",
         (_, true) => "box_idle",
         _ => "idle",
+    }
+}
+
+/// The icon zoom of the picture `name` of `ty` (information panels 4.3.1.1 point 3): a crate's is
+/// `cBoxedIconZoom`, which is `cIconZoom` when the type has none, an egg's `cEggIconZoom` (0 when
+/// missing), any other `cIconZoom` (0 when missing).
+fn icon_zoom(ty: Option<&EntityType>, name: &str) -> i32 {
+    let get = |key: &str| ty.and_then(|t| number(t, key)).map(|n| n as i32);
+    let own = get("cIconZoom").unwrap_or(0);
+    match name {
+        "box_idle" => get("cBoxedIconZoom").unwrap_or(own),
+        "egg_idle" => get("cEggIconZoom").unwrap_or(0),
+        _ => own,
     }
 }
 
@@ -46,7 +60,7 @@ pub(crate) fn set_follow_icon(
     };
     // Facing 4 is the screen direction 3; the view's reflection is not used.
     let file = ui.tree.pictures.animations[a].view_of(4, 0).file;
-    ui.set_icon_file(button, shown, Some(file));
+    ui.set_icon_file(button, shown, Some(file), icon_zoom(ty, name));
 }
 
 #[cfg(test)]

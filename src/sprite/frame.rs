@@ -157,6 +157,46 @@ impl Frame {
         self.draw_at(palette, target, anchor, mirror, blend, zoom);
     }
 
+    /// Draws the frame thinned by `n` (3 or more) with its anchor at `anchor` (sprite drawing 5.3
+    /// does not cover it; the follow button's picture of a very big animal, information panels
+    /// 4.3.1.1): the top left corner goes to the anchor minus the offsets divided by `n`
+    /// (toward zero); the columns at a multiple of `n` from the left edge are kept, at a `n`th of
+    /// that distance; the rows go in groups of `n`, the first of each complete group is kept.
+    pub(crate) fn draw_thin(
+        &self,
+        palette: &Palette,
+        target: &mut Framebuffer,
+        anchor: (i32, i32),
+        n: i32,
+    ) {
+        let (w, h) = (i32::from(self.width), i32::from(self.height));
+        if w == 0 || h == 0 || n < 1 {
+            return;
+        }
+        let mut full = Framebuffer::new(w as u32, h as u32);
+        self.draw_at(
+            palette,
+            &mut full,
+            (i64::from(self.x_offset), i64::from(self.y_offset)),
+            false,
+            None,
+            Zoom::Normal,
+        );
+        let x0 = anchor.0 - i32::from(self.x_offset) / n;
+        let y0 = anchor.1 - i32::from(self.y_offset) / n;
+        for k in 0..h / n {
+            for column in 0..=(w - 1) / n {
+                let (x, y) = (x0 + column, y0 + k);
+                let from = ((k * n * w + column * n) * 4) as usize;
+                let inside = (0..target.width as i32).contains(&x) && (0..target.height as i32).contains(&y);
+                if inside && full.pixels[from + 3] != 0 {
+                    let to = (y as usize * target.width as usize + x as usize) * 4;
+                    target.pixels[to..to + 4].copy_from_slice(&full.pixels[from..from + 4]);
+                }
+            }
+        }
+    }
+
     /// The anchor of a frame whose pixel (0, 0) is at (`x`, `y`), or, mirrored, whose pixel
     /// (0, 0) is at (`x`, `y`) and which extends to the left.
     fn anchor(&self, x: i32, y: i32, mirror: bool) -> (i64, i64) {

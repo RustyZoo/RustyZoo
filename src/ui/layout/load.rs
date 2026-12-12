@@ -226,6 +226,7 @@ impl Tree {
             icon_first: false,
             icon: None,
             icon_file: None,
+            icon_zoom: 0,
             color_as_icon: false,
             volatile: true,
             update_while_paused: true,
