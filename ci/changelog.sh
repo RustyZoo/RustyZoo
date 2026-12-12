@@ -28,7 +28,7 @@ RustyZoo needs your own copy of the original game's data, or the free trials: th
 
 Downloads:
 - Windows: \`rustyzoo-$v-windows-x86_64.zip\` (or \`-aarch64\` for ARM)
-- macOS (Apple silicon and Intel, signed and notarized): \`RustyZoo-$v-macos.app.zip\`
+- macOS (Apple silicon and Intel, signed and notarized): \`RustyZoo-$v-macos.dmg\`, open it and drag RustyZoo to Applications
 - Linux: \`RustyZoo-$v-x86_64.AppImage\`, the \`.flatpak\`, or the \`.tar.gz\` (also for aarch64)
 
 Installed copies offer this update at start (it can be turned off in the launcher). Every package includes the licences of the libraries it is built with.
