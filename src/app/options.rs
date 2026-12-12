@@ -445,6 +445,9 @@ impl App<'_> {
     pub fn fix_original_bugs(&mut self, on: bool) {
         let flipped = self.options.fixes != on;
         self.options.fixes = on;
+        if let Some(ui) = &mut self.ui {
+            ui.fixes = on;
+        }
         // The start rows ran at the interface build, before the switch: redo the scroll ones.
         if flipped && self.options.started {
             self.scroll_rows();

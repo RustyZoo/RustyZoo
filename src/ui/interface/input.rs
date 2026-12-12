@@ -286,7 +286,8 @@ impl Interface {
     }
 
     fn repeating(&self, b: usize) -> bool {
-        matches!(&self.tree.elements[b].kind, Kind::Button(button) if button.repeating)
+        matches!(&self.tree.elements[b].kind, Kind::Button(button)
+            if button.repeating && (!self.fixes || button.repeating_value))
     }
 
     fn press(&mut self, b: usize) {

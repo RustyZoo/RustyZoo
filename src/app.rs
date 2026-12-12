@@ -497,6 +497,7 @@ impl<'a> App<'a> {
         let question = ui.tree.picture(self.renderer.vfs(), QUESTION_PICTURE);
         ui.set_question_picture(question);
         let names = self.type_names(&ui);
+        ui.fixes = self.options.fixes;
         self.ui = Some(ui);
         if let Some(game) = &mut self.game {
             game.finances = Finances::default();

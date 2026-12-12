@@ -241,6 +241,8 @@ pub struct Button {
     pub gray_color: Rgb,
     /// Any value of the key turns it on, `repeating=0` too, as in the original.
     pub repeating: bool,
+    /// The value of the key as a flag: the fixed build repeats only when it is on.
+    pub repeating_value: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

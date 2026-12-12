@@ -96,7 +96,11 @@ impl App<'_> {
         playing!(self, game, ui);
         if bars.is_some() {
             let date = self.sim.calendar().date();
-            let text = to_cp1252(&format::date(&ui.string(DATE_PATTERN), &date));
+            let text = to_cp1252(&format::game_date(
+                &ui.string(DATE_PATTERN),
+                &date,
+                ui.fixes,
+            ));
             ui.set_text(STATUS_DATE, &text);
             let day = format::date(&ui.string(DAY_PATTERN), &date);
             let tip = format::expand(
