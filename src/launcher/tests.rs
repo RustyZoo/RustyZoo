@@ -209,6 +209,7 @@ fn the_update_page_and_the_box_are_drawn() {
         version: "9.9.9".into(),
         url: "https://example.org/a".into(),
         sha256: [0; 32],
+        changelog: Vec::new(),
     });
     let page = draw(&state);
     state.note = Some("Not updated: x. Nothing was changed.".into());
@@ -495,4 +496,75 @@ fn play_keeps_the_version_and_quit_does_not() {
         };
         assert_eq!(profile::resolve(Some(other), setting.as_deref()), other);
     }
+}
+
+#[test]
+fn the_changelog_button_is_in_the_header_and_its_page_has_a_way_back() {
+    for n in 0..=2 {
+        let [l, t, r, b] = place(Hit::Changelog, n, 0);
+        let (x, y) = ((l + r) / 2, (t + b) / 2);
+        let asked: Vec<usize> = (0..n).collect();
+        assert_eq!(hit(x, y, &asked, 0), Some(Hit::Changelog), "{n}");
+        // Above the panel, so it never covers another place.
+        assert!(b < 58);
+        for (other, _) in PLACES.iter().filter(|p| p.0 != Hit::Changelog) {
+            let [ol, ot, or, ob] = place(*other, n, 0);
+            assert!(r < ol || or < l || b < ot || ob < t, "{other:?}");
+        }
+        let [bl, bt, ..] = place(Hit::Quit, n, 0);
+        assert_eq!(log_hit(bl + 1, bt + 1, n, 0), Some(Hit::Back));
+        assert_eq!(log_hit(x, y, n, 0), None);
+        assert_eq!(log_hit(i32::MIN, i32::MAX, n, 0), None);
+    }
+}
+
+#[test]
+fn the_changelog_and_update_pages_are_drawn_with_the_notes() {
+    let tree = Temp::new("launcher-changelog");
+    let mut state = State::new(
+        Some(install(&tree)),
+        [Some(true), Some(true)],
+        [false, false],
+    );
+    let mut fonts = Fonts::new();
+    let mut draw = |state: &State| {
+        let mut fb = Framebuffer::new(W as u32, height(0, 0) as u32);
+        paint(&mut fb, &mut fonts, state);
+        fb.pixels
+    };
+    let main = draw(&state);
+    let entries = changelog::embedded();
+    let page = |french| {
+        let area = notes::log_area(0, 0);
+        notes::Page::new(&entries, french, area[2] - area[0] - 14, fonts_width)
+    };
+    state.log = Some(page(false));
+    let english = draw(&state);
+    assert_ne!(main, english);
+    state.log = Some(page(true));
+    assert_ne!(english, draw(&state));
+    state.log = None;
+    state.offer = Some(update::Offer {
+        version: "9.9.9".into(),
+        url: "https://example.org/a".into(),
+        sha256: [0; 32],
+        changelog: Vec::new(),
+    });
+    let bare = draw(&state);
+    state.notes = Some(page(false));
+    assert_ne!(bare, draw(&state));
+}
+
+/// A width in pixels that is only a length, for the layout of a page.
+fn fonts_width(text: &[u8]) -> i32 {
+    text.len() as i32 * 5
+}
+
+#[test]
+fn the_notes_are_in_french_when_the_game_is() {
+    let tree = Temp::new("launcher-language");
+    let state = State::new(Some(install(&tree)), [None, None], [false, false]);
+    // The test install is English whatever the system says.
+    assert_eq!(state.language, Some(1033));
+    assert!(!state.french());
 }

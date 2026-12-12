@@ -63,6 +63,7 @@ Tests that need real game data are marked `#[ignore]` and read the install path 
 
 - Releases use calendar versions `YEAR.MONTH.DDNN`: `DD` is the day and `NN` a two-digit counter of the releases that day, from `01`. The third number has no leading zero (Cargo requires it): `2026.12.1101` is the first release of 11 December, `2026.12.1102` the second, and 1 January 2027 is `2027.1.101`.
 - The tag is `vYEAR.MONTH.DDNN`, and `version` in `Cargo.toml` matches it.
+- The release PR adds the player changelog of the version: `changelog/<version>.en.md` and `changelog/<version>.fr.md` (a test fails without them for the `Cargo.toml` version). Content: an optional one-line intro, then the sections `## New`, `## Fixed`, `## Improved` (French: `## Nouveau`, `## Corrigé`, `## Amélioré`) in that order, each with `- ` items (**bold** is the only other markup), empty sections left out. Short lines a player understands; no game text, no names of the original game or its publisher, no dashes as punctuation. The files are embedded in the program (the launcher's Changelog page); on a tag `release.yml` fails at once without them (`ci/changelog.sh check`), uses the English file plus the downloads paragraph as the body of the GitHub release (`ci/changelog.sh notes`) and puts the latest versions (at most 10, newest first, and under 45 KB so the feed stays under the 64 KB older launchers accept) in the signed `feed.json` as `changelog` (`ci/changelog.sh feed`). The website reads the same files from the public repository.
 
 ## Update feed
 

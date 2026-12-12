@@ -236,7 +236,7 @@ impl Flow {
 }
 
 /// `text` cut into lines of at most `width` pixels, at spaces (a word wider than a line is cut).
-fn wrap(text: &str, width: i32, width_of: impl Fn(&[u8]) -> i32) -> Vec<Vec<u8>> {
+pub(super) fn wrap(text: &str, width: i32, width_of: impl Fn(&[u8]) -> i32) -> Vec<Vec<u8>> {
     let mut lines = Vec::new();
     for paragraph in text.lines() {
         let mut line: Vec<u8> = Vec::new();

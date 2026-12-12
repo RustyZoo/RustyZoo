@@ -20,6 +20,11 @@
 //! {"version":"1.2.3","files":{"linux-x86_64":{"url":"https://.../RustyZoo-x86_64.AppImage","sha256":"<64 hex>"}}}
 //! ```
 //!
+//! A feed may also carry `"changelog":[{"version":"1.2.3","en":"<markdown>","fr":"<markdown>"}]`,
+//! the notes of the latest versions (see [`crate::changelog`]); older launchers ignore it and a
+//! feed without it is fine. The whole feed stays under [`FEED_MAX`] bytes, which older launchers
+//! also enforce.
+//!
 //! The signature: `openssl pkeyutl -sign -inkey key.pem -rawin -in feed.json -out feed.sig`; the
 //! key: `openssl pkey -in key.pem -pubout -outform DER | tail -c 32 | xxd -p -c 64`.
 //!
@@ -41,6 +46,7 @@ use std::time::Duration;
 
 use ring::{digest, signature};
 
+use crate::changelog::Entry;
 use crate::mcp::json;
 use crate::{crash, stats, userdir};
 
@@ -70,12 +76,14 @@ const REDIRECTS: u32 = 5;
 const FEED_MAX: u64 = 1 << 16;
 const FILE_MAX: u64 = 1 << 30;
 
-/// What a newer version asks to download: its number, the file for this system and its SHA-256.
+/// What a newer version asks to download: its number, the file for this system, its SHA-256 and
+/// the notes of the versions the feed carries.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Offer {
     pub version: String,
     pub url: String,
     pub sha256: [u8; 32],
+    pub changelog: Vec<Entry>,
 }
 
 /// Opens a URL for reading; a failure says why.
@@ -202,6 +210,7 @@ fn parse(feed: &[u8], platform: &str) -> Option<Offer> {
         version: doc.get("version")?.as_str()?.into(),
         url: url.strip_prefix("https://").map(|_| url.into())?,
         sha256: hex(file.get("sha256")?.as_str()?)?.try_into().ok()?,
+        changelog: crate::changelog::of_feed(&doc),
     })
 }
 
@@ -588,6 +597,20 @@ mod tests {
             )
             .is_none()
         );
+    }
+
+    #[test]
+    fn the_changelog_of_a_signed_feed_is_optional() {
+        let pair = pair();
+        let key = to_hex(pair.public_key().as_ref());
+        let plain = feed("1.3.0", b"a");
+        let offer = look(Some(&key), &release(&pair, &plain), None).unwrap();
+        assert!(offer.changelog.is_empty());
+        let notes = r#""changelog":[{"version":"1.3.0","en":"E","fr":"F"}],"files""#;
+        let text = plain.replacen(r#""files""#, notes, 1);
+        let offer = look(Some(&key), &release(&pair, &text), None).unwrap();
+        assert_eq!(offer.version, "1.3.0");
+        assert_eq!(offer.changelog.len(), 1);
     }
 
     #[test]
