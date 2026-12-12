@@ -31,6 +31,7 @@
     display: flex; align-items: center; gap: 12px; padding: 8px 12px; margin-bottom: 10px; background: var(--leaf);
     border: 2px solid; border-color: var(--leaf-light) var(--leaf-dark) var(--leaf-dark) var(--leaf-light);
   }
+  header img { width: 40px; height: 40px; image-rendering: pixelated; }
   h1 { flex: 1; margin: 0; font: 800 1.9rem/1 var(--sans); letter-spacing: -.02em; color: var(--cream); }
   .lang { display: inline-flex; border: 1.5px solid var(--cream); }
   .lang button { padding: 4px 9px; border: 0; background: none; color: var(--cream); font: 600 .875rem var(--sans); cursor: pointer; }
@@ -59,19 +60,25 @@
   footer { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; justify-content: space-between; padding: 12px 14px; background: var(--sand); }
   footer .links { display: flex; flex-wrap: wrap; gap: 6px 16px; }
   #play { min-width: 9rem; margin-left: auto; font-size: 1.15rem; }
-  #game { margin: -24px -16px; }
-  canvas { display: block; }
-  #saves { padding: 1em; color: #ccc; background: #000; }
-  #log { white-space: pre-wrap; font: 12px monospace; max-height: 30vh; overflow: auto; margin: 0; color: #ccc; background: #000; }
+  /* While the game runs the page is the viewport: no margin, no scrollbars. The canvas is sized to
+     the window by the engine's own resize; the saved games panel floats over its corner. */
+  html.playing, html.playing body { height: 100%; margin: 0; padding: 0; overflow: hidden; background: #000; }
+  #game { position: fixed; inset: 0; background: #000; }
+  canvas { display: block; margin: auto; max-width: 100%; max-height: 100%; }
+  #saves { position: fixed; top: 0; right: 0; z-index: 10; padding: .3em .6em; color: #ccc; background: #000; font-size: 12px; opacity: .2; }
+  #saves:hover, #saves:focus-within { opacity: 1; }
+  #log { display: none; }
 </style>
 <main id="launcher">
   <header>
+    <img src="rustyzoo-64.png" alt="" width="40" height="40">
     <h1>RustyZoo</h1>
     <div class="lang"><button data-lang="en">English</button><button data-lang="fr">Français</button></div>
   </header>
   <section id="browser" class="bevel" hidden><p class="error" data-t="BROWSER"></p></section>
   <section class="bevel">
-    <h2 data-t="GAME_FOLDER"></h2>
+    <p id="served" data-t="SERVED" hidden></p>
+    <h2 id="folder-title" data-t="GAME_FOLDER"></h2>
     <div id="drop">
       <p data-t="DROP"></p>
       <div class="buttons">
@@ -87,7 +94,7 @@
     </div>
     <div id="copying" hidden><p data-t="COPYING"></p><progress id="progress" max="1" value="0"></progress><p id="amount" class="note"></p></div>
     <p id="status" class="error" hidden></p>
-    <p class="note" data-t="LOCAL"></p>
+    <p id="local" class="note" data-t="LOCAL"></p>
   </section>
   <section class="bevel">
     <h2 data-t="GAME_VERSION"></h2>
@@ -140,6 +147,7 @@
     READY: ["Your game files are ready", "Vos fichiers de jeu sont prêts"],
     KEPT: ["({} files, {} MB)", "({} fichiers, {} Mo)"],
     FORGET_FILES: ["Forget my files", "Oublier mes fichiers"],
+    SERVED: ["The game files are read from this site.", "Les fichiers du jeu sont lus depuis ce site."],
     LOCAL: ["Your files stay on this device: the game files you choose are copied into this browser's storage, and nothing is sent anywhere. Your settings and saved games stay in this browser too.", "Vos fichiers restent sur cet appareil : les fichiers du jeu choisis sont copiés dans le stockage de ce navigateur, et rien n'est envoyé nulle part. Vos réglages et vos parties restent aussi dans ce navigateur."],
     FORGET_SAVES: ["Forget my settings and saved games", "Oublier mes réglages et mes parties"],
     BROWSER: ["This browser cannot run the game yet: use a recent Chrome or Edge for now.", "Ce navigateur ne peut pas encore lancer le jeu : utilisez pour l'instant un Chrome ou un Edge récent."],
@@ -170,8 +178,10 @@
     for (const b of document.querySelectorAll('[data-lang]')) b.setAttribute('aria-pressed', String((b.dataset.lang === 'fr') === french));
     for (const [id, urls] of Object.entries(PAGES)) $(id.toLowerCase()).href = urls[+french];
     $('browser').hidden = usable;
+    $('served').hidden = !served;
+    for (const id of ['folder-title', 'local']) $(id).hidden = !!served;
     $('drop').hidden = !!state.kept || state.busy || !!served;
-    $('ready').hidden = !state.kept || state.busy;
+    $('ready').hidden = !state.kept || state.busy || !!served;
     $('forget-files').hidden = !!served;
     $('kept').textContent = state.kept ? tr('KEPT', state.kept.files, mb(state.kept.bytes)) : '';
     $('copying').hidden = !state.busy;
@@ -280,6 +290,7 @@
     FS.mkdir('/zt');
     FS.mount(files, {}, '/zt');
     $('launcher').hidden = true;
+    document.documentElement.classList.add('playing');
     $('game').hidden = false;
     const args = ['--data', '/zt', 'run', '--profile', document.querySelector('[name=profile]:checked').value];
     args.push(...(query.get('args') || '').split(' ').filter(Boolean));

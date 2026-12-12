@@ -9,7 +9,7 @@ You need [Emscripten](https://emscripten.org/docs/getting_started/downloads.html
 ```sh
 rustup target add wasm32-unknown-emscripten
 source <emsdk>/emsdk_env.sh
-web/build.sh            # writes target/web: index.html, files.js, rustyzoo.js, rustyzoo.wasm
+web/build.sh            # writes target/web: index.html, files.js, the logo, rustyzoo.js, rustyzoo.wasm
 python3 -m http.server -d target/web
 ```
 
@@ -17,7 +17,7 @@ Open the page, the launcher: drop the game folder (the one with `zoo.ini` or `zo
 
 `?files=<url>` reads the game files from that HTTP folder instead of the imported ones, with range requests; `<url>/files.txt` lists them, one `<size> <path>` line each (`find . -type f -printf '%s %P\n'` in the folder writes it). Without it nothing is fetched but the page itself.
 
-Below the game, a saved game can be exported (downloaded as a `.zoo`) or imported. "Forget my settings and saved games", on the launcher, removes the settings and saved games the page stored.
+In the game, a small panel in the top right corner (faint until the pointer is over it): a saved game can be exported (downloaded as a `.zoo`) or imported. "Forget my settings and saved games", on the launcher, removes the settings and saved games the page stored.
 
 CI builds the web version (the job `web`, Emscripten pinned) but never runs it.
 
