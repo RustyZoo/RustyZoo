@@ -84,7 +84,14 @@ fn play_needs_a_folder_that_opens_and_both_answers() {
     assert!(!state.playable());
     state.set_folder(Some(tree.0.join("missing")));
     assert!(!state.playable());
+    // The system language decides without a game folder: the words are checked in both.
+    state.french = false;
     assert_eq!(status(&state), "This folder holds no Zoo Tycoon install");
+    state.french = true;
+    assert_eq!(
+        status(&state),
+        "Ce dossier ne contient pas d'installation de Zoo Tycoon"
+    );
     state.set_folder(Some(game.clone()));
     assert!(state.playable());
     assert_eq!(status(&state), "Zoo Tycoon found (English)");
@@ -220,9 +227,11 @@ fn the_update_page_and_the_box_are_drawn() {
 
 #[test]
 fn languages_are_named_and_long_folders_cut_at_the_start() {
-    assert_eq!(language_name(1036), "French");
-    assert_eq!(language_name(2057), "English");
-    assert_eq!(language_name(0), "language 0");
+    assert_eq!(language_name(1036, false), "French");
+    assert_eq!(language_name(2057, false), "English");
+    assert_eq!(language_name(0, false), "language 0");
+    assert_eq!(language_name(1036, true), "français");
+    assert_eq!(language_name(0, true), "langue 0");
     let font = Font::request("Arial", "9");
     assert_eq!(fit(&font, "C:\\Zoo", 330), b"C:\\Zoo");
     let long = format!("{}\\Zoo Tycoon", "x".repeat(500));
@@ -566,5 +575,5 @@ fn the_notes_are_in_french_when_the_game_is() {
     let state = State::new(Some(install(&tree)), [None, None], [false, false]);
     // The test install is English whatever the system says.
     assert_eq!(state.language, Some(1033));
-    assert!(!state.french());
+    assert!(!state.french);
 }

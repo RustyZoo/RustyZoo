@@ -98,3 +98,120 @@ impl Pointer {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const A: Hit = Hit::Play;
+    const B: Hit = Hit::Quit;
+
+    fn ms(t0: Instant, n: u64) -> Instant {
+        t0 + Duration::from_millis(n)
+    }
+
+    #[test]
+    fn a_quick_click_stays_pressed_for_the_hold_before_its_action() {
+        let t0 = Instant::now();
+        let mut p = Pointer::default();
+        p.moved(Some(A));
+        assert_eq!(p.look(A), Look::Hover);
+        p.press(A, t0);
+        assert_eq!(p.look(A), Look::Pressed);
+        // Released after 30 ms: nothing runs yet, the button is still drawn pressed.
+        p.release(Some(A), ms(t0, 30));
+        assert_eq!(p.look(A), Look::Pressed);
+        assert_eq!(p.take_due(ms(t0, 30)), None);
+        assert_eq!(p.wait(ms(t0, 30)), Some(Duration::from_millis(70)));
+        assert_eq!(p.take_due(ms(t0, 99)), None);
+        assert_eq!(p.take_due(ms(t0, 100)), Some(A));
+        // Once only, and the button is lit again, not pressed.
+        assert_eq!(p.take_due(ms(t0, 500)), None);
+        assert_eq!(p.wait(ms(t0, 500)), None);
+        assert_eq!(p.look(A), Look::Hover);
+    }
+
+    #[test]
+    fn a_slow_click_acts_at_the_release() {
+        let t0 = Instant::now();
+        let mut p = Pointer::default();
+        p.press(A, t0);
+        assert_eq!(p.take_due(ms(t0, 900)), None);
+        assert_eq!(p.look(A), Look::Pressed);
+        p.release(Some(A), ms(t0, 900));
+        assert_eq!(p.take_due(ms(t0, 900)), Some(A));
+    }
+
+    #[test]
+    fn a_press_released_elsewhere_is_dropped() {
+        let t0 = Instant::now();
+        let mut p = Pointer::default();
+        for off in [None, Some(B)] {
+            p.press(A, t0);
+            // Dragged off the button: drawn at rest (and the other is not lit while held).
+            p.moved(off);
+            assert_eq!(p.look(A), Look::Rest);
+            assert_eq!(p.look(B), Look::Rest);
+            p.release(off, ms(t0, 10));
+            assert_eq!(p.take_due(ms(t0, 1000)), None);
+            assert_eq!(p.wait(ms(t0, 1000)), None);
+        }
+        // A release without a press does nothing.
+        p.release(Some(A), ms(t0, 2000));
+        assert_eq!(p.take_due(ms(t0, 3000)), None);
+    }
+
+    #[test]
+    fn the_button_under_the_pointer_is_lit_until_it_leaves() {
+        let mut p = Pointer::default();
+        assert_eq!(p.look(A), Look::Rest);
+        p.moved(Some(A));
+        assert_eq!((p.look(A), p.look(B)), (Look::Hover, Look::Rest));
+        p.moved(Some(B));
+        assert_eq!((p.look(A), p.look(B)), (Look::Rest, Look::Hover));
+        p.left();
+        assert_eq!((p.look(A), p.look(B)), (Look::Rest, Look::Rest));
+    }
+
+    #[test]
+    fn nothing_new_starts_while_an_action_waits() {
+        let t0 = Instant::now();
+        let mut p = Pointer::default();
+        p.press(A, t0);
+        p.release(Some(A), ms(t0, 10));
+        p.press(B, ms(t0, 20));
+        p.release(Some(B), ms(t0, 30));
+        assert_eq!(p.take_due(ms(t0, 100)), Some(A));
+        assert_eq!(p.take_due(ms(t0, 1000)), None);
+        // The press on B never started: it is only lit, as the pointer is on it.
+        assert_eq!(p.look(B), Look::Hover);
+    }
+
+    #[test]
+    fn only_buttons_press_not_boxes_or_links() {
+        for hit in [
+            Hit::Play,
+            Hit::Quit,
+            Hit::Browse,
+            Hit::Changelog,
+            Hit::Back,
+            Hit::Install,
+        ] {
+            assert!(is_button(hit), "{hit:?}");
+        }
+        for hit in [
+            Hit::Trial(0),
+            Hit::Trial(1),
+            Hit::Accept,
+            Hit::Decline,
+            Hit::Later,
+            Hit::Skip,
+        ] {
+            assert!(is_button(hit), "{hit:?}");
+        }
+        for hit in [Hit::Privacy, Hit::Show, Hit::Updates, Hit::Answer(0, true)] {
+            assert!(!is_button(hit), "{hit:?}");
+        }
+        assert!(!is_button(Hit::Edition(crate::launcher::Profile::Enhanced)));
+    }
+}

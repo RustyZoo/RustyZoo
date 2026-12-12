@@ -92,3 +92,39 @@ table! {
     LANG_SWEDISH = "Swedish", "suédois";
     LANG_OTHER = "language {}", "langue {}";
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_string_has_both_languages_with_the_same_holes() {
+        // Words that are the same in both languages.
+        let same = ["ORIGINAL"];
+        assert!(ALL.len() > 50);
+        for (name, tr) in ALL {
+            let (en, fr) = (tr.get(false), tr.get(true));
+            assert!(!en.is_empty() && !fr.is_empty(), "{name}");
+            assert_eq!(en.matches("{}").count(), fr.matches("{}").count(), "{name}");
+            assert_eq!(en == fr, same.contains(name), "{name}");
+            // No em dash, and nothing the font cannot draw.
+            assert!(!fr.contains('\u{2014}'), "{name}");
+            assert!(fr.chars().all(|c| c as u32 <= 0xff), "{name}");
+            assert!(
+                rustyzoo::text::to_cp1252(fr).len() == fr.chars().count(),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn holes_are_filled_in_order_and_missing_ones_are_empty() {
+        assert_eq!(
+            FOUND.fill(false, &["English"]),
+            "Zoo Tycoon found (English)"
+        );
+        assert_eq!(MEGABYTES.fill(true, &["3", "9"]), "3 sur 9 Mo");
+        assert_eq!(MEGABYTES.fill(false, &["3"]), "3 of  MB");
+        assert_eq!(YES.fill(false, &["x"]), "Yes");
+    }
+}
