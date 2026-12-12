@@ -222,12 +222,23 @@
     copy(droppedFiles([...e.dataTransfer.items].map((i) => i.webkitGetAsEntry())));
   };
   $('forget-files').onclick = async () => { await forgetFiles(); state.kept = null; log('rustyzoo-web: game files forgotten'); show(); };
+  // The engine holds the user folder open: it is forgotten by the next page, before the engine loads.
   $('forget').onclick = () => {
-    const done = (what) => () => log(`rustyzoo-web: ${what}`);
+    try { sessionStorage.setItem('rustyzoo.forget', '1'); } catch {}
+    location.reload();
+  };
+  const forgetSaves = () => new Promise((ok) => {
+    try {
+      if (!sessionStorage.getItem('rustyzoo.forget')) return ok();
+      sessionStorage.removeItem('rustyzoo.forget');
+    } catch {
+      return ok();
+    }
+    const done = (what) => () => { log(`rustyzoo-web: ${what}`); ok(); };
     const request = indexedDB.deleteDatabase(USER);
     request.onsuccess = done('settings and saved games forgotten');
     request.onerror = done('warning: cannot forget the settings and saved games');
-  };
+  });
 
   // The saved games of the user folder, listed when the list is opened.
   const list = $('list');
@@ -330,6 +341,7 @@
     }
     show();
     if (!usable) return;
+    await forgetSaves();
     const tag = document.createElement('script');
     tag.src = 'rustyzoo.js';
     document.body.appendChild(tag);
