@@ -211,3 +211,26 @@ fn the_picture_is_zoomed_by_the_icon_zoom_of_its_state() {
         0
     );
 }
+
+#[test]
+fn an_animal_with_a_default_subtype_takes_the_plain_icon_zoom() {
+    let (mut ui, vfs) = button("follow-icon-zoom-plain");
+    let text = "[Global]\nDefaultSubtype = m\n[Animations]\nidle = ui/z/z.ani\n\
+                [Characteristics/Integers]\ncIconZoom = -2\n[m/Characteristics/Integers]\ncMonthlyCost = 1\n";
+    let mut cat = Catalogue::default();
+    cat.push(EntityType {
+        class: "animals",
+        type_name: b"beast".to_vec(),
+        subtype: b"m".to_vec(),
+        file: None,
+        config: Some(std::sync::Arc::new(Config::parse(text.as_bytes()).unwrap())),
+        name_id: 0,
+        footprint: [1, 1, 1],
+        height: 0,
+    });
+    set_follow_icon(&mut ui, &vfs, 3114, cat.types.first(), "idle");
+    assert_eq!(
+        ui.tree.elements[ui.tree.find(3114).unwrap()].look.icon_zoom,
+        -2
+    );
+}

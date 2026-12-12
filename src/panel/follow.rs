@@ -1,6 +1,6 @@
 //! The picture of the follow button of the unit panels.
 
-use crate::build::number;
+use crate::build::{number, plain};
 use crate::entity::EntityType;
 use crate::panel::exhibit::list_icon;
 use crate::ui::interface::Interface;
@@ -18,9 +18,13 @@ pub(crate) fn animal_animation(egg: bool, crated: bool) -> &'static str {
 
 /// The icon zoom of the picture `name` of `ty` (information panels 4.3.1.1 point 3): a crate's is
 /// `cBoxedIconZoom`, which is `cIconZoom` when the type has none, an egg's `cEggIconZoom` (0 when
-/// missing), any other `cIconZoom` (0 when missing).
+/// missing), any other `cIconZoom` (0 when missing); each is read from the subtype's section, then
+/// the plain one.
 fn icon_zoom(ty: Option<&EntityType>, name: &str) -> i32 {
-    let get = |key: &str| ty.and_then(|t| number(t, key)).map(|n| n as i32);
+    let get = |key: &str| {
+        ty.and_then(|t| number(t, key).or_else(|| plain(t, key)))
+            .map(|n| n as i32)
+    };
     let own = get("cIconZoom").unwrap_or(0);
     match name {
         "box_idle" => get("cBoxedIconZoom").unwrap_or(own),
