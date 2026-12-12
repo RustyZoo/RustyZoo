@@ -153,6 +153,31 @@ pub(crate) fn bevel(
     }
 }
 
+/// How a button is drawn: at rest, lit under the pointer, or pressed.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) enum Look {
+    #[default]
+    Rest,
+    Hover,
+    Pressed,
+}
+
+/// `c` moved toward `to` by `num` out of 16.
+fn mix(c: Rgb, to: u8, num: i32) -> Rgb {
+    c.map(|v| (i32::from(v) + (i32::from(to) - i32::from(v)) * num / 16) as u8)
+}
+
+/// The colours `[face, light, dark]` of a button in `look`, and how far its text moves: lit is
+/// a lighter face, pressed a darker one with the bevel turned inward and the text one pixel
+/// down and right.
+pub(crate) fn looks([face, light, dark]: [Rgb; 3], look: Look) -> ([Rgb; 3], i32) {
+    match look {
+        Look::Rest => ([face, light, dark], 0),
+        Look::Hover => ([mix(face, 255, 3), light, dark], 0),
+        Look::Pressed => ([mix(face, 0, 3), dark, light], 1),
+    }
+}
+
 pub(crate) fn button(
     fb: &mut Framebuffer,
     font: &mut Face,
@@ -160,6 +185,7 @@ pub(crate) fn button(
     text: &[u8],
     colours: [Rgb; 3],
     ink: Rgb,
+    look: Look,
 ) {
     let [l0, t0, r0, b0] = [l - 1, t - 1, r + 1, b + 1];
     for (from, to) in [
@@ -170,10 +196,11 @@ pub(crate) fn button(
     ] {
         line(fb, from, to, WOOD[2]);
     }
+    let (colours, shift) = looks(colours, look);
     bevel(fb, [l, t, r, b], colours, 2);
     write(
         fb,
-        (font, l, r + 1, (t + b) / 2),
+        (font, l + shift, r + 1 + shift, (t + b) / 2 + shift),
         text,
         ink,
         Justify::Center,

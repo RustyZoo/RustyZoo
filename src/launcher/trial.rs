@@ -15,7 +15,8 @@ use rustyzoo::Framebuffer;
 use rustyzoo::text::{Font, Justify, to_cp1252};
 use rustyzoo::trials::fetch::{self, TRIALS};
 
-use super::{CREAM, FIELD};
+use super::press::Pointer;
+use super::{CREAM, FIELD, Look, text};
 use super::{Fonts, GREY, Hit, INK, LEAF, NOTE, RED, SAND, W, bevel, button, fit, place, write};
 
 /// What the buttons call the trials, in the order of [`TRIALS`].
@@ -79,6 +80,8 @@ pub(super) struct Flow {
     pub progress: Arc<AtomicU64>,
     /// Why the last step failed.
     pub note: Option<String>,
+    /// Whether the words of the flow are French, set by the launcher.
+    pub french: bool,
     pub license: Option<License>,
     slot: Arc<Mutex<Option<Done>>>,
     /// Set when the flow goes away: the running step stops and removes its `.part`.
@@ -117,6 +120,7 @@ impl Flow {
             working: None,
             progress: Arc::default(),
             note: None,
+            french: false,
             license: None,
             slot: Arc::default(),
             cancel: Arc::default(),
@@ -126,8 +130,12 @@ impl Flow {
 
     /// The text of the button of trial `i`: a trial already extracted is used, not downloaded.
     pub fn label(&self, i: usize) -> String {
-        let verb = if self.have[i] { "Use" } else { "Get" };
-        format!("{verb} the {} trial", NAMES[i])
+        let label = if self.have[i] {
+            text::USE_TRIAL
+        } else {
+            text::GET_TRIAL
+        };
+        label.fill(self.french, &[NAMES[i]])
     }
 
     /// Nothing else can start while a step runs or the license waits for an answer.
@@ -136,11 +144,15 @@ impl Flow {
     }
 
     fn spawn(&mut self, step: impl FnOnce() -> Done + Send + 'static) {
-        let (slot, cancel) = (Arc::clone(&self.slot), Arc::clone(&self.cancel));
+        let (slot, cancel, french) = (
+            Arc::clone(&self.slot),
+            Arc::clone(&self.cancel),
+            self.french,
+        );
         self.thread = Some(std::thread::spawn(move || {
             fetch::watch(cancel);
             let done = catch_unwind(AssertUnwindSafe(step))
-                .unwrap_or_else(|_| Done::Failed("the trial step stopped unexpectedly".into()));
+                .unwrap_or_else(|_| Done::Failed(text::TRIAL_STOPPED.get(french).into()));
             if let Ok(mut slot) = slot.lock() {
                 *slot = Some(done);
             }
@@ -155,7 +167,7 @@ impl Flow {
         }
         self.note = None;
         let Some(dir) = self.dir.clone() else {
-            self.note = Some("The system gives no user folder to put the trial in.".into());
+            self.note = Some(text::NO_USER_FOLDER.get(self.french).into());
             return None;
         };
         if self.have[i] {
@@ -297,13 +309,19 @@ pub(super) fn hit(x: i32, y: i32, n: usize, extra: i32) -> Option<Hit> {
 }
 
 /// The two buttons, the bar and the note of the trial row (the row starts at `y` 130).
-pub(super) fn paint_row(fb: &mut Framebuffer, fonts: &mut Fonts, flow: &Flow, n: usize) {
+pub(super) fn paint_row(
+    fb: &mut Framebuffer,
+    fonts: &mut Fonts,
+    (flow, pointer): (&Flow, &Pointer),
+    n: usize,
+) {
     let busy = flow.working.is_some();
+    let fr = flow.french;
     for i in 0..TRIALS.len() {
-        let colours = if busy {
-            (GREY, [210, 210, 195])
+        let (colours, look) = if busy {
+            ((GREY, [210, 210, 195]), Look::Rest)
         } else {
-            (SAND, INK)
+            ((SAND, INK), pointer.look(Hit::Trial(i)))
         };
         let label = flow.label(i);
         let at = place(Hit::Trial(i), n, ROW);
@@ -314,6 +332,7 @@ pub(super) fn paint_row(fb: &mut Framebuffer, fonts: &mut Fonts, flow: &Flow, n:
             label.as_bytes(),
             colours.0,
             colours.1,
+            look,
         );
     }
     let note = |fb: &mut Framebuffer, fonts: &mut Fonts, text: &str, colour| {
@@ -335,19 +354,19 @@ pub(super) fn paint_row(fb: &mut Framebuffer, fonts: &mut Fonts, flow: &Flow, n:
             bevel(fb, [25, 159, full.max(25), 167], LEAF, 1);
             let mb = |bytes: u64| bytes.div_ceil(1 << 20);
             let text = if got == size {
-                "Checking the download...".to_string()
+                text::CHECKING.get(fr).to_string()
             } else {
-                format!("{} of {} MB", got >> 20, mb(size))
+                text::MEGABYTES.fill(fr, &[&(got >> 20).to_string(), &mb(size).to_string()])
             };
             write(
                 fb,
                 (&mut fonts.note, 338, W, 164),
-                text.as_bytes(),
+                &to_cp1252(&text),
                 NOTE,
                 Justify::Left,
             );
         }
-        (Some(_), _) => note(fb, fonts, "Unpacking the trial, please wait...", LEAF[2]),
+        (Some(_), _) => note(fb, fonts, text::UNPACKING.get(fr), LEAF[2]),
         (None, Some(text)) => note(fb, fonts, text, RED),
         _ => {}
     }
@@ -357,21 +376,21 @@ pub(super) fn paint_row(fb: &mut Framebuffer, fonts: &mut Fonts, flow: &Flow, n:
 pub(super) fn paint_license(
     fb: &mut Framebuffer,
     fonts: &mut Fonts,
-    license: &License,
+    (license, pointer, fr): (&License, &Pointer, bool),
     (n, extra): (usize, i32),
 ) {
-    let title = format!("{} trial: license agreement", NAMES[license.trial]);
+    let title = text::LICENSE_TITLE.fill(fr, &[NAMES[license.trial]]);
     write(
         fb,
         (&mut fonts.bold, 24, W, 74),
-        title.as_bytes(),
+        &to_cp1252(&title),
         INK,
         Justify::Left,
     );
     write(
         fb,
         (&mut fonts.note, 0, W - 25, 74),
-        b"Scroll with the mouse wheel",
+        &to_cp1252(text::SCROLL.get(fr)),
         NOTE,
         Justify::Right,
     );
@@ -404,8 +423,28 @@ pub(super) fn paint_license(
         bevel(fb, [r - 8, at, r - 2, at + thumb], GREY, 1);
     }
     let at = |hit: Hit| place(hit, n, extra);
-    button(fb, &mut fonts.bold, at(Hit::Quit), b"Decline", SAND, INK);
-    button(fb, &mut fonts.play, at(Hit::Play), b"Accept", LEAF, CREAM);
+    let (decline, accept) = (text::DECLINE.get(fr), text::ACCEPT.get(fr));
+    let (bold, play) = (&mut fonts.bold, &mut fonts.play);
+    let look = |hit| pointer.look(hit);
+    let (decline, accept) = (to_cp1252(decline), to_cp1252(accept));
+    button(
+        fb,
+        bold,
+        at(Hit::Quit),
+        &decline,
+        SAND,
+        INK,
+        look(Hit::Decline),
+    );
+    button(
+        fb,
+        play,
+        at(Hit::Play),
+        &accept,
+        LEAF,
+        CREAM,
+        look(Hit::Accept),
+    );
 }
 
 #[cfg(test)]

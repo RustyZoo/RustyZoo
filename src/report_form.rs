@@ -20,7 +20,7 @@ use sdl3::video::Window;
 use sdl3::{EventPump, VideoSubsystem};
 
 use crate::launcher::{
-    CREAM, FIELD, Fonts, GRAIN, GREY, INK, LEAF, LINK, NOTE, RED, Rgb, SAND, W, WOOD, bevel,
+    CREAM, FIELD, Fonts, GRAIN, GREY, INK, LEAF, LINK, Look, NOTE, RED, Rgb, SAND, W, WOOD, bevel,
     button, checkbox, fit, icon, line, picture_size, write,
 };
 
@@ -350,6 +350,7 @@ fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, form: &Form) {
         close,
         plain.0,
         plain.1,
+        Look::Rest,
     );
     let ready = !form.busy() && !form.done();
     let (colours, ink) = if ready {
@@ -357,7 +358,15 @@ fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, form: &Form) {
     } else {
         (GREY, [210, 210, 195])
     };
-    button(fb, &mut fonts.play, place(Hit::Send), b"Send", colours, ink);
+    button(
+        fb,
+        &mut fonts.play,
+        place(Hit::Send),
+        b"Send",
+        colours,
+        ink,
+        Look::Rest,
+    );
 }
 
 /// Shows the form until it is closed. `save` builds the zoo as it is saved, when Send is pressed

@@ -21,6 +21,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use rustyzoo::profile::{self, Profile};
+use std::time::Instant;
+
 use rustyzoo::text::{Font, Justify, to_cp1252};
 use rustyzoo::{Framebuffer, changelog, crash, install, stats, strings, update, userdir};
 use sdl3::dialog::{DialogError, show_open_folder_dialog};
@@ -33,8 +35,12 @@ use sdl3::video::Window;
 mod draw;
 mod notes;
 mod panels;
+mod press;
+mod text;
 mod trial;
-pub(crate) use draw::{Fonts, bevel, button, checkbox, disc, fit, icon, line, picture_size, write};
+pub(crate) use draw::{
+    Fonts, Look, bevel, button, checkbox, disc, fit, icon, line, picture_size, write,
+};
 use panels::{paint_edition, paint_log, paint_questions, paint_update};
 
 /// The size of the drawing, in a window twice as large; the height is for two questions.
@@ -62,15 +68,9 @@ pub(crate) const WHITE: Rgb = [255, 255, 255];
 
 /// The settings keys of the two questions, in the order they are shown.
 const KEYS: [&str; 2] = [stats::KEY, crash::KEY];
-const QUESTIONS: [(&str, &str); 2] = [
-    (
-        "Send anonymous start statistics?",
-        "Version, build, system and architecture only. No identifier.",
-    ),
-    (
-        "Send a report when the game crashes?",
-        "The error, the version, your system. Never your files or saved games.",
-    ),
+const QUESTIONS: [(&text::Tr, &text::Tr); 2] = [
+    (&text::STATS_Q, &text::STATS_NOTE),
+    (&text::CRASH_Q, &text::CRASH_NOTE),
 ];
 
 /// What a click lands on.
@@ -223,6 +223,10 @@ struct State {
     folder: Option<PathBuf>,
     /// The language number of the install in `folder`, when the engine can open it.
     language: Option<u32>,
+    /// Whether the launcher and its notes are in French: the game is, or (no game found) the system is.
+    french: bool,
+    /// What the mouse does to the buttons.
+    pointer: press::Pointer,
     answers: [Option<bool>; 2],
     /// The rules profile chosen, Original (faithful) or Enhanced.
     profile: Profile,
@@ -254,6 +258,8 @@ impl State {
         let mut state = State {
             folder: None,
             language: None,
+            french: false,
+            pointer: press::Pointer::default(),
             answers,
             profile: Profile::default(),
             asks,
@@ -279,11 +285,7 @@ impl State {
             .filter(|dir| install::usable(dir))
             .map(|dir| strings::Language::of(dir).number);
         self.folder = folder;
-    }
-
-    /// Whether the notes are shown in French: the game is, or (no game found) the system is.
-    fn french(&self) -> bool {
-        changelog::french(self.language, changelog::system_locale().as_deref())
+        self.french = changelog::french(self.language, changelog::system_locale().as_deref());
     }
 
     /// Wraps the notes of the update page once, when the offer has just arrived.
@@ -291,7 +293,7 @@ impl State {
         if let (Some(offer), None) = (&self.offer, &self.notes) {
             let area = notes::update_area(n, extra);
             let news = changelog::newer_than(&offer.changelog, env!("CARGO_PKG_VERSION"));
-            let french = self.french();
+            let french = self.french;
             let page = notes::Page::new(&news, french, area[2] - area[0] - 14, |t| body.width(t));
             self.notes = Some(page);
         }
@@ -301,7 +303,7 @@ impl State {
     fn open_log(&mut self, body: &Font, (n, extra): (usize, i32)) {
         let area = notes::log_area(n, extra);
         let all = changelog::merge(changelog::embedded(), &self.feed_notes);
-        let french = self.french();
+        let french = self.french;
         let page = notes::Page::new(&all, french, area[2] - area[0] - 14, |t| body.width(t));
         self.log = Some(page);
     }
@@ -518,18 +520,17 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
             match done {
                 Ok(()) => return Ok(false),
                 Err(update::Failed::Untouched(e)) => {
-                    state.note = Some(format!("Not updated: {e}. Nothing was changed."));
+                    state.note = Some(text::NOT_UPDATED.fill(state.french, &[&e.to_string()]));
                 }
                 Err(update::Failed::NotStarted(e)) => {
-                    state.note = Some(format!(
-                        "Updated, but it did not start: {e}. Start it again."
-                    ));
+                    state.note = Some(text::NOT_STARTED.fill(state.french, &[&e.to_string()]));
                 }
             }
         }
         if let Some(dir) = state.trials.poll() {
             state.set_folder(Some(dir));
         }
+        state.trials.french = state.french;
         let body = &fonts.body;
         state.build_notes(body, (n, extra));
         state.trials.wrap(
@@ -553,41 +554,58 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
         texture.update(None, &picture.pixels, pw as usize * 4)?;
         canvas.copy(&texture, None, None)?;
         canvas.present();
-        let Some(event) = pump.wait_event_timeout_ms(100) else {
-            continue;
+        let now = Instant::now();
+        let wait = state
+            .pointer
+            .wait(now)
+            .map_or(100, |d| d.as_millis().clamp(1, 100) as u32);
+        let event = pump.wait_event_timeout_ms(wait);
+        let now = Instant::now();
+        let (w, wh) = canvas.window().size();
+        let at = |v: f32, size: u32, logical: i32| (v * logical as f32 / size.max(1) as f32) as i32;
+        let target = |state: &State, x: f32, y: f32| {
+            let (x, y) = (at(x, w, W), at(y, wh, h));
+            match (&state.offer, &state.log, &state.trials.license) {
+                (Some(_), ..) => update_hit(x, y, n, extra),
+                (None, Some(_), _) => log_hit(x, y, n, extra),
+                (None, None, Some(_)) => trial::hit(x, y, n, extra),
+                (None, None, None) => hit(x, y, &asked, extra),
+            }
         };
-        let (x, y) = match event {
-            Event::Quit { .. }
-            | Event::Window {
+        // A box acts at once; a button when released, once it has been seen pressed.
+        let mut clicked = None;
+        match event {
+            Some(Event::Quit { .. })
+            | Some(Event::Window {
                 win_event: WindowEvent::CloseRequested,
                 ..
-            } if state.busy => continue,
-            Event::Quit { .. }
-            | Event::Window {
-                win_event: WindowEvent::CloseRequested,
-                ..
-            } => return Ok(false),
-            Event::MouseButtonDown {
+            }) if !state.busy => return Ok(false),
+            Some(Event::MouseButtonDown {
                 mouse_btn: MouseButton::Left,
                 x,
                 y,
                 ..
-            } => (x, y),
-            Event::MouseWheel { integer_y, .. } => {
+            }) => match target(state, x, y) {
+                Some(hit) if press::is_button(hit) => state.pointer.press(hit, now),
+                other => clicked = other,
+            },
+            Some(Event::MouseButtonUp {
+                mouse_btn: MouseButton::Left,
+                x,
+                y,
+                ..
+            }) => state.pointer.release(target(state, x, y), now),
+            Some(Event::MouseMotion { x, y, .. }) => state.pointer.moved(target(state, x, y)),
+            Some(Event::Window {
+                win_event: WindowEvent::MouseLeave,
+                ..
+            }) => state.pointer.left(),
+            Some(Event::MouseWheel { integer_y, .. }) => {
                 state.scroll(integer_y.saturating_mul(-3), &fonts, (n, extra));
-                continue;
             }
-            _ => continue,
-        };
-        let (w, wh) = canvas.window().size();
-        let at = |v: f32, size: u32, logical: i32| (v * logical as f32 / size.max(1) as f32) as i32;
-        let (x, y) = (at(x, w, W), at(y, wh, h));
-        let clicked = match (&state.offer, &state.log, &state.trials.license) {
-            (Some(_), ..) => update_hit(x, y, n, extra),
-            (None, Some(_), _) => log_hit(x, y, n, extra),
-            (None, None, Some(_)) => trial::hit(x, y, n, extra),
-            (None, None, None) => hit(x, y, &asked, extra),
-        };
+            _ => {}
+        }
+        let clicked = clicked.or_else(|| state.pointer.take_due(now));
         match clicked {
             Some(Hit::Changelog) => state.open_log(&fonts.body, (n, extra)),
             Some(Hit::Back) => state.log = None,
@@ -678,33 +696,35 @@ fn browse(from: Option<&Path>, window: &Window, slot: Arc<Mutex<Option<Option<Pa
 }
 
 /// The name of the language number `lcid`, by its primary language.
-fn language_name(lcid: u32) -> String {
+fn language_name(lcid: u32, french: bool) -> String {
+    use text::*;
     let name = match lcid & 0x3ff {
-        0x04 => "Chinese",
-        0x06 => "Danish",
-        0x07 => "German",
-        0x09 => "English",
-        0x0a => "Spanish",
-        0x0c => "French",
-        0x10 => "Italian",
-        0x11 => "Japanese",
-        0x12 => "Korean",
-        0x13 => "Dutch",
-        0x14 => "Norwegian",
-        0x15 => "Polish",
-        0x16 => "Portuguese",
-        0x1d => "Swedish",
-        _ => return format!("language {lcid}"),
+        0x04 => LANG_CHINESE,
+        0x06 => LANG_DANISH,
+        0x07 => LANG_GERMAN,
+        0x09 => LANG_ENGLISH,
+        0x0a => LANG_SPANISH,
+        0x0c => LANG_FRENCH,
+        0x10 => LANG_ITALIAN,
+        0x11 => LANG_JAPANESE,
+        0x12 => LANG_KOREAN,
+        0x13 => LANG_DUTCH,
+        0x14 => LANG_NORWEGIAN,
+        0x15 => LANG_POLISH,
+        0x16 => LANG_PORTUGUESE,
+        0x1d => LANG_SWEDISH,
+        _ => return LANG_OTHER.fill(french, &[&lcid.to_string()]),
     };
-    name.into()
+    name.get(french).into()
 }
 
 /// The line under the folder: whether it holds the game.
 fn status(state: &State) -> String {
+    let fr = state.french;
     match (state.language, &state.folder) {
-        (Some(lcid), _) => format!("Zoo Tycoon found ({})", language_name(lcid)),
-        (None, Some(_)) => "This folder holds no Zoo Tycoon install".into(),
-        (None, None) => "Zoo Tycoon not found: choose its folder".into(),
+        (Some(lcid), _) => text::FOUND.fill(fr, &[&language_name(lcid, fr)]),
+        (None, Some(_)) => text::NOT_AN_INSTALL.get(fr).into(),
+        (None, None) => text::NOT_FOUND.get(fr).into(),
     }
 }
 
@@ -731,15 +751,32 @@ fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
         return;
     }
     if let Some(license) = &state.trials.license {
-        trial::paint_license(fb, fonts, license, (n, extra));
+        trial::paint_license(
+            fb,
+            fonts,
+            (license, &state.pointer, state.french),
+            (n, extra),
+        );
         return;
     }
+    let fr = state.french;
+    let look = |hit| state.pointer.look(hit);
     let at = place(Hit::Changelog, n, extra);
-    button(fb, &mut fonts.bold, at, b"Changelog", SAND, INK);
+    let changelog = to_cp1252(text::CHANGELOG.get(fr));
+    button(
+        fb,
+        &mut fonts.bold,
+        at,
+        &changelog,
+        SAND,
+        INK,
+        look(Hit::Changelog),
+    );
+    let folder_title = to_cp1252(text::GAME_FOLDER.get(fr));
     write(
         fb,
         (&mut fonts.bold, 24, W, 74),
-        b"Game folder",
+        &folder_title,
         INK,
         Justify::Left,
     );
@@ -753,14 +790,10 @@ fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
         INK,
         Justify::Left,
     );
-    button(
-        fb,
-        &mut fonts.bold,
-        place(Hit::Browse, n, extra),
-        b"Browse...",
-        SAND,
-        INK,
-    );
+    let browse = to_cp1252(text::BROWSE.get(fr));
+    let browsing = look(Hit::Browse);
+    let at = place(Hit::Browse, n, extra);
+    button(fb, &mut fonts.bold, at, &browse, SAND, INK, browsing);
     let colour = if state.language.is_some() {
         LEAF[0]
     } else {
@@ -790,7 +823,7 @@ fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
         Justify::Left,
     );
     if state.language.is_none() && state.row {
-        trial::paint_row(fb, fonts, &state.trials, n);
+        trial::paint_row(fb, fonts, (&state.trials, &state.pointer), n);
     }
     paint_edition(fb, fonts, state);
     if n > 0 {
@@ -801,47 +834,26 @@ fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
 
     paint_questions(fb, fonts, state);
 
-    button(
-        fb,
-        &mut fonts.bold,
-        place(Hit::Quit, n, extra),
-        b"Quit",
-        SAND,
-        INK,
-    );
+    let quit = to_cp1252(text::QUIT.get(fr));
+    let at = place(Hit::Quit, n, extra);
+    button(fb, &mut fonts.bold, at, &quit, SAND, INK, look(Hit::Quit));
     if let Some(on) = state.updates {
-        checkbox(
-            fb,
-            fonts,
-            place(Hit::Updates, n, extra),
-            (UPDATES, on, CREAM),
-        );
+        let label = to_cp1252(text::UPDATES.get(fr));
+        let at = place(Hit::Updates, n, extra);
+        checkbox(fb, fonts, at, (&label, on, CREAM));
     }
-    checkbox(
-        fb,
-        fonts,
-        place(Hit::Show, n, extra),
-        (SHOW_LABEL, state.at_start, CREAM),
-    );
-    let (colours, ink) = if state.playable() {
-        (LEAF, CREAM)
+    let label = to_cp1252(text::SHOW.get(fr));
+    let at = place(Hit::Show, n, extra);
+    checkbox(fb, fonts, at, (&label, state.at_start, CREAM));
+    let (colours, ink, play) = if state.playable() {
+        (LEAF, CREAM, look(Hit::Play))
     } else {
-        (GREY, [210, 210, 195])
+        (GREY, [210, 210, 195], Look::Rest)
     };
-    button(
-        fb,
-        &mut fonts.play,
-        place(Hit::Play, n, extra),
-        b"Play",
-        colours,
-        ink,
-    );
+    let (label, at) = (to_cp1252(text::PLAY.get(fr)), place(Hit::Play, n, extra));
+    button(fb, &mut fonts.play, at, &label, colours, ink, play);
 }
 
-/// What Enhanced changes, under the choice.
-const ENHANCED_NOTE: &str = "Enhanced fills wide screens and adds optional improvements.";
-const UPDATES: &[u8] = b"Check for updates";
-const SHOW_LABEL: &[u8] = b"Show this window at start";
 /// The settings key of that box, `[RustyZoo] showLauncher`.
 const SHOW: &str = "showLauncher";
 

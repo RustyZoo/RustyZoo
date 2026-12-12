@@ -6,73 +6,80 @@ use rustyzoo::{Framebuffer, update};
 
 use super::draw::radio;
 use super::{
-    CREAM, ENHANCED_NOTE, Fonts, GREY, Hit, INK, LEAF, LINK, NOTE, PROFILE_ROW, Profile, QUESTIONS,
-    RED, ROW, SAND, State, UPDATES, W, button, checkbox, fit, line, notes, place, update_places,
-    write,
+    CREAM, Fonts, GREY, Hit, INK, LEAF, LINK, Look, NOTE, PROFILE_ROW, Profile, QUESTIONS, RED,
+    ROW, SAND, State, W, button, checkbox, fit, line, notes, place, text, update_places, write,
 };
 
 /// The "Game version" choice under the game folder: Original or Enhanced, and what Enhanced does.
 pub(super) fn paint_edition(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
-    let (n, extra) = (state.asked().len(), state.extra());
+    let (n, extra, fr) = (state.asked().len(), state.extra(), state.french);
     let y = 138 + extra;
     line(fb, (24, y), (W - 25, y), SAND[2]);
     line(fb, (24, y + 1), (W - 25, y + 1), SAND[1]);
     write(
         fb,
         (&mut fonts.bold, 24, W, y + 16),
-        b"Game version",
+        &to_cp1252(text::GAME_VERSION.get(fr)),
         INK,
         Justify::Left,
     );
     for (edition, label) in [
-        (Profile::Faithful, "Original"),
-        (Profile::Enhanced, "Enhanced"),
+        (Profile::Faithful, text::ORIGINAL.get(fr)),
+        (Profile::Enhanced, text::ENHANCED.get(fr)),
     ] {
         let [x, top, ..] = place(Hit::Edition(edition), n, extra);
         radio(fb, x, top, state.profile == edition);
         let at = (&mut fonts.body, x + 18, W, top + 6);
-        write(fb, at, label.as_bytes(), INK, Justify::Left);
+        write(fb, at, &to_cp1252(label), INK, Justify::Left);
     }
     let at = (&mut fonts.note, 24, W, y + 33);
-    write(fb, at, ENHANCED_NOTE.as_bytes(), NOTE, Justify::Left);
+    write(
+        fb,
+        at,
+        &to_cp1252(text::ENHANCED_NOTE.get(fr)),
+        NOTE,
+        Justify::Left,
+    );
 }
 
 /// The questions asked, each with its two radio buttons, and the privacy link.
 pub(super) fn paint_questions(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
     let asked = state.asked();
-    let (n, extra) = (asked.len(), state.extra());
+    let (n, extra, fr) = (asked.len(), state.extra(), state.french);
     for (slot, &q) in asked.iter().enumerate() {
         let (question, note) = QUESTIONS[q];
+        let (question, note) = (question.get(fr), note.get(fr));
         let y = 154 + extra + PROFILE_ROW + ROW * slot as i32;
         write(
             fb,
             (&mut fonts.bold, 24, W, y),
-            question.as_bytes(),
+            &to_cp1252(question),
             INK,
             Justify::Left,
         );
         write(
             fb,
             (&mut fonts.note, 24, W, y + 17),
-            note.as_bytes(),
+            &to_cp1252(note),
             NOTE,
             Justify::Left,
         );
         for yes in [true, false] {
             let [x, top, ..] = place(Hit::Answer(slot, yes), n, extra);
             radio(fb, x, top, state.answers[q] == Some(yes));
-            let label: &[u8] = if yes { b"Yes" } else { b"No" };
+            let label = to_cp1252(if yes { text::YES } else { text::NO }.get(fr));
             write(
                 fb,
                 (&mut fonts.body, x + 18, W, top + 6),
-                label,
+                &label,
                 INK,
                 Justify::Left,
             );
         }
     }
     if n > 0 {
-        let privacy = b"Privacy policy";
+        let privacy = to_cp1252(text::PRIVACY.get(fr));
+        let privacy = privacy.as_slice();
         let top = place(Hit::Privacy, n, extra)[1];
         write(
             fb,
@@ -94,12 +101,10 @@ pub(super) fn paint_update(
     state: &State,
     offer: &update::Offer,
 ) {
-    let (n, extra) = (state.asked().len(), state.extra());
-    let title = format!(
-        "RustyZoo {} is available (you have {})",
-        offer.version,
-        env!("CARGO_PKG_VERSION")
-    );
+    let (n, extra, fr) = (state.asked().len(), state.extra(), state.french);
+    let version = env!("CARGO_PKG_VERSION");
+    let title = text::UPDATE_TITLE.fill(fr, &[&offer.version, version]);
+    let look = |hit| state.pointer.look(hit);
     write(
         fb,
         (&mut fonts.bold, 24, W, 74),
@@ -108,9 +113,9 @@ pub(super) fn paint_update(
         Justify::Left,
     );
     let (text, colour) = match (&state.note, state.busy) {
-        (_, true) => ("Downloading and installing, please wait...", LEAF[2]),
+        (_, true) => (text::INSTALLING.get(fr), LEAF[2]),
         (Some(note), _) => (note.as_str(), RED),
-        _ => ("Nothing is downloaded until you choose Install.", NOTE),
+        _ => (text::UPDATE_HINT.get(fr), NOTE),
     };
     let shown = fit(&fonts.note, text, W - 48);
     write(
@@ -124,19 +129,20 @@ pub(super) fn paint_update(
     let page = state.notes.as_ref().unwrap_or(&empty);
     notes::paint(fb, fonts, page, notes::update_area(n, extra));
     if let Some(on) = state.updates {
-        checkbox(fb, fonts, update_places(n, extra)[3].1, (UPDATES, on, INK));
+        let label = to_cp1252(text::UPDATES.get(fr));
+        checkbox(fb, fonts, update_places(n, extra)[3].1, (&label, on, INK));
     }
     let (plain, main) = if state.busy {
         ((GREY, [210, 210, 195]), (GREY, [210, 210, 195]))
     } else {
         ((SAND, INK), (LEAF, CREAM))
     };
-    let buttons: [(Hit, &[u8], _); 3] = [
-        (Hit::Skip, b"Skip this version", plain),
-        (Hit::Later, b"Later", plain),
-        (Hit::Install, b"Install", main),
+    let buttons = [
+        (Hit::Skip, text::SKIP, plain),
+        (Hit::Later, text::LATER, plain),
+        (Hit::Install, text::INSTALL, main),
     ];
-    for (hit, text, (colours, ink)) in buttons {
+    for (hit, label, (colours, ink)) in buttons {
         let at = update_places(n, extra)
             .into_iter()
             .find(|p| p.0 == hit)
@@ -146,7 +152,16 @@ pub(super) fn paint_update(
         } else {
             &mut fonts.bold
         };
-        button(fb, font, at, text, colours, ink);
+        let looked = if state.busy { Look::Rest } else { look(hit) };
+        button(
+            fb,
+            font,
+            at,
+            &to_cp1252(label.get(fr)),
+            colours,
+            ink,
+            looked,
+        );
     }
 }
 
@@ -157,22 +172,23 @@ pub(super) fn paint_log(
     state: &State,
     page: &notes::Page,
 ) {
-    let (n, extra) = (state.asked().len(), state.extra());
+    let (n, extra, fr) = (state.asked().len(), state.extra(), state.french);
     write(
         fb,
         (&mut fonts.bold, 24, W, 74),
-        b"Changelog",
+        &to_cp1252(text::CHANGELOG.get(fr)),
         INK,
         Justify::Left,
     );
     write(
         fb,
         (&mut fonts.note, 0, W - 25, 74),
-        b"Scroll with the mouse wheel",
+        &to_cp1252(text::SCROLL.get(fr)),
         NOTE,
         Justify::Right,
     );
     notes::paint(fb, fonts, page, notes::log_area(n, extra));
     let back = place(Hit::Quit, n, extra);
-    button(fb, &mut fonts.bold, back, b"Back", SAND, INK);
+    let (label, look) = (to_cp1252(text::BACK.get(fr)), state.pointer.look(Hit::Back));
+    button(fb, &mut fonts.bold, back, &label, SAND, INK, look);
 }
