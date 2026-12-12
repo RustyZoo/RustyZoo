@@ -30,7 +30,7 @@ use sdl3::video::Window;
 
 use cli::{CliError, USAGE};
 
-/// For the web page (`web/files.js`): whether an import copies the file at the C string `path` of
+/// For the web page (`web/index.html`): whether an import copies the file at the C string `path` of
 /// the game folder (see [`rustyzoo::install::needed`]).
 #[cfg(target_os = "emscripten")]
 #[unsafe(no_mangle)]
