@@ -37,10 +37,11 @@ pub fn loop_turn(playing: bool, sum: i32) -> LoopTurn {
 }
 /// The turn of the loop of a vehicle (ambients 6.2): its owner refreshes a loop only while it
 /// plays, so one that is not playing after its first update is never started later: `seen` is
-/// whether an update already looked at it.
-pub fn vehicle_turn(seen: bool, playing: bool, sum: i32) -> LoopTurn {
+/// whether an update already looked at it. With `fixes` (the enhanced build) it starts whenever it
+/// comes into earshot, like any positional loop.
+pub fn vehicle_turn(seen: bool, playing: bool, sum: i32, fixes: bool) -> LoopTurn {
     match (seen, playing) {
-        (true, false) => LoopTurn::Idle,
+        (true, false) if !fixes => LoopTurn::Idle,
         _ => loop_turn(playing, sum),
     }
 }
@@ -305,14 +306,29 @@ mod tests {
     #[test]
     fn a_vehicle_loop_is_tried_once_and_stops_for_good() {
         use LoopTurn::*;
-        assert_eq!(vehicle_turn(false, false, START_LIMIT), Start);
-        assert_eq!(vehicle_turn(false, false, START_LIMIT + 1), Idle);
+        assert_eq!(vehicle_turn(false, false, START_LIMIT, false), Start);
+        assert_eq!(vehicle_turn(false, false, START_LIMIT + 1, false), Idle);
         // Out of earshot at the launch: silent when it comes near later.
-        assert_eq!(vehicle_turn(true, false, 0), Idle);
-        assert_eq!(vehicle_turn(true, true, REFRESH_LIMIT), Refresh);
-        assert_eq!(vehicle_turn(true, true, REFRESH_LIMIT + 1), Stop);
+        assert_eq!(vehicle_turn(true, false, 0, false), Idle);
+        assert_eq!(vehicle_turn(true, true, REFRESH_LIMIT, false), Refresh);
+        assert_eq!(vehicle_turn(true, true, REFRESH_LIMIT + 1, false), Stop);
         // Stopped: the voice is gone, so it is not playing and never starts again.
-        assert_eq!(vehicle_turn(true, false, 0), Idle);
+        assert_eq!(vehicle_turn(true, false, 0, false), Idle);
+    }
+
+    #[test]
+    fn a_vehicle_loop_starts_when_it_comes_into_earshot_with_the_fixes() {
+        use LoopTurn::*;
+        // Launched out of earshot, later near: it starts (the original stays silent).
+        assert_eq!(vehicle_turn(true, false, 0, true), Start);
+        assert_eq!(vehicle_turn(true, false, START_LIMIT, true), Start);
+        assert_eq!(vehicle_turn(true, false, START_LIMIT + 1, true), Idle);
+        assert_eq!(vehicle_turn(true, false, i32::MAX, true), Idle);
+        assert_eq!(vehicle_turn(true, false, i32::MIN, true), Start);
+        // The rest is the plain loop.
+        assert_eq!(vehicle_turn(false, false, START_LIMIT, true), Start);
+        assert_eq!(vehicle_turn(true, true, REFRESH_LIMIT, true), Refresh);
+        assert_eq!(vehicle_turn(true, true, REFRESH_LIMIT + 1, true), Stop);
     }
 
     #[test]

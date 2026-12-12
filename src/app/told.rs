@@ -30,6 +30,17 @@ pub(super) fn shot_at(s: &Shot, listener: (i64, i64)) -> (i64, i64) {
     )
 }
 
+impl Game {
+    /// Where a one-shot is heard from: as [`shot_at`], but with the fixes a creature's call is
+    /// placed by its position on the screen, as a unit's sound is (ambients 6.4 point 5).
+    pub(super) fn shot_placed(&self, s: &Shot, fixes: bool) -> (i64, i64) {
+        match (fixes, s.at) {
+            (true, Some((x, y))) => self.view_of((x, y, s.z)),
+            _ => shot_at(s, self.listener()),
+        }
+    }
+}
+
 impl App<'_> {
     /// Takes the sounds the units' animations began and places each one: at the unit's position
     /// in the view space of the camera, heard from the centre of the map view (sound 5).
@@ -55,7 +66,7 @@ impl App<'_> {
         let listener = game.listener();
         (shots.into_iter())
             .map(|s| {
-                let at = shot_at(&s, listener);
+                let at = game.shot_placed(&s, self.options.fixes);
                 let (distance, pan) = positional(at, listener);
                 UnitSound {
                     id: 0,

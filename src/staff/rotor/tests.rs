@@ -212,3 +212,66 @@ fn a_take_off_with_a_sound_already_there_does_nothing_to_it() {
     assert!(!heli.set_flying(false));
     assert!(heli.rotor.as_ref().unwrap().rising);
 }
+
+/// A rotor that took off out of earshot (S over 6000), then updated by `hear`, with `fixes`.
+fn silent_then(hear: Hearing, fixes: bool) -> Rotor {
+    let mut r = Rotor::start(sound(), POINT, &hearing(5000, 0));
+    assert!(!r.playing);
+    r.update(true, 0, POINT, &Hearing { fixes, ..hear });
+    r
+}
+
+#[test]
+fn a_rotor_out_of_earshot_stays_silent_in_the_original_and_starts_with_the_fixes() {
+    assert!(!silent_then(hearing(0, 0), false).playing);
+    let r = silent_then(hearing(0, 0), true);
+    assert!(r.playing);
+    assert_eq!(r.heard, (4200, 0));
+}
+
+#[test]
+fn the_fixes_restart_needs_a_sum_not_over_6000_and_stops_again_over_9000() {
+    // The fade term is 3000 and the base 1200: 6000 is `global` 1800 with the listener on it.
+    for (global, plays) in [
+        (1800, true),
+        (1801, false),
+        (-5000, true),
+        (i32::MIN, true),
+        (i32::MAX, false),
+    ] {
+        let r = silent_then(hearing(0, global), true);
+        assert_eq!(r.playing, plays, "{global}");
+        assert!(!silent_then(hearing(0, global), false).playing, "{global}");
+    }
+    // A playing one stops over 9000 (the refresh limit) and starts again under 6000.
+    let hear = Hearing {
+        fixes: true,
+        ..hearing(0, 0)
+    };
+    let mut r = Rotor::start(sound(), POINT, &hear);
+    assert!(r.playing);
+    r.update(true, 4000, POINT, &hear);
+    r.update(
+        true,
+        0,
+        POINT,
+        &Hearing {
+            fixes: true,
+            ..hearing(2837, 0)
+        },
+    );
+    assert!(!r.playing);
+    r.update(true, 0, POINT, &hear);
+    assert!(r.playing);
+}
+
+#[test]
+fn a_rotor_that_failed_to_load_does_nothing_with_the_fixes_too() {
+    let hear = Hearing {
+        fixes: true,
+        ..hearing(0, 0)
+    };
+    let mut r = Rotor::start(None, POINT, &hear);
+    assert!(r.update(true, 1000, POINT, &hear));
+    assert!(!r.playing);
+}
