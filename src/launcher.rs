@@ -29,6 +29,7 @@ use std::time::Instant;
 
 use rustyzoo::text::{Font, Justify, to_cp1252};
 use rustyzoo::{Framebuffer, changelog, crash, install, stats, strings, update, userdir};
+use sdl3::EventPump;
 use sdl3::dialog::{DialogError, show_open_folder_dialog};
 use sdl3::event::{Event, WindowEvent};
 use sdl3::mouse::MouseButton;
@@ -563,7 +564,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
             .pointer
             .wait(now)
             .map_or(100, |d| d.as_millis().clamp(1, 100) as u32);
-        let event = pump.wait_event_timeout_ms(wait);
+        let events = next_events(&mut pump, wait);
         let now = Instant::now();
         let (w, wh) = canvas.window().size();
         let at = |v: f32, size: u32, logical: i32| (v * logical as f32 / size.max(1) as f32) as i32;
@@ -576,76 +577,88 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                 (None, None, None) => hit(x, y, &asked, extra),
             }
         };
-        match event {
-            Some(Event::Quit { .. })
-            | Some(Event::Window {
-                win_event: WindowEvent::CloseRequested,
-                ..
-            }) if !state.busy => return Ok(false),
-            Some(Event::MouseWheel { integer_y, .. }) => {
-                state.scroll(integer_y.saturating_mul(-3), &fonts, (n, extra));
-            }
-            _ => {}
-        }
-        let clicked = mouse(state, event.as_ref(), now, target);
-        let clicked = clicked.or_else(|| state.pointer.take_due(now));
-        match clicked {
-            Some(Hit::Changelog) => state.open_log(&fonts.body, (n, extra)),
-            Some(Hit::Back) => state.log = None,
-            Some(Hit::Trial(i)) if state.language.is_none() => {
-                if let Some(dir) = state.trials.click(i) {
-                    state.set_folder(Some(dir));
+        for event in events {
+            match event {
+                Some(Event::Quit { .. })
+                | Some(Event::Window {
+                    win_event: WindowEvent::CloseRequested,
+                    ..
+                }) if !state.busy => return Ok(false),
+                Some(Event::MouseWheel { integer_y, .. }) => {
+                    state.scroll(integer_y.saturating_mul(-3), &fonts, (n, extra));
                 }
+                _ => {}
             }
-            Some(Hit::Accept) => state.trials.accept(),
-            Some(Hit::Decline) => state.trials.decline(),
-            Some(Hit::Updates) if state.updates.is_some() => {
-                let on = !state.updates.unwrap_or(true);
-                state.updates = Some(on);
-                let now = !setup || state.offer.is_some();
-                if let Some(Err(e)) = user.filter(|_| now).map(|dir| update::set_enabled(dir, on)) {
-                    eprintln!("rustyzoo: warning: the update choice is not kept: {e}");
-                }
-            }
-            Some(Hit::Show) => state.at_start = !state.at_start,
-            Some(Hit::Edition(profile)) => state.profile = profile,
-            Some(Hit::Install) if !state.busy => {
-                let (offer, slot) = (state.offer.clone(), Arc::clone(&installed));
-                let Some(offer) = offer else { continue };
-                state.busy = true;
-                state.note = None;
-                std::thread::spawn(move || {
-                    if let Ok(mut slot) = slot.lock() {
-                        *slot = Some(update::install(&offer));
+            let clicked = mouse(state, event.as_ref(), now, target);
+            let clicked = clicked.or_else(|| state.pointer.take_due(now));
+            match clicked {
+                Some(Hit::Changelog) => state.open_log(&fonts.body, (n, extra)),
+                Some(Hit::Back) => state.log = None,
+                Some(Hit::Trial(i)) if state.language.is_none() => {
+                    if let Some(dir) = state.trials.click(i) {
+                        state.set_folder(Some(dir));
                     }
-                });
-            }
-            Some(Hit::Skip | Hit::Later) if !state.busy => {
-                if let (Some(Hit::Skip), Some(offer), Some(dir)) = (clicked, &state.offer, user)
-                    && let Err(e) = update::skip(dir, &offer.version)
-                {
-                    eprintln!("rustyzoo: warning: the skipped version is not kept: {e}");
                 }
-                state.offer = None;
-                if !wanted(setup, false, state.at_start, state.missing()) {
-                    return Ok(true);
+                Some(Hit::Accept) => state.trials.accept(),
+                Some(Hit::Decline) => state.trials.decline(),
+                Some(Hit::Updates) if state.updates.is_some() => {
+                    let on = !state.updates.unwrap_or(true);
+                    state.updates = Some(on);
+                    let now = !setup || state.offer.is_some();
+                    if let Some(Err(e)) =
+                        user.filter(|_| now).map(|dir| update::set_enabled(dir, on))
+                    {
+                        eprintln!("rustyzoo: warning: the update choice is not kept: {e}");
+                    }
                 }
+                Some(Hit::Show) => state.at_start = !state.at_start,
+                Some(Hit::Edition(profile)) => state.profile = profile,
+                Some(Hit::Install) if !state.busy => {
+                    let (offer, slot) = (state.offer.clone(), Arc::clone(&installed));
+                    let Some(offer) = offer else { continue };
+                    state.busy = true;
+                    state.note = None;
+                    std::thread::spawn(move || {
+                        if let Ok(mut slot) = slot.lock() {
+                            *slot = Some(update::install(&offer));
+                        }
+                    });
+                }
+                Some(Hit::Skip | Hit::Later) if !state.busy => {
+                    if let (Some(Hit::Skip), Some(offer), Some(dir)) = (clicked, &state.offer, user)
+                        && let Err(e) = update::skip(dir, &offer.version)
+                    {
+                        eprintln!("rustyzoo: warning: the skipped version is not kept: {e}");
+                    }
+                    state.offer = None;
+                    if !wanted(setup, false, state.at_start, state.missing()) {
+                        return Ok(true);
+                    }
+                }
+                Some(Hit::Browse) if !browsing => {
+                    browsing = true;
+                    browse(
+                        state.folder.as_deref(),
+                        canvas.window(),
+                        Arc::clone(&picked),
+                    );
+                }
+                Some(Hit::Answer(question, yes)) => state.answers[question] = Some(yes),
+                Some(Hit::Privacy) => open_policy(),
+                Some(Hit::Quit) => return Ok(false),
+                Some(Hit::Play) if state.playable() => return Ok(true),
+                _ => {}
             }
-            Some(Hit::Browse) if !browsing => {
-                browsing = true;
-                browse(
-                    state.folder.as_deref(),
-                    canvas.window(),
-                    Arc::clone(&picked),
-                );
-            }
-            Some(Hit::Answer(question, yes)) => state.answers[question] = Some(yes),
-            Some(Hit::Privacy) => open_policy(),
-            Some(Hit::Quit) => return Ok(false),
-            Some(Hit::Play) if state.playable() => return Ok(true),
-            _ => {}
         }
     }
+}
+
+/// The events of one frame: the first within `wait` milliseconds (`None` on a timeout), then all
+/// that are already queued. Handled one per frame, a stream of mouse moves would hold a click back.
+fn next_events(pump: &mut EventPump, wait: u32) -> Vec<Option<Event>> {
+    let mut events = vec![pump.wait_event_timeout_ms(wait)];
+    events.extend(pump.poll_iter().map(Some));
+    events
 }
 
 /// What a mouse event does to the pointer of `state`, with `target` telling what lies at a
