@@ -786,3 +786,52 @@ fn the_launcher_is_drawn_in_french_when_the_game_is() {
         state.offer = None;
     }
 }
+
+// macOS requires SDL video on the main thread; test threads abort there.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn a_click_behind_a_stream_of_mouse_moves_is_handled_in_the_same_frame() {
+    use sdl3::event::Event;
+    // Never a real display (the override beats a driver the environment names).
+    assert!(sdl3::hint::set_with_priority(
+        "SDL_VIDEO_DRIVER",
+        "dummy",
+        &sdl3::hint::Hint::Override
+    ));
+    let sdl = sdl3::init().unwrap();
+    let _video = sdl.video().unwrap();
+    let mut pump = sdl.event_pump().unwrap();
+    let events = sdl.event().unwrap();
+    // A fast mouse sends far more moves than frames are drawn, and the click is queued last.
+    let mouse = |x| Event::MouseMotion {
+        timestamp: 0,
+        window_id: 0,
+        which: 0,
+        mousestate: sdl3::mouse::MouseState::from_sdl_state(0),
+        x,
+        y: 1.0,
+        xrel: 1.0,
+        yrel: 0.0,
+    };
+    for x in 0..200 {
+        events.push_event(mouse(x as f32)).unwrap();
+    }
+    events
+        .push_event(Event::MouseButtonDown {
+            timestamp: 0,
+            window_id: 0,
+            which: 0,
+            mouse_btn: sdl3::mouse::MouseButton::Left,
+            clicks: 1,
+            x: 1.0,
+            y: 1.0,
+        })
+        .unwrap();
+    let frame = next_events(&mut pump, 1);
+    assert!(matches!(
+        frame.last(),
+        Some(Some(Event::MouseButtonDown { .. }))
+    ));
+    // Nothing is left for the next frame; an empty queue is a timeout, not a hang.
+    assert_eq!(next_events(&mut pump, 0).len(), 1);
+}
