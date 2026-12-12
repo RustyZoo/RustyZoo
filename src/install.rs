@@ -35,6 +35,27 @@ pub fn usable(dir: &Path) -> bool {
     Vfs::open(dir).is_ok()
 }
 
+/// Whether the game reads the file at `path` (relative to the game folder, `/` between folders,
+/// any letter case): what an import of the folder copies (the web build). Everything is, as the
+/// folder itself is in the resource path, but documents, Windows Media videos, the DirectX setup,
+/// the saved games of the original, and programs and libraries other than the game's own
+/// (`zoo.exe` or `zoodemo.exe`, which tell the edition, and the `lang*.dll` and `res*.dll` of the
+/// folder).
+pub fn needed(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    let (folder, name) = lower.rsplit_once('/').unwrap_or(("", &lower));
+    let extension = name.rsplit_once('.').map_or("", |(_, e)| e);
+    let top = folder.is_empty();
+    let first = lower.split('/').next().unwrap_or_default();
+    match extension {
+        _ if !top && ["directx", "saved games"].contains(&first) => false,
+        "pdf" | "rtf" | "wmv" => false,
+        "exe" => top && ["zoo.exe", "zoodemo.exe"].contains(&name),
+        "dll" => top && (name.starts_with("lang") || name.starts_with("res")),
+        _ => !name.is_empty(),
+    }
+}
+
 /// The game folder found on this system, if any.
 pub fn find() -> Option<PathBuf> {
     static RESTORED: std::sync::Once = std::sync::Once::new();
@@ -343,6 +364,44 @@ mod tests {
         let user = tree.0.join("user");
         userdir::save(&user, SECTION, KEY, pick.to_str().unwrap()).unwrap();
         assert_eq!(found("macos", &tree, &[]), Some(pick));
+    }
+
+    #[test]
+    fn an_import_keeps_the_files_the_game_reads() {
+        for path in [
+            "zoo.ini",
+            "ZOODEMO.INI",
+            "zoo.exe",
+            "zoodemo.exe",
+            "lang0.dll",
+            "Lang100.DLL",
+            "res200.dll",
+            "animals.ztd",
+            "BFLOGO.AVI",
+            "maps/airport.zoo",
+            "XPACK1/loc/loc.ztd",
+            "updates/animal-yeti.dld",
+            "mods/readme.txt",
+        ] {
+            assert!(needed(path), "{path}");
+        }
+        for path in [
+            "",
+            "maps/",
+            "Manual.pdf",
+            "EULA.RTF",
+            "BFLOGO.WMV",
+            "dw.exe",
+            "UNINSTAL.EXE",
+            "maps/zoo.exe",
+            "ijl15.dll",
+            "1033/dwintl.dll",
+            "xpack1/lang0.dll",
+            "DirectX/dxsetup.ini",
+            "Saved Games/my zoo.zoo",
+        ] {
+            assert!(!needed(path), "{path}");
+        }
     }
 
     #[test]
