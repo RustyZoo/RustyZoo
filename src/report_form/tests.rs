@@ -219,11 +219,15 @@ fn the_form_window_is_a_child_of_the_game_window() {
 fn the_form_warns_that_the_text_may_be_public_in_a_line_that_fits() {
     let font = Font::request("Arial", "8");
     for french in [false, true] {
-        let notice = NOTES.last().unwrap().get(french);
+        let notice = NOTES.map(|n| n.get(french)).join(" ");
         let words = if french {
-            ["public sur GitHub", "donnée personnelle"]
+            [
+                "GitHub public",
+                "n'y mettez aucune donnée personnelle",
+                "jamais publié",
+            ]
         } else {
-            ["public GitHub issue", "personal data"]
+            ["public GitHub issue", "personal data", "never published"]
         };
         assert!(words.iter().all(|w| notice.contains(w)), "{notice}");
         for line in NOTES {
@@ -347,6 +351,12 @@ fn the_form_is_drawn_in_both_languages_with_the_dialog_over_it() {
     ] {
         assert_ne!(a, b);
     }
+}
+
+#[test]
+fn the_french_form_points_to_the_french_privacy_page() {
+    assert_eq!(policy_url(false), crash::POLICY);
+    assert_eq!(policy_url(true), "https://rustyzoo.com/fr/confidentialite/");
 }
 
 #[test]

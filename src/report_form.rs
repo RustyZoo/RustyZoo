@@ -59,7 +59,7 @@ const PLACES: [(Hit, [i32; 4]); 7] = [
     (Hit::Email, [24, 200, W - 25, 222]),
     (Hit::Log, [24, 232, W - 25, 248]),
     (Hit::Save, [24, 254, W - 25, 270]),
-    (Hit::Privacy, [24, 322, 260, 338]),
+    (Hit::Privacy, [24, 322, 360, 338]),
     (Hit::Cancel, [24, 374, 124, 400]),
     (Hit::Send, [W - 145, 372, W - 25, 402]),
 ];
@@ -80,6 +80,15 @@ fn hit(x: i32, y: i32) -> Option<Hit> {
         .iter()
         .find(|(_, [l, t, r, b])| (*l..=*r).contains(&x) && (*t..=*b).contains(&y))
         .map(|p| p.0)
+}
+
+/// The privacy policy page in the language of the form.
+fn policy_url(french: bool) -> &'static str {
+    if french {
+        crash::POLICY_FR
+    } else {
+        crash::POLICY
+    }
 }
 
 /// Whether the game's language, else the system's, is French, as the launcher says.
@@ -401,7 +410,7 @@ fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, form: &Form) {
         );
     }
     let link = place(Hit::Privacy);
-    let policy = text::FORM_PRIVACY.fill(form.french, &[crash::POLICY]);
+    let policy = text::FORM_PRIVACY.fill(form.french, &[policy_url(form.french)]);
     write(
         fb,
         (&mut fonts.note, link[0], W, (link[1] + link[3]) / 2),
@@ -668,7 +677,7 @@ fn run(
             } if window_id == id => {
                 let (x, y) = logical(&canvas, x, y);
                 if form.press(x, y) == Some(Hit::Privacy)
-                    && let Err(e) = sdl3::url::open_url(crash::POLICY)
+                    && let Err(e) = sdl3::url::open_url(policy_url(form.french))
                 {
                     crash::log(format_args!(
                         "rustyzoo: warning: the privacy policy does not open: {e}"

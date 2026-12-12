@@ -96,10 +96,10 @@ table! {
     FORM_EMAIL = "Email (optional, only to answer you)", "E-mail (facultatif, seulement pour vous répondre)";
     FORM_LOG = "Attach the log (the last warnings the game printed)", "Joindre le journal (les derniers avertissements du jeu)";
     FORM_SAVE = "Attach my current save (up to {} MB)", "Joindre ma sauvegarde actuelle (jusqu'à {} Mo)";
-    FORM_NOTE_1 = "Sent to the RustyZoo team: your text, your email, the version of the game,", "Envoyé à l'équipe RustyZoo : votre texte, votre e-mail, la version du jeu,";
-    FORM_NOTE_2 = "your system and what you ticked. Folders of your computer are left out;", "votre système et ce que vous avez coché. Les dossiers de votre ordinateur";
-    FORM_NOTE_3 = "no game file is sent, only your save when ticked.", "sont omis ; aucun fichier du jeu n'est envoyé, seulement votre sauvegarde si cochée.";
-    FORM_NOTE_4 = "Your text may be a public GitHub issue: no personal data. Email is never published.", "Votre texte peut être public sur GitHub : aucune donnée personnelle. E-mail non publié.";
+    FORM_NOTE_1 = "Sent to the RustyZoo team: your text, your email, the version of the game,", "Envoyé à l'équipe RustyZoo : votre texte, votre e-mail, la version du jeu, votre système";
+    FORM_NOTE_2 = "your system and what you ticked. Folders of your computer are left out;", "et ce que vous avez coché. Les dossiers de votre ordinateur sont omis ; aucun fichier du";
+    FORM_NOTE_3 = "no game file is sent, only your save when ticked.", "jeu n'est envoyé, sauf votre sauvegarde si cochée. Votre texte peut devenir un ticket";
+    FORM_NOTE_4 = "Your text may be a public GitHub issue: no personal data. Email is never published.", "GitHub public : n'y mettez aucune donnée personnelle. Votre e-mail n'est jamais publié.";
     FORM_PRIVACY = "Privacy policy: {}", "Politique de confidentialité : {}";
     FORM_SAY = "Say what happened first.", "Dites d'abord ce qui s'est passé.";
     FORM_BAD_EMAIL = "The email address does not look right.", "L'adresse e-mail ne semble pas correcte.";
