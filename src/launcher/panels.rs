@@ -7,7 +7,8 @@ use rustyzoo::{Framebuffer, update};
 use super::draw::radio;
 use super::{
     CREAM, ENHANCED_NOTE, Fonts, GREY, Hit, INK, LEAF, LINK, NOTE, PROFILE_ROW, Profile, QUESTIONS,
-    RED, ROW, SAND, State, UPDATES, W, button, checkbox, fit, line, place, update_places, write,
+    RED, ROW, SAND, State, UPDATES, W, button, checkbox, fit, line, notes, place, update_places,
+    write,
 };
 
 /// The "Game version" choice under the game folder: Original or Enhanced, and what Enhanced does.
@@ -85,7 +86,8 @@ pub(super) fn paint_questions(fb: &mut Framebuffer, fonts: &mut Fonts, state: &S
     }
 }
 
-/// The page that offers a newer version, over the panel already drawn.
+/// The page that offers a newer version, over the panel already drawn: what each version
+/// newer than this one changed, then the choices.
 pub(super) fn paint_update(
     fb: &mut Framebuffer,
     fonts: &mut Fonts,
@@ -93,48 +95,34 @@ pub(super) fn paint_update(
     offer: &update::Offer,
 ) {
     let (n, extra) = (state.asked().len(), state.extra());
-    let lines = [
-        (
-            &mut fonts.bold,
-            format!("RustyZoo {} is available", offer.version),
-            INK,
-            74,
-        ),
-        (
-            &mut fonts.body,
-            format!("You have {}.", env!("CARGO_PKG_VERSION")),
-            INK,
-            93,
-        ),
-        (
-            &mut fonts.note,
-            "Nothing is downloaded until you choose Install.".into(),
-            NOTE,
-            110,
-        ),
-    ];
-    for (font, text, colour, y) in lines {
-        write(
-            fb,
-            (font, 24, W, y),
-            &to_cp1252(&text),
-            colour,
-            Justify::Left,
-        );
-    }
+    let title = format!(
+        "RustyZoo {} is available (you have {})",
+        offer.version,
+        env!("CARGO_PKG_VERSION")
+    );
+    write(
+        fb,
+        (&mut fonts.bold, 24, W, 74),
+        &to_cp1252(&title),
+        INK,
+        Justify::Left,
+    );
     let (text, colour) = match (&state.note, state.busy) {
         (_, true) => ("Downloading and installing, please wait...", LEAF[2]),
         (Some(note), _) => (note.as_str(), RED),
-        _ => ("", INK),
+        _ => ("Nothing is downloaded until you choose Install.", NOTE),
     };
     let shown = fit(&fonts.note, text, W - 48);
     write(
         fb,
-        (&mut fonts.note, 24, W, 126),
+        (&mut fonts.note, 24, W, 90),
         &shown,
         colour,
         Justify::Left,
     );
+    let empty = notes::Page::new(&[], false, 0, |_| 0);
+    let page = state.notes.as_ref().unwrap_or(&empty);
+    notes::paint(fb, fonts, page, notes::update_area(n, extra));
     if let Some(on) = state.updates {
         checkbox(fb, fonts, update_places(n, extra)[3].1, (UPDATES, on, INK));
     }
@@ -160,4 +148,31 @@ pub(super) fn paint_update(
         };
         button(fb, font, at, text, colours, ink);
     }
+}
+
+/// The Changelog page, over the panel already drawn: every version, and a way back.
+pub(super) fn paint_log(
+    fb: &mut Framebuffer,
+    fonts: &mut Fonts,
+    state: &State,
+    page: &notes::Page,
+) {
+    let (n, extra) = (state.asked().len(), state.extra());
+    write(
+        fb,
+        (&mut fonts.bold, 24, W, 74),
+        b"Changelog",
+        INK,
+        Justify::Left,
+    );
+    write(
+        fb,
+        (&mut fonts.note, 0, W - 25, 74),
+        b"Scroll with the mouse wheel",
+        NOTE,
+        Justify::Right,
+    );
+    notes::paint(fb, fonts, page, notes::log_area(n, extra));
+    let back = place(Hit::Quit, n, extra);
+    button(fb, &mut fonts.bold, back, b"Back", SAND, INK);
 }

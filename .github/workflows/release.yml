@@ -22,8 +22,23 @@ env:
   RUSTYZOO_STATS_WEBSITE: 0b0d4d11-b924-4a34-b5ff-7bfe52663dd4
 
 jobs:
+  # On a tag, the release needs its player changelog (changelog/<version>.en.md and .fr.md): fail
+  # before the long builds.
+  changelog:
+    name: changelog
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The tag has its changelog
+        if: github.ref_type == 'tag'
+        run: ci/changelog.sh check "${GITHUB_REF_NAME#v}"
+
   package:
     name: package (${{ matrix.os }})
+    needs: changelog
     runs-on: ${{ matrix.os }}
     container: ${{ matrix.container }}
     timeout-minutes: 60
@@ -544,6 +559,9 @@ jobs:
       UPDATE_KEY: ${{ vars.RUSTYZOO_UPDATE_KEY }}
       FEED_KEY: ${{ secrets.RUSTYZOO_FEED_KEY }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Sign and upload the feed
         run: |
           set -euo pipefail
@@ -576,7 +594,11 @@ jobs:
           macos-aarch64 RustyZoo-$v-macos.app.zip
           macos-x86_64 RustyZoo-$v-macos.app.zip
           EOF
-          jq -cj -n --arg v "$v" --argjson f "$jq_files" '{version: $v, files: $f}' > feed.json
+          # The latest notes ride in the signed feed (the launcher shows them before it downloads).
+          notes=$(cd "$GITHUB_WORKSPACE" && ci/changelog.sh feed "$v")
+          jq -cj -n --arg v "$v" --argjson f "$jq_files" --argjson c "$notes" '{version: $v, files: $f, changelog: $c}' > feed.json
+          # Older launchers read at most 64 KB.
+          [ "$(stat -c %s feed.json)" -lt 65536 ] || { echo "::error title=Update feed::feed.json is too long"; exit 1; }
           printf '%s' "$FEED_KEY" > key.pem
           openssl pkeyutl -sign -inkey key.pem -rawin -in feed.json -out feed.sig
           rm -f key.pem
@@ -585,8 +607,13 @@ jobs:
           [ "$(stat -c %s feed.sig)" = 64 ] || { echo "::error title=Update feed::bad signature size"; exit 1; }
           openssl pkeyutl -verify -pubin -inkey pub.der -keyform DER -rawin -in feed.json -sigfile feed.sig \
             || { echo "::error title=Update feed::the signature does not match RUSTYZOO_UPDATE_KEY"; exit 1; }
-          gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 \
-            || gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "$tag" --notes ""
+          # The body of the release is the English changelog and the downloads paragraph.
+          (cd "$GITHUB_WORKSPACE" && ci/changelog.sh notes "$v") > notes.md
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --notes-file notes.md
+          else
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "$tag" --notes-file notes.md
+          fi
           mapfile -t files < <(printf '%s\n' "${files[@]}" | sort -u)
           # The full packages (not named by the feed): the job fails when one is missing.
           for a in linux-x86_64.tar.gz linux-aarch64.tar.gz windows-x86_64.zip windows-aarch64.zip macos-universal.zip; do

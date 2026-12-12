@@ -11,7 +11,9 @@
 //! kept answers, the box and the folder in place; Play keeps the changes, closing it keeps nothing.
 //!
 //! An official build (see [`update`]) also shows a "Check for updates" box, and opens first on a
-//! page that offers a newer version: Install, Later, or Skip this version.
+//! page that offers a newer version, with the notes of every version newer than this one (in
+//! French when the game is, else English): Install, Later, or Skip this version. A Changelog button
+//! opens the notes of every version.
 
 use std::error::Error;
 use std::ffi::OsString;
@@ -19,8 +21,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use rustyzoo::profile::{self, Profile};
-use rustyzoo::text::{Justify, to_cp1252};
-use rustyzoo::{Framebuffer, crash, install, stats, strings, update, userdir};
+use rustyzoo::text::{Font, Justify, to_cp1252};
+use rustyzoo::{Framebuffer, changelog, crash, install, stats, strings, update, userdir};
 use sdl3::dialog::{DialogError, show_open_folder_dialog};
 use sdl3::event::{Event, WindowEvent};
 use sdl3::mouse::MouseButton;
@@ -29,10 +31,11 @@ use sdl3::render::ScaleMode;
 use sdl3::video::Window;
 
 mod draw;
+mod notes;
 mod panels;
 mod trial;
 pub(crate) use draw::{Fonts, bevel, button, checkbox, disc, fit, icon, line, picture_size, write};
-use panels::{paint_edition, paint_questions, paint_update};
+use panels::{paint_edition, paint_log, paint_questions, paint_update};
 
 /// The size of the drawing, in a window twice as large; the height is for two questions.
 pub(crate) const W: i32 = 480;
@@ -88,6 +91,9 @@ enum Hit {
     Install,
     Later,
     Skip,
+    /// The Changelog button, and the way back from its page.
+    Changelog,
+    Back,
     /// The button of a free trial, in the order of the trials.
     Trial(usize),
     /// The buttons of the license page.
@@ -96,7 +102,8 @@ enum Hit {
 }
 
 /// Where each clickable thing is: left, top, right, bottom, inclusive.
-const PLACES: [(Hit, [i32; 4]); 14] = [
+const PLACES: [(Hit, [i32; 4]); 15] = [
+    (Hit::Changelog, [W - 124, 18, W - 24, 42]),
     (Hit::Trial(0), [24, 130, 236, 152]),
     (Hit::Trial(1), [244, 130, 456, 152]),
     (Hit::Browse, [380, 86, 456, 108]),
@@ -194,8 +201,14 @@ fn update_places(n: usize, extra: i32) -> [(Hit, [i32; 4]); 4] {
         (Hit::Skip, [24, top, 164, bottom]),
         (Hit::Later, [W - 270, top, W - 155, bottom]),
         (Hit::Install, place(Hit::Play, n, extra)),
-        (Hit::Updates, [24, 138, 214, 158]),
+        (Hit::Updates, [24, top - 20, 214, top - 8]),
     ]
+}
+
+/// What a click at (`x`, `y`) lands on in the Changelog page.
+fn log_hit(x: i32, y: i32, n: usize, extra: i32) -> Option<Hit> {
+    let [l, t, r, b] = place(Hit::Quit, n, extra);
+    ((l..=r).contains(&x) && (t..=b).contains(&y)).then_some(Hit::Back)
 }
 
 /// What a click at (`x`, `y`) lands on in the update page.
@@ -221,6 +234,12 @@ struct State {
     at_start: bool,
     /// The newer version offered, while its page is shown.
     offer: Option<update::Offer>,
+    /// The notes of the versions newer than this one, wrapped, on the update page.
+    notes: Option<notes::Page>,
+    /// The notes of the update feed, for the Changelog page.
+    feed_notes: Vec<changelog::Entry>,
+    /// The Changelog page, while it is shown.
+    log: Option<notes::Page>,
     /// A line on the update page: why the last install failed.
     note: Option<String>,
     /// An install is running: the window cannot be closed.
@@ -241,6 +260,9 @@ impl State {
             updates: None,
             at_start: true,
             offer: None,
+            notes: None,
+            feed_notes: Vec::new(),
+            log: None,
             note: None,
             busy: false,
             trials: trial::Flow::new(trial::REAL, None),
@@ -257,6 +279,45 @@ impl State {
             .filter(|dir| install::usable(dir))
             .map(|dir| strings::Language::of(dir).number);
         self.folder = folder;
+    }
+
+    /// Whether the notes are shown in French: the game is, or (no game found) the system is.
+    fn french(&self) -> bool {
+        changelog::french(self.language, changelog::system_locale().as_deref())
+    }
+
+    /// Wraps the notes of the update page once, when the offer has just arrived.
+    fn build_notes(&mut self, body: &Font, (n, extra): (usize, i32)) {
+        if let (Some(offer), None) = (&self.offer, &self.notes) {
+            let area = notes::update_area(n, extra);
+            let news = changelog::newer_than(&offer.changelog, env!("CARGO_PKG_VERSION"));
+            let french = self.french();
+            let page = notes::Page::new(&news, french, area[2] - area[0] - 14, |t| body.width(t));
+            self.notes = Some(page);
+        }
+    }
+
+    /// Opens the Changelog page: every version of this build and of the feed.
+    fn open_log(&mut self, body: &Font, (n, extra): (usize, i32)) {
+        let area = notes::log_area(n, extra);
+        let all = changelog::merge(changelog::embedded(), &self.feed_notes);
+        let french = self.french();
+        let page = notes::Page::new(&all, french, area[2] - area[0] - 14, |t| body.width(t));
+        self.log = Some(page);
+    }
+
+    /// The mouse wheel: `by` lines down on the page shown (the notes, the Changelog or the license).
+    fn scroll(&mut self, by: i32, fonts: &Fonts, (n, extra): (usize, i32)) {
+        if self.offer.is_some() {
+            let rows = notes::visible(fonts, notes::update_area(n, extra));
+            self.notes.iter_mut().for_each(|p| p.scroll(by, rows));
+        } else if self.log.is_some() {
+            let rows = notes::visible(fonts, notes::log_area(n, extra));
+            self.log.iter_mut().for_each(|p| p.scroll(by, rows));
+        } else {
+            self.trials
+                .scroll(by, trial::visible(&fonts.body, n, extra));
+        }
     }
 
     /// The extra height of the window: the row of trial buttons, reserved for the whole run.
@@ -386,6 +447,11 @@ pub fn start(setup: bool) -> Option<Vec<OsString>> {
     state.at_start = shown_at_start(user.as_deref());
     state.profile = kept_profile(user.as_deref());
     state.offer = update::pending(user.as_deref());
+    state.feed_notes = state
+        .offer
+        .iter()
+        .flat_map(|o| o.changelog.clone())
+        .collect();
     let main = wanted(setup, env, state.at_start, state.missing());
     if !main && state.offer.is_none() {
         return Some(Vec::new());
@@ -465,6 +531,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
             state.set_folder(Some(dir));
         }
         let body = &fonts.body;
+        state.build_notes(body, (n, extra));
         state.trials.wrap(
             trial::area(n, extra)[2] - trial::area(n, extra)[0] - 14,
             |t| body.width(t),
@@ -507,8 +574,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                 ..
             } => (x, y),
             Event::MouseWheel { integer_y, .. } => {
-                let rows = trial::visible(&fonts.body, n, extra);
-                state.trials.scroll(integer_y.saturating_mul(-3), rows);
+                state.scroll(integer_y.saturating_mul(-3), &fonts, (n, extra));
                 continue;
             }
             _ => continue,
@@ -516,12 +582,15 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
         let (w, wh) = canvas.window().size();
         let at = |v: f32, size: u32, logical: i32| (v * logical as f32 / size.max(1) as f32) as i32;
         let (x, y) = (at(x, w, W), at(y, wh, h));
-        let clicked = match (&state.offer, &state.trials.license) {
-            (Some(_), _) => update_hit(x, y, n, extra),
-            (None, Some(_)) => trial::hit(x, y, n, extra),
-            (None, None) => hit(x, y, &asked, extra),
+        let clicked = match (&state.offer, &state.log, &state.trials.license) {
+            (Some(_), ..) => update_hit(x, y, n, extra),
+            (None, Some(_), _) => log_hit(x, y, n, extra),
+            (None, None, Some(_)) => trial::hit(x, y, n, extra),
+            (None, None, None) => hit(x, y, &asked, extra),
         };
         match clicked {
+            Some(Hit::Changelog) => state.open_log(&fonts.body, (n, extra)),
+            Some(Hit::Back) => state.log = None,
             Some(Hit::Trial(i)) if state.language.is_none() => {
                 if let Some(dir) = state.trials.click(i) {
                     state.set_folder(Some(dir));
@@ -657,10 +726,16 @@ fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
         paint_update(fb, fonts, state, offer);
         return;
     }
+    if let Some(page) = &state.log {
+        paint_log(fb, fonts, state, page);
+        return;
+    }
     if let Some(license) = &state.trials.license {
         trial::paint_license(fb, fonts, license, (n, extra));
         return;
     }
+    let at = place(Hit::Changelog, n, extra);
+    button(fb, &mut fonts.bold, at, b"Changelog", SAND, INK);
     write(
         fb,
         (&mut fonts.bold, 24, W, 74),

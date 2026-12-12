@@ -3,6 +3,7 @@
 //! recent ones also carried by the signed update feed (see [`crate::update`]). The launcher shows
 //! those newer than the installed version before an update, and all of them on its Changelog page.
 
+use crate::mcp::json::Json;
 use crate::update::newer;
 
 include!(concat!(env!("OUT_DIR"), "/changelog.rs"));
@@ -38,6 +39,25 @@ pub enum Block {
     Heading(String),
     /// A `- ` item.
     Bullet(String),
+}
+
+/// The notes of a feed: the entries that have a version and an English text, at most
+/// [`FEED_VERSIONS`] (a missing or malformed list gives none).
+pub(crate) fn of_feed(doc: &Json) -> Vec<Entry> {
+    let Some(Json::Arr(list)) = doc.get("changelog") else {
+        return Vec::new();
+    };
+    let text = |e: &Json, k| e.get(k).and_then(Json::as_str).map(String::from);
+    list.iter()
+        .filter_map(|e| {
+            Some(Entry {
+                version: text(e, "version")?,
+                en: text(e, "en")?,
+                fr: text(e, "fr").unwrap_or_default(),
+            })
+        })
+        .take(FEED_VERSIONS)
+        .collect()
 }
 
 /// The changelog files of this build, newest first.
@@ -203,6 +223,29 @@ mod tests {
         assert!(french(None, Some("fr_CA.UTF-8")) && french(None, Some("FR")));
         assert!(!french(None, Some("en_US.UTF-8")) && !french(None, Some("")));
         assert!(!french(None, None));
+    }
+
+    #[test]
+    fn the_feed_changelog_is_optional_and_malformed_entries_are_left_out() {
+        let of = |text: &str| of_feed(&crate::mcp::json::parse(text).unwrap());
+        assert!(of(r#"{"version":"1.0.0"}"#).is_empty());
+        let got = of(
+            r#"{"changelog":[{"version":"1.3.0","en":"E","fr":"F"},{"version":"1.2.5","en":"E"},{"en":"x"},{"version":"1.2.4"},7]}"#,
+        );
+        assert_eq!(got.len(), 2);
+        assert_eq!((got[0].en.as_str(), got[0].fr.as_str()), ("E", "F"));
+        assert_eq!((got[1].version.as_str(), got[1].fr.as_str()), ("1.2.5", ""));
+        // Not a list: no notes.
+        for bad in ["null", "5", r#""x""#, "{}", "[]"] {
+            assert!(of(&format!(r#"{{"changelog":{bad}}}"#)).is_empty(), "{bad}");
+        }
+        let many: Vec<String> = (0..30)
+            .map(|i| format!(r#"{{"version":"1.0.{i}","en":"e"}}"#))
+            .collect();
+        assert_eq!(
+            of(&format!(r#"{{"changelog":[{}]}}"#, many.join(","))).len(),
+            FEED_VERSIONS
+        );
     }
 
     #[test]
