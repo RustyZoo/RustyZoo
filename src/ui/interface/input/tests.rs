@@ -248,6 +248,31 @@ fn a_repeating_button_acts_at_once_then_after_500_ms_every_30_while_held_over() 
 }
 
 #[test]
+fn a_button_with_repeating_off_repeats_only_in_the_original() {
+    for fixes in [false, true] {
+        let mut ui = interface("repeat-off");
+        ui.fixes = fixes;
+        let b = ui.tree.find(24).unwrap();
+        let Kind::Button(button) = &mut ui.tree.elements[b].kind else {
+            panic!("not a button");
+        };
+        button.repeating_value = false;
+        ui.mouse(Mouse::Move(50, 3));
+        ui.take_events();
+        ui.mouse(Mouse::Down);
+        // A repeating button acts on the press; the other one on the release.
+        let on_press = ui.take_events().iter().any(|e| e == "select 24");
+        assert_eq!(on_press, !fixes, "fixes {fixes}");
+        ui.update(600);
+        let later = ui.take_events().iter().any(|e| e == "select 24");
+        assert_eq!(later, !fixes, "fixes {fixes}");
+        ui.mouse(Mouse::Up);
+        let on_release = ui.take_events().iter().any(|e| e == "select 24");
+        assert_eq!(on_release, fixes, "fixes {fixes}");
+    }
+}
+
+#[test]
 fn a_button_repeats_from_the_time_it_was_pressed() {
     let mut ui = interface("repeat-time");
     ui.set_time(1000);

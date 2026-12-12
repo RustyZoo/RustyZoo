@@ -349,18 +349,24 @@ impl Interface {
     }
 
     /// Gives a graph its points and the currency symbol its money labels use; `false` if the
-    /// element is not a graph.
-    pub(crate) fn set_graph(&mut self, id: i32, points: Vec<Point>, symbol: &str) -> bool {
+    /// element is not a graph. `fixes` rounds the lower bound of its axis down (the fixed build).
+    pub(crate) fn set_graph(
+        &mut self,
+        id: i32,
+        points: Vec<Point>,
+        symbol: &str,
+        fixes: bool,
+    ) -> bool {
         let Some(i) = self.tree.find(id) else {
             return false;
         };
         let Kind::Graph(g) = &mut self.tree.elements[i].kind else {
             return false;
         };
-        if g.points == points && g.symbol == symbol {
+        if g.points == points && g.symbol == symbol && g.fixes == fixes {
             return true;
         }
-        (g.points, g.symbol) = (points, symbol.to_string());
+        (g.points, g.symbol, g.fixes) = (points, symbol.to_string(), fixes);
         self.flag(i, DIRTY, true);
         true
     }

@@ -222,6 +222,24 @@ fn the_three_shipped_date_patterns() {
 }
 
 #[test]
+fn the_game_year_is_whole_in_the_fixed_build_only() {
+    let g = game();
+    let year = |y, whole| game_date(g.string(22012), &day(y, 1, 1, 0), whole);
+    for (calendar, faithful, fixed) in [
+        (2001, "1", "1"),
+        (2099, "99", "99"),
+        (2100, "0", "100"),
+        (2101, "1", "101"),
+        (2000, "0", "0"),
+        (1999, "99", "0"),
+        (u32::MAX, "95", "4294965295"),
+    ] {
+        assert_eq!(year(calendar, false), format!("Jan, Era {faithful}"));
+        assert_eq!(year(calendar, true), format!("Jan, Era {fixed}"));
+    }
+}
+
+#[test]
 fn the_year_shows_its_last_two_digits() {
     let g = game();
     let year = |y| date(g.string(22012), &day(y, 1, 1, 0));

@@ -344,6 +344,43 @@ fn a_typed_price_is_limited_but_the_field_shows_the_typed_number_until_the_next_
 }
 
 #[test]
+fn a_typed_price_out_of_range_shows_the_limited_price_in_the_fixed_build() {
+    for fixes in [false, true] {
+        run("zw-price-typed-fixed", |s| {
+            s.app.fix_original_bugs(fixes);
+            s.app.sim.status.price = 22.0;
+            open(s);
+            let max = s.app.sim.status.settings.max_price;
+            for typed in ["500", "99999999999999999999999999"] {
+                s.app.interface().unwrap().set_text(4190, typed.as_bytes());
+                s.app.zoo_price_typed();
+                assert_eq!(price(s), max);
+                if !fixes && typed.len() > 3 {
+                    continue;
+                }
+                let shown = if fixes {
+                    f64::from(max)
+                } else {
+                    typed.parse().unwrap()
+                };
+                assert_eq!(text(s, 4190), format!("${shown:.2}"), "{fixes} {typed}");
+            }
+            // In range the two builds agree; a missing number is the minimum, shown as such.
+            for typed in ["12.5", ""] {
+                s.app.interface().unwrap().set_text(4190, typed.as_bytes());
+                s.app.zoo_price_typed();
+                let shown = if fixes || typed.is_empty() {
+                    s.app.sim.status.price
+                } else {
+                    12.5
+                };
+                assert_eq!(text(s, 4190), format!("${shown:.2}"), "{fixes} {typed:?}");
+            }
+        });
+    }
+}
+
+#[test]
 fn a_price_field_with_the_focus_is_not_rewritten_by_a_refresh() {
     run("zw-price-focus", |s| {
         s.app.sim.status.price = 22.0;

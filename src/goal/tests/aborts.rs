@@ -357,3 +357,59 @@ fn the_escape_check_playmate_and_prey_branches_need_a_calm_animal() {
         assert_eq!(animal_part(&mut w, 1).playing, !tranq);
     }
 }
+
+fn pick_up(w: &mut World) {
+    super::super::picked_up(w, &cat(), &mut Rng::default(), &NoData, 1);
+}
+
+#[test]
+fn picking_up_a_former_performer_aborts_its_old_show() {
+    // 21.6 point 2, issue 1088, the faithful build: the show is idle and the orca is not in it.
+    let mut w = tank([(3, 3), (4, 3), (8, 6)]);
+    pick_up(&mut w);
+    assert_eq!(posted(&w), [event::ABORTED, event::ENDED]);
+}
+
+#[test]
+fn with_the_fixes_picking_up_a_former_performer_aborts_nothing_and_a_performer_still_does() {
+    let mut w = tank([(3, 3), (4, 3), (8, 6)]);
+    w.fixes = true;
+    pick_up(&mut w);
+    assert!(posted(&w).is_empty());
+    announce(&mut w);
+    pick_up(&mut w);
+    assert_eq!(posted(&w), [event::ABORTED, event::ENDED]);
+}
+
+#[test]
+fn with_the_fixes_the_fright_and_the_drop_abort_only_the_show_an_animal_takes_part_in() {
+    // 21.6 points 3 and 4, issue 1088: the show is idle, nobody is in it.
+    let mut w = tank([(3, 3), (4, 3), (3, 2)]);
+    w.fixes = true;
+    assert!(escape_check(&mut w, false).frightened);
+    assert!(posted(&w).is_empty());
+    w.units.get_mut(1).unwrap().frightened = true;
+    assert_eq!(rungs(&mut w, 0), Some(false));
+    assert!(posted(&w).is_empty());
+    let mut w = tank([(3, 3), (4, 3), (8, 6)]);
+    w.fixes = true;
+    w.units.get_mut(2).unwrap().show = 1001;
+    super::super::dropped(&mut w, &cat(), &mut Rng::default(), &NoData, 2);
+    assert!(posted(&w).is_empty());
+}
+
+#[test]
+fn with_the_fixes_the_avoid_start_aborts_the_announced_show_once() {
+    // 20.5 point 3, issue 1153: the next escape check finds the show idle and leaves it.
+    let mut w = tank([(3, 3), (4, 3), (3, 2)]);
+    w.fixes = true;
+    announce(&mut w);
+    w.units.get_mut(1).unwrap().frightened = true;
+    assert_eq!(rungs(&mut w, 0), Some(false));
+    assert_eq!(posted(&w), [event::ABORTED, event::ENDED]);
+    assert!(!w.units.get(1).unwrap().frightened);
+    let unit = escape_check(&mut w, false);
+    assert!(unit.frightened);
+    assert_eq!(posted(&w).len(), 2);
+    assert_eq!(next(&w), 590);
+}

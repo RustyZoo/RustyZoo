@@ -367,3 +367,77 @@ fn a_save_writes_the_current_first_tile_of_the_merged_tank() {
     let (x, y) = saved_tile(&world);
     assert_eq!((y as usize) * SIZE as usize + x as usize, tank.order[0]);
 }
+
+/// The plain tank on columns 1 and 2, rows 2 to 5, holds a dolphin at row 2 and one at row 5; a
+/// show tank on rows 2 and 3 (`low`: 4 and 5) is built against it and takes both in.
+fn two_dolphins(fixes: bool, low: bool) -> (World, Catalogue, [u32; 2], u32) {
+    let mut world = tanks(&[], &[], &[]);
+    build(&mut world, "tank", (1, 2, 2, 5));
+    let mut animals = [0; 2];
+    for (n, row) in [2, 5].into_iter().enumerate() {
+        let mut e = entity("animals", 1, row, 0);
+        e.type_name = "dolphin".into();
+        animals[n] = world.add(e.clone(), tank_shape(&e)).unwrap();
+    }
+    world.take_moves();
+    world.begin();
+    let top = if low { 4 } else { 2 };
+    let mut pieces = ring("show", 3, top, 4, top + 1);
+    pieces.retain(|&(_, p)| !(p.0 == 3 && p.2 == 6));
+    for (class, p) in pieces {
+        put_wall(&mut world, class, p);
+    }
+    let (cat, show) = (dolphin(), id_at(&world, 3, top as usize));
+    crate::show::settle(&mut world, &cat);
+    world.fixes = fixes;
+    (world, cat, animals, show)
+}
+
+/// The dolphins of the show tank's list.
+fn listed(world: &World, show: u32) -> Vec<u32> {
+    let info = info_of(world, show).unwrap();
+    info.record(5402).map_or(Vec::new(), |r| r.units.clone())
+}
+
+#[test]
+fn a_plain_tank_deleted_next_to_a_show_tank_leaves_its_animals_in_the_show() {
+    // 31.5 point 5 (O24), the faithful build, issue 1147.
+    let (mut world, cat, animals, show) = two_dolphins(false, false);
+    assert_eq!(listed(&world, show), animals);
+    let west = at(&world, 1, 2, 6);
+    assert!(world.remove(west));
+    crate::show::settle(&mut world, &cat);
+    assert_eq!(listed(&world, show), animals);
+}
+
+#[test]
+fn with_the_fixes_a_plain_tank_deleted_next_to_a_show_tank_takes_its_animals_out_of_the_show() {
+    let (mut world, cat, animals, show) = two_dolphins(true, false);
+    let west = at(&world, 1, 2, 6);
+    assert!(world.remove(west));
+    crate::show::settle(&mut world, &cat);
+    assert!(listed(&world, show).is_empty(), "{animals:?}");
+}
+
+/// The plain tank is cut between rows 3 and 4: the dolphin of row 2 is on the side far from the
+/// show tank (rows 4 and 5).
+fn cut(fixes: bool) -> Vec<u32> {
+    let (mut world, cat, animals, show) = two_dolphins(fixes, true);
+    world.begin();
+    put_wall(&mut world, "tank", (1, 3, 4));
+    put_wall(&mut world, "tank", (2, 3, 4));
+    crate::show::settle(&mut world, &cat);
+    let list = listed(&world, show);
+    assert!(list.contains(&animals[1]), "{list:?}");
+    list.into_iter().filter(|u| *u == animals[0]).collect()
+}
+
+#[test]
+fn the_animals_of_a_split_plain_tank_stay_in_the_show_in_the_faithful_build() {
+    assert_eq!(cut(false).len(), 1);
+}
+
+#[test]
+fn with_the_fixes_the_animals_of_the_half_of_a_split_plain_tank_far_from_the_show_leave_it() {
+    assert!(cut(true).is_empty());
+}

@@ -564,6 +564,28 @@ fn the_status_bar_writes_the_month_and_the_year_once_a_second_with_the_weekday_a
 }
 
 #[test]
+fn the_status_bar_year_wraps_after_99_years_unless_fixed() {
+    for (fixes, year) in [(false, "0"), (true, "100")] {
+        with_game("date-wrap", |app| {
+            app.fix_original_bugs(fixes);
+            app.sim
+                .set_calendar(crate::timing::Calendar::at(36_159 * 86_400_000));
+            let mut now = 0;
+            let text = loop {
+                now += 200;
+                app.pass(now, &[]);
+                let text = app.interface().unwrap().text(1030).unwrap();
+                if !text.is_empty() {
+                    break text;
+                }
+                assert!(now < 20_000, "the date never came");
+            };
+            assert_eq!(text, format!("Jan of Era {year}").into_bytes(), "{fixes}");
+        });
+    }
+}
+
+#[test]
 fn the_status_bar_tooltip_follows_the_day() {
     with_game("tooltip", |app| {
         let mut seen: Vec<String> = Vec::new();

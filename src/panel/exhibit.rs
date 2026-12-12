@@ -464,7 +464,9 @@ impl Panel {
         let stats = current.map(|c| &c.stats);
         let date = stats
             .and_then(|s| s.created.as_ref())
-            .map_or(String::new(), |d| format::date(&ui.string(DATE_PATTERN), d));
+            .map_or(String::new(), |d| {
+                format::game_date(&ui.string(DATE_PATTERN), d, ui.fixes)
+            });
         let zero = [0.0; 3];
         let upkeep = stats.map_or(zero, |s| s.upkeep).map(&money);
         let donations = stats.map_or(zero, |s| s.donations).map(&money);
