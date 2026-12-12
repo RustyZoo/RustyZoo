@@ -32,8 +32,8 @@ fn icon_zoom(ty: Option<&EntityType>, name: &str) -> i32 {
 /// Gives the follow button `button` the picture of the unit's type (information panels 4.3.1):
 /// its animation `name` (`idle`, or an animal's egg or crate one; else `idle`, else the type's
 /// base one) seen from the south-east at rotation 0, never mirrored, whatever the unit does and
-/// the camera shows; the button centres it, clips it and plays it from its first frame, looping,
-/// on its own clock. A type without such an animation keeps its list icon, if it has one.
+/// the camera shows; the button centres it (at the type's icon zoom, 4.3.1.1; it is not clipped to the
+/// button) and plays it from its first frame, looping, on its own clock. A type without such an animation keeps its list icon, if it has one.
 pub(crate) fn set_follow_icon(
     ui: &mut Interface,
     vfs: &Vfs,

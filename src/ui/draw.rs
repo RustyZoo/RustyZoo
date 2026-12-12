@@ -453,7 +453,7 @@ impl Painter {
                 2.. => shift.saturating_mul(zoom),
                 _ => shift,
             };
-            let anchor = (sx + w / 2, sy + h / 2 + shift);
+            let anchor = (sx + w / 2, (sy + h / 2).saturating_add(shift));
             let view = crate::anim::View {
                 file,
                 mirror: false,

@@ -188,7 +188,8 @@ impl Frame {
             for column in 0..=(w - 1) / n {
                 let (x, y) = (x0 + column, y0 + k);
                 let from = ((k * n * w + column * n) * 4) as usize;
-                let inside = (0..target.width as i32).contains(&x) && (0..target.height as i32).contains(&y);
+                let inside =
+                    (0..target.width as i32).contains(&x) && (0..target.height as i32).contains(&y);
                 if inside && full.pixels[from + 3] != 0 {
                     let to = (y as usize * target.width as usize + x as usize) * 4;
                     target.pixels[to..to + 4].copy_from_slice(&full.pixels[from..from + 4]);
