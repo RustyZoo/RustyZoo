@@ -63,7 +63,7 @@ fn the_figures_are_cut_toward_zero_and_divided_whole() {
 
 #[test]
 fn the_typed_text_loses_the_first_symbol_and_separator_and_reads_as_atof() {
-    let t = |text: &str| typed(text.as_bytes(), b"$", b",");
+    let t = |text: &str| typed(text.as_bytes(), b"$", b",", b"");
     assert_eq!([t("$4.25"), t("  4.25"), t("4.25$")], [4.25; 3]);
     // Only the first symbol and the first separator are cut: the second ones end the number.
     assert_eq!([t("$1,234.5"), t("1,2,3"), t("$$5")], [1234.5, 12.0, 0.0]);
@@ -71,13 +71,13 @@ fn the_typed_text_loses_the_first_symbol_and_separator_and_reads_as_atof() {
     assert_eq!([t("abc"), t(""), t("$")], [0.0; 3]);
     assert!(t("1e999").is_infinite());
     // An empty symbol cuts nothing.
-    assert_eq!(typed(b"$5", b"", b","), 0.0);
+    assert_eq!(typed(b"$5", b"", b",", b""), 0.0);
 }
 
 #[test]
 fn a_typed_price_cuts_the_host_money_group_not_a_comma() {
     // A French host: the group is a no-break space, the comma stays a decimal mark read as atof.
-    let t = |text: &[u8], group: &[u8]| typed(text, b"$", group);
+    let t = |text: &[u8], group: &[u8]| typed(text, b"$", group, b"");
     assert_eq!(t(b"12,50\xa0$", b"\xa0"), 12.0);
     assert_eq!(t(b"1\xa0234", b"\xa0"), 1234.0);
     // A group that is not there or is empty cuts nothing.
@@ -678,4 +678,33 @@ fn equal_swatches_choose_the_first_variant_of_the_group_and_a_bad_press_changes_
     world.remove(1);
     panel.pick(&mut ui, &world, &cat, &vfs, 0);
     assert_eq!(panel.choose(&mut ui, &mut world, &cat, &vfs, 0), None);
+}
+
+#[test]
+fn the_enhanced_profile_reads_the_host_mark_and_the_comma_as_a_decimal_point() {
+    // A French host: group no-break space, decimal comma. The original reads "12,50" as 12.
+    let fr = |text: &[u8], decimal: &[u8]| typed(text, b"$", b"\xa0", decimal);
+    assert_eq!([fr(b"12,50", b""), fr(b"12,50", b",")], [12.0, 12.5]);
+    assert_eq!(fr(b"1\xa0234,5\xa0$", b","), 1234.5);
+    // The point still works, a second mark ends the number, a negative number keeps its sign.
+    assert_eq!(
+        [fr(b"12.5", b","), fr(b"1,2,3", b","), fr(b"-3,5", b",")],
+        [12.5, 1.2, -3.5]
+    );
+    // A German host: the point is the group and the comma the mark.
+    assert_eq!(typed(b"1.234,5", b"$", b".", b","), 1234.5);
+    // Nothing, no number, a lone mark and a huge number.
+    assert_eq!(
+        [
+            fr(b"", b","),
+            fr(b"abc", b","),
+            fr(b",", b","),
+            fr(b",5", b",")
+        ],
+        [0.0, 0.0, 0.0, 0.5]
+    );
+    assert!(fr(b"1e999,5", b",").is_infinite());
+    // Only the Enhanced profile has a mark: the Original one is empty.
+    assert_eq!(decimal(false), b"");
+    assert_eq!(decimal(true), format::money_decimal().as_bytes());
 }

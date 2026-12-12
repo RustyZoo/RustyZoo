@@ -357,18 +357,22 @@ pub(crate) enum Edited {
 pub(crate) struct Limits {
     pub numeric: bool,
     pub limit: usize,
+    /// A second decimal mark a numeric field takes (the Enhanced profile's host mark), 0 for none.
+    pub mark: u8,
 }
 
 /// Whether a numeric field takes `byte` between the text before it and the text after it: a digit,
-/// a minus sign at the very start, one decimal point; nothing in front of a minus sign.
-fn numeric_byte(before: &[u8], byte: u8, after: &[u8]) -> bool {
+/// a minus sign at the very start, one decimal point (or `mark`); nothing in front of a minus sign.
+fn numeric_byte(before: &[u8], byte: u8, after: &[u8], mark: u8) -> bool {
+    let has = |b: u8| before.contains(&b) || after.contains(&b);
     if before.is_empty() && after.first() == Some(&b'-') {
         return false;
     }
     match byte {
         b'0'..=b'9' => true,
         b'-' => before.is_empty(),
-        b'.' => !before.contains(&b'.') && !after.contains(&b'.'),
+        b'.' => !has(b'.') && !(mark != 0 && has(mark)),
+        b if b == mark && mark != 0 => !has(b'.') && !has(mark),
         _ => false,
     }
 }
@@ -424,7 +428,8 @@ pub(crate) fn edit(
         }
         EditKey::Char(byte) => {
             let printable = byte >= 32 && byte != 127;
-            let wanted = !limits.numeric || numeric_byte(&text[..from], byte, &text[to..]);
+            let wanted =
+                !limits.numeric || numeric_byte(&text[..from], byte, &text[to..], limits.mark);
             let room = limits.limit == 0 || len - (to - from) < limits.limit;
             if !(printable && wanted && room) {
                 return Edited::Ignored;
