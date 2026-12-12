@@ -7,8 +7,8 @@ use sdl3::render::{Canvas, FRect, ScaleMode, Texture};
 use sdl3::surface::Surface;
 use sdl3::video::{Window, WindowPos};
 
-use super::fullscreen;
 use super::size::{UiScale, clamp, game_size, ini_size, plan};
+use super::{display, fullscreen};
 use crate::CliError;
 
 /// An open window.
@@ -29,6 +29,8 @@ pub struct Screen {
     fit: Fit,
     /// The picture cannot be smoothed: it was warned once, and the nearest copy is used from then on.
     no_smooth: bool,
+    /// The id of the display the settings hold for the next start.
+    display: Option<u32>,
 }
 
 /// When the window is fitted to the game size: at once in a window, and when a full screen is
@@ -223,6 +225,18 @@ impl Screen {
         Ok(())
     }
 
+    /// Keeps the display the window is on in the settings, when it is not the one they hold: the
+    /// next start opens there.
+    pub fn remember_display(&mut self) {
+        let Ok(id) = self.canvas.window().get_display().map(|d| d.to_ll().0) else {
+            return;
+        };
+        if self.display != Some(id) {
+            self.display = Some(id);
+            display::remember(id);
+        }
+    }
+
     /// The pixel of the game under the cursor at `at`, in points of the window.
     pub fn pointer(&self, at: (f32, f32)) -> Result<(i32, i32), CliError> {
         let out = self.canvas.output_size()?;
@@ -253,9 +267,12 @@ fn in_points(factor: f32, density: f32) -> f32 {
     factor / density
 }
 
-/// The desktop of the primary display: width, height and bits per pixel (ui layout 16.3).
-pub fn desktop(video: &sdl3::VideoSubsystem) -> Option<rustyzoo::app::Display> {
-    let mode = video.get_primary_display().ok()?.get_mode().ok()?;
+/// The desktop of the display the window is on: width, height and bits per pixel (ui layout 16.3).
+pub fn desktop(screen: &Screen, video: &sdl3::VideoSubsystem) -> Option<rustyzoo::app::Display> {
+    let display = on_display(screen.canvas.window().get_display(), || {
+        video.get_primary_display()
+    });
+    let mode = display.ok()?.get_mode().ok()?;
     Some((mode.w, mode.h, i32::from(mode.format.bits_per_pixel())))
 }
 
@@ -269,9 +286,8 @@ pub fn open(
     size: Option<(u32, u32)>,
     ui: Option<UiScale>,
 ) -> Result<Screen, CliError> {
-    let display = video.get_primary_display()?;
-    let usable = display.get_usable_bounds()?;
-    let usable = (usable.width(), usable.height());
+    let saved = display::saved(ini);
+    let (display, usable) = display::pick(video, saved)?;
     // The scale of the display, before there is a window: its content scale and pixel density.
     let density = display.get_mode().map_or(1.0, |m| m.pixel_density);
     let scale = display.get_content_scale().unwrap_or(1.0) * density;
@@ -283,11 +299,11 @@ pub fn open(
         clamp(ini_size(ini), (pixels(usable.0), pixels(usable.1)))
     });
     let (k, want) = plan(size, scale, density, usable);
-    let mut window = video
-        .window("RustyZoo", want.0, want.1)
-        // On the primary display where a window can be placed (not on Wayland, where the
-        // compositor chooses).
-        .position_centered()
+    let mut builder = video.window("RustyZoo", want.0, want.1);
+    // Centred on that display where a window can be placed (not on Wayland, where the
+    // compositor chooses).
+    display::place(&mut builder, Some(&display));
+    let mut window = builder
         .high_pixel_density()
         // The maximise button, which goes to full screen, needs a resizable window.
         .resizable()
@@ -324,6 +340,7 @@ pub fn open(
         fullscreen: false,
         fit: Fit::default(),
         no_smooth: false,
+        display: saved,
     })
 }
 
@@ -420,6 +437,27 @@ mod tests {
             .ok()
             .unwrap();
         assert!(!screen.start(&ini) && !screen.canvas.window().mouse_grab());
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn the_window_opens_on_the_saved_display_else_the_primary_one() {
+        let (_guard, _sdl, video) = dummy();
+        let primary = video.get_primary_display().unwrap().to_ll().0;
+        for (saved, shown) in [
+            (primary.to_string(), primary),
+            ("987654".into(), primary),
+            ("0".into(), primary),
+            ("-4".into(), primary),
+            ("x".into(), primary),
+        ] {
+            let ini = Config::parse(format!("[user]\ndisplay={saved}\n").as_bytes()).unwrap();
+            let screen = super::open(&video, &ini, Some((640, 480)), None)
+                .ok()
+                .unwrap();
+            let on = screen.canvas.window().get_display().unwrap().to_ll().0;
+            assert_eq!(on, shown, "{saved}");
+        }
     }
 
     #[test]
