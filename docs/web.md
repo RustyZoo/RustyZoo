@@ -30,6 +30,6 @@ CI builds the web version (the job `web`, Emscripten pinned) but never runs it.
 
 `node web/smoke.cjs <built folder> <game folder> <out.png> [seconds]` serves the folder, opens the page in headless Chromium, picks the game folder (a link to it is followed), waits (20 seconds by default) and saves the canvas; it prints the program's output and the share of the canvas that is not black, and fails when it is all black.
 
-`node web/saves.cjs <built folder> <game folder>` checks that the user folder outlives the browser: a headless game saves itself and writes a setting, the browser closes, a second one on the same profile lists the save, reads the setting and loads the save.
+`node web/saves.cjs <built folder> <game folder>` checks that the user folder outlives the browser: a headless first start plays the tutorial (a setting says it did), which saves itself, the browser closes, a second one on the same profile lists the save, keeps the settings, loads and exports the save; a third forgets everything, then imports the exported save.
 
 Both need `playwright-core` (found through `NODE_PATH`) and its Chromium, or another one named by `CHROME`. CI never runs them: they need game files.

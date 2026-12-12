@@ -14,9 +14,11 @@ if (!game) {
   process.exit(2);
 }
 const SAVE = '/user/Saved Games/web.zoo';
+const kept = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'rustyzoo-export-')), 'web.zoo');
 
 // One browser on `profile`: the page with `args` and `script`, until a line matches `until`.
-// `forget` presses the forget button before the game starts; the save, if any, is exported after.
+// `forget` presses the forget button before the game starts; the save, if any, is exported after
+// into `kept`, else `kept` is imported.
 async function visit(server, profile, args, script, until, forget = false) {
   const context = await chromium.launchPersistentContext(profile, { executablePath: process.env.CHROME });
   const lines = [];
@@ -39,9 +41,14 @@ async function visit(server, profile, args, script, until, forget = false) {
       await page.focus('#list');
       await page.selectOption('#list', 'web.zoo');
       const [download] = await Promise.all([page.waitForEvent('download'), page.click('#export')]);
-      exported = fs.statSync(await download.path()).size;
+      await download.saveAs(kept);
+      exported = fs.statSync(kept).size;
+    } else if (fs.existsSync(kept)) {
+      await page.setInputFiles('#import', kept);
+      await waitFor(page, lines, /imported/);
     }
-    return { lines, saves, exported };
+    const imported = await page.evaluate(() => FS.readdir('/user/Saved Games'));
+    return { lines, saves, exported, imported };
   } finally {
     await context.close();
   }
@@ -79,9 +86,11 @@ async function waitFor(page, lines, re) {
     const c = await visit(server, profile, run, '', /pass 59 /, true);
     check('forget removes the save', !c.saves.includes('web.zoo'), c.saves);
     check('forget removes the settings', c.lines.some((l) => / menu game start scenario /.test(l)), c.lines);
+    check('the exported save imports', c.imported.includes('web.zoo'), c.imported);
   } finally {
     server.close();
     fs.rmSync(profile, { recursive: true, force: true });
+    fs.rmSync(path.dirname(kept), { recursive: true, force: true });
   }
   process.exitCode = failed ? 1 : 0;
 })();
