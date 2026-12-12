@@ -89,7 +89,7 @@ impl Lines {
         Ok(())
     }
 
-    /// Sends the waiting frames to a thread.
+    /// Sends the waiting frames to a thread (hashes them at once where there are no threads).
     fn start(&mut self) {
         let frames = std::mem::take(&mut self.waiting);
         let hash = move || (frame_hashes(&frames.iter().collect::<Vec<_>>()), frames);
