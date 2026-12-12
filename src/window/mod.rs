@@ -247,7 +247,12 @@ fn make_app<'c>(
         app
     });
     let dir = userdir::dir();
-    rustyzoo::stats::after_start(made, flags.stats, dir.as_deref(), crate::ask_statistics)
+    rustyzoo::stats::after_start(
+        made,
+        (flags.stats, flags.profile),
+        dir.as_deref(),
+        crate::ask_statistics,
+    )
 }
 
 /// The game: the map `loaded` (its types are kept in `catalogue`) with the menu music `menu`

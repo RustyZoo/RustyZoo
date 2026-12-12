@@ -368,7 +368,7 @@ F8 in a game (not Ctrl+F8; the original leaves the key free) opens a small form,
 
 At the start of a game in a window (not `--headless`, not a script, log, picture or seed run, not any other command), RustyZoo can send one anonymous event to the statistics server of the project. Builds made without its address and site (the environment variables `RUSTYZOO_STATS_URL` and `RUSTYZOO_STATS_WEBSITE` at build time) never ask and never send, and neither does a run with `RUSTYZOO_NO_CRASH_REPORTS` set to any non-empty value (the same switch as the crash reports).
 
-The first time (unless the launcher asked already), a box asks "Share anonymous statistics?" with Yes and No, and no answer is chosen beforehand (no button answers to Return or Escape; the system may still highlight the first button). It says what goes out: the version, the build (debug or release), the system and its architecture, and nothing else: no identifier, no file or folder name, no name of the machine. It also names the privacy policy, https://rustyzoo.com/privacy/. The answer is kept in the `zoo.ini` of the user folder and changed by editing it:
+The first time (unless the launcher asked already), a box asks "Share anonymous statistics?" with Yes and No, and no answer is chosen beforehand (no button answers to Return or Escape; the system may still highlight the first button). It says what goes out: the version, the build (debug or release), the system and its architecture, and the game version started (`original` or `enhanced` in the event), and nothing else: no identifier, no file or folder name, no name of the machine. It also names the privacy policy, https://rustyzoo.com/privacy/. The answer is kept in the `zoo.ini` of the user folder and changed by editing it:
 
 ```
 [RustyZoo]

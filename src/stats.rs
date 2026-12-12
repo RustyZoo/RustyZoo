@@ -6,7 +6,7 @@
 //! The address and the site are [`URL`] and [`WEBSITE`], set when the program is built. The answer
 //! is asked once and kept in `[RustyZoo] startStats` of the settings file (1 send, 0 do not, absent
 //! or unreadable: ask) and changed by editing it. The event holds the version, the build, the
-//! system and the processor: no identifier, no path, no name of the machine. The server tells a
+//! system, the processor and the profile started (`original` or `enhanced`): no identifier, no path, no name of the machine. The server tells a
 //! visit from another by a daily hash of the address and the user agent, which it does not keep.
 //!
 //! The event goes out in a background thread through the HTTPS client of the program (see [`crate::crash`]),
@@ -16,6 +16,7 @@ use std::path::Path;
 
 use crate::crash::{self, POLICY};
 use crate::mcp::json::Json;
+use crate::profile::Profile;
 
 /// The server address of this build, from `RUSTYZOO_STATS_URL` when the program is built.
 pub const URL: Option<&str> = option_env!("RUSTYZOO_STATS_URL");
@@ -32,7 +33,7 @@ const SECONDS: u32 = 5;
 fn question() -> String {
     format!(
         "Share anonymous statistics? At each start, RustyZoo sends the version, the build, your \
-        system and its architecture, and nothing else: no identifier, no file or folder name. \
+        system and its architecture, which game version you started (Original or Enhanced), and nothing else: no identifier, no file or folder name. \
         Your answer is kept in zoo.ini ([RustyZoo] {KEY}) and you can change it there. \
         Policy: {POLICY}"
     )
@@ -59,12 +60,19 @@ impl Target {
 }
 
 /// The body of the event.
-pub fn payload(website: &str, version: &str, build: &str, os: &str, arch: &str) -> String {
+pub fn payload(
+    website: &str,
+    version: &str,
+    build: &str,
+    (os, arch): (&str, &str),
+    profile: Profile,
+) -> String {
     let data = Json::obj([
         ("version", Json::text(version)),
         ("build", Json::text(build)),
         ("os", Json::text(os)),
         ("arch", Json::text(arch)),
+        ("profile", Json::text(name(profile))),
     ]);
     let payload = Json::obj([
         ("website", Json::text(website)),
@@ -76,19 +84,33 @@ pub fn payload(website: &str, version: &str, build: &str, os: &str, arch: &str) 
     Json::obj([("type", Json::text("event")), ("payload", payload)]).to_string()
 }
 
+/// The profile as the event names it: the player's words, not the setting's.
+fn name(profile: Profile) -> &'static str {
+    match profile {
+        Profile::Faithful => "original",
+        Profile::Enhanced => "enhanced",
+    }
+}
+
 /// The user agent: the server drops the default one of an HTTP library as a robot.
 pub fn user_agent(version: &str, os: &str, arch: &str) -> String {
     format!("RustyZoo/{version} ({os}; {arch})")
 }
 
 /// Sends the event of this build in the background.
-fn send(target: &Target) -> Result<(), String> {
+fn send(target: &Target, profile: Profile) -> Result<(), String> {
     let (version, os, arch) = (
         env!("CARGO_PKG_VERSION"),
         std::env::consts::OS,
         std::env::consts::ARCH,
     );
-    let body = payload(&target.website, version, crash::build(), os, arch);
+    let body = payload(
+        &target.website,
+        version,
+        crash::build(),
+        (os, arch),
+        profile,
+    );
     let headers = [
         "Content-Type: application/json".to_string(),
         format!("User-Agent: {}", user_agent(version, os, arch)),
@@ -131,15 +153,18 @@ pub fn asks() -> bool {
 }
 
 /// [`start_with`] for this build: its server, the environment, the settings folder `dir`.
-pub fn start(dir: Option<&Path>, ask: impl FnOnce(&str) -> Option<bool>) {
-    start_with(crash::disabled(), this_target().as_ref(), dir, ask, send);
+pub fn start(profile: Profile, dir: Option<&Path>, ask: impl FnOnce(&str) -> Option<bool>) {
+    start_with(crash::disabled(), this_target().as_ref(), dir, ask, |t| {
+        send(t, profile)
+    });
 }
 
 /// [`start_with`] for this build, when `on` and `started` is Ok (the game data and the first
-/// screen have loaded): a start that failed counts for nothing. Passes `started` on.
+/// screen have loaded): a start that failed counts for nothing. Passes `started` on. `profile` is
+/// the one the game started in.
 pub fn after_start<T, E>(
     started: Result<T, E>,
-    on: bool,
+    (on, profile): (bool, Profile),
     dir: Option<&Path>,
     ask: impl FnOnce(&str) -> Option<bool>,
 ) -> Result<T, E> {
@@ -149,7 +174,7 @@ pub fn after_start<T, E>(
         (crash::disabled(), this_target().as_ref()),
         dir,
         ask,
-        send,
+        |t| send(t, profile),
     )
 }
 
@@ -205,8 +230,14 @@ mod tests {
     }
 
     #[test]
-    fn the_payload_has_the_version_build_system_and_nothing_else() {
-        let text = payload("site-id", "1.2.3", "release", "linux", "x86_64");
+    fn the_payload_has_the_version_build_system_profile_and_nothing_else() {
+        let text = payload(
+            "site-id",
+            "1.2.3",
+            "release",
+            ("linux", "x86_64"),
+            Profile::Enhanced,
+        );
         let event = json::parse(&text).unwrap();
         assert_eq!(event.get("type").and_then(Json::as_str), Some("event"));
         let payload = event.get("payload").unwrap();
@@ -218,12 +249,14 @@ mod tests {
         let data = payload.get("data").unwrap();
         assert_eq!(
             data.to_string(),
-            r#"{"version":"1.2.3","build":"release","os":"linux","arch":"x86_64"}"#
+            r#"{"version":"1.2.3","build":"release","os":"linux","arch":"x86_64","profile":"enhanced"}"#
         );
         assert_eq!(
             text,
-            r#"{"type":"event","payload":{"website":"site-id","hostname":"game.rustyzoo.com","url":"/start","name":"start","data":{"version":"1.2.3","build":"release","os":"linux","arch":"x86_64"}}}"#
+            r#"{"type":"event","payload":{"website":"site-id","hostname":"game.rustyzoo.com","url":"/start","name":"start","data":{"version":"1.2.3","build":"release","os":"linux","arch":"x86_64","profile":"enhanced"}}}"#
         );
+        let original = payload("s", "1", "debug", ("linux", "x86_64"), Profile::Faithful);
+        assert!(original.contains(r#""profile":"original""#), "{original}");
         assert_eq!(
             user_agent("1.2.3", "linux", "x86_64"),
             "RustyZoo/1.2.3 (linux; x86_64)"
@@ -261,7 +294,7 @@ mod tests {
         assert!(!dir.0.join("zoo.ini").exists());
         // This build has no server unless the environment gave one: `start` then asks nothing.
         if URL.is_none() || WEBSITE.is_none() {
-            start(Some(&dir.0), |_| panic!("asked"));
+            start(Profile::Faithful, Some(&dir.0), |_| panic!("asked"));
         }
     }
 
