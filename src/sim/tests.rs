@@ -1344,7 +1344,7 @@ fn the_marketing_manager_pays_every_3_seconds_and_outlives_a_game_that_is_not_a_
     run.step(1500);
     let clocks = run.world.zoo.clocks.clone();
     run.sim.start_game(run.world.zoo.tiles.len(), clocks);
-    assert_eq!(run.sim.marketing().benefit(), 30);
+    assert_eq!(run.sim.marketing().benefit(false), 30);
     run.step(1500);
     assert_eq!(run.money.total[crate::money::MARKETING], pay + pay);
 }

@@ -67,6 +67,28 @@ fn zero_is_always_inside_the_range_and_a_forced_bound_stands() {
 }
 
 #[test]
+fn the_axis_minimum_between_minus_99_and_minus_10_rounds_toward_zero_unless_fixed() {
+    let mut g = with(&[-57, -30], "");
+    assert_eq!(g.range().0, -50);
+    g.fixes = true;
+    assert_eq!(g.range().0, -60);
+    for (value, fixed) in [
+        (-10, -10),
+        (-50, -50),
+        (-51, -60),
+        (-99, -100),
+        (-9, -10),
+        (0, 0),
+    ] {
+        assert_eq!(super::down_fixed(value), fixed, "{value}");
+    }
+    // Outside the band the fixed build changes nothing.
+    for value in [-1000, -100, -1, 5, i64::from(i32::MIN), i64::from(i32::MAX)] {
+        assert_eq!(super::down_fixed(value), super::down(value), "{value}");
+    }
+}
+
+#[test]
 fn the_labels_of_the_rating_graph_run_from_100_to_0() {
     let g = with(&[50], "ForcedMinY=0\nForcedMaxY=100\nNumYLabels=10\n");
     assert_eq!(g.y_values(), [100, 88, 77, 66, 55, 44, 33, 22, 11, 0]);

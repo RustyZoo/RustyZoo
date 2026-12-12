@@ -562,6 +562,9 @@ impl Walk<'_> {
             .filter(|&t| self.world.path(t).is_some() && self.fits(t, false))
             .collect();
         if candidates.is_empty() {
+            if self.world.fixes {
+                return None;
+            }
             // The last tile looked at, the corner of the rectangle, whatever it is (issue 304).
             return self.world.tile_index(tx + rx, ty + ry);
         }

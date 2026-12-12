@@ -114,6 +114,8 @@ pub struct Interface {
     messages: VecDeque<message::Entry>,
     /// How many of the newest messages wait for the line.
     waiting: usize,
+    /// The original's bugs are fixed (`repeating=0` is off).
+    pub fixes: bool,
 }
 
 impl Interface {
@@ -151,6 +153,7 @@ impl Interface {
             message_paused: false,
             messages: VecDeque::new(),
             waiting: 0,
+            fixes: false,
         };
         ui.bind_history();
         ui.start_tooltip();

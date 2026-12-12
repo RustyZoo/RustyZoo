@@ -381,6 +381,11 @@ impl Cx<'_, '_> {
     pub(in crate::goal) fn enter_check_done(&mut self) {
         let id = self.target().0;
         if self.ctx.rng.pick(15) == 0 && !self.serves(id) {
+            // A toy trick that loses its toy here tells the show it failed (shows 30.6 point 1,
+            // issue 1123); the original waits for ever.
+            if self.world.fixes && self.toy_need() {
+                return self.clear_goal();
+            }
             return self.reset();
         }
         if self.reached(false) {

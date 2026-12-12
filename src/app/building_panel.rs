@@ -96,7 +96,8 @@ impl App<'_> {
     /// `building price ID PRICE`.
     pub(super) fn building_price(&mut self, up: bool) {
         let max = self.game.as_ref().map_or(0.0, |g| g.world.units.prices.max);
-        self.set_price(|kind, price| kind.pressed(price, max, up));
+        let fixes = self.fixes();
+        self.set_price(|kind, price| kind.pressed(price, max, up, fixes));
     }
 
     /// The player ended editing the name field of the panel (guest buildings 10.3): a text with a visible
@@ -128,7 +129,8 @@ impl App<'_> {
         let value = typed_number(ui, panel::PRICE);
         let max = game.world.units.prices.max;
         if game.building.layout == panel::CHARGING {
-            self.set_price(|kind, price| kind.typed(price, max, value));
+            let fixes = self.fixes();
+            self.set_price(|kind, price| kind.typed(price, max, value, fixes));
         }
     }
 

@@ -482,8 +482,8 @@ fn the_price_steps_by_a_quarter_within_the_economy_and_the_type() {
     // The burger stand: 1.00 to 6.50 (guest buildings 7.2), the shipped ceiling 30.
     let k = kind(1.0, 6.5);
     let (up, down) = (
-        |k: &Kind, p, max| k.pressed(p, max, true),
-        |k: &Kind, p| k.pressed(p, 30.0, false),
+        |k: &Kind, p, max| k.pressed(p, max, true, false),
+        |k: &Kind, p| k.pressed(p, 30.0, false, false),
     );
     assert_eq!(up(&k, 3.5, 30.0), 3.75);
     assert_eq!(down(&k, 3.5), 3.25);
@@ -502,13 +502,13 @@ fn the_price_steps_by_a_quarter_within_the_economy_and_the_type() {
     // A type with no ceiling can be raised up to the economy's by the button; the step applies the
     // 0 literally, as the button does.
     assert!(kind(1.0, 0.0).can_raise(29.0, 30.0));
-    assert_eq!(kind(1.0, 0.0).pressed(3.0, 30.0, true), 0.0);
+    assert_eq!(kind(1.0, 0.0).pressed(3.0, 30.0, true, false), 0.0);
     // Odd prices and limits never panic: a negative ceiling, a price that is not a number, huge.
     for price in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -5.0, f32::MAX] {
         for max in [-1.0, 0.0, f32::MAX] {
-            k.raised(price, max, 0.25);
+            k.raised(price, max, 0.25, false);
             k.can_raise(price, max);
-            k.typed(price, max, 7.0);
+            k.typed(price, max, 7.0, false);
         }
         k.lowered(price, 0.25);
         k.can_lower(price);
@@ -516,10 +516,32 @@ fn the_price_steps_by_a_quarter_within_the_economy_and_the_type() {
 }
 
 #[test]
+fn a_type_with_a_high_cost_of_0_is_capped_at_0_unless_fixed() {
+    let k = kind(1.0, 0.0);
+    // The original: both the button and a typed price give 0; the fixed build has no type ceiling.
+    assert_eq!(k.pressed(3.0, 30.0, true, false), 0.0);
+    assert_eq!(k.pressed(3.0, 30.0, true, true), 3.25);
+    assert_eq!(k.typed(3.0, 30.0, 9.0, false), 0.0);
+    assert_eq!(k.typed(3.0, 30.0, 9.0, true), 9.0);
+    // The economy's ceiling still holds, huge and not a number included.
+    assert_eq!(k.typed(3.0, 30.0, 1e30, true), 30.0);
+    assert_eq!(k.pressed(30.0, 30.0, true, true), 30.0);
+    assert_eq!(k.typed(3.0, 30.0, f64::INFINITY, true), 30.0);
+    assert_eq!(k.typed(3.0, 30.0, f64::NAN, true), 3.0);
+    // Down is the same in both builds, and a type with a ceiling keeps it.
+    assert_eq!(
+        k.pressed(3.0, 30.0, false, true),
+        k.pressed(3.0, 30.0, false, false)
+    );
+    assert_eq!(kind(1.0, 6.5).pressed(6.5, 30.0, true, true), 6.5);
+    assert_eq!(kind(1.0, 6.5).typed(3.0, 30.0, 99.0, true), 6.5);
+}
+
+#[test]
 fn a_typed_price_is_clamped_like_a_button_press() {
     // The popcorn stand of the full game: 3.00 within 1.00 and 5.00.
     let k = kind(1.0, 5.0);
-    let typed = |v: f64| k.typed(3.0, 30.0, v);
+    let typed = |v: f64| k.typed(3.0, 30.0, v, false);
     assert_eq!([typed(9999.0), typed(0.5), typed(4.25)], [5.0, 1.0, 4.25]);
     // A number below 0, no number (0) and the same price.
     assert_eq!([typed(-3.0), typed(0.0), typed(3.0)], [1.0, 1.0, 3.0]);
@@ -528,8 +550,8 @@ fn a_typed_price_is_clamped_like_a_button_press() {
     assert_eq!(typed(f64::NEG_INFINITY), 1.0);
     assert_eq!(typed(f64::NAN), 3.0);
     // The economy's ceiling holds, and a type with a ceiling of 0 gives 0.
-    assert_eq!(k.typed(3.0, 4.0, 4.5), 4.0);
-    assert_eq!(kind(1.0, 0.0).typed(3.0, 30.0, 4.0), 0.0);
+    assert_eq!(k.typed(3.0, 4.0, 4.5, false), 4.0);
+    assert_eq!(kind(1.0, 0.0).typed(3.0, 30.0, 4.0, false), 0.0);
 }
 
 #[test]
@@ -540,17 +562,17 @@ fn a_price_set_in_the_panel_is_the_live_price_of_the_building() {
     let mut w = world_with((4, 4), |_| {});
     // A building that never had a guest starts at its default price and is changed from there.
     assert_eq!(
-        set_price(&mut w, &ty, 7, |k, p| k.pressed(p, 30.0, true)),
+        set_price(&mut w, &ty, 7, |k, p| k.pressed(p, 30.0, true, false)),
         Some(3.75)
     );
     assert_eq!(w.units.buildings[&7].price, 3.75);
     // The bound keeps the price, which is no change.
     assert_eq!(
-        set_price(&mut w, &ty, 7, |k, _| k.pressed(6.5, 30.0, true)),
+        set_price(&mut w, &ty, 7, |k, _| k.pressed(6.5, 30.0, true, false)),
         Some(6.5)
     );
     assert_eq!(
-        set_price(&mut w, &ty, 7, |k, p| k.pressed(p, 30.0, true)),
+        set_price(&mut w, &ty, 7, |k, p| k.pressed(p, 30.0, true, false)),
         None
     );
     assert_eq!(w.units.buildings[&7].price, 6.5);

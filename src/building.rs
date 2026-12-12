@@ -401,9 +401,14 @@ impl Kind {
 
     /// The price after the up step by `amount` (guest buildings 7.2; the button's is 0.25): within
     /// the economy's ceiling and the type's, which are applied whatever they are (a `cHighCost`
-    /// of 0 gives 0).
-    pub(crate) fn raised(&self, price: f32, max: f32, amount: f32) -> f32 {
-        (price + amount).min(max).min(self.high)
+    /// of 0 gives 0; `fixes` leaves a `cHighCost` of 0 out, as the button's enabled state does).
+    pub(crate) fn raised(&self, price: f32, max: f32, amount: f32, fixes: bool) -> f32 {
+        let up = (price + amount).min(max);
+        if fixes && self.high == 0.0 {
+            up
+        } else {
+            up.min(self.high)
+        }
     }
 
     /// The price after the down step by `amount`: not below 0 or the type's floor.
@@ -412,9 +417,9 @@ impl Kind {
     }
 
     /// The price after the up or down button (the step of 0.25).
-    pub(crate) fn pressed(&self, price: f32, max: f32, up: bool) -> f32 {
+    pub(crate) fn pressed(&self, price: f32, max: f32, up: bool, fixes: bool) -> f32 {
         match up {
-            true => self.raised(price, max, STEP),
+            true => self.raised(price, max, STEP, fixes),
             false => self.lowered(price, STEP),
         }
     }
@@ -422,11 +427,11 @@ impl Kind {
     /// The price after the player typed the number `typed` into the price field (7.2): the step up
     /// or down by the difference, so the bounds hold as for a button press; the same number is no
     /// change.
-    pub(crate) fn typed(&self, price: f32, max: f32, typed: f64) -> f32 {
+    pub(crate) fn typed(&self, price: f32, max: f32, typed: f64, fixes: bool) -> f32 {
         let at = f64::from(price);
         match typed.partial_cmp(&at) {
             Some(Ordering::Less) => self.lowered(price, (at - typed) as f32),
-            Some(Ordering::Greater) => self.raised(price, max, (typed - at) as f32),
+            Some(Ordering::Greater) => self.raised(price, max, (typed - at) as f32, fixes),
             _ => price,
         }
     }

@@ -476,6 +476,11 @@ impl Sim {
     }
 
     #[cfg(test)]
+    pub(crate) fn set_calendar(&mut self, calendar: Calendar) {
+        self.calendar = calendar;
+    }
+
+    #[cfg(test)]
     pub(crate) fn total_ms(&self) -> u32 {
         self.total
     }

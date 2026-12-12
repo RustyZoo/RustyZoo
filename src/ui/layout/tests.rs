@@ -116,6 +116,30 @@ fn flags_defaults_and_words() {
 }
 
 #[test]
+fn the_repeating_key_keeps_its_value_besides_being_found() {
+    let keys = |value: &str| format!("[a]\ntype=UIButton\nid=5\n{value}\n");
+    let repeating = |value: &str| {
+        let tree = load(
+            "repeating",
+            &[(
+                "ui/root.lyt",
+                &format!("[LayoutInfo]\nid=1\n{}", keys(value)),
+            )],
+            0,
+        );
+        match &tree.elements[tree.find(5).unwrap()].kind {
+            Kind::Button(b) => (b.repeating, b.repeating_value),
+            _ => panic!("not a button"),
+        }
+    };
+    assert_eq!(repeating(""), (false, false), "missing");
+    assert_eq!(repeating("repeating=0"), (true, false));
+    assert_eq!(repeating("repeating=1"), (true, true));
+    assert_eq!(repeating("repeating=-1"), (true, true));
+    assert_eq!(repeating("repeating=99999999999"), (true, true));
+}
+
+#[test]
 fn expansion_masks_skip_sections_and_sublayouts() {
     let files = [
         (

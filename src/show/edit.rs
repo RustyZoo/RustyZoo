@@ -189,7 +189,19 @@ pub(crate) fn write_script(
             sum = 0;
         }
     }
-    let found = pass(k, &mut own, &[], Some(&mut items));
+    let found = match world.fixes {
+        // The items take the values the panel shows (information panels 19.9.8 point 3, issue
+        // 1318): its pass over the rows, which meets the same items in the same order.
+        true => {
+            let mut seen = Vec::new();
+            let found = pass(k, &mut own, ids, None, Some(&mut seen));
+            for (it, v) in items.iter_mut().zip(seen) {
+                it.current = v;
+            }
+            found
+        }
+        false => pass(k, &mut own, &[], Some(&mut items), None),
+    };
     keep_current(world, s, &own);
     let filled = !items.is_empty();
     if let Some(sc) = world.zoo.shows.scripts.iter_mut().find(|sc| sc.id == id) {
@@ -274,7 +286,15 @@ fn tally(count: &mut BTreeMap<u16, u32>, it: &mut Item, prev: Option<u16>) {
 
 /// One pass of `recalc` (19.9.8) over the tricks `rows` of `own`, or over the items of `script`;
 /// `k` is the return-to-keeper threshold. The food trick of `own` is added at the threshold.
-fn pass(k: i32, own: &mut [Item], rows: &[u16], mut script: Option<&mut [Item]>) -> Recalc {
+/// `seen` collects the current satisfaction of each item met, the food trick of the threshold
+/// included, in order.
+fn pass(
+    k: i32,
+    own: &mut [Item],
+    rows: &[u16],
+    mut script: Option<&mut [Item]>,
+    mut seen: Option<&mut Vec<i32>>,
+) -> Recalc {
     let count_all = script.as_ref().map_or(rows.len(), |sc| sc.len());
     let mut count = BTreeMap::new();
     let (mut prev, mut sum, mut benefit) = (0u16, 0i32, 0i32);
@@ -289,10 +309,16 @@ fn pass(k: i32, own: &mut [Item], rows: &[u16], mut script: Option<&mut [Item]>)
         prev = it.id;
         sum = sum.wrapping_add(it.complexity as i32);
         benefit = benefit.wrapping_add(it.current);
+        if let Some(seen) = seen.as_deref_mut() {
+            seen.push(it.current);
+        }
         if sum >= k {
             if let Some(f) = own.iter_mut().find(|t| t.id == FOOD) {
                 tally(&mut count, f, None);
                 benefit = benefit.wrapping_add(f.current);
+                if let Some(seen) = seen.as_deref_mut() {
+                    seen.push(f.current);
+                }
             }
             sum = 0;
         }
@@ -307,7 +333,7 @@ fn pass(k: i32, own: &mut [Item], rows: &[u16], mut script: Option<&mut [Item]>)
 /// satisfactions left in the type's tricks.
 pub(crate) fn recalc(world: &mut World, s: &EntityType, ids: &[u16]) -> Recalc {
     let mut own = own_items(world, s);
-    let out = pass(world.units.show.threshold, &mut own, ids, None);
+    let out = pass(world.units.show.threshold, &mut own, ids, None, None);
     keep_current(world, s, &own);
     out
 }

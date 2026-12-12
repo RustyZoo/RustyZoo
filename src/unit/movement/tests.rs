@@ -252,16 +252,81 @@ fn a_corner_slides_diagonally_until_the_margin() {
 
 #[test]
 fn a_diagonal_step_is_as_long_on_both_axes() {
-    assert_eq!(displacement(3, 2, true, 20), (2, 2));
-    assert_eq!(displacement(7, 5, true, 20), (-5, -5));
-    assert_eq!(displacement(2, 5, false, 20), (5, 0));
-    assert_eq!(displacement(-1, 5, true, 20), (0, 0));
+    let (off, on) = ((false, false), (false, true));
+    assert_eq!(displacement(3, 2, (true, false), 20), (2, 2));
+    assert_eq!(displacement(7, 5, (true, false), 20), (-5, -5));
+    assert_eq!(displacement(2, 5, off, 20), (5, 0));
+    assert_eq!(displacement(-1, 5, off, 20), (0, 0));
     // A unit that may not go diagonally, on a long cornering step, does not move (issue 302).
-    assert_eq!(displacement(3, 23, false, 20), (23, 23));
-    assert_eq!(displacement(3, 24, false, 20), (0, 0));
-    assert_eq!(displacement(3, 53, false, 5), (53, 53));
-    assert_eq!(displacement(3, 54, false, 5), (0, 0));
-    assert_eq!(displacement(3, 24, true, 20), (24, 24));
+    assert_eq!(displacement(3, 23, off, 20), (23, 23));
+    assert_eq!(displacement(3, 24, off, 20), (0, 0));
+    assert_eq!(displacement(3, 53, off, 5), (53, 53));
+    assert_eq!(displacement(3, 54, off, 5), (0, 0));
+    assert_eq!(displacement(3, 24, (true, false), 20), (24, 24));
+    // With the fixes the long step is 0.7072 of its distance on each axis; a short one and a
+    // unit that may go diagonally are unchanged.
+    assert_eq!(displacement(3, 23, on, 20), (23, 23));
+    assert_eq!(displacement(3, 24, on, 20), (16, 16));
+    assert_eq!(displacement(7, 24, on, 20), (-16, -16));
+    assert_eq!(displacement(5, 100, on, 20), (-70, 70));
+    assert_eq!(displacement(3, 54, on, 5), (38, 38));
+    assert_eq!(displacement(3, 24, (true, true), 20), (24, 24));
+}
+
+/// The distance walked along a row by units of speeds 20, 44 and 76 in `steps`, without and with the fixes.
+fn walked(fixes: bool, steps: &[u32]) -> Vec<i32> {
+    let mut w = map(vec![
+        entity("animals", "", 1, centre((2, 3)), 2),
+        entity("animals", "", 2, centre((2, 6)), 2),
+        entity("animals", "", 3, centre((2, 9)), 2),
+    ]);
+    w.fixes = fixes;
+    let row = |y: usize| (2..30).map(|x| (x, y)).collect::<Vec<_>>();
+    for (id, y, speed) in [(1, 3, 20), (2, 6, 44), (3, 9, 76)] {
+        send(&mut w, id, &row(y), speed);
+    }
+    step_all(&mut w, &mut sim(), steps);
+    (1..=3).map(|id| position(&w, id).0 - 160).collect()
+}
+
+#[test]
+fn the_remainder_of_a_step_is_lost_without_the_fixes_and_carried_with_them() {
+    // Issue 301. 10 s in steps of 67 ms: the original loses the fraction at every step.
+    assert_eq!(walked(false, &[67; 149]), [149, 298, 745]);
+    // 149 steps are 9983 ms: speed times time, whatever the steps.
+    assert_eq!(walked(true, &[67; 149]), [199, 439, 758]);
+    // 7500 ms in steps of 100, of 150 and alternating 83 and 67 cover the same distance.
+    let alternate: Vec<u32> = (0..100).map(|i| [83, 67][i % 2]).collect();
+    for steps in [vec![100; 75], vec![150; 50], alternate] {
+        assert_eq!(walked(true, &steps), [150, 330, 570]);
+    }
+    // A step of 0 ms moves nothing, and a step too short for a whole unit waits for the next.
+    assert_eq!(walked(true, &[0; 5]), [0, 0, 0]);
+    assert_eq!(walked(true, &[10; 3]), [0, 1, 2]);
+    assert_eq!(walked(false, &[0; 5]), [5, 5, 5]);
+    assert_eq!(walked(false, &[10; 3]), [3, 3, 3]);
+}
+
+#[test]
+fn the_carry_ends_with_the_walk_and_a_huge_step_is_capped_with_the_fixes() {
+    let mut w = map(vec![entity("animals", "", 1, centre((5, 5)), 0)]);
+    w.fixes = true;
+    send(&mut w, 1, &[(5, 5), (6, 5), (7, 5)], 44);
+    let (mut u, at) = (w.units.get(1).unwrap().clone(), 0);
+    step(&mut u, &mut w, 67, at);
+    assert_eq!(u.carry, 948);
+    u.moving = false;
+    step(&mut u, &mut w, 67, at);
+    assert_eq!(u.carry, 0);
+    for speed in [u32::MAX, 1000] {
+        let mut w = map(vec![entity("animals", "", 1, centre((5, 5)), 0)]);
+        w.fixes = true;
+        send(&mut w, 1, &[(5, 5), (6, 5), (7, 5)], speed);
+        let before = position(&w, 1).0;
+        let mut u = w.units.get(1).unwrap().clone();
+        step(&mut u, &mut w, 100, 0);
+        assert_eq!(position(&w, 1).0 - before, 16, "speed {speed}");
+    }
 }
 
 #[test]

@@ -25,8 +25,22 @@ fn started_up(
     path: Option<&str>,
     body: impl FnOnce(&mut App, &Install),
 ) {
+    started_up_fixed(name, ini, types, files, path, false, body);
+}
+
+/// [`started_up`] with the original's bugs fixed when `fixes`.
+fn started_up_fixed(
+    name: &str,
+    ini: &str,
+    types: bool,
+    files: &[(&str, Vec<u8>)],
+    path: Option<&str>,
+    fixes: bool,
+    body: impl FnOnce(&mut App, &Install),
+) {
     let held = path.is_some_and(|p| !p.is_empty());
     with_game_held(name, ini, 0, files, None, held, |app, install| {
+        app.fix_original_bugs(fixes);
         app.menu.as_mut().unwrap().set_user_types(types);
         app.start_up(path);
         body(app, install);
@@ -118,6 +132,84 @@ fn no_path_an_empty_one_or_a_file_that_does_not_open_leaves_the_menu_and_says_no
             assert!(messages(app).is_empty() && !asking(app), "{path:?}");
         });
     }
+}
+
+#[test]
+fn with_the_fixes_a_path_that_does_not_open_shows_the_cannot_open_message_over_the_menu() {
+    for (i, path) in ["ghost.zoo", "sub/ghost.zoo"].into_iter().enumerate() {
+        started_up_fixed(
+            &format!("cl-fix{i}"),
+            DONE,
+            true,
+            &[],
+            Some(path),
+            true,
+            |app, _| {
+                assert!(app.camera().is_none() && shown(app, 26), "{path}");
+                assert_eq!(messages(app), ["message text-318"], "{path}");
+                assert!(app.interface().unwrap().modal_open(), "{path}");
+                // The command line failed: no warning about user-made types.
+                assert!(!asking(app), "{path}");
+            },
+        );
+    }
+    // The profile is applied after the start-up: the message comes with it, once.
+    started_up(
+        "cl-fix-late",
+        DONE,
+        false,
+        &[],
+        Some("ghost.zoo"),
+        |app, _| {
+            assert!(messages(app).is_empty() && !app.interface().unwrap().modal_open());
+            app.fix_original_bugs(true);
+            assert_eq!(messages(app), ["message text-318"]);
+            assert!(app.interface().unwrap().modal_open());
+            app.fix_original_bugs(true);
+            assert_eq!(messages(app).len(), 1);
+        },
+    );
+    started_up(
+        "cl-fix-never",
+        DONE,
+        false,
+        &[],
+        Some("ghost.zoo"),
+        |app, _| {
+            app.fix_original_bugs(false);
+            app.fix_original_bugs(true);
+            assert!(messages(app).is_empty());
+        },
+    );
+    // No path, an empty one and a file that opens are as before.
+    for path in [None, Some("")] {
+        started_up_fixed("cl-fix-none", DONE, false, &[], path, true, |app, _| {
+            assert!(messages(app).is_empty() && shown(app, 26), "{path:?}");
+        });
+    }
+    started_up_fixed(
+        "cl-fix-bad",
+        DONE,
+        false,
+        &[],
+        Some("bad.zoo"),
+        true,
+        |app, _| {
+            let said = messages(app);
+            assert!(said.len() == 1 && said[0].contains("bad.zoo"), "{said:?}");
+        },
+    );
+    started_up_fixed(
+        "cl-fix-ok",
+        DONE,
+        false,
+        &[],
+        Some("saved.zoo"),
+        true,
+        |app, _| {
+            assert!(app.camera().is_some() && messages(app).is_empty());
+        },
+    );
 }
 
 #[test]

@@ -88,7 +88,9 @@ use hook::find;
 pub(crate) use hook::shelters;
 #[cfg(test)]
 use hook::{census, read_exhibit, trample};
-pub(crate) use hook::{checks, exhibit_animals, keys, lengthen, load, needs, start};
+pub(crate) use hook::{
+    checks, exhibit_animals, keys, lengthen, lengthen_loaded, load, needs, start,
+};
 use life::Sets;
 
 /// The messages "not happy" and "dislikes its exhibit": string numbers whose text holds the name.
