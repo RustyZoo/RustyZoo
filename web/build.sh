@@ -1,5 +1,6 @@
 #!/bin/sh
-# Builds the web version into a folder (default target/web): the page, rustyzoo.js and rustyzoo.wasm.
+# Builds the web version into a folder (default target/web): the page, files.js, rustyzoo.js and
+# rustyzoo.wasm.
 # Needs Emscripten on the PATH (`source <emsdk>/emsdk_env.sh`) and
 # `rustup target add wasm32-unknown-emscripten`. See docs/web.md.
 set -eu
@@ -8,4 +9,4 @@ out=${1:-target/web}
 cargo build --release --target wasm32-unknown-emscripten --bin rustyzoo
 built=target/wasm32-unknown-emscripten/release
 mkdir -p "$out"
-cp web/index.html "$built/rustyzoo.js" "$built/rustyzoo.wasm" "$out/"
+cp web/index.html web/files.js "$built/rustyzoo.js" "$built/rustyzoo.wasm" "$out/"
