@@ -397,3 +397,50 @@ fn a_license_never_shows_a_control_character_or_a_box() {
         );
     }
 }
+
+#[test]
+fn the_buttons_and_notes_of_the_flow_follow_the_language() {
+    let tree = Temp::new("trial-french");
+    let mut none = Flow::new(STUBS, None);
+    assert_eq!(none.click(0), None);
+    assert_eq!(
+        none.note.as_deref(),
+        Some("The system gives no user folder to put the trial in.")
+    );
+    none.french = true;
+    assert_eq!(none.label(1), "Obtenir la démo Marine Mania");
+    assert_eq!(none.click(0), None);
+    assert!(
+        none.note
+            .as_deref()
+            .is_some_and(|n| n.starts_with("Le système"))
+    );
+    let mut kept = flow(&tree);
+    kept.french = true;
+    assert_eq!(kept.label(0), "Obtenir la démo Zoo Tycoon");
+}
+
+#[test]
+fn the_french_trial_buttons_are_drawn_with_their_accents() {
+    let mut state = State::new(None, [None, None], [false, false]);
+    state.trials.french = true;
+    let mut fonts = Fonts::new();
+    let mut fb = Framebuffer::new(W as u32, height(0, ROW) as u32);
+    paint(&mut fb, &mut fonts, &state);
+    let mut direct = Framebuffer::new(W as u32, height(0, ROW) as u32);
+    paint(&mut direct, &mut fonts, &state);
+    // The same button drawn from the Windows-1252 bytes of the label gives the same picture.
+    let at = place(Hit::Trial(0), 0, ROW);
+    let label = to_cp1252(&state.trials.label(0));
+    button(
+        &mut direct,
+        &mut fonts.bold,
+        at,
+        &label,
+        SAND,
+        INK,
+        Look::Rest,
+    );
+    assert_eq!(fb.pixels, direct.pixels);
+    assert!(label.contains(&0xe9));
+}
