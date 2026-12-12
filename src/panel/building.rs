@@ -137,27 +137,27 @@ pub(crate) fn typed(text: &[u8], symbol: &[u8], group: &[u8], decimal: &[u8]) ->
 /// mark on every host, decided before the group cut; followed by 3 digits it is a group mark.
 pub(crate) fn read(text: &[u8], decimal: &[u8], group: impl Fn(&mut Vec<u8>)) -> f64 {
     let mut t = text.to_vec();
-    if !decimal.is_empty() {
-        if let Some(at) = t.iter().rposition(|&b| b == b',' || b == b'.') {
-            match t[at + 1..]
-                .iter()
-                .take_while(|b| b.is_ascii_digit())
-                .count()
-            {
-                1 | 2 => {
-                    let tail = t.split_off(at + 1);
-                    t.pop();
-                    group(&mut t);
-                    t = point(&t, decimal);
-                    t.push(b'.');
-                    t.extend(tail);
-                    return to_double(&t);
-                }
-                3 => {
-                    t.remove(at);
-                }
-                _ => {}
+    if !decimal.is_empty()
+        && let Some(at) = t.iter().rposition(|&b| b == b',' || b == b'.')
+    {
+        match t[at + 1..]
+            .iter()
+            .take_while(|b| b.is_ascii_digit())
+            .count()
+        {
+            1 | 2 => {
+                let tail = t.split_off(at + 1);
+                t.pop();
+                group(&mut t);
+                t = point(&t, decimal);
+                t.push(b'.');
+                t.extend(tail);
+                return to_double(&t);
             }
+            3 => {
+                t.remove(at);
+            }
+            _ => {}
         }
     }
     group(&mut t);
