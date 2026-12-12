@@ -113,6 +113,7 @@ fn a_call_is_placed_by_its_map_position_against_the_centre_of_the_view() {
         file: "a.wav".into(),
         voice: "v".into(),
         at,
+        z: 0,
         dx,
         dy,
     };
@@ -124,4 +125,56 @@ fn a_call_is_placed_by_its_map_position_against_the_centre_of_the_view() {
         (i64::MAX, i64::MIN),
     );
     assert_eq!(far, (i64::from(i32::MIN), i64::from(i32::MAX)));
+}
+
+#[test]
+fn a_call_is_placed_by_its_screen_position_with_the_fixes_and_by_its_map_position_without() {
+    with_world(
+        "ambient",
+        (false, false),
+        (Catalogue::default(), &[]),
+        |app, _| {
+            let shot = |at, z| Shot {
+                file: "a.wav".into(),
+                voice: "v".into(),
+                at,
+                z,
+                dx: 7,
+                dy: -9,
+            };
+            let game = app.game.as_mut().unwrap();
+            let centre = game.listener();
+            let (rotation, zoom) = (game.camera.rotation, game.camera.zoom);
+            for point in [(64, 128, 300), (0, 0, 0), (-5000, 123_456, -77)] {
+                let call = shot(Some((point.0, point.1)), point.2);
+                let view = crate::camera::zoom_view(
+                    zoom,
+                    crate::render::order::project(rotation, point.0, point.1, point.2),
+                );
+                assert_eq!(game.shot_placed(&call, true), view, "{point:?}");
+                assert_eq!(
+                    game.shot_placed(&call, false),
+                    (i64::from(point.0), i64::from(point.1)),
+                    "{point:?}"
+                );
+            }
+            // A soundscape shot is the same in both builds, and so is an extreme position.
+            for fixes in [false, true] {
+                let ground = shot(None, 5);
+                assert_eq!(
+                    game.shot_placed(&ground, fixes),
+                    (centre.0 + 7, centre.1 - 9)
+                );
+            }
+            let huge = shot(Some((i32::MAX, i32::MIN)), i32::MAX);
+            assert_eq!(game.shot_placed(&huge, false).0, i64::from(i32::MAX));
+            game.shot_placed(&huge, true);
+            // Rotated and zoomed, the call follows the camera.
+            game.camera.rotation = 1;
+            game.camera.zoom = 2;
+            let call = shot(Some((640, 320)), 0);
+            let view = crate::camera::zoom_view(2, crate::render::order::project(1, 640, 320, 0));
+            assert_eq!(game.shot_placed(&call, true), view);
+        },
+    );
 }

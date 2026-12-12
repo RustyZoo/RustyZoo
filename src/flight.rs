@@ -242,7 +242,13 @@ pub(crate) fn call(
     let Some(ty) = crate::entity::type_of(cat, e) else {
         return;
     };
-    calls.play(&sound_name(ty), &|n| data.read(n), (c.x, c.y), step, rng);
+    calls.play(
+        &sound_name(ty),
+        &|n| data.read(n),
+        (c.x, c.y, c.z),
+        step,
+        rng,
+    );
 }
 
 #[cfg(test)]
@@ -714,6 +720,7 @@ mod tests {
         let (cat, _) = typed("cSoundName=hawk.cfg\n");
         let mut w = flying((100, 200), 4, 1000);
         w.zoo.entities[0].type_name = "sleigh".into();
+        w.zoo.entities[0].common.as_mut().unwrap().z = 321;
         let (mut calls, mut r) = (Calls::default(), rng(5));
         // 1000 ms joins the clock: not above a second, no draw.
         flown(&mut w, &cat, &HAWK, &mut calls, &mut r, 1000);
@@ -730,6 +737,8 @@ mod tests {
             ("hawk1.wav", Some((100, 201 + 1000)))
         );
         assert_eq!(shots[0].voice, "ambient 0 hawk1.wav");
+        // The call carries the creature's height, for the fixes.
+        assert_eq!(shots[0].z, 321);
     }
 
     #[test]

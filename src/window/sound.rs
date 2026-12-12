@@ -274,7 +274,12 @@ impl Sound {
                 continue;
             }
             let turn = match s.voice.starts_with("vehicle ") {
-                true => vehicle_turn(!self.tried.insert(s.voice.clone()), playing, sum),
+                true => vehicle_turn(
+                    !self.tried.insert(s.voice.clone()),
+                    playing,
+                    sum,
+                    app.fixes(),
+                ),
                 false => loop_turn(playing, sum),
             };
             match turn {

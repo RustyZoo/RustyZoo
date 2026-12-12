@@ -24,13 +24,13 @@ pub(crate) struct Calls {
 }
 
 impl Calls {
-    /// The creature whose type names the file `name` moved by `step` ms to the map position `at`:
+    /// The creature whose type names the file `name` moved by `step` ms to the map position `at` (x, y, z):
     /// its group plays (ambients 6.4 points 2 and 3). An empty name has no group.
     pub(crate) fn play(
         &mut self,
         name: &str,
         read: &dyn Fn(&str) -> Option<Vec<u8>>,
-        at: (i32, i32),
+        at: (i32, i32, i32),
         step: u32,
         rng: &mut Rng,
     ) {
@@ -48,7 +48,8 @@ impl Calls {
         let clock = self.clocks.entry(group.files()).or_insert(0);
         if let Roll::Play(entry, _) = group.roll(clock, step, rng) {
             let mut shot = group.shot(entry, 0, 0);
-            shot.at = Some(at);
+            shot.at = Some((at.0, at.1));
+            shot.z = at.2;
             self.shots.push(shot);
         }
     }

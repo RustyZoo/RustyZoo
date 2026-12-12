@@ -67,6 +67,7 @@ impl Group {
             file: self.sounds[entry].0.clone(),
             voice: format!("ambient {entry} {}", self.files().join(" ")),
             at: None,
+            z: 0,
             dx,
             dy,
         }
@@ -155,6 +156,8 @@ pub(crate) struct Shot {
     /// The map position of a creature's call, placed as it stands against the centre of the view
     /// (ambients 6.4 point 5); `None`: `(dx, dy)` from the centre.
     pub at: Option<(i32, i32)>,
+    /// The height of the creature, used only by the fixes (placed by its screen position).
+    pub z: i32,
     pub dx: i32,
     pub dy: i32,
 }

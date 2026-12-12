@@ -20,6 +20,9 @@ pub(crate) struct Hearing {
     pub rotation: u8,
     pub zoom: i32,
     pub global: i32,
+    /// The fixes are on: a rotor that does not play starts again when it is in earshot (staff
+    /// 7.11.2 point 6).
+    pub fixes: bool,
 }
 
 impl Hearing {
@@ -128,12 +131,18 @@ impl Rotor {
         hear: &Hearing,
     ) -> bool {
         let loaded = self.file.is_some();
-        if loaded && self.playing {
+        if loaded && (self.playing || hear.fixes) {
             let (x, pan) = hear.of(at);
             let sum = (hear.global.saturating_add(self.base)).saturating_add(self.fade);
-            if sum.saturating_add(x) > REFRESH_LIMIT {
+            let limit = if self.playing {
+                REFRESH_LIMIT
+            } else {
+                START_LIMIT
+            };
+            if sum.saturating_add(x) > limit {
                 self.playing = false;
             } else {
+                self.playing = true;
                 (self.heard, self.pan) = ((self.base.saturating_add(self.fade), x), pan);
             }
         }
