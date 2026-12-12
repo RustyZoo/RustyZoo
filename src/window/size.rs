@@ -171,9 +171,12 @@ pub fn dialog_size(
     (grown(base.0), grown(base.1))
 }
 
-/// [`dialog_size`] for the primary display, which is the one the game opens on.
-pub(crate) fn dialog_size_on(video: &sdl3::VideoSubsystem, base: (u32, u32)) -> (u32, u32) {
-    let Ok(display) = video.get_primary_display() else {
+/// [`dialog_size`] for the display the window will open on (`None`: the system does not say).
+pub(crate) fn dialog_size_on(
+    display: Option<&sdl3::video::Display>,
+    base: (u32, u32),
+) -> (u32, u32) {
+    let Some(display) = display else {
         return base;
     };
     let density = display.get_mode().map_or(1.0, |m| m.pixel_density);

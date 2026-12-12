@@ -13,6 +13,7 @@
 //! menu music), `wait` (the pacing).
 
 mod cursor;
+mod display;
 mod events;
 mod fullscreen;
 mod intro;
@@ -48,6 +49,7 @@ use crate::CliError;
 use crate::boot::{Booted, boot};
 use crate::probe;
 use cursor::Cursors;
+pub(crate) use display::{Saved, pick as pick_display, place};
 use events::{State, asleep, focused, maximised};
 use screen::Screen;
 pub(crate) use screen::{icon_pixels, set_icon};
@@ -169,7 +171,10 @@ fn options<'t>(
         app.resized(want, ok);
     }
     screen.refit(video);
-    app.set_display(screen::desktop(video));
+    if take(&mut state.display_changed) {
+        screen.remember_display();
+    }
+    app.set_display(screen::desktop(screen, video));
     // A resize of the window, a switch of full screen, another display or another density changes
     // the output: the game takes its size by the logged `size W H`.
     if let (Some(asked), Some(ui), Ok(out)) = (asked, screen.ui, screen.canvas.output_size()) {

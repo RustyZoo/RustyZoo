@@ -504,11 +504,15 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
     let (n, extra) = (asked.len(), state.extra());
     let (h, sdl) = (height(n, extra), sdl3::init()?);
     let video = sdl.video()?;
-    let size = crate::window::dialog_size_on(&video, (W as u32 * SCALE, h as u32 * SCALE));
-    let mut window = video
-        .window("RustyZoo", size.0, size.1)
-        .high_pixel_density()
-        .build()?;
+    // On the display of the last run, else the primary one.
+    let display = crate::window::pick_display(&video, &crate::window::Saved::in_folder(user))
+        .ok()
+        .map(|(d, _)| d);
+    let size =
+        crate::window::dialog_size_on(display.as_ref(), (W as u32 * SCALE, h as u32 * SCALE));
+    let mut builder = video.window("RustyZoo", size.0, size.1);
+    crate::window::place(&mut builder, display.as_ref());
+    let mut window = builder.high_pixel_density().build()?;
     crate::window::set_icon(&mut window);
     let mut canvas = sdl3::render::create_renderer(window, None)?;
     let textures = canvas.texture_creator();

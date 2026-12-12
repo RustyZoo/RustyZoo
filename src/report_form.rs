@@ -413,11 +413,12 @@ fn run(
     save: &mut dyn FnMut() -> Option<Vec<u8>>,
     install: &Path,
 ) -> Result<bool, Box<dyn std::error::Error>> {
-    let tall = (video.get_primary_display().ok())
-        .and_then(|d| d.get_mode().ok())
-        .is_some_and(|m| m.h >= 900);
+    // Sized for the display of the game window.
+    let display = (parent.get_display().ok()).or_else(|| video.get_primary_display().ok());
+    let tall = (display.and_then(|d| d.get_mode().ok())).is_some_and(|m| m.h >= 900);
     let scale = if tall { 2 } else { 1 };
-    let size = crate::window::dialog_size_on(video, (W as u32 * scale, H as u32 * scale));
+    let size =
+        crate::window::dialog_size_on(display.as_ref(), (W as u32 * scale, H as u32 * scale));
     let mut window = match modal::child(video, parent, "Report a bug", size) {
         Ok(window) => window,
         Err(e) => {
