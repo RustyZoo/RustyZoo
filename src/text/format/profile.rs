@@ -120,7 +120,7 @@ impl Profile {
     /// symbol is first (`cs_precedes`, 0 or 1) and the space (`sep`, 0 for none); for a negative
     /// one also the sign position (0 parentheses, 1 before all, 2 after all, 3 before the
     /// symbol, 4 after it). A value out of range (unspecified: the C locale) keeps the US form.
-    #[cfg(any(unix, test))]
+    #[cfg(any(target_os = "linux", target_os = "macos", test))]
     pub(crate) fn from_c(
         number: Marks,
         money: Marks,
