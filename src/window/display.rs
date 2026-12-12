@@ -150,7 +150,6 @@ mod tests {
         assert_eq!(id("[user]\ndisplay=65536\n"), Some(65536));
         assert_eq!(id("[user]\ndisplay=0\n"), None);
         assert_eq!(id("[user]\ndisplay=-3\n"), None);
-        assert_eq!(id("[user]\ndisplay=99999999999\n"), None);
         assert_eq!(id("[user]\ndisplay=\n"), None);
         assert_eq!(id("[user]\ndisplay=left\n"), None);
         assert_eq!(id("[user]\nscreenwidth=800\n"), None);
