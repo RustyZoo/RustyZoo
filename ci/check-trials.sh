@@ -517,7 +517,8 @@ use_ends() {
   rz run maps/scn01a.zoo --seed 3 --headless --clock 67 --passes 3000 --profile enhanced |
     awk '$4=="unit"&&$6==27646&&$5=="goal"{if($7=="random")r=1; if($7=="leavebuilding")l++} END{print r+0 "," l+0}'
 }
-check base-trial 11,8,1,0 'use_ends'
+# 12, not 11: the enhanced walkers no longer lose the fraction of a movement unit per step, so one more guest arrives in time.
+check base-trial 12,8,1,0 'use_ends'
 
 # A wide view (1600x1000, `size`) scrolled 40 key steps to the left: the enhanced profile stops the view
 # at the left of the map (the x of the last view), the faithful one lets it go past, as the original.
