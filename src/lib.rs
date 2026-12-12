@@ -12,6 +12,7 @@ pub mod bugreport;
 pub mod build;
 pub mod building;
 pub mod camera;
+pub mod changelog;
 pub mod cheat;
 pub mod config;
 pub mod crash;

@@ -209,6 +209,7 @@ fn the_update_page_and_the_box_are_drawn() {
         version: "9.9.9".into(),
         url: "https://example.org/a".into(),
         sha256: [0; 32],
+        changelog: Vec::new(),
     });
     let page = draw(&state);
     state.note = Some("Not updated: x. Nothing was changed.".into());

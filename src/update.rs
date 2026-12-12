@@ -20,6 +20,11 @@
 //! {"version":"1.2.3","files":{"linux-x86_64":{"url":"https://.../RustyZoo-x86_64.AppImage","sha256":"<64 hex>"}}}
 //! ```
 //!
+//! A feed may also carry `"changelog":[{"version":"1.2.3","en":"<markdown>","fr":"<markdown>"}]`,
+//! the notes of the latest versions (see [`crate::changelog`]); older launchers ignore it and a
+//! feed without it is fine. The whole feed stays under [`FEED_MAX`] bytes, which older launchers
+//! also enforce.
+//!
 //! The signature: `openssl pkeyutl -sign -inkey key.pem -rawin -in feed.json -out feed.sig`; the
 //! key: `openssl pkey -in key.pem -pubout -outform DER | tail -c 32 | xxd -p -c 64`.
 //!
@@ -41,7 +46,8 @@ use std::time::Duration;
 
 use ring::{digest, signature};
 
-use crate::mcp::json;
+use crate::changelog::Entry;
+use crate::mcp::json::{self, Json};
 use crate::{crash, stats, userdir};
 
 mod launch;
@@ -70,12 +76,14 @@ const REDIRECTS: u32 = 5;
 const FEED_MAX: u64 = 1 << 16;
 const FILE_MAX: u64 = 1 << 30;
 
-/// What a newer version asks to download: its number, the file for this system and its SHA-256.
+/// What a newer version asks to download: its number, the file for this system, its SHA-256 and
+/// the notes of the versions the feed carries.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Offer {
     pub version: String,
     pub url: String,
     pub sha256: [u8; 32],
+    pub changelog: Vec<Entry>,
 }
 
 /// Opens a URL for reading; a failure says why.
@@ -202,7 +210,27 @@ fn parse(feed: &[u8], platform: &str) -> Option<Offer> {
         version: doc.get("version")?.as_str()?.into(),
         url: url.strip_prefix("https://").map(|_| url.into())?,
         sha256: hex(file.get("sha256")?.as_str()?)?.try_into().ok()?,
+        changelog: changelog(&doc),
     })
+}
+
+/// The notes of a feed: the entries that have a version and an English text (a missing or
+/// malformed list gives none).
+fn changelog(doc: &Json) -> Vec<Entry> {
+    let Some(Json::Arr(list)) = doc.get("changelog") else {
+        return Vec::new();
+    };
+    let text = |e: &Json, k| e.get(k).and_then(Json::as_str).map(String::from);
+    list.iter()
+        .filter_map(|e| {
+            Some(Entry {
+                version: text(e, "version")?,
+                en: text(e, "en")?,
+                fr: text(e, "fr").unwrap_or_default(),
+            })
+        })
+        .take(crate::changelog::FEED_VERSIONS)
+        .collect()
 }
 
 /// Reads at most `max` bytes; more is an error.
@@ -588,6 +616,45 @@ mod tests {
             )
             .is_none()
         );
+    }
+
+    #[test]
+    fn the_changelog_of_a_feed_is_optional_and_malformed_entries_are_left_out() {
+        let pair = pair();
+        let key = to_hex(pair.public_key().as_ref());
+        let plain = feed("1.3.0", b"a");
+        let offer = look(Some(&key), &release(&pair, &plain), None).unwrap();
+        assert!(offer.changelog.is_empty());
+        let with = |list: &str| {
+            let text = plain.replacen(r#""files""#, &format!(r#""changelog":{list},"files""#), 1);
+            look(Some(&key), &release(&pair, &text), None).map(|o| o.changelog)
+        };
+        let entry = |v: &str| Entry {
+            version: v.into(),
+            en: "E\n".into(),
+            fr: "F".into(),
+        };
+        assert_eq!(
+            with(
+                r#"[{"version":"1.3.0","en":"E\n","fr":"F"},{"version":"1.2.5","en":"E\n"},{"en":"x"},{"version":"1.2.4"},7]"#
+            ),
+            Some(vec![
+                entry("1.3.0"),
+                Entry {
+                    fr: String::new(),
+                    ..entry("1.2.5")
+                }
+            ])
+        );
+        // Not a list: no notes, the offer stands.
+        for bad in ["null", "5", r#""x""#, "{}", "[]"] {
+            assert_eq!(with(bad), Some(Vec::new()), "{bad}");
+        }
+        let many: Vec<String> = (0..30)
+            .map(|i| format!(r#"{{"version":"1.0.{i}","en":"e"}}"#))
+            .collect();
+        let got = with(&format!("[{}]", many.join(","))).unwrap();
+        assert_eq!(got.len(), crate::changelog::FEED_VERSIONS);
     }
 
     #[test]
