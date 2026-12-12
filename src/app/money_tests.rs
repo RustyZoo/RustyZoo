@@ -24,6 +24,10 @@ impl UiStrings for Texts {
             1011 => "A %d",
             1013 => "G %d",
             1015 => "Z %d",
+            31011 => "Long A %d",
+            31013 => "Long G %d",
+            31015 => "Long Z %d",
+            31030 => "Long date %s",
             29001 => "Exhibit design",
             _ => "",
         }
@@ -49,11 +53,11 @@ fn interface(name: &str) -> Interface {
         [a]\ntype=ZTMapView\nid=7000\ndx=whole\ndy=whole\ntransparent=0\n\
         [b]\ntype=UILayout\nlayout=ui/bar.lyt\n";
     let bar = "[LayoutInfo]\nid=2\nlayer=1\nx=0\ny=0\ndx=40\ndy=10\n\
-        [m]\ntype=UIText\nid=1016\nx=0\ny=0\ndx=40\ndy=10\nforecolor=255\nforecolor=212\nforecolor=60\n\
-        [d]\ntype=UIText\nid=1030\nx=0\ny=0\ndx=40\ndy=10\n\
-        [u]\ntype=UIStatusImage\nid=1011\nx=0\ny=0\ndx=10\ndy=2\n\
-        [v]\ntype=UIStatusImage\nid=1013\nx=0\ny=0\ndx=10\ndy=2\n\
-        [w]\ntype=UIStatusImage\nid=1015\nx=0\ny=0\ndx=10\ndy=2\n";
+        [m]\ntype=UIText\nid=1016\nx=0\ny=2\ndx=40\ndy=4\nforecolor=255\nforecolor=212\nforecolor=60\n\
+        [d]\ntype=UIText\nid=1030\nx=0\ny=6\ndx=40\ndy=4\nhelpid=1030\ntransparent=0\n\
+        [u]\ntype=UIStatusImage\nid=1011\nx=0\ny=0\ndx=10\ndy=2\nhelpid=1011\ntransparent=0\n\
+        [v]\ntype=UIStatusImage\nid=1013\nx=10\ny=0\ndx=10\ndy=2\nhelpid=1013\ntransparent=0\n\
+        [w]\ntype=UIStatusImage\nid=1015\nx=20\ny=0\ndx=10\ndy=2\nhelpid=1015\ntransparent=0\n";
     let files = Install::new(
         &format!("app-money-ui-{name}"),
         &[
@@ -64,7 +68,9 @@ fn interface(name: &str) -> Interface {
     let mut tree = Tree::load(&Vfs::open(&files.0).unwrap(), "ui/root.lyt", 0);
     assert_eq!(tree.failure, None);
     tree.resolve(SIZE.0 as i32, SIZE.1 as i32, |_| 12);
-    Interface::new(tree, Box::new(Texts))
+    let mut ui = Interface::new(tree, Box::new(Texts));
+    assert!(ui.show(2));
+    ui
 }
 
 /// The map view, the status bar and the zoo status window with a Finances tab of 60 cells: the
@@ -120,6 +126,20 @@ fn status_interface(name: &str, first_tab: &str) -> Interface {
     // The game shows its main panel, with the button of the window.
     assert!(ui.show(2));
     ui
+}
+
+/// The tooltip due at `now` with the pointer at (`x`, `y`), after a move away and back, under the
+/// shipped help setting (`helpType` 1: the long help).
+fn tip(app: &mut App, now: u64, x: i32, y: i32) -> Option<String> {
+    let ui = app.interface().unwrap();
+    ui.set_settings(crate::ui::interface::Settings {
+        long_help: true,
+        tooltip_delay: 1_000_000,
+        ..ui.settings()
+    });
+    app.pass(now, &[Command::Mouse(Mouse::Move(60, 40))]);
+    app.pass(now, &[Command::Mouse(Mouse::Move(x, y))]);
+    app.interface().unwrap().tip_due()
 }
 
 /// Runs `body` on a game with a status bar.
@@ -283,10 +303,11 @@ fn the_three_status_bars_follow_the_zoo_status_once_a_second_and_the_log_tells_e
         // No animal and no guest: 0 and 0; the load's rating check gives 12 + 12 for the
         // happiness parts and 1 for 5000 of zoo value at once, and the check 4 s in changes nothing.
         assert_eq!(told, ["bars 0 0 25"]);
+        // What the player sees on hover with the long help: the short text with the value.
+        assert_eq!(tip(app, now, 5, 1).as_deref(), Some("A 0"));
+        assert_eq!(tip(app, now, 15, 1).as_deref(), Some("G 0"));
+        assert_eq!(tip(app, now, 25, 1).as_deref(), Some("Z 25"));
         let ui = app.interface().unwrap();
-        assert_eq!(ui.string(1011), "A 0");
-        assert_eq!(ui.string(1013), "G 0");
-        assert_eq!(ui.string(1015), "Z 25");
         let i = ui.tree.find(1015).unwrap();
         let Kind::StatusImage(levels) = &ui.tree.elements[i].kind else {
             panic!("not a bar");
@@ -565,7 +586,7 @@ fn the_status_bar_writes_the_month_and_the_year_once_a_second_with_the_weekday_a
             assert!(pass < 59, "the date never came");
         }
         assert_eq!(text(app), b"Jan of Era 1");
-        assert_eq!(app.interface().unwrap().string(1030), "Date: Mon Jan 1");
+        assert_eq!(tip(app, now, 5, 8).as_deref(), Some("Date: Mon Jan 1"));
     });
 }
 
@@ -598,8 +619,8 @@ fn the_status_bar_tooltip_follows_the_day() {
         // A game day lasts 12 s of clock; the tooltip is the weekday and the day at each refresh.
         for pass in 0..=250 {
             app.pass(pass * 200, &[]);
-            let tip = app.interface().unwrap().string(1030);
-            if tip != "Date: %s" && seen.last() != Some(&tip) {
+            let Some(tip) = tip(app, pass * 200, 5, 8) else { continue };
+            if !tip.contains('%') && seen.last() != Some(&tip) {
                 seen.push(tip);
             }
         }
