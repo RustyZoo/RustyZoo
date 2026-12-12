@@ -182,7 +182,9 @@ impl App<'_> {
                 } else {
                     names
                 };
-                let text = (names.iter()).fold(ui.string(message), |t, n| t.replacen("%s", n, 1));
+                let args: Vec<Arg> = names.iter().map(|n| Arg::Text(n)).collect();
+                let none = Words::new(|_| String::new());
+                let text = format::expand(&none, &ui.string(message), &args);
                 let text = to_cp1252(&text);
                 let vfs = self.renderer.vfs();
                 let mut post = Message::new(&text, kinds::of(message));
