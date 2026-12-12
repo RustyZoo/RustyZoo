@@ -32,6 +32,7 @@
 
 mod controls;
 mod graph;
+mod icon;
 mod pixels;
 
 use std::collections::HashMap;
@@ -443,22 +444,10 @@ impl Painter {
         let file = e.look.icon_file;
         let at = file.and_then(|_| self.icons.get(&i)).map_or(0, |f| f.0);
         if let (Picture::Animation(a), Some(file)) = (icon, file) {
-            let Some(animation) = pictures.animations.get(a) else {
-                return;
-            };
-            let frames = animation.sprites.get(file).map_or(0, |s| s.0.frames.len());
-            let (zoom, shift) = (e.look.icon_zoom, animation.icon_shift(file));
-            let shift = match zoom {
-                ..=-2 => shift / zoom.saturating_neg(),
-                2.. => shift.saturating_mul(zoom),
-                _ => shift,
-            };
-            let anchor = (sx + w / 2, (sy + h / 2).saturating_add(shift));
-            let view = crate::anim::View {
-                file,
-                mirror: false,
-            };
-            animation.draw_icon(view, if at < frames { at } else { 0 }, frame, anchor, zoom);
+            if let Some(animation) = pictures.animations.get(a) {
+                let centre = (sx + w / 2, sy + h / 2);
+                icon::draw(animation, file, at, frame, centre, e.look.icon_zoom);
+            }
             return;
         }
         let Some(cut) = self.cut(pictures, icon, 0, at) else {

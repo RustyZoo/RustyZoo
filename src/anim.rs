@@ -256,52 +256,6 @@ impl Animation {
         self.draw_inner(view, frame, target, at, palette, blend, zoom);
     }
 
-    /// Draws frame `frame` of the sprite file of `view` as a follow button shows a unit, with the
-    /// anchor at `at` and the type's icon zoom `zoom` (information panels 4.3.1.1): 0 and 1 full
-    /// size, -1 and -2 the far routine, 2 and more the close one, -3 and less thinned by that
-    /// many ([`crate::sprite::Frame::draw_thin`]). Never mirrored.
-    pub(crate) fn draw_icon(
-        &self,
-        view: View,
-        frame: usize,
-        target: &mut Framebuffer,
-        at: (i32, i32),
-        zoom: i32,
-    ) {
-        let level = match zoom {
-            ..=-3 => {
-                let Some((sprite, palette)) = self.sprites.get(view.file).map(|s| &**s) else {
-                    return;
-                };
-                let n = zoom.saturating_neg();
-                let frame = sprite.frames.get(frame);
-                for frame in sprite.extra.iter().chain(frame) {
-                    frame.draw_thin(palette, target, at, n);
-                }
-                return;
-            }
-            -2..=-1 => Zoom::Out,
-            0..=1 => Zoom::Normal,
-            2.. => Zoom::In,
-        };
-        let view = View {
-            mirror: false,
-            ..view
-        };
-        self.draw_inner(view, frame, target, at, None, None, level);
-    }
-
-    /// The vertical shift of the follow button's picture of sprite file `file`, before the zoom:
-    /// half the y offset of the first frame played, the background frame when there is one
-    /// (toward zero; information panels 4.3.1.1 point 2); 0 for a file the set lacks.
-    pub(crate) fn icon_shift(&self, file: usize) -> i32 {
-        let Some((sprite, _)) = self.sprites.get(file).map(|s| &**s) else {
-            return 0;
-        };
-        let first = sprite.extra.iter().chain(sprite.frames.first()).next();
-        first.map_or(0, |f| i32::from(f.y_offset) / 2)
-    }
-
     #[allow(clippy::too_many_arguments)]
     fn draw_inner(
         &self,
