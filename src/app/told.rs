@@ -133,6 +133,12 @@ impl App<'_> {
                 .zip(bars)
             {
                 ui.set_status(id, value);
+                let tip = format::expand(
+                    &Words::new(|_| String::new()),
+                    &ui.template(id),
+                    &[Arg::Int(value.into())],
+                );
+                ui.set_string(id, tip);
             }
             self.money_events
                 .push(format!("bars {} {} {}", bars[0], bars[1], bars[2]));

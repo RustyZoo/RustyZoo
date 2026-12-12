@@ -21,6 +21,9 @@ impl UiStrings for Texts {
             22012 => "MMM' of Era' y",
             22013 => "ddd MMM d",
             1030 => "Date: %s",
+            1011 => "A %d",
+            1013 => "G %d",
+            1015 => "Z %d",
             29001 => "Exhibit design",
             _ => "",
         }
@@ -281,6 +284,9 @@ fn the_three_status_bars_follow_the_zoo_status_once_a_second_and_the_log_tells_e
         // happiness parts and 1 for 5000 of zoo value at once, and the check 4 s in changes nothing.
         assert_eq!(told, ["bars 0 0 25"]);
         let ui = app.interface().unwrap();
+        assert_eq!(ui.string(1011), "A 0");
+        assert_eq!(ui.string(1013), "G 0");
+        assert_eq!(ui.string(1015), "Z 25");
         let i = ui.tree.find(1015).unwrap();
         let Kind::StatusImage(levels) = &ui.tree.elements[i].kind else {
             panic!("not a bar");
