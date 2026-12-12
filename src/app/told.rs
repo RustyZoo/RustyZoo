@@ -119,7 +119,7 @@ impl App<'_> {
                 &ui.template(STATUS_DATE),
                 &[Arg::Text(&day)],
             );
-            ui.set_string(STATUS_DATE, tip);
+            ui.set_tip(STATUS_DATE, tip);
             let (units, _) = game.money.bar();
             ui.set_text(
                 STATUS_MONEY,
@@ -133,6 +133,12 @@ impl App<'_> {
                 .zip(bars)
             {
                 ui.set_status(id, value);
+                let tip = format::expand(
+                    &Words::new(|_| String::new()),
+                    &ui.template(id),
+                    &[Arg::Int(value.into())],
+                );
+                ui.set_tip(id, tip);
             }
             self.money_events
                 .push(format!("bars {} {} {}", bars[0], bars[1], bars[2]));
