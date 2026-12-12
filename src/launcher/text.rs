@@ -35,10 +35,10 @@ macro_rules! table {
 }
 
 table! {
-    CHANGELOG = "Changelog", "Notes de version";
+    CHANGELOG = "Changelog", "Nouveautés";
     SCROLL = "Scroll with the mouse wheel", "Défilez avec la molette de la souris";
     GAME_FOLDER = "Game folder", "Dossier du jeu";
-    BROWSE = "Browse...", "Parcourir...";
+    BROWSE = "Browse...", "Parcourir";
     FOUND = "Zoo Tycoon found ({})", "Zoo Tycoon trouvé ({})";
     NOT_AN_INSTALL = "This folder holds no Zoo Tycoon install", "Ce dossier ne contient pas d'installation de Zoo Tycoon";
     NOT_FOUND = "Zoo Tycoon not found: choose its folder", "Zoo Tycoon introuvable : choisissez son dossier";
@@ -56,8 +56,8 @@ table! {
     QUIT = "Quit", "Quitter";
     PLAY = "Play", "Jouer";
     UPDATES = "Check for updates", "Chercher les mises à jour";
-    SHOW = "Show this window at start", "Afficher cette fenêtre au démarrage";
-    UPDATE_TITLE = "RustyZoo {} is available (you have {})", "RustyZoo {} est disponible (vous avez la version {})";
+    SHOW = "Show this window at start", "Afficher au démarrage";
+    UPDATE_TITLE = "RustyZoo {} is available (you have {})", "RustyZoo {} est disponible (vous avez {})";
     INSTALLING = "Downloading and installing, please wait...", "Téléchargement et installation, veuillez patienter...";
     UPDATE_HINT = "Nothing is downloaded until you choose Install.", "Rien n'est téléchargé avant que vous choisissiez Installer.";
     NOT_UPDATED = "Not updated: {}. Nothing was changed.", "Mise à jour impossible : {}. Rien n'a été modifié.";
@@ -66,8 +66,8 @@ table! {
     LATER = "Later", "Plus tard";
     INSTALL = "Install", "Installer";
     BACK = "Back", "Retour";
-    GET_TRIAL = "Get the {} trial", "Obtenir la démo de {}";
-    USE_TRIAL = "Use the {} trial", "Utiliser la démo de {}";
+    GET_TRIAL = "Get the {} trial", "Obtenir la démo {}";
+    USE_TRIAL = "Use the {} trial", "Utiliser la démo {}";
     CHECKING = "Checking the download...", "Vérification du téléchargement...";
     MEGABYTES = "{} of {} MB", "{} sur {} Mo";
     UNPACKING = "Unpacking the trial, please wait...", "Extraction de la démo, veuillez patienter...";

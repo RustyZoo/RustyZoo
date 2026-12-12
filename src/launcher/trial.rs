@@ -20,7 +20,7 @@ use super::{CREAM, FIELD, Look, text};
 use super::{Fonts, GREY, Hit, INK, LEAF, NOTE, RED, SAND, W, bevel, button, fit, place, write};
 
 /// What the buttons call the trials, in the order of [`TRIALS`].
-const NAMES: [&str; 2] = ["Zoo Tycoon", "Marine Mania"];
+pub(super) const NAMES: [&str; 2] = ["Zoo Tycoon", "Marine Mania"];
 /// The extra height of the window while the trial buttons are offered.
 pub(super) const ROW: i32 = 40;
 

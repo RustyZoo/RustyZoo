@@ -577,3 +577,212 @@ fn the_notes_are_in_french_when_the_game_is() {
     assert_eq!(state.language, Some(1033));
     assert!(!state.french);
 }
+
+/// The launcher drawn at its own size.
+fn drawn(fonts: &mut Fonts, state: &State) -> Framebuffer {
+    let (n, extra) = (state.asked().len(), state.extra());
+    let mut fb = Framebuffer::new(W as u32, height(n, extra) as u32);
+    paint(&mut fb, fonts, state);
+    fb
+}
+
+#[test]
+fn a_button_is_drawn_lit_under_the_pointer_and_inset_when_pressed() {
+    let mut fonts = Fonts::new();
+    let at = [40, 20, 140, 46];
+    let mut shot = |look| {
+        let mut fb = Framebuffer::new(W as u32, 80);
+        button(&mut fb, &mut fonts.bold, at, b"Quit", SAND, INK, look);
+        fb
+    };
+    let pixel = |fb: &Framebuffer, x: i32, y: i32| {
+        let i = (y as usize * fb.width as usize + x as usize) * 4;
+        fb.pixels[i..i + 3].to_vec()
+    };
+    let (rest, hover, pressed) = (shot(Look::Rest), shot(Look::Hover), shot(Look::Pressed));
+    assert_ne!(rest.pixels, hover.pixels);
+    assert_ne!(rest.pixels, pressed.pixels);
+    assert_ne!(hover.pixels, pressed.pixels);
+    // The face: lighter lit, darker pressed.
+    let sum = |fb: &Framebuffer| pixel(fb, 90, 25).iter().map(|&v| u32::from(v)).sum::<u32>();
+    assert!(sum(&hover) > sum(&rest) && sum(&rest) > sum(&pressed));
+    // The bevel: light on the top left at rest, turned inward when pressed.
+    assert_eq!(pixel(&rest, 41, 21), SAND[1]);
+    assert_eq!(pixel(&pressed, 41, 21), SAND[2]);
+    assert_eq!(pixel(&pressed, 139, 45), SAND[1]);
+    // The text moves one pixel down and right.
+    let ink_at = |fb: &Framebuffer| {
+        (0..80)
+            .flat_map(|y| (0..W).map(move |x| (x, y)))
+            .filter(|&(x, y)| (42..138).contains(&x) && (22..44).contains(&y))
+            .find(|&(x, y)| {
+                pixel(fb, x, y)
+                    .iter()
+                    .zip(INK)
+                    .all(|(&a, b)| a.abs_diff(b) < 40)
+            })
+    };
+    let (r, p) = (ink_at(&rest).unwrap(), ink_at(&pressed).unwrap());
+    assert!(p.0 > r.0 && p.1 > r.1, "{r:?} {p:?}");
+    // Every button of the launcher goes through it: the main page and the others differ pressed.
+    let tree = Temp::new("launcher-pressed");
+    let mut state = State::new(
+        Some(install(&tree)),
+        [Some(true), Some(true)],
+        [false, false],
+    );
+    let plain = drawn(&mut fonts, &state).pixels;
+    let t0 = std::time::Instant::now();
+    for hit in [Hit::Changelog, Hit::Browse, Hit::Quit, Hit::Play] {
+        state.pointer = press::Pointer::default();
+        state.pointer.press(hit, t0);
+        assert_ne!(plain, drawn(&mut fonts, &state).pixels, "{hit:?}");
+    }
+    // A box is not a button: pointing at it changes nothing.
+    state.pointer = press::Pointer::default();
+    state.pointer.moved(Some(Hit::Show));
+    assert_eq!(plain, drawn(&mut fonts, &state).pixels);
+}
+
+#[test]
+fn a_button_that_cannot_be_used_does_not_react() {
+    let tree = Temp::new("launcher-disabled");
+    let mut fonts = Fonts::new();
+    // No answer to the questions asked: Play is grey and stays so under the pointer.
+    let mut state = State::new(Some(install(&tree)), [None, None], [true, true]);
+    let grey = drawn(&mut fonts, &state).pixels;
+    state.pointer.press(Hit::Play, std::time::Instant::now());
+    assert_eq!(grey, drawn(&mut fonts, &state).pixels);
+}
+
+/// The width of `text` in `face` and the room `room` leaves it.
+fn fits(face: &draw::Face, text: &str, room: i32) -> bool {
+    face.width(&to_cp1252(text)) <= room
+}
+
+#[test]
+fn the_french_words_fit_their_buttons_and_lines() {
+    let fonts = Fonts::new();
+    let tr = |t: &text::Tr| [t.get(false), t.get(true)];
+    let button_of = |hit| {
+        let [l, _, r, _] = place(hit, 0, 0);
+        r - l
+    };
+    // A label needs a margin of 8 pixels in its button.
+    let main = [
+        (&text::CHANGELOG, Hit::Changelog),
+        (&text::BROWSE, Hit::Browse),
+        (&text::QUIT, Hit::Quit),
+    ];
+    for (t, hit) in main {
+        for s in tr(t) {
+            assert!(fits(&fonts.bold, s, button_of(hit) - 8), "{s}");
+        }
+    }
+    for s in tr(&text::PLAY)
+        .into_iter()
+        .chain(tr(&text::INSTALL))
+        .chain(tr(&text::ACCEPT))
+    {
+        assert!(fits(&fonts.play, s, button_of(Hit::Play) - 8), "{s}");
+    }
+    for (t, hit) in [(&text::SKIP, Hit::Skip), (&text::LATER, Hit::Later)] {
+        let [l, _, r, _] = update_places(0, 0)
+            .into_iter()
+            .find(|p| p.0 == hit)
+            .unwrap()
+            .1;
+        for s in tr(t) {
+            assert!(fits(&fonts.bold, s, r - l - 8), "{s}");
+        }
+    }
+    for s in tr(&text::BACK).into_iter().chain(tr(&text::DECLINE)) {
+        assert!(fits(&fonts.bold, s, button_of(Hit::Quit) - 8), "{s}");
+    }
+    for french in [false, true] {
+        for hit in [Hit::Trial(0), Hit::Trial(1)] {
+            let (n, _) = (0, 0);
+            let room = place(hit, n, trial::ROW);
+            for label in [text::GET_TRIAL, text::USE_TRIAL] {
+                for name in trial::NAMES {
+                    let s = label.fill(french, &[name]);
+                    assert!(fits(&fonts.bold, &s, room[2] - room[0] - 8), "{s}");
+                }
+            }
+        }
+    }
+    // The labels of the boxes stay inside the place that takes the click.
+    for (t, hit) in [(&text::UPDATES, Hit::Updates), (&text::SHOW, Hit::Show)] {
+        for s in tr(t) {
+            assert!(fits(&fonts.body, s, button_of(hit) - 20), "{s}");
+        }
+    }
+    let [l, _, r, _] = update_places(0, 0)[3].1;
+    for s in tr(&text::UPDATES) {
+        assert!(fits(&fonts.body, s, r - l - 20), "{s}");
+    }
+    // One line between the margins of the panel.
+    let line = W - 48;
+    for t in [
+        &text::ENHANCED_NOTE,
+        &text::STATS_NOTE,
+        &text::CRASH_NOTE,
+        &text::UPDATE_HINT,
+    ] {
+        for s in tr(t) {
+            assert!(fits(&fonts.note, s, line), "{s}");
+        }
+    }
+    for t in [
+        &text::STATS_Q,
+        &text::CRASH_Q,
+        &text::INSTALLING,
+        &text::NOT_AN_INSTALL,
+        &text::NOT_FOUND,
+    ] {
+        for s in tr(t) {
+            assert!(fits(&fonts.bold, s, line), "{s}");
+        }
+    }
+    for french in [false, true] {
+        let title = text::UPDATE_TITLE.fill(french, &["2026.12.1201", "2026.12.1201"]);
+        assert!(fits(&fonts.bold, &title, line), "{title}");
+        let title = text::LICENSE_TITLE.fill(french, &["Marine Mania"]);
+        assert!(fits(&fonts.bold, &title, W - 200), "{title}");
+        let found = text::FOUND.fill(french, &[&language_name(0x16, french)]);
+        assert!(fits(&fonts.body, &found, W - 66), "{found}");
+    }
+}
+
+#[test]
+fn the_launcher_is_drawn_in_french_when_the_game_is() {
+    let tree = Temp::new("launcher-french");
+    let mut fonts = Fonts::new();
+    let mut state = State::new(Some(install(&tree)), [None, None], [true, true]);
+    state.updates = Some(true);
+    state.french = false;
+    let english = drawn(&mut fonts, &state).pixels;
+    state.french = true;
+    assert_ne!(english, drawn(&mut fonts, &state).pixels);
+    // The update, Changelog and license pages too.
+    let offer = update::Offer {
+        version: "9.9.9".into(),
+        url: "https://example.org/a".into(),
+        sha256: [0; 32],
+        changelog: Vec::new(),
+    };
+    for french in [false, true] {
+        state.french = french;
+        state.offer = Some(offer.clone());
+        let page = drawn(&mut fonts, &state).pixels;
+        state.offer = None;
+        state.log = Some(notes::Page::new(&[], french, 100, fonts_width));
+        let log = drawn(&mut fonts, &state).pixels;
+        state.log = None;
+        assert_ne!(page, log);
+        state.french = !french;
+        state.offer = Some(offer.clone());
+        assert_ne!(page, drawn(&mut fonts, &state).pixels);
+        state.offer = None;
+    }
+}
