@@ -90,6 +90,8 @@ The dates (the status bar, its tooltip, an exhibit's creation date) take their p
 
 They come from the environment (`LC_ALL`, `LC_TIME`, `LC_NUMERIC`, `LC_MONETARY`, `LANG`) on Linux and macOS (on macOS, where none is set, as when started from the Finder, the region of the System Settings), the user locale on Windows; a group separator that is a space is written as a no-break space; a decimal mark or group separator that Windows-1252 lacks (an Arabic one, say) gives the US marks.
 
+A typed price (admission, building price, zoo price) is read as in the original, in the C locale ("12,50" is 12); the Enhanced profile also reads the decimal mark of the user and the comma as a decimal point.
+
 Where the system gives nothing (the C locale), and when the environment variable `RUSTYZOO_ENGLISH_DATES` is `1`, they are English and US ("$74,878", "($1,234)"); the tests, CI and the scripts of `ci/` set it, so their frames do not depend on the machine.
 
 In the money field of the new-game screen the group separator and spaces are ignored when typing.
