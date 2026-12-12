@@ -62,7 +62,23 @@ async function pick(page, game) {
   await page.click('#play');
 }
 
-module.exports = { serve, load, pick };
+// The size of the PNG `shot` and the share of its pixels that are not black, counted by `page`.
+async function litShare(page, shot) {
+  return page.evaluate(async (b64) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${b64}`;
+    await img.decode();
+    const c = new OffscreenCanvas(img.width, img.height);
+    const g = c.getContext('2d');
+    g.drawImage(img, 0, 0);
+    const px = g.getImageData(0, 0, img.width, img.height).data;
+    let n = 0;
+    for (let i = 0; i < px.length; i += 4) n += px[i] + px[i + 1] + px[i + 2] > 0;
+    return [`${img.width}x${img.height}`, 100 * n / (px.length / 4)];
+  }, shot.toString('base64'));
+}
+
+module.exports = { serve, load, pick, litShare };
 
 if (require.main === module) {
   const [dir, game, out, seconds = '20'] = process.argv.slice(2);
@@ -82,19 +98,7 @@ if (require.main === module) {
       await pick(page, game);
       await page.waitForTimeout(Number(seconds) * 1000);
       const shot = await page.locator('#canvas').screenshot({ path: out });
-      // The share of pixels that are not black, counted by the page itself.
-      const [size, lit] = await page.evaluate(async (b64) => {
-        const img = new Image();
-        img.src = `data:image/png;base64,${b64}`;
-        await img.decode();
-        const c = new OffscreenCanvas(img.width, img.height);
-        const g = c.getContext('2d');
-        g.drawImage(img, 0, 0);
-        const px = g.getImageData(0, 0, img.width, img.height).data;
-        let n = 0;
-        for (let i = 0; i < px.length; i += 4) n += px[i] + px[i + 1] + px[i + 2] > 0;
-        return [`${img.width}x${img.height}`, 100 * n / (px.length / 4)];
-      }, shot.toString('base64'));
+      const [size, lit] = await litShare(page, shot);
       for (const l of lines) console.log(l);
       console.log(`canvas ${size} ${lit.toFixed(1)}% lit`);
       if (lit < 1) process.exitCode = 1;
