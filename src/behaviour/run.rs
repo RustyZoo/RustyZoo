@@ -159,6 +159,10 @@ pub(crate) struct Runner {
     /// the unit (guest buildings 6.4.1).
     enter: bool,
     exit: bool,
+    /// The top set ended (its last call done or a failed call), with the count of finished sequences
+    /// that ends the ones it left, for the enhanced
+    /// use end (guest buildings 6.4.1, issue 675). Not in the state hash.
+    ended: Option<u64>,
     /// An `fEndTrick` call ran, for the unit to report its trick done (shows 23.3).
     end_trick: bool,
     /// An `fCaughtPrey` and an `fKillPrey` call ran, for the hunter's meal (animals 21.5).
@@ -227,6 +231,7 @@ impl Default for Runner {
             meal: [false; 2],
             enter: false,
             exit: false,
+            ended: None,
         }
     }
 }
@@ -496,6 +501,9 @@ impl Runner {
         }
         if self.running() {
             self.execute(0, anim, env);
+            if !self.running() {
+                self.ended.get_or_insert(anim.done_at());
+            }
         }
         self.fresh = false;
     }

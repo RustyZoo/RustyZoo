@@ -38,6 +38,7 @@ fn catalogue(over: &str) -> Catalogue {
     cat.push(unit_ty("guests", "man", "", 9503, man));
     cat.push(unit_ty("animals", "zebra", "", 5, ""));
     cat.push(unit_ty("tour", "tour", "m", 9502, &tour));
+    cat.push(unit_ty("tour", "tour", "f", 9504, &tour));
     cat
 }
 
@@ -278,7 +279,11 @@ fn with_seed<R>(g: &mut Game, id: u32, seed: Option<u32>, f: impl FnOnce(&mut Cx
 /// The guide at (5, 5) with its target tile set and a task, three guests round it.
 fn crowd(keys: &str, task: u8) -> Game {
     let near = [(1, (4, 4)), (3, (5, 5)), (4, (6, 6)), (5, (9, 9))];
-    let mut g = Game::new(keys, &near);
+    crowd_of(keys, task, &near)
+}
+
+fn crowd_of(keys: &str, task: u8, near: &[(u32, (i32, i32))]) -> Game {
+    let mut g = Game::new(keys, near);
     let at = g.w.find(GUIDE).unwrap();
     let (x, y) = centre((5, 5));
     g.w.place_unit(at, (x, y, 0), 0);
@@ -596,4 +601,57 @@ fn a_guest_tries_the_tiles_before_the_drawn_one_only_in_the_enhanced_build() {
             .iter()
             .all(|&c| !follows(false, c) || follows(true, c))
     );
+}
+
+#[test]
+fn the_sex_bonus_of_a_tour_guide_applies_only_in_the_enhanced_build() {
+    // Tour guide 8.3, #324: a woman guide draws 15 more for a man, a man guide 10 more for a woman.
+    let seed = (1..100_000)
+        .find(|&s| {
+            let mut r = Rng::default();
+            r.seed(s);
+            (60..70).contains(&(r.rand() as i32 % 100))
+        })
+        .unwrap();
+    let draw = {
+        let mut r = Rng::default();
+        r.seed(seed);
+        r.rand() as i32 % 100
+    };
+    let offered = |fixes: bool, guide: &str, female: bool, keys: &str| {
+        let mut g = crowd_of(keys, TALK, &[(3, (5, 5))]);
+        g.w.fixes = fixes;
+        let at = g.w.find(GUIDE).unwrap();
+        g.w.zoo.entities[at].subtype = guide.into();
+        if let Part::Guest(guest) = &mut g.w.units.get_mut(3).unwrap().part {
+            guest.female = female;
+        }
+        with_seed(&mut g, GUIDE, Some(seed), |cx| cx.gather());
+        !g.guide().members.is_empty()
+    };
+    let base = "cFollowChance=60";
+    for (guide, female, enhanced) in [
+        ("f", false, true),
+        ("f", true, false),
+        ("m", true, true),
+        ("m", false, false),
+    ] {
+        assert!(
+            !offered(false, guide, female, base),
+            "{guide} {female} faithful"
+        );
+        assert_eq!(
+            offered(true, guide, female, base),
+            enhanced,
+            "{guide} {female}"
+        );
+    }
+    // The raise is added to the key, not stored: zero, negative and huge chances.
+    let low = format!("cFollowChance={}", draw - 14);
+    assert!(offered(true, "f", false, &low) && !offered(true, "f", true, &low));
+    for keys in ["cFollowChance=-100", "cFollowChance=0"] {
+        assert!(!offered(true, "f", false, keys) || draw < 15, "{keys}");
+    }
+    assert!(offered(true, "f", false, "cFollowChance=2147483647"));
+    assert!(offered(true, "m", true, "cFollowChance=2147483647"));
 }

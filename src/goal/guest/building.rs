@@ -325,13 +325,16 @@ impl Cx<'_, '_> {
             return self.crowded(id);
         };
         // Guest buildings 7.3: only a building that satisfies `fun` or `showtrick` refuses.
+        // Enhanced (12.2 point 20.1): a returning guest paid when it went out and is not tested.
+        let returning = self.guest().is_some_and(|g| g.returning.is_some());
         let shown = kind.satisfies("fun") || kind.satisfies("showtrick");
-        if self.guest().is_some() && kind.commerce && shown && self.mood(id, &kind) == Mood::Angry {
+        let tested = self.guest().is_some() && !(self.world.fixes && returning);
+        if tested && kind.commerce && shown && self.mood(id, &kind) == Mood::Angry {
             self.react(Mood::Angry, id);
             self.saw(id);
             // A returning guest keeps its done goal: it is turned away again at each update
             // (guest buildings 12.2 point 20, open point 13).
-            if self.guest().is_some_and(|g| g.returning.is_some()) {
+            if returning {
                 return;
             }
             self.reset();
@@ -457,6 +460,32 @@ impl Cx<'_, '_> {
             pending
                 .iter()
                 .for_each(|(p, f)| self.unit.runner.keep(p, *f));
+        }
+    }
+
+    /// Enhanced build, issue 675 (guest buildings 6.4.1): the top set of a unit in task 0x6a at a
+    /// visible-inside building ended with no stop: the unit leaves as a user, and a goal that is
+    /// still the use is reset as when the entry fails.
+    pub(in crate::goal) fn use_set_ended(&mut self) {
+        if self.record().task != USE {
+            return;
+        }
+        let (id, slot) = self.target();
+        let Some((e, kind)) = self.building(id).filter(|(_, k)| !k.hide && !k.outside) else {
+            return;
+        };
+        let unit = self.unit.id;
+        let listed = (self.world.units.buildings.get(&id))
+            .is_some_and(|l| l.users.iter().any(|u| u.0 == unit));
+        if listed {
+            self.remove_user();
+        } else if kind.uses_exit && slot < kind.slots.len() {
+            // A unit that never entered is put at the exit as the updated sets leave it.
+            let (world, cat, at) = (&mut *self.world, self.ctx.cat, self.at);
+            building::leave::put_out(world, cat, at, self.unit, &e, &kind, slot);
+        }
+        if self.record().task == USE {
+            super::super::stop_use(self.unit);
         }
     }
 

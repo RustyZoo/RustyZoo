@@ -506,6 +506,20 @@ scale_buttons() {
 check base-trial 819x614,1024x768,auto 'scale_buttons enhanced'
 check base-trial none,none 'scale_buttons faithful'
 
+# The enhanced profile on the base trial's scn01a: a guest sits its 30 s play at a bench or picnic table (set
+# starts of 800 passes, enhanced then faithful: a table set that ended at its start would start many more), and
+# the lion that played on its rock leaves the use once (its goal is reset, no repeated leavebuilding).
+use_ends() {
+  for p in enhanced faithful; do
+    rz run maps/scn01a.zoo --seed 1 --headless --clock 67 --passes 800 --profile $p |
+      awk '$4=="unit"&&$5=="set"&&($7=="bpicniceat1"||$7=="bbencheat1"||$7=="bpicniceat3"){n++} END{printf "%d,", n}'
+  done
+  rz run maps/scn01a.zoo --seed 3 --headless --clock 67 --passes 3000 --profile enhanced |
+    awk '$4=="unit"&&$6==27646&&$5=="goal"{if($7=="random")r=1; if($7=="leavebuilding")l++} END{print r+0 "," l+0}'
+}
+# 12, not 11: the enhanced walkers no longer lose the fraction of a movement unit per step, so one more guest arrives in time.
+check base-trial 12,8,1,0 'use_ends'
+
 # A wide view (1600x1000, `size`) scrolled 40 key steps to the left: the enhanced profile stops the view
 # at the left of the map (the x of the last view), the faithful one lets it go past, as the original.
 view_in_map() {

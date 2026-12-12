@@ -70,6 +70,24 @@ pub(crate) fn use_call(
     }
 }
 
+/// The unit's top set ended (guest buildings 6.4.1, enhanced build, issue 675).
+pub(crate) fn use_ended(
+    unit: &mut Unit,
+    world: &mut World,
+    ctx: &mut Ctx,
+    at: usize,
+    data: &dyn Data,
+) {
+    Cx {
+        unit,
+        world,
+        ctx,
+        at,
+        data,
+    }
+    .use_set_ended();
+}
+
 /// A guide's status tick: the countdown of its gathering (tour guide 4).
 pub(crate) fn crowd(unit: &mut Unit, world: &mut World, ctx: &mut Ctx, at: usize, data: &dyn Data) {
     Cx {

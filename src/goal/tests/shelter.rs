@@ -632,6 +632,72 @@ fn a_missing_use_set_leaves_the_animal_in_task_0x6a_and_never_a_user() {
     assert_eq!(users(&w, 8), 0);
 }
 
+/// Runs the rock with the use set `set` for 600 steps: whether the animal left task 0x6a after
+/// it was in it, and whether it was ever left a user of the rock outside the task.
+fn after_use(fixes: bool, set: &[&str]) -> (bool, bool) {
+    let (mut w, cat, sets) = rock(set);
+    w.fixes = fixes;
+    let mut s = sim();
+    let (mut used, mut left, mut leaked) = (false, false, false);
+    for _ in 0..600 {
+        step_in(&mut w, &mut s, &cat, &sets);
+        w.units.get_mut(1).unwrap().status_timer = i32::MAX / 2;
+        let task = w.units.get(1).unwrap().goal.record.task;
+        (used, left) = (used || task == USE, left || (used && task != USE));
+        leaked |= task != USE && users(&w, 8) > 0;
+    }
+    (left, leaked)
+}
+
+#[test]
+fn a_use_set_that_ends_lets_the_animal_go_only_in_the_enhanced_build() {
+    // Guest buildings 6.4.1, #675: no set, no building call, a user never released.
+    for set in [vec![], vec!["fPlay(a)"], vec!["fPlayTime(a,0)"]] {
+        assert_eq!(after_use(false, &set), (false, false), "{set:?}");
+        assert_eq!(after_use(true, &set), (true, false), "{set:?}");
+    }
+    // Entered and never released: the enhanced build releases the user when the set ends.
+    let set = ["fEnterBuilding()", "fPlayTime(a,2)"];
+    assert_eq!(after_use(false, &set), (false, false));
+    assert_eq!(after_use(true, &set), (true, false));
+    // The shipped set stops at the exit call: the two builds agree.
+    let set = ["fEnterBuilding()", "fPlayTime(a,2)", "fExitBuilding()"];
+    assert_eq!(after_use(true, &set), after_use(false, &set));
+    assert_eq!(after_use(false, &set), (true, false));
+}
+
+/// The steps the animal of a rock with the use set `set` stays in task 0x6a (enhanced build), and
+/// whether it moved at the step it left.
+fn use_steps(set: &[&str]) -> (usize, bool) {
+    let (mut w, cat, sets) = rock(set);
+    w.fixes = true;
+    let mut s = sim();
+    let at = w.find(1).unwrap();
+    let (mut first, mut spot) = (None, None);
+    for n in 0..3000 {
+        step_in(&mut w, &mut s, &cat, &sets);
+        w.units.get_mut(1).unwrap().status_timer = i32::MAX / 2;
+        let task = w.units.get(1).unwrap().goal.record.task;
+        let here = w.zoo.entities[at].common.as_ref().map(|c| (c.x, c.y));
+        if task == USE {
+            (first, spot) = (first.or(Some(n)), here);
+        } else if let Some(f) = first {
+            return (n - f, here != spot);
+        }
+    }
+    (0, false)
+}
+
+#[test]
+fn a_use_set_ends_only_after_its_last_play_has_played_and_puts_the_animal_at_the_exit() {
+    // Guest buildings 6.4.1: a play call is done when its sequence starts; the animal stays for it.
+    let (short, moved) = use_steps(&["fPlayTime(a,2)"]);
+    let (long, _) = use_steps(&["fPlayTime(a,20)"]);
+    assert!(short > 0 && long >= short + 200, "{short} {long}");
+    // It never entered: the end puts it at the exit, as a set with `fExitBuilding` does.
+    assert!(moved);
+}
+
 #[test]
 fn an_enter_call_that_the_building_refuses_stops_the_animal() {
     let (mut w, cat, sets) = rock(&[

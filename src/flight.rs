@@ -85,6 +85,11 @@ impl Spawns {
         self.list.push((id, 0));
     }
 
+    /// Whether an entry of the type `id` is listed.
+    pub(crate) fn has(&self, id: i32) -> bool {
+        self.list.iter().any(|e| e.0 == id)
+    }
+
     /// The name ids of the entries, in list order.
     #[cfg(test)]
     pub(crate) fn ids(&self) -> Vec<i32> {

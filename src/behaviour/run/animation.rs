@@ -59,6 +59,8 @@ pub(crate) struct Animation {
     pub(super) stop: bool,
     pub(super) stopped: bool,
     pub(super) entry: usize,
+    /// The sequences ended since the unit exists; not in the state hash.
+    pub(super) finished: u64,
     pub(super) queue: VecDeque<Vec<Entry>>,
     /// The key of the sound of the current entry, started at the next advance.
     pub(super) sound: Option<String>,
@@ -81,6 +83,7 @@ impl Default for Animation {
             stop: false,
             stopped: false,
             entry: 0,
+            finished: 0,
             queue: VecDeque::new(),
             sound: None,
             notes: Vec::new(),
@@ -125,6 +128,11 @@ impl Animation {
         self.seq.is_empty() && self.name == self.base
     }
 
+    /// The count of [`Animation::finished`] at which the sequences now playing or queued are over.
+    pub(super) fn done_at(&self) -> u64 {
+        self.finished + self.queue.len() as u64 + u64::from(!self.seq.is_empty() && !self.stopped)
+    }
+
     /// Makes `name` the base, without a cut and without clearing the player: what plays goes on
     /// to its end, the loop of the old base included (movement 8.2 step 1).
     pub(crate) fn base_to(&mut self, name: &str) {
@@ -167,6 +175,7 @@ impl Animation {
     /// The sequence ends: the next queued one starts, else the base animation (sprite drawing
     /// 6.2).
     pub(super) fn finish(&mut self, timing: &dyn Fn(&str) -> Option<Timing>) {
+        self.finished += 1;
         self.seq = self.queue.pop_front().unwrap_or_default();
         (self.entry, self.frame, self.elapsed) = (0, 0, 0);
         self.enter(timing);
