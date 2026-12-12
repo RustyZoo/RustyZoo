@@ -1111,6 +1111,73 @@ fn a_unit_is_drawn_with_the_animation_and_frame_it_holds() {
 }
 
 #[test]
+fn a_helicopter_is_drawn_with_the_animation_and_frame_it_holds_in_every_phase() {
+    use crate::sprite::tests::{sized, sprite_file};
+    let mut frame = Vec::new();
+    for field in [1u16, 1, 0, 0, 0] {
+        frame.extend(field.to_le_bytes());
+    }
+    frame.extend([1, 0, 1, 1]);
+    let phases = ["idle", "warmup", "level", "fly", "fire"];
+    let mut files = vec![
+        ("staff.cfg", b"[staff]\nhelicopter = h.ai\n".to_vec()),
+        (
+            "h.ai",
+            b"[Animations]\nidle = idle/idle.ani\nwarmup = warmup/warmup.ani\nlevel = level/level.ani\nfly = fly/fly.ani\nfire = fire/fire.ani\n"
+                .to_vec(),
+        ),
+    ];
+    let paths: Vec<_> = phases
+        .iter()
+        .map(|n| (format!("{n}/{n}.ani"), format!("a/{n}/N")))
+        .collect();
+    for (name, (ani_path, sprite_path)) in phases.iter().zip(&paths) {
+        let ani = format!("[animation]\ndir0 = a\ndir1 = {name}\nanimation = N\n");
+        files.push((ani_path.as_str(), ani.into_bytes()));
+        files.push((
+            sprite_path.as_str(),
+            sprite_file(None, 3, &[sized(&frame), sized(&frame), sized(&frame)]),
+        ));
+    }
+    let install = Install::new("render-helicopter", &files);
+    let vfs = Vfs::open(&install.0).unwrap();
+    let catalogue = Catalogue::load(&vfs).unwrap();
+    let zoo = tile_with(&[("helicopter", "helicopter", "")]);
+    let drawn = |animation: &str, frame| {
+        let extra = Extra {
+            shown: vec![Shown {
+                id: 1,
+                animation: animation.into(),
+                frame,
+            }],
+            ..Extra::default()
+        };
+        let staged = MapRenderer::new(&vfs, &catalogue)
+            .stage_with(&zoo, 0, false, &extra)
+            .unwrap();
+        let pics: Vec<_> = staged
+            .pictures()
+            .filter_map(|(p, _)| match &p.pic {
+                Pic::Anim(anim, _, _, frame) => Some((anim.set.files[0].clone(), *frame)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(pics.len(), 1);
+        pics[0].clone()
+    };
+    // Taking off, flying, hovering, firing and resting: the held animation, and its frame.
+    for (n, phase) in phases.iter().enumerate() {
+        for frame in 0..3 {
+            assert_eq!(
+                drawn(phase, frame as u32),
+                (format!("a/{phase}/N"), frame),
+                "phase {n}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_tank_animal_is_drawn_with_the_animation_and_frame_its_player_holds() {
     use crate::sprite::tests::{sized, sprite_file};
     let mut frame = Vec::new();
