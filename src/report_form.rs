@@ -464,7 +464,7 @@ fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, form: &Form) {
 /// The dialog that thanks the player over the form, dimmed: the report id, and that the save was
 /// left out when it was too big.
 fn paint_sent(fb: &mut Framebuffer, fonts: &mut Fonts, form: &Form, id: &str) {
-    for px in fb.pixels.chunks_exact_mut(4) {
+    for px in fb.pixels.as_chunks_mut::<4>().0 {
         for c in &mut px[..3] {
             *c = (u16::from(*c) * 2 / 3) as u8;
         }
