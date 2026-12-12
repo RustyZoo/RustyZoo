@@ -1,6 +1,6 @@
-// Boots the web build in headless Chromium on a game folder and saves what the page shows; fails
-// when the canvas stays black.
-// usage: node web/smoke.cjs <built web dir> <game folder> <out.png> [seconds]
+// Boots the web build in headless Chromium on a game folder or a zip of it, imported through the
+// page, and saves what the page shows; fails when the canvas stays black.
+// usage: node web/smoke.cjs <built web dir> <game folder or zip> <out.png> [seconds]
 // Needs `playwright-core` (NODE_PATH) and its Chromium, or another one named by $CHROME. Never run by CI: it needs game files.
 const http = require('http');
 const fs = require('fs');
@@ -9,32 +9,65 @@ const { chromium } = require('playwright-core');
 
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm' };
 
-// Serves the folder `dir` on a free local port.
-async function serve(dir) {
+// Serves the folder `dir` on a free local port, and the folder `game`, if any, under /game/ with
+// range requests and its listing `files.txt` (for the page's `?files=`).
+async function serve(dir, game) {
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
-    const file = path.join(dir, url.pathname === '/' ? 'index.html' : path.normalize(url.pathname));
-    fs.readFile(file, (err, body) => {
-      res.writeHead(err ? 404 : 200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream' });
-      res.end(err ? '' : body);
+    const name = decodeURIComponent(url.pathname);
+    const [root, rest] = game && name.startsWith('/game/') ? [game, name.slice(6)] : [dir, name === '/' ? 'index.html' : name];
+    const file = path.join(root, path.normalize(`/${rest}`));
+    if (game && root === game && rest === 'files.txt') {
+      res.end(list(game).map((f) => `${fs.statSync(path.join(game, f)).size} ${f}\n`).join(''));
+      return;
+    }
+    fs.stat(file, (err, stat) => {
+      if (err || !stat.isFile()) return res.writeHead(404).end();
+      const range = /^bytes=(\d+)-(\d+)$/.exec(req.headers.range || '');
+      const [from, to] = range ? [Number(range[1]), Math.min(Number(range[2]), stat.size - 1)] : [0, stat.size - 1];
+      res.writeHead(range ? 206 : 200, {
+        'Content-Type': types[path.extname(file)] || 'application/octet-stream',
+        'Content-Length': to - from + 1,
+      });
+      fs.createReadStream(file, { start: from, end: to }).pipe(res);
     });
   }).listen(0, '127.0.0.1');
   await new Promise((ok) => server.on('listening', ok));
   return server;
 }
 
-// Picks the game folder `game` on the page (a link is followed: Chromium picks nothing in a link
-// to a folder).
-async function pick(page, game) {
-  await page.setInputFiles('#folder', fs.realpathSync(game));
+// Every file below `dir` (links followed), by its path relative to it.
+function list(dir, prefix = '') {
+  return fs.readdirSync(path.join(dir, prefix), { withFileTypes: true }).flatMap((e) => {
+    const rel = prefix + e.name;
+    return fs.statSync(path.join(dir, rel)).isDirectory() ? list(dir, `${rel}/`) : [rel];
+  });
 }
 
-module.exports = { serve, pick };
+// Imports the game folder or zip `game` through the page, unless the page has files ready, and
+// waits until it can play (ten minutes at most).
+async function load(page, game) {
+  await page.waitForFunction(() => !document.getElementById('drop').hidden || !document.getElementById('ready').hidden);
+  if (!(await page.isVisible('#ready'))) {
+    // A link is followed: Chromium picks nothing in a link to a folder.
+    const real = fs.realpathSync(game);
+    await page.setInputFiles(real.endsWith('.zip') ? '#zip' : '#folder', real);
+  }
+  await page.waitForSelector('#play:not([disabled])', { timeout: 600000 });
+}
+
+// Imports if needed (see `load`), then presses Play.
+async function pick(page, game) {
+  await load(page, game);
+  await page.click('#play');
+}
+
+module.exports = { serve, load, pick };
 
 if (require.main === module) {
   const [dir, game, out, seconds = '20'] = process.argv.slice(2);
   if (!out) {
-    console.error('usage: node web/smoke.cjs <built web dir> <game folder> <out.png> [seconds]');
+    console.error('usage: node web/smoke.cjs <built web dir> <game folder or zip> <out.png> [seconds]');
     process.exit(2);
   }
   (async () => {

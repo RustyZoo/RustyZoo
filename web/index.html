@@ -14,6 +14,7 @@
   }
   @media (prefers-color-scheme: dark) { :root { --paper: #15190f; --dot: rgba(236, 227, 200, .04); } }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body {
     margin: 0; min-height: 100vh; padding: 24px 16px; color: var(--ink);
     background: var(--paper) radial-gradient(var(--dot) 1px, transparent 1.3px) 0 0 / 5px 5px;
@@ -159,6 +160,8 @@
   const script = query.get('script');
   let served = query.get('files');
   const state = { module: false, kept: null, busy: false };
+  let loaded;
+  const engine = new Promise((ok) => { loaded = ok; });
   const usable = typeof WebAssembly.Suspending === 'function' && !!navigator.storage?.getDirectory;
 
   function show() {
@@ -186,11 +189,12 @@
   // The import: a folder or a zip picked or dropped.
   const needed = (path) => Module.ccall('rustyzoo_needed', 'boolean', ['string'], [path]);
   async function copy(listing) {
-    if (state.busy || !state.module) return;
+    if (state.busy) return;
     state.busy = true;
     fail('');
     show();
     try {
+      await engine;
       const files = await listing;
       const kept = await importFiles(files, needed, (done, total) => {
         $('progress').value = done / Math.max(total, 1);
@@ -250,8 +254,9 @@
     refresh();
   });
 
-  // Play: the game files mounted at /zt, then `rustyzoo --data /zt run`.
-  let files = null;
+  // Play: the game files mounted at /zt, then `rustyzoo --data /zt run`. `files` and the wasm
+  // `memory` are globals for the tests (web/import.cjs).
+  let files = null, memory = null;
   async function play() {
     if ($('play').disabled) return;
     $('play').disabled = true;
@@ -283,7 +288,6 @@
     print: log,
     printErr: log,
     instantiateWasm(imports, done) {
-      let memory;
       const env = waitingReads(FS, imports.env, () => memory, { fill: (...a) => files.fill(...a), trim: () => files.trim() }, log);
       WebAssembly.instantiateStreaming(fetch('rustyzoo.wasm'), { env, wasi_snapshot_preview1: env }).then(({ instance, module }) => {
         memory = instance.exports.memory;
@@ -308,6 +312,7 @@
     }],
     onRuntimeInitialized: () => {
       state.module = true;
+      loaded();
       show();
       if (state.kept && $('at-start').checked === false && !query.has('setup')) play();
     },
