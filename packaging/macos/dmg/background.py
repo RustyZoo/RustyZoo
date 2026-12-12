@@ -2,7 +2,7 @@
 """Background of the RustyZoo disk image: soft cream, an arrow from the app slot to the Applications slot
 and a line of text. Our own art (the palette of the icon, Liberation Sans from fonts/).
 
-    python3 background.py   # writes background.png (660x400) and background@2x.png (1320x800)
+    python3 background.py   # writes ../../icon/dmg/background.png (660x400) and background@2x.png (1320x800)
 
 Needs Pillow. dmgbuild finds background@2x.png next to background.png and combines both into one
 Retina TIFF. The slots (centres at 180,190 and 480,190) are the ones of settings.py.
@@ -12,6 +12,7 @@ import pathlib
 from PIL import Image, ImageDraw, ImageFont
 
 HERE = pathlib.Path(__file__).resolve().parent
+OUT = HERE / "../../icon/dmg"  # the project art folder: the images are binary, outside the text lint
 FONT = HERE / "../../../fonts/LiberationSans-Bold.ttf"
 W, H = 660, 400
 
@@ -35,5 +36,5 @@ def draw(s):
 
 
 if __name__ == "__main__":
-    draw(1).save(HERE / "background.png", optimize=True)
-    draw(2).save(HERE / "background@2x.png", optimize=True)
+    draw(1).save(OUT / "background.png", optimize=True)
+    draw(2).save(OUT / "background@2x.png", optimize=True)
