@@ -329,7 +329,7 @@ pub(super) fn paint_row(
             fb,
             &mut fonts.bold,
             at,
-            label.as_bytes(),
+            &to_cp1252(&label),
             colours.0,
             colours.1,
             look,

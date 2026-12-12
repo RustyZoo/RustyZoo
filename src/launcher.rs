@@ -14,6 +14,10 @@
 //! page that offers a newer version, with the notes of every version newer than this one (in
 //! French when the game is, else English): Install, Later, or Skip this version. A Changelog button
 //! opens the notes of every version.
+//!
+//! The launcher's own words (see [`text`]) are in French when the game is, or without a game when
+//! the system is, like the notes, else English. A button under the pointer is lit, one held down is
+//! drawn pressed, and a click keeps it so for a moment before it acts (see [`press`]).
 
 use std::error::Error;
 use std::ffi::OsString;
@@ -572,39 +576,18 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                 (None, None, None) => hit(x, y, &asked, extra),
             }
         };
-        // A box acts at once; a button when released, once it has been seen pressed.
-        let mut clicked = None;
         match event {
             Some(Event::Quit { .. })
             | Some(Event::Window {
                 win_event: WindowEvent::CloseRequested,
                 ..
             }) if !state.busy => return Ok(false),
-            Some(Event::MouseButtonDown {
-                mouse_btn: MouseButton::Left,
-                x,
-                y,
-                ..
-            }) => match target(state, x, y) {
-                Some(hit) if press::is_button(hit) => state.pointer.press(hit, now),
-                other => clicked = other,
-            },
-            Some(Event::MouseButtonUp {
-                mouse_btn: MouseButton::Left,
-                x,
-                y,
-                ..
-            }) => state.pointer.release(target(state, x, y), now),
-            Some(Event::MouseMotion { x, y, .. }) => state.pointer.moved(target(state, x, y)),
-            Some(Event::Window {
-                win_event: WindowEvent::MouseLeave,
-                ..
-            }) => state.pointer.left(),
             Some(Event::MouseWheel { integer_y, .. }) => {
                 state.scroll(integer_y.saturating_mul(-3), &fonts, (n, extra));
             }
             _ => {}
         }
+        let clicked = mouse(state, event.as_ref(), now, target);
         let clicked = clicked.or_else(|| state.pointer.take_due(now));
         match clicked {
             Some(Hit::Changelog) => state.open_log(&fonts.body, (n, extra)),
@@ -663,6 +646,41 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
             _ => {}
         }
     }
+}
+
+/// What a mouse event does to the pointer of `state`, with `target` telling what lies at a
+/// place of the window. A box acts at once and its hit is returned; a button acts later, when
+/// released (see [`press`]).
+fn mouse(
+    state: &mut State,
+    event: Option<&Event>,
+    now: Instant,
+    target: impl Fn(&State, f32, f32) -> Option<Hit>,
+) -> Option<Hit> {
+    match *event? {
+        Event::MouseButtonDown {
+            mouse_btn: MouseButton::Left,
+            x,
+            y,
+            ..
+        } => match target(state, x, y) {
+            Some(hit) if press::is_button(hit) => state.pointer.press(hit, now),
+            other => return other,
+        },
+        Event::MouseButtonUp {
+            mouse_btn: MouseButton::Left,
+            x,
+            y,
+            ..
+        } => state.pointer.release(target(state, x, y), now),
+        Event::MouseMotion { x, y, .. } => state.pointer.moved(target(state, x, y)),
+        Event::Window {
+            win_event: WindowEvent::MouseLeave,
+            ..
+        } => state.pointer.left(),
+        _ => {}
+    }
+    None
 }
 
 /// Opens the privacy policy in the browser; a failure is a warning.
