@@ -13,6 +13,15 @@ const DRAW_HOLE: &str = " draw \u{1}";
 /// The passes held back when the oldest is written, so that its hash was computed meanwhile.
 const HELD: usize = 12;
 
+/// The hashes of frames and the frames.
+type Hashed = (Vec<u64>, Vec<Framebuffer>);
+
+/// Frames hashed in a thread, or at once where there are no threads (the browser).
+enum Hashing {
+    Thread(JoinHandle<Hashed>),
+    Done(Hashed),
+}
+
 /// The passes held back from the output: the hash of a frame takes longer than a pass, so the
 /// frames are hashed four at a time in a thread (see [`frame_hashes`]) while the next passes run,
 /// and the lines of a pass are written once its hash is known.
@@ -22,8 +31,8 @@ pub(crate) struct Lines {
     held: VecDeque<(Vec<String>, bool)>,
     /// The frames not sent to a thread yet.
     waiting: Vec<Framebuffer>,
-    /// The threads, oldest first, with the frames they hash.
-    running: VecDeque<JoinHandle<(Vec<u64>, Vec<Framebuffer>)>>,
+    /// The frames being hashed, oldest first.
+    running: VecDeque<Hashing>,
     /// The pixel buffers of hashed frames, kept for the next frames.
     spare: Vec<Vec<u8>>,
     /// The hashes of the oldest frames, oldest first.
@@ -83,10 +92,12 @@ impl Lines {
     /// Sends the waiting frames to a thread.
     fn start(&mut self) {
         let frames = std::mem::take(&mut self.waiting);
-        self.running.push_back(std::thread::spawn(move || {
-            let hashes = frame_hashes(&frames.iter().collect::<Vec<_>>());
-            (hashes, frames)
-        }));
+        let hash = move || (frame_hashes(&frames.iter().collect::<Vec<_>>()), frames);
+        self.running.push_back(if cfg!(target_os = "emscripten") {
+            Hashing::Done(hash())
+        } else {
+            Hashing::Thread(std::thread::spawn(hash))
+        });
     }
 
     fn write_oldest(&mut self, out: &mut dyn FnMut(&str)) -> Result<(), String> {
@@ -99,8 +110,13 @@ impl Lines {
                 if self.running.is_empty() {
                     self.start();
                 }
-                let thread = (self.running.pop_front()).ok_or("the frame hash is missing")?;
-                let (hashes, frames) = thread.join().map_err(|_| "the frame hash failed")?;
+                let (hashes, frames) = match self.running.pop_front() {
+                    Some(Hashing::Thread(thread)) => {
+                        thread.join().map_err(|_| "the frame hash failed")?
+                    }
+                    Some(Hashing::Done(hashed)) => hashed,
+                    None => return Err("the frame hash is missing".into()),
+                };
                 self.known.extend(hashes);
                 self.spare.extend(frames.into_iter().map(|f| f.pixels));
             }

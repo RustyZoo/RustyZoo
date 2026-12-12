@@ -93,7 +93,8 @@
         FS.mkdir(USER);
         FS.mount(IDBFS, { autoPersist: true }, USER);
         addRunDependency('user');
-        FS.syncfs(true, () => removeRunDependency('user'));
+        // The saved games folder is made at once, so that the first save can go there.
+        FS.syncfs(true, () => { FS.mkdirTree(SAVED); removeRunDependency('user'); });
       }],
       onRuntimeInitialized: () => { document.getElementById('saves').hidden = false; },
       onExit: (code) => log(`rustyzoo-web: exit ${code}`),
