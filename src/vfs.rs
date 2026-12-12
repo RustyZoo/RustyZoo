@@ -750,17 +750,22 @@ pub(crate) fn name_from_bytes(bytes: &[u8]) -> String {
     name
 }
 
-/// Lower-cases ASCII letters and turns `\` into `/`.
+/// Lower-cases ASCII letters, turns `\` into `/` and composes the name (NFC), so a decomposed name
+/// (macOS stores file names that way) is the same as the composed one.
 pub(crate) fn normalise(path: &str) -> String {
-    path.chars()
-        .map(|c| {
-            if c == '\\' {
-                '/'
-            } else {
-                c.to_ascii_lowercase()
-            }
-        })
-        .collect()
+    use unicode_normalization::UnicodeNormalization;
+    let fold = |c: char| {
+        if c == '\\' {
+            '/'
+        } else {
+            c.to_ascii_lowercase()
+        }
+    };
+    if path.is_ascii() {
+        path.chars().map(fold).collect()
+    } else {
+        path.nfc().map(fold).collect()
+    }
 }
 
 /// Whether `text` matches `pattern`, where `*` matches any run of bytes.

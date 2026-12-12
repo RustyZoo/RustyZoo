@@ -204,6 +204,21 @@ fn names_are_matched_exactly_after_normalising() {
 }
 
 #[test]
+fn names_match_whatever_their_unicode_normalization() {
+    let dir = TempDir::new("nfd");
+    dir.ini(".");
+    // "e" plus combining acute (NFD) on disk, "é" (NFC) asked, and the other way round
+    dir.write("cafe\u{301}.txt", b"nfd");
+    dir.write("ca\u{f4}/x.txt", b"nfc");
+    let vfs = Vfs::open(&dir.0).unwrap();
+    assert_eq!(text(&vfs, "caf\u{e9}.txt"), "nfd");
+    assert_eq!(text(&vfs, "cafe\u{301}.TXT"), "nfd");
+    assert_eq!(text(&vfs, "cao\u{302}/x.txt"), "nfc");
+    assert!(vfs.read("cafe.txt").is_err());
+    assert!(vfs.contains("caf\u{e9}.txt"));
+}
+
+#[test]
 fn a_member_of_size_zero_is_not_indexed() {
     let dir = TempDir::new("zero");
     dir.ini(".");
