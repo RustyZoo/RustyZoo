@@ -392,7 +392,7 @@ fn every_word_of_the_form_is_in_both_languages() {
     let (en, fr) = (Form::new(false), Form::new(true));
     assert_ne!(text::FORM_SAY.get(en.french), text::FORM_SAY.get(fr.french));
     assert_eq!(
-        french(Path::new("/nonexistent")),
+        bugreport::french(Path::new("/nonexistent")),
         changelog::french(None, changelog::system_locale().as_deref())
     );
 }

@@ -1,9 +1,28 @@
 //! What the scenarios do to elements by id: disable, hide, and read a row of a list.
 
 use super::Interface;
-use crate::ui::layout::{DISABLED, HIDDEN, Kind, LOCKED, NEVER_SHOWN, SELECTED};
+use crate::ui::layout::{DISABLED, HIDDEN, Kind, LOCKED, NEVER_SHOWN, Pos, SELECTED};
 
 impl Interface {
+    /// Adds a button `id` with the look of the button `template`, `step` pixels below it, in its
+    /// layout, with the words `text` and no tooltip; the caller resolves the tree again. `false`
+    /// if there is no such template, or the id is taken.
+    pub(crate) fn add_button_below(&mut self, template: i32, id: i32, text: &[u8], step: i32) -> bool {
+        let Some(t) = self.tree.find(template).filter(|_| self.tree.find(id).is_none()) else {
+            return false;
+        };
+        let Some(parent) = self.tree.elements[t].parent else {
+            return false;
+        };
+        let new = self.tree.add_copy(t, id, parent, t);
+        let e = &mut self.tree.elements[new];
+        (e.x, e.y) = (Pos::Num(0), Pos::Num(step));
+        (e.help_id, e.helps, e.text) = (Vec::new(), Vec::new(), Some(text.to_vec()));
+        (e.action, e.target) = (0, 0);
+        self.dirty = true;
+        true
+    }
+
     /// The ordinary disable (`off`) or enable of the element `id`; whether it changed. Enabling a
     /// locked element does nothing. `false` for an element that does not exist.
     pub(crate) fn disable(&mut self, id: i32, off: bool) -> bool {

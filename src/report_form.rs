@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 
 use rustyzoo::bugreport::{self, EMAIL_MAX, Report, SAVE_MAX, TEXT_MAX};
 use rustyzoo::text::{Font, Justify, to_cp1252};
-use rustyzoo::{Framebuffer, changelog, crash, install, strings};
+use rustyzoo::{Framebuffer, crash};
 use sdl3::event::{Event, WindowEvent};
 use sdl3::keyboard::Scancode;
 use sdl3::mouse::MouseButton;
@@ -89,12 +89,6 @@ fn policy_url(french: bool) -> &'static str {
     } else {
         crash::POLICY
     }
-}
-
-/// Whether the game's language, else the system's, is French, as the launcher says.
-fn french(install_dir: &Path) -> bool {
-    let language = install::usable(install_dir).then(|| strings::Language::of(install_dir).number);
-    changelog::french(language, changelog::system_locale().as_deref())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -579,7 +573,7 @@ fn run(
         .is_some_and(|m| m.h >= 900);
     let scale = if tall { 2 } else { 1 };
     let size = crate::window::dialog_size_on(video, (W as u32 * scale, H as u32 * scale));
-    let french = french(install);
+    let french = bugreport::french(install);
     let title = text::FORM_TITLE.get(french);
     let mut window = match modal::child(video, parent, title, size) {
         Ok(window) => window,
