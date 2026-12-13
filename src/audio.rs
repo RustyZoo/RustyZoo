@@ -496,6 +496,11 @@ mod tests {
 
     #[test]
     fn the_voices_on_a_device_loop_mute_and_pan() {
+        // One SDL at a time: the tests run in parallel threads.
+        #[cfg(not(target_os = "macos"))]
+        let _one = crate::window::pad::tests::SDL
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         // Never a real device.
         // (the override beats a driver the environment names)
         assert!(sdl3::hint::set_with_priority(

@@ -5,6 +5,17 @@ use super::*;
 
 impl App<'_> {
     pub(super) fn apply(&mut self, command: Command) {
+        let command = if command == Command::Back {
+            // On the bare map Escape would ask to leave: only what it cancels is done.
+            let map = self.game.is_some() && self.ui.is_some() && self.map_keys();
+            let other = self.help_shown() || (self.selector_open() && !self.question_open());
+            if map && !other {
+                return self.cancel(false);
+            }
+            Command::Key(Key::Escape, false, false)
+        } else {
+            command
+        };
         if self.intercept(command) {
             return;
         }

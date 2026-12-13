@@ -66,7 +66,7 @@ SDL3 is used only there, built from source and linked statically.
 
 ## Program and tools
 
-- `window` (SDL3 window and loop), `run` (headless scripted run), `boot` (start-up into the main menu).
+- `window` (SDL3 window and loop, gamepads), `run` (headless scripted run), `boot` (start-up into the main menu).
 - `launcher`: the small window of a start without arguments: game folder, the start questions, and the free trials to download when no game is found.
 - `changelog`: the player changelog (`changelog/<version>.en.md`, `.fr.md`) embedded at build time, its parsing and the version filter; the signed feed carries the latest ones.
 - `update`: the signed-feed check and the self-update of an official build; the launcher offers it.

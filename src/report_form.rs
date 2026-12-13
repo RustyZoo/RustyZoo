@@ -595,8 +595,7 @@ fn run(
     };
     crate::window::set_icon(&mut window);
     let id = window.id();
-    // SAFETY: the window is open and owned by the canvas below until the end of this function.
-    unsafe { sdl3::sys::keyboard::SDL_StartTextInput(window.raw()) };
+    crate::window::start_text_input(&window);
     let mut canvas = sdl3::render::create_renderer(window, None)?;
     let textures = canvas.texture_creator();
     let mut texture = textures.create_texture_streaming(PixelFormat::RGBA32, 1, 1)?;

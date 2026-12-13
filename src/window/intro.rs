@@ -1,7 +1,8 @@
 //! The intro movies of a windowed run (main menu 3.2): before the start-up picture, in the
 //! window, with their sound; a key press or a left or right button press stops the movie that
-//! plays and the next one follows; closing the window ends the program. In full screen the
-//! pointer is hidden meanwhile.
+//! plays and the next one follows (so does A, B or Start of a gamepad in the enhanced profile);
+//! closing the window ends the program. In full
+//! screen the pointer is hidden meanwhile.
 
 use std::io::Write;
 use std::iter::Peekable;
@@ -14,6 +15,7 @@ use rustyzoo::intro::{self, Player};
 use rustyzoo::vfs::Vfs;
 use sdl3::EventPump;
 use sdl3::event::{Event, WindowEvent};
+use sdl3::gamepad::Button;
 use sdl3::mouse::MouseButton;
 use sdl3::render::Texture;
 use sdl3::video::WindowFlags;
@@ -27,7 +29,7 @@ use crate::CliError;
 #[derive(Debug, PartialEq)]
 enum Reaction {
     Nothing,
-    /// Stop the movie: a key press, or a left or right button press.
+    /// Stop the movie: a key press, a left or right button press, or A, B or Start of a gamepad.
     Skip,
     /// The window was asked to close.
     Quit,
@@ -38,6 +40,10 @@ enum Reaction {
 fn react(event: &Event) -> Reaction {
     match event {
         Event::KeyDown { .. }
+        | Event::GamepadButtonDown {
+            button: Button::South | Button::East | Button::Start,
+            ..
+        }
         | Event::MouseButtonDown {
             mouse_btn: MouseButton::Left | MouseButton::Right,
             ..
@@ -63,6 +69,8 @@ pub struct Stage<'a, 'b> {
     pub texture: &'a mut Texture<'b>,
     pub pump: &'a mut EventPump,
     pub sound: &'a mut Sound,
+    /// The gamepads of the enhanced profile, opened to hear their buttons.
+    pub pad: Option<&'a mut super::pad::Pad>,
 }
 
 /// Presents `frame` in the window.
@@ -170,6 +178,9 @@ fn movies(
             }
             let scripted = reaction != Reaction::Nothing;
             while let Some(event) = waited.take().or_else(|| stage.pump.poll_event()) {
+                if let Some(pad) = &mut stage.pad {
+                    pad.watch(&event);
+                }
                 match react(&event) {
                     Reaction::Nothing => {}
                     Reaction::Redraw => redraw = true,
@@ -220,6 +231,68 @@ fn movies(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A virtual gamepad through SDL's own events: A, B and Start skip the movie that plays, the
+    /// other buttons do not.
+    // macOS reads its gamepads on the main thread only.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn a_and_b_and_start_of_a_virtual_gamepad_skip() {
+        use super::super::pad::tests::{SDL, events_of};
+        use super::super::pad::{Pad, Settings};
+        use sdl3::gamepad::Axis;
+        use sdl3::joystick::{JoystickType, VirtualJoystickDescription};
+        let _one = SDL.lock().unwrap_or_else(|e| e.into_inner());
+        let sdl = sdl3::init().unwrap();
+        let joysticks = sdl.joystick().unwrap();
+        let settings = Settings {
+            speed: 100,
+            invert_y: false,
+        };
+        let mut pad = Pad::open(&sdl, settings).unwrap();
+        // SDL maps a virtual gamepad's buttons in order: the ones before Start are there too.
+        let buttons = [
+            Button::South,
+            Button::East,
+            Button::West,
+            Button::North,
+            Button::Back,
+            Button::Guide,
+            Button::Start,
+        ];
+        let desc = VirtualJoystickDescription::new()
+            .name("intro pad")
+            .joystick_type(JoystickType::Gamepad)
+            .with_axes([Axis::LeftX, Axis::LeftY])
+            .with_buttons(buttons);
+        let plugged = joysticks.attach_virtual_joystick(desc).unwrap();
+        let ours = plugged.id();
+        let stick = joysticks.open(ours).unwrap();
+        // The intro opens the gamepad as it is plugged, and hears its buttons: wait for SDL to
+        // announce it.
+        let mut added = false;
+        for _ in 0..200 {
+            for event in events_of(ours) {
+                added |= matches!(event, Event::GamepadAdded { .. });
+                pad.watch(&event);
+            }
+            if added {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(added, "the virtual gamepad is announced");
+        let skips = |button: Button, on: bool| {
+            stick.set_virtual_button(button as u32, on).unwrap();
+            let events = events_of(ours);
+            events.iter().any(|e| react(e) == Reaction::Skip)
+        };
+        for button in [Button::South, Button::East, Button::Start] {
+            assert!(skips(button, true), "{button:?} down");
+            assert!(!skips(button, false), "{button:?} up does not skip again");
+        }
+        assert!(!skips(Button::North, true), "Y is not a skip");
+    }
 
     #[test]
     fn keys_and_the_left_and_right_buttons_skip_and_a_close_quits() {
