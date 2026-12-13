@@ -1,0 +1,46 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>RustyZoo</title>
+<style>
+  body { margin: 0; background: #000; color: #ccc; font: 14px sans-serif; }
+  #pick { padding: 1em; }
+  canvas { display: block; }
+  #log { white-space: pre-wrap; font: 12px monospace; max-height: 30vh; overflow: auto; margin: 0; }
+</style>
+<div id="pick">
+  <p>Pick the folder of your Zoo Tycoon game. Its files are read here, in your browser; nothing is sent anywhere.</p>
+  <input id="folder" type="file" webkitdirectory>
+</div>
+<canvas id="canvas" oncontextmenu="event.preventDefault()"></canvas>
+<pre id="log"></pre>
+<script>
+  const log = (line) => { document.getElementById('log').textContent += line + '\n'; console.log(line); };
+  // The game folder: the files picked, copied into the in-memory file system under /zt.
+  document.getElementById('folder').addEventListener('change', async (e) => {
+    const files = [...e.target.files];
+    document.getElementById('pick').hidden = true;
+    const data = await Promise.all(files.map(async (f) => {
+      const path = f.webkitRelativePath.split('/').slice(1).join('/');
+      return [path, new Uint8Array(await f.arrayBuffer())];
+    }));
+    window.Module = {
+      arguments: ['--data', '/zt', 'run'],
+      canvas: document.getElementById('canvas'),
+      print: log,
+      printErr: log,
+      preRun: [() => {
+        for (const [path, bytes] of data) {
+          const dir = '/zt/' + path.split('/').slice(0, -1).join('/');
+          FS.mkdirTree(dir);
+          FS.writeFile('/zt/' + path, bytes);
+        }
+        log(`rustyzoo-web: ${data.length} files`);
+      }],
+      onExit: (code) => log(`rustyzoo-web: exit ${code}`),
+      onAbort: (what) => log(`rustyzoo-web: abort ${what}`),
+    };
+    const script = document.createElement('script');
+    script.src = 'rustyzoo.js';
+    document.body.appendChild(script);
+  });
+</script>

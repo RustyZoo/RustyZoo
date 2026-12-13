@@ -21,7 +21,9 @@ use std::hash::{BuildHasher, RandomState};
 use std::panic::PanicHookInfo;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+#[cfg(not(target_os = "emscripten"))]
+use std::time::Duration;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::mcp::json::Json;
 use crate::userdir;
@@ -323,6 +325,7 @@ pub fn event_id() -> String {
 
 /// Posts `body` to `url` over http or https, with these `Name: value` header lines, waiting at most
 /// `seconds` in all (0: no limit). Any status but 2xx is an error; a redirect is not followed.
+#[cfg(not(target_os = "emscripten"))]
 pub fn post(
     url: &str,
     headers: &[String],
@@ -346,6 +349,16 @@ pub fn post(
         status => Err(format!("server answered {status}")),
     }
 }
+
+/// The web build has no network.
+#[cfg(target_os = "emscripten")]
+pub fn post(_: &str, _: &[String], _: u32, _: impl AsRef<[u8]>) -> Result<(), String> {
+    Err(NO_NETWORK.into())
+}
+
+/// Why the web build sends and fetches nothing.
+#[cfg(target_os = "emscripten")]
+pub const NO_NETWORK: &str = "no network in the web build";
 
 /// Seconds to wait for the server: 10, and one more per 256 KB of the body.
 fn timeout(len: usize) -> u32 {
@@ -428,6 +441,9 @@ pub fn asks() -> bool {
 
 /// Where the privacy policy, which the questions point to, is.
 pub const POLICY: &str = "https://rustyzoo.com/privacy/";
+
+/// The French page of the privacy policy, which the French form points to.
+pub const POLICY_FR: &str = "https://rustyzoo.com/fr/confidentialite/";
 
 /// Arms the panic hook of an interactive game: the hook only records the report; [`guard`] asks
 /// and sends once the panic ends the game. `ask` shows the question and gives the answer (`None` if

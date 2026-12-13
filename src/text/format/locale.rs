@@ -4,7 +4,9 @@
 //! Settings stands in.
 
 use super::Names;
-use super::profile::{Marks, Profile};
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+use super::profile::Marks;
+use super::profile::Profile;
 
 /// Runs `read` with the thread's locale set to the user's for the categories of `mask` (or to
 /// the locale `name`, tests only); none when the system has no such locale.
