@@ -495,6 +495,17 @@ fn finish(
     Some(vec!["--data".into(), folder])
 }
 
+/// Flips the update box, and keeps the choice at once unless it is a reopened launcher (`setup`)
+/// outside the update page.
+fn toggle_updates(state: &mut State, user: Option<&Path>, setup: bool) {
+    let on = !state.updates.unwrap_or(true);
+    state.updates = Some(on);
+    let now = !setup || state.offer.is_some();
+    if let Some(Err(e)) = user.filter(|_| now).map(|dir| update::set_enabled(dir, on)) {
+        eprintln!("rustyzoo: warning: the update choice is not kept: {e}");
+    }
+}
+
 /// Shows the window until Play (`true`) or Quit (`false`). The update page comes first when there
 /// is an offer: Later and Skip go on to the launcher, or to Play when it is not needed;
 /// Install ends with Quit once the new version has started. The update choices are kept in the
@@ -605,16 +616,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                 }
                 Some(Hit::Accept) => state.trials.accept(),
                 Some(Hit::Decline) => state.trials.decline(),
-                Some(Hit::Updates) if state.updates.is_some() => {
-                    let on = !state.updates.unwrap_or(true);
-                    state.updates = Some(on);
-                    let now = !setup || state.offer.is_some();
-                    if let Some(Err(e)) =
-                        user.filter(|_| now).map(|dir| update::set_enabled(dir, on))
-                    {
-                        eprintln!("rustyzoo: warning: the update choice is not kept: {e}");
-                    }
-                }
+                Some(Hit::Updates) if state.updates.is_some() => toggle_updates(state, user, setup),
                 Some(Hit::Show) => state.at_start = !state.at_start,
                 Some(Hit::Edition(profile)) => state.profile = profile,
                 Some(Hit::Install) if !state.busy => {
