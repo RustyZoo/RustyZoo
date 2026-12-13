@@ -88,6 +88,24 @@ pub(crate) fn use_ended(
     .use_set_ended();
 }
 
+/// Enhanced, issue 1859: a toy user whose use is cut (a heal, a death, a dart) is put at the exit.
+pub(crate) fn cut_use(
+    unit: &mut Unit,
+    world: &mut World,
+    ctx: &mut Ctx,
+    at: usize,
+    data: &dyn Data,
+) {
+    Cx {
+        unit,
+        world,
+        ctx,
+        at,
+        data,
+    }
+    .cut_use();
+}
+
 /// A guide's status tick: the countdown of its gathering (tour guide 4).
 pub(crate) fn crowd(unit: &mut Unit, world: &mut World, ctx: &mut Ctx, at: usize, data: &dyn Data) {
     Cx {

@@ -489,6 +489,24 @@ impl Cx<'_, '_> {
         }
     }
 
+    /// Enhanced build, issue 1859 (guest buildings 12.1.1): a top user of a visible-inside building
+    /// whose use is cut short (a keeper's heal, death, a dart) leaves as `fExitBuilding` would,
+    /// at the exit, instead of staying at the centre drawn behind the building. Call it before
+    /// the record is cleared.
+    pub(in crate::goal) fn cut_use(&mut self) {
+        if !self.world.fixes || self.record().task != USE {
+            return;
+        }
+        let id = self.target().0;
+        let unit = self.unit.id;
+        let shown = self.building(id).is_some_and(|(_, k)| !k.hide && !k.outside);
+        let listed = (self.world.units.buildings.get(&id))
+            .is_some_and(|l| l.users.iter().any(|u| u.0 == unit));
+        if shown && listed {
+            self.remove_user();
+        }
+    }
+
     /// `fExitBuilding` of a use set (guest buildings 6.4.1): a normal leave. A type whose users use
     /// the exit puts the unit there and resets its goal, which ends the use (6.5, 6.7).
     pub(in crate::goal) fn set_exits(&mut self) {

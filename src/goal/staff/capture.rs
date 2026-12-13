@@ -244,6 +244,9 @@ impl Cx<'_, '_> {
                 cx.stop_chase(true)
             });
         }
+        if !meal {
+            with_unit(self.world, self.ctx, self.data, id, |cx| cx.cut_use());
+        }
         if let Some(unit) = self.world.units.get_mut(id) {
             boxed::tranquilise(unit, &keys);
         }

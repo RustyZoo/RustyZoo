@@ -1,7 +1,7 @@
 //! The goals of animals: the ladder's need rungs, the keeper food goal, the drink goal and the
 //! surface goal (goals 10.1, 11.8, 11.9; tank fauna 10.2).
 
-use super::{BUILDING, Cx, GO_BUILDING, NONE, RANDOM, SHOWTRICK};
+use super::{BUILDING, Cx, ENTER_BUILDING, GO_BUILDING, NONE, RANDOM, SHOWTRICK, USE};
 use crate::animal::{NEED, food, tank};
 use crate::behaviour::Target;
 use crate::path;
@@ -37,7 +37,8 @@ impl Cx<'_, '_> {
             return true;
         };
         let (drinking, hungry, thirsty, breath) = (a.drinking, a.wants_food, a.thirsty, a.breath);
-        let free = !(drinking || BUILDING.contains(&task));
+        // Keeper food and thirst skip tasks 0x68 to 0x6a only, not 0x66 and 0x67 (goals 10.1 point 4).
+        let free = !(drinking || (ENTER_BUILDING..=USE).contains(&task));
         let food = free && hungry && task != KEEPER_FOOD;
         if food {
             self.set_task(KEEPER_FOOD, 1, 0, None);
