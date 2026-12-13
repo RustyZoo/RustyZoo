@@ -43,6 +43,7 @@ mod draw;
 mod focus;
 mod notes;
 mod panels;
+mod places;
 mod press;
 mod text;
 mod trial;
@@ -50,6 +51,7 @@ pub(crate) use draw::{
     Fonts, Look, bevel, button, checkbox, disc, fit, icon, line, picture_size, write,
 };
 use panels::{paint_edition, paint_log, paint_questions, paint_update};
+use places::{height, hit, log_hit, place, spots, update_hit, update_places};
 
 /// The size of the drawing, in a window twice as large; the height is for two questions.
 pub(crate) const W: i32 = 480;
@@ -154,111 +156,6 @@ pub(crate) fn colours(fb: &Framebuffer, [l, t, r, b]: [i32; 4]) -> usize {
         }
     }
     seen.len()
-}
-
-/// The height of the drawing with `n` questions and `extra` pixels for the trial buttons.
-fn height(n: usize, extra: i32) -> i32 {
-    H - ROW * (2 - n.min(2) as i32) + extra + PROFILE_ROW
-}
-
-/// Where `hit` is with `n` questions: the things under them move up when fewer are asked, and
-/// down by `extra` pixels when the trial buttons take a row.
-fn place(hit: Hit, n: usize, extra: i32) -> [i32; 4] {
-    let [l, t, r, b] = PLACES
-        .iter()
-        .find(|(h, _)| *h == hit)
-        .map_or([0; 4], |p| p.1);
-    let up = if matches!(
-        hit,
-        Hit::Privacy | Hit::Quit | Hit::Play | Hit::Updates | Hit::Show
-    ) {
-        H - height(n, extra)
-    } else {
-        match hit {
-            Hit::Answer(..) => -extra - PROFILE_ROW,
-            Hit::Edition(_) => -extra,
-            _ => 0,
-        }
-    };
-    [l, t - up, r, b - up]
-}
-
-/// What a click at (`x`, `y`) lands on when the questions `asked` (their numbers, in order) are
-/// shown, with `extra` pixels for the trial buttons (none: they are not there).
-fn hit(x: i32, y: i32, asked: &[usize], extra: i32) -> Option<Hit> {
-    PLACES.iter().find_map(|&(h, _)| {
-        let [l, t, r, b] = place(h, asked.len(), extra);
-        let inside = (l..=r).contains(&x) && (t..=b).contains(&y);
-        match h {
-            Hit::Answer(slot, yes) => asked
-                .get(slot)
-                .filter(|_| inside)
-                .map(|&q| Hit::Answer(q, yes)),
-            Hit::Privacy if asked.is_empty() => None,
-            Hit::Trial(_) if extra == 0 => None,
-            _ => inside.then_some(h),
-        }
-    })
-}
-
-/// Where the three choices of the update page are, and the box on it, with `n` questions and
-/// `extra` pixels of trial row.
-fn update_places(n: usize, extra: i32) -> [(Hit, [i32; 4]); 4] {
-    let [_, top, _, bottom] = place(Hit::Quit, n, extra);
-    [
-        (Hit::Skip, [24, top, 164, bottom]),
-        (Hit::Later, [W - 270, top, W - 155, bottom]),
-        (Hit::Install, place(Hit::Play, n, extra)),
-        (Hit::Updates, [24, top - 20, 214, top - 8]),
-    ]
-}
-
-/// What a click at (`x`, `y`) lands on in the Changelog page.
-fn log_hit(x: i32, y: i32, n: usize, extra: i32) -> Option<Hit> {
-    let [l, t, r, b] = place(Hit::Quit, n, extra);
-    ((l..=r).contains(&x) && (t..=b).contains(&y)).then_some(Hit::Back)
-}
-
-/// What a click at (`x`, `y`) lands on in the update page.
-fn update_hit(x: i32, y: i32, n: usize, extra: i32) -> Option<Hit> {
-    update_places(n, extra)
-        .into_iter()
-        .find_map(|(h, [l, t, r, b])| ((l..=r).contains(&x) && (t..=b).contains(&y)).then_some(h))
-}
-
-/// What the focus of a gamepad can land on in the page shown, with `asked` the questions shown
-/// and `extra` the pixels of trial row.
-fn spots(state: &State, asked: &[usize], extra: i32) -> Vec<(Hit, [i32; 4])> {
-    let n = asked.len();
-    if state.offer.is_some() {
-        let all = update_places(n, extra).into_iter();
-        return all
-            .filter(|p| p.0 != Hit::Updates || state.updates.is_some())
-            .collect();
-    }
-    if state.log.is_some() {
-        return vec![(Hit::Back, place(Hit::Quit, n, extra))];
-    }
-    if state.trials.license.is_some() {
-        return vec![
-            (Hit::Decline, place(Hit::Quit, n, extra)),
-            (Hit::Accept, place(Hit::Play, n, extra)),
-        ];
-    }
-    PLACES
-        .iter()
-        .filter_map(|&(h, _)| {
-            let at = place(h, n, extra);
-            match h {
-                Hit::Answer(slot, yes) => asked.get(slot).map(|&q| (Hit::Answer(q, yes), at)),
-                Hit::Privacy if n == 0 => None,
-                Hit::Trial(_) if extra == 0 || state.language.is_some() => None,
-                Hit::Updates if state.updates.is_none() => None,
-                Hit::Play if !state.playable() => None,
-                _ => Some((h, at)),
-            }
-        })
-        .collect()
 }
 
 /// What the launcher shows and the player chose.
