@@ -250,7 +250,12 @@ fn a_refresh_writes_the_bars_the_time_rows_and_the_buttons_and_tells_what_change
         told,
         "animal 1 \"\" happiness 99 hunger 30 health 50 suitability 0 fed Recently slept Recently"
     );
-    assert_eq!(ui.string(3104), "Mood 99", "the tooltip holds the value");
+    let el = &ui.tree.elements[ui.tree.find(3104).unwrap()];
+    assert_eq!(
+        ui.string(el.help_id[0]),
+        "Mood 99",
+        "the tooltip the pointer shows holds the value"
+    );
     assert_eq!(ui.text(3177).unwrap(), b"Recently");
     assert_eq!(flags(&ui, 3176) & HIDDEN, 0);
     assert_eq!(flags(&ui, 3111) & DISABLED, 0);

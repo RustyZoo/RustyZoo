@@ -168,7 +168,7 @@ impl Panel {
         for (&bar, value) in BARS.iter().zip(shown) {
             ui.set_status(bar, value);
             let tip = format::expand(&none, &ui.template(bar), &[Arg::Int(i64::from(value))]);
-            ui.set_string(bar, tip);
+            ui.set_tip(bar, tip);
         }
         let time = ui.string(TIME_STRING + stay(g.arrived, now) as i32);
         ui.set_text(TIME, &to_cp1252(&time));

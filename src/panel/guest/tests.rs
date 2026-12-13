@@ -154,7 +154,12 @@ fn a_refresh_writes_the_bars_the_time_the_items_and_the_thoughts() {
         "guest 2 \"\" happiness 75 drink 70 food 40 restroom 90 energy 20 time \"T0\" \
          favourite \"Lion\" thoughts [\"Th2 Zed\", \"Th1\"]"
     );
-    assert_eq!(ui.string(3404), "H 75", "the tooltip holds the value");
+    let el = &ui.tree.elements[ui.tree.find(3404).unwrap()];
+    assert_eq!(
+        ui.string(el.help_id[0]),
+        "H 75",
+        "the tooltip the pointer shows holds the value"
+    );
     assert_eq!(ui.text(3476).unwrap(), b"Lion");
     // The two items fill the first two pictures and the third is hidden.
     assert_eq!(state(&ui, 3481) & HIDDEN, 0);
