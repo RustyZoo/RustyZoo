@@ -181,7 +181,7 @@ impl Panel {
             ui.set_status(bar, value);
             ui.set_level(bar, (bar == SUITABILITY).then_some(shown.level));
             let tip = format::expand(&none, &ui.template(bar), &[Arg::Int(i64::from(value))]);
-            ui.set_string(bar, tip);
+            ui.set_tip(bar, tip);
         }
         ui.set_image(SEX, usize::from(a.female));
         let rows = [(FED, FED_STRING, a.fed), (SLEPT, SLEPT_STRING, a.slept)];

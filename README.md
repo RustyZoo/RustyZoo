@@ -53,6 +53,8 @@ cargo build --release
 
 Dev builds (`cargo build`) keep only line tables, so panics still show file and line, and write less to disk.
 
+An early web build runs the game in a browser on your own files: see [docs/web.md](docs/web.md).
+
 > [!NOTE]
 > On Linux, install SDL's development packages first if you want a real window and sound: the list is in [docs/usage.md](docs/usage.md#linux-packages).
 

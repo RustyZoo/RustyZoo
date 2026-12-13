@@ -71,6 +71,7 @@ SDL3 is used only there, built from source and linked statically.
 - `changelog`: the player changelog (`changelog/<version>.en.md`, `.fr.md`) embedded at build time, its parsing and the version filter; the signed feed carries the latest ones.
 - `update`: the signed-feed check and the self-update of an official build; the launcher offers it.
 - `cli`, `findcmd`, `simcmd`, `layout`, `textcmd`: the commands (see docs/usage.md); they print text or PNG files.
+- `web/` (not a module): the page and build script of the web build (docs/web.md); `crash::post` and `update::http` have no network there.
 - `mcp`: a Model Context Protocol server over stdio that drives a `sim::drive::Run`; a development aid.
 - `fixtures`: helpers shared by the unit tests.
 
