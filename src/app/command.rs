@@ -140,6 +140,9 @@ pub enum Command {
     /// `month`: the calendar jumps to the last moment of the current month, so that the next
     /// step begins the next month (the month-end work follows one step later, as in play).
     Month,
+    /// `back`: Escape when it would close or cancel something (a window, a list, a question, a
+    /// panel, a tool or a held thing), else nothing: no question about leaving the game.
+    Back,
     /// `press ID`: the button with this id is pressed and released, as a hotkey does.
     Press(i32),
     Save(&'static str),
@@ -186,6 +189,7 @@ impl fmt::Display for Command {
             Command::Skip => f.write_str("skip"),
             Command::Award(id) => write!(f, "award add {id}"),
             Command::Month => f.write_str("month"),
+            Command::Back => f.write_str("back"),
             Command::Press(id) => write!(f, "press {id}"),
             Command::Save(file) => write!(f, "save {file}"),
             Command::Load(file) => write!(f, "load {file}"),
@@ -208,6 +212,7 @@ impl FromStr for Command {
         Ok(match words.as_slice() {
             ["award", "add", id] => Command::Award(number(id)?),
             ["month"] => Command::Month,
+            ["back"] => Command::Back,
             ["size", w, h] => Command::Size(number(w)?, number(h)?),
             ["press", id] => Command::Press(number(id)?),
             ["save", ..] => Command::Save(file("save")?),

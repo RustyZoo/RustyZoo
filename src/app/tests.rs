@@ -1313,6 +1313,13 @@ fn escape_and_the_right_button_close_a_building_panel_before_the_menu_question()
             Command::Mouse(Mouse::Right),
         ];
         assert_eq!(step(app, &right), ["pass 1 t=80 tool panel none"]);
+        // Back (the gamepad's B) closes it like Escape; with nothing open it does nothing, and
+        // does not ask to leave.
+        step(app, &click);
+        let back = [Command::Back];
+        assert_eq!(step(app, &back), ["pass 1 t=120 tool panel none"]);
+        assert!(step(app, &back).is_empty());
+        assert!(!app.interface().unwrap().modal_open());
         // With nothing open the right button does nothing, Escape asks.
         assert!(step(app, &right).is_empty());
         assert!(!app.interface().unwrap().modal_open());
