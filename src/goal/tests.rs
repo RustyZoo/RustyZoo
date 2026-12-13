@@ -935,3 +935,21 @@ fn an_animal_on_an_escape_walk_runs_and_its_wander_ends_on_the_last_tile() {
         assert!(walk(cx).is_none());
     });
 }
+
+#[test]
+fn rev1873_a_done_entering_task_ends_the_ladder_before_thirst() {
+    for task in [102, 103] {
+        let (mut w, mut s) = (map("animals"), sim());
+        let u = w.units.get_mut(1).unwrap();
+        (u.goal.record.task, u.goal.record.done, u.started) = (task, true, true);
+        let Part::Animal(a) = &mut u.part else {
+            panic!("not an animal");
+        };
+        a.thirsty = true;
+        let log = run(&mut w, &mut s, 1);
+        assert!(
+            !log.iter().any(|l| l.contains("goal 1 drinkwater")),
+            "task {task}"
+        );
+    }
+}

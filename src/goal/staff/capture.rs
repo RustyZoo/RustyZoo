@@ -240,12 +240,11 @@ impl Cx<'_, '_> {
         // Without caught prey the animal's chase stops, forced (animals 21.3).
         let meal = self.animal(id).is_some_and(|a| a.caught_prey);
         if !meal {
+            // The use is cut first: the chase stop resets the goal it reads.
+            with_unit(self.world, self.ctx, self.data, id, |cx| cx.cut_use());
             with_unit(self.world, self.ctx, self.data, id, |cx| {
                 cx.stop_chase(true)
             });
-        }
-        if !meal {
-            with_unit(self.world, self.ctx, self.data, id, |cx| cx.cut_use());
         }
         if let Some(unit) = self.world.units.get_mut(id) {
             boxed::tranquilise(unit, &keys);

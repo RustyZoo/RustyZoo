@@ -861,3 +861,33 @@ fn a_death_starts_forced_and_not_interruptible_and_cuts_a_rock_use_at_the_exit_i
         );
     }
 }
+
+#[test]
+fn rev1873_a_dart_cut_puts_the_rock_user_at_the_exit_in_the_enhanced_build() {
+    for (fixes, tile, listed) in [(false, (5, 8), 1), (true, (5, 9), 0)] {
+        let (mut w, cat, sets, _) = in_use(fixes);
+        let (mut rng, at) = (Rng::default(), w.find(1).unwrap());
+        let mut keeper = w.units.get(1).unwrap().clone();
+        keeper.goal.record.job_target.id = 1;
+        let mut ctx = Ctx {
+            rng: &mut rng,
+            events: &Events::default(),
+            removals: &mut Vec::new(),
+            step: 67,
+            cat: &cat,
+        };
+        let mut cx = Cx {
+            unit: &mut keeper,
+            world: &mut w,
+            ctx: &mut ctx,
+            at,
+            data: &sets,
+        };
+        cx.dart_complete();
+        assert_eq!(
+            (tile_of_animal(&w), users(&w, 8)),
+            (tile, listed),
+            "{fixes}"
+        );
+    }
+}

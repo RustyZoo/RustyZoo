@@ -1,7 +1,9 @@
 //! The goals of animals: the ladder's need rungs, the keeper food goal, the drink goal and the
 //! surface goal (goals 10.1, 11.8, 11.9; tank fauna 10.2).
 
-use super::{BUILDING, Cx, ENTER_BUILDING, GO_BUILDING, NONE, RANDOM, SHOWTRICK, USE};
+use super::{
+    BUILDING, Cx, ENTER_BUILDING, EXIT_BUILDING, GO_BUILDING, NONE, RANDOM, SHOWTRICK, USE,
+};
 use crate::animal::{NEED, food, tank};
 use crate::behaviour::Target;
 use crate::path;
@@ -38,7 +40,6 @@ impl Cx<'_, '_> {
             return true;
         };
         let (drinking, hungry, thirsty, breath) = (a.drinking, a.wants_food, a.thirsty, a.breath);
-        let done = self.record().done;
         // Keeper food and thirst skip tasks 0x68 to 0x6a only, not 0x66 and 0x67 (goals 10.1 point 4).
         let free = !(drinking || (ENTER_BUILDING..=USE).contains(&task));
         let food = free && hungry && task != KEEPER_FOOD;
@@ -52,8 +53,7 @@ impl Cx<'_, '_> {
             self.set_task(DRINK, 1, 0, None);
         }
         // Point 9: an animal under water that has the breath of its threshold goes to the surface.
-        let waiting = BUILDING.contains(&task) && !done;
-        if self.unit.tank == 4 && self.record().task != SURFACE && !waiting {
+        if self.unit.tank == 4 && self.record().task != SURFACE && !BUILDING.contains(&task) {
             let k = crate::animal::keys(self.world, self.ctx.cat, self.at);
             if tank::needs_air(breath, &k, self.unit.tank) {
                 self.set_task(SURFACE, 0, 0, None);
@@ -70,7 +70,11 @@ impl Cx<'_, '_> {
         let (task, done) = (self.record().task, self.record().done);
         let chain = BUILDING.contains(&task);
         let stalled = task == GO_BUILDING && self.unit.path.is_empty();
-        if chain && !done && !stalled {
+        if chain && (done || task == EXIT_BUILDING) {
+            // Busy (10.1 point 6): a done building task, or 0x69, ends the ladder.
+            return true;
+        }
+        if chain && !stalled {
             // 0x66 with a path and 0x67 go on to thirst, which only 0x68 to 0x6a block (10.1
             // points 7 and 8); the others end the ladder, as thirst and air are blocked for them.
             return task >= ENTER_BUILDING;
