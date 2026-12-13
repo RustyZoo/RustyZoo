@@ -8,7 +8,9 @@ use super::*;
 use crate::timing::ini_whole;
 use crate::ui::layout::DISABLED;
 
-pub(super) const OPTIONS_BUTTON: i32 = 1004;
+/// The button of the main bar that opens the game options window (its File tab saves, loads and
+/// quits).
+pub const OPTIONS_BUTTON: i32 = 1004;
 const HELP_BUTTON: i32 = 1509;
 const FILE_TAB: i32 = 1506;
 const SHORT: i32 = 1520;

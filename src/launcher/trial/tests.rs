@@ -1,6 +1,7 @@
 use super::*;
 use crate::launcher::{
-    H, ROW as QUESTION_ROW, State, colours, finish, height, hit as main_hit, paint, picture_size,
+    H, ROW as QUESTION_ROW, Shown, State, colours, finish, height, hit as main_hit, paint,
+    picture_size,
 };
 
 /// A folder below the system's temporary folder, removed on drop.
@@ -243,7 +244,7 @@ fn the_license_wraps_to_the_page_and_scrolls_inside_it() {
 #[test]
 fn the_trial_row_makes_room_and_its_buttons_and_the_license_buttons_are_hit() {
     for n in 0..=2usize {
-        let asked: Vec<usize> = (0..n).collect();
+        let asked = Shown::new((0..n).collect(), true, true);
         let mid = |h| {
             let [l, t, r, b] = place(h, n, ROW);
             ((l + r) / 2, (t + b) / 2)
