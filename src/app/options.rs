@@ -385,11 +385,14 @@ impl App<'_> {
         }
         let fr = crate::bugreport::french(self.renderer.vfs().root());
         let label = crate::bugreport::BUTTON;
+        let tip = crate::bugreport::BUTTON_TIP;
+        let tip = (if fr { tip.1 } else { tip.0 }).to_string();
         let text = to_cp1252(if fr { label.1 } else { label.0 });
         let size = (self.frame.width as i32, self.frame.height as i32);
         if let Some(ui) = &mut self.ui
             && ui.add_button_below(EXIT_BUTTON, REPORT_BUTTON, &text, REPORT_STEP)
         {
+            ui.set_tip(REPORT_BUTTON, tip);
             ui.resize(size.0, size.1);
         }
     }

@@ -35,6 +35,12 @@ pub struct Report {
 /// The words of the buttons that open the form (English, French), in the game and in the launcher.
 pub const BUTTON: (&str, &str) = ("Report a bug", "Signaler un bogue");
 
+/// The tooltip of the button in the game (English, French).
+pub const BUTTON_TIP: (&str, &str) = (
+    "Send a bug report to the RustyZoo team",
+    "Envoyer un rapport de bogue à l'équipe RustyZoo",
+);
+
 /// Whether the game's language, else the system's, is French, as the launcher says.
 pub fn french(install_dir: &Path) -> bool {
     let language = install::usable(install_dir).then(|| strings::Language::of(install_dir).number);

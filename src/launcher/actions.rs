@@ -46,7 +46,7 @@ pub(super) fn report(
         pump,
         &parent,
         &mut redraw,
-        &mut || None,
+        None,
         folder.unwrap_or(Path::new("")),
     );
     drop(parent);

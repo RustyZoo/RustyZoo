@@ -452,7 +452,14 @@ fn bug_form(
             rustyzoo::logln!("rustyzoo: warning: the game is not drawn under the form");
         }
     };
-    if crate::report_form::show(video, pump, &parent, &mut redraw, &mut save, vfs.root()) {
+    if crate::report_form::show(
+        video,
+        pump,
+        &parent,
+        &mut redraw,
+        Some(&mut save),
+        vfs.root(),
+    ) {
         app.quit_now();
     }
     drop(parent);
