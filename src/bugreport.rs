@@ -10,8 +10,8 @@
 use std::path::Path;
 
 use crate::crash::{self, Dsn, strip_paths, strip_paths_in_text};
-use crate::{changelog, install, strings};
 use crate::mcp::json::Json;
+use crate::{changelog, install, strings};
 
 /// The biggest save sent: a bigger one is left out, and the form says so.
 pub const SAVE_MAX: usize = 5 << 20;

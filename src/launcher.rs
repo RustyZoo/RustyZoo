@@ -630,17 +630,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
             }
             Some(Hit::Show) => state.at_start = !state.at_start,
             Some(Hit::Edition(profile)) => state.profile = profile,
-            Some(Hit::Install) if !state.busy => {
-                let (offer, slot) = (state.offer.clone(), Arc::clone(&installed));
-                let Some(offer) = offer else { continue };
-                state.busy = true;
-                state.note = None;
-                std::thread::spawn(move || {
-                    if let Ok(mut slot) = slot.lock() {
-                        *slot = Some(update::install(&offer));
-                    }
-                });
-            }
+            Some(Hit::Install) if !state.busy => start_install(state, &installed),
             Some(Hit::Skip | Hit::Later) if !state.busy => {
                 if let (Some(Hit::Skip), Some(offer), Some(dir)) = (clicked, &state.offer, user)
                     && let Err(e) = update::skip(dir, &offer.version)
@@ -667,6 +657,20 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
             _ => {}
         }
     }
+}
+
+/// Installs the offered version in a thread, which leaves its result in `slot`.
+fn start_install(state: &mut State, slot: &Arc<Mutex<Option<Result<(), update::Failed>>>>) {
+    let (Some(offer), slot) = (state.offer.clone(), Arc::clone(slot)) else {
+        return;
+    };
+    state.busy = true;
+    state.note = None;
+    std::thread::spawn(move || {
+        if let Ok(mut slot) = slot.lock() {
+            *slot = Some(update::install(&offer));
+        }
+    });
 }
 
 /// What a mouse event does to the pointer of `state`, with `target` telling what lies at a
@@ -829,7 +833,15 @@ fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
     if state.report {
         let at = place(Hit::Report, n, extra);
         let label = to_cp1252(text::FORM_TITLE.get(fr));
-        button(fb, &mut fonts.bold, at, &label, SAND, INK, look(Hit::Report));
+        button(
+            fb,
+            &mut fonts.bold,
+            at,
+            &label,
+            SAND,
+            INK,
+            look(Hit::Report),
+        );
     }
     let at = place(Hit::Changelog, n, extra);
     let changelog = to_cp1252(text::CHANGELOG.get(fr));

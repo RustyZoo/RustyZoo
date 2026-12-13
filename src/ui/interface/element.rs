@@ -7,8 +7,18 @@ impl Interface {
     /// Adds a button `id` with the look of the button `template`, `step` pixels below it, in its
     /// layout, with the words `text` and no tooltip; the caller resolves the tree again. `false`
     /// if there is no such template, or the id is taken.
-    pub(crate) fn add_button_below(&mut self, template: i32, id: i32, text: &[u8], step: i32) -> bool {
-        let Some(t) = self.tree.find(template).filter(|_| self.tree.find(id).is_none()) else {
+    pub(crate) fn add_button_below(
+        &mut self,
+        template: i32,
+        id: i32,
+        text: &[u8],
+        step: i32,
+    ) -> bool {
+        let Some(t) = self
+            .tree
+            .find(template)
+            .filter(|_| self.tree.find(id).is_none())
+        else {
             return false;
         };
         let Some(parent) = self.tree.elements[t].parent else {

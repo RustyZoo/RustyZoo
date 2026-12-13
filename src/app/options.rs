@@ -376,7 +376,11 @@ impl App<'_> {
     /// The enhanced profile's "Report a bug" button under Exit Game (once): it opens the form of
     /// F8 for a player without that key.
     fn report_button(&mut self) {
-        if self.ui.as_ref().is_none_or(|ui| ui.text(REPORT_BUTTON).is_some()) {
+        if self
+            .ui
+            .as_ref()
+            .is_none_or(|ui| ui.text(REPORT_BUTTON).is_some())
+        {
             return;
         }
         let fr = crate::bugreport::french(self.renderer.vfs().root());

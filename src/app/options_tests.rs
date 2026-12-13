@@ -1134,7 +1134,10 @@ fn the_enhanced_options_window_has_a_report_button_that_opens_the_form() {
             (p.anchor, p.y)
         };
         let (exit, report) = (at(t.ui(), 1504), at(t.ui(), REPORT_BUTTON));
-        assert!(report.0.is_some() && report.1 > 0 && exit.0.is_none(), "{exit:?} {report:?}");
+        assert!(
+            report.0.is_some() && report.1 > 0 && exit.0.is_none(),
+            "{exit:?} {report:?}"
+        );
         assert!(!t.app.take_report_request());
         let off = crate::bugreport::unavailable();
         t.press(REPORT_BUTTON);
@@ -1146,6 +1149,14 @@ fn the_enhanced_options_window_has_a_report_button_that_opens_the_form() {
         // Only one is made, whatever the passes and the size.
         t.pass(&[Command::Size(1024, 768)]);
         t.resize(1024, 768);
-        assert_eq!(t.ui().tree.elements.iter().filter(|e| e.id == REPORT_BUTTON).count(), 1);
+        assert_eq!(
+            t.ui()
+                .tree
+                .elements
+                .iter()
+                .filter(|e| e.id == REPORT_BUTTON)
+                .count(),
+            1
+        );
     });
 }

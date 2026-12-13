@@ -542,7 +542,11 @@ fn the_report_button_is_in_the_header_when_the_build_sends_reports() {
             assert!(r < ol || or < l || b < ot || ob < t, "{other:?}");
         }
         state.report = true;
-        assert_eq!(main_hit(&state, (x, y), &asked, 0), Some(Hit::Report), "{n}");
+        assert_eq!(
+            main_hit(&state, (x, y), &asked, 0),
+            Some(Hit::Report),
+            "{n}"
+        );
         assert!(press::is_button(Hit::Report));
         state.report = false;
         assert_eq!(main_hit(&state, (x, y), &asked, 0), None, "{n}");
