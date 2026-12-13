@@ -24,7 +24,10 @@ const WHY: usize = 300;
 pub fn post(url: &str, headers: &[String], seconds: u32, body: &[u8]) -> Result<(), String> {
     let request = Json::obj([
         ("url", Json::text(url)),
-        ("headers", Json::Arr(headers.iter().map(Json::text).collect())),
+        (
+            "headers",
+            Json::Arr(headers.iter().map(Json::text).collect()),
+        ),
         ("seconds", Json::Num(seconds.into())),
     ])
     .to_string();
@@ -43,6 +46,8 @@ pub fn post(url: &str, headers: &[String], seconds: u32, body: &[u8]) -> Result<
     };
     match length {
         0 => Ok(()),
-        n => Err(String::from_utf8_lossy(&why[..n.min(WHY)]).trim_end_matches('\0').into()),
+        n => Err(String::from_utf8_lossy(&why[..n.min(WHY)])
+            .trim_end_matches('\0')
+            .into()),
     }
 }

@@ -560,9 +560,8 @@ fn ends(event: &Event, id: u32, busy: bool) -> Option<bool> {
     }
 }
 
-/// The point `(x, y)` of the form's window in the form's own pixels.
-fn logical(canvas: &sdl3::render::Canvas<Window>, x: f32, y: f32) -> (i32, i32) {
-    let (w, h) = canvas.window().size();
+/// The point `(x, y)` of a window of size `(w, h)` in the form's own pixels.
+fn logical((w, h): (u32, u32), x: f32, y: f32) -> (i32, i32) {
     let at = |v: f32, size: u32, logical: i32| (v * logical as f32 / size.max(1) as f32) as i32;
     (at(x, w, W), at(y, h, H))
 }
@@ -606,6 +605,11 @@ fn run(
     let install: PathBuf = install.to_path_buf();
     #[cfg(target_os = "emscripten")]
     let mut deferred: Option<bugreport::Report> = None;
+    // The web page has one canvas for the game's window and the form's: the browser's mouse
+    // belongs to either, by the pointer's whim, and counts in the pixels of the one it names.
+    let mouse =
+        |window_id| window_id == id || (cfg!(target_os = "emscripten") && window_id == parent.id());
+    let extent = |window_id, own: (u32, u32)| if window_id == id { own } else { parent.size() };
     loop {
         if let Some(done) = sent.lock().ok().and_then(|mut slot| slot.take()) {
             if let Err(why) = &done {
@@ -670,20 +674,24 @@ fn run(
             },
             Event::MouseMotion {
                 window_id, x, y, ..
-            } if window_id == id => form.moved(Some(logical(&canvas, x, y))),
+            } if mouse(window_id) => form.moved(Some(logical(
+                extent(window_id, canvas.window().size()),
+                x,
+                y,
+            ))),
             Event::Window {
                 window_id,
                 win_event: WindowEvent::MouseLeave,
                 ..
-            } if window_id == id => form.moved(None),
+            } if mouse(window_id) => form.moved(None),
             Event::MouseButtonDown {
                 window_id,
                 mouse_btn: MouseButton::Left,
                 x,
                 y,
                 ..
-            } if window_id == id => {
-                let (x, y) = logical(&canvas, x, y);
+            } if mouse(window_id) => {
+                let (x, y) = logical(extent(window_id, canvas.window().size()), x, y);
                 if form.press(x, y) == Some(Hit::Privacy)
                     && let Err(e) = sdl3::url::open_url(policy_url(form.french))
                 {
@@ -698,8 +706,8 @@ fn run(
                 x,
                 y,
                 ..
-            } if window_id == id => {
-                let (x, y) = logical(&canvas, x, y);
+            } if mouse(window_id) => {
+                let (x, y) = logical(extent(window_id, canvas.window().size()), x, y);
                 match form.release(x, y) {
                     Some(Hit::Cancel | Hit::Ok) if !form.busy() => return Ok(false),
                     Some(Hit::Send) => {

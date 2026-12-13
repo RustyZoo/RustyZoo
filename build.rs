@@ -4,7 +4,12 @@
 use std::{env, fs, path::Path};
 
 fn main() {
-    for f in ["rustyzoo.rc", "packaging/icon/rustyzoo.ico", "build.rs", "web/report.js"] {
+    for f in [
+        "rustyzoo.rc",
+        "packaging/icon/rustyzoo.ico",
+        "build.rs",
+        "web/report.js",
+    ] {
         println!("cargo:rerun-if-changed={f}");
     }
     println!("cargo:rerun-if-changed=changelog");
