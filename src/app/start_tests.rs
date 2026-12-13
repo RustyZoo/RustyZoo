@@ -30,6 +30,7 @@ impl UiStrings for Texts {
             1 | 2 => format!("branch-{id}"),
             4001 => "status".into(),
             10007 => "%s got out".into(),
+            11002 => "%2s took %1s, %1s again, %s".into(),
             23020 => "done %r".into(),
             23021 => "all %s".into(),
             23030 => "Unfunded".into(),
@@ -1136,6 +1137,20 @@ fn an_animal_that_got_out_raises_the_alert_with_the_exclamation_and_its_name() {
             ui.update(now);
             assert_ne!(ui.text(7001).unwrap(), b"Zed got out");
         }
+    });
+}
+
+#[test]
+fn a_message_fills_numbered_placeholders_by_their_digits() {
+    with_game("numbered", "", &[], None, |app, _| {
+        app.pass(0, &[]);
+        app.open_game(Zoo::parse(&map()).unwrap(), Money::default())
+            .unwrap();
+        let units = &mut app.game.as_mut().unwrap().world.units;
+        units.post_named(11002, 0, vec!["Ann".into(), "Rex".into(), "Zed".into()]);
+        app.animal_told();
+        let ui = app.interface().unwrap();
+        assert_eq!(ui.history()[0], b"Rex took Ann, Ann again, Zed");
     });
 }
 
