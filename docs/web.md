@@ -17,7 +17,9 @@ Open the page, the launcher: drop the game folder (the one with `zoo.ini` or `zo
 
 `?files=<url>` reads the game files from that HTTP folder instead of the imported ones, with range requests; `<url>/files.txt` lists them, one `<size> <path>` line each (`find . -type f -printf '%s %P\n'` in the folder writes it). Without it nothing is fetched but the page itself.
 
-In the game, a small panel in the top right corner (faint until the pointer is over it): a saved game can be exported (downloaded as a `.zoo`) or imported. "Forget my settings and saved games", on the launcher, removes the settings and saved games the page stored.
+From Play until the game draws its first frame, a loading screen in the launcher's style (English or French) shows what the page is doing: a bar that follows the bytes the file system has read against what a start reads (measured: about 5 MB for the trials, 62 MB for the full game; a game that reads more gets a bar without a value), and the stage (downloading the game files over `?files=`, reading them, starting the game). It goes at the first WebGL draw call of the game, not on a timer. A game that stops before that, or aborts, leaves its message and a "Back to the launcher" link (`?setup`, keeping `?files=`). Reads and requests are the same with or without the screen.
+
+The game page is the site's look: the paper background, a slim header with the logo and the name, the canvas in a wooden frame, and under it a bar with the changelog and privacy links, the way back to the launcher, the saved games (exported as a `.zoo` or imported) and a Full screen button, which sends the game its own switch (Alt+Enter); in full screen only the game shows. A game starts in full screen when the ini says so (the trials do); Alt+Enter or Escape leaves it. The canvas keeps the size of the game and is scaled down, its ratio kept, when the frame is smaller. "Forget my settings and saved games", on the launcher, removes the settings and saved games the page stored.
 
 CI builds the web version (the job `web`, Emscripten pinned) but never runs it.
 
@@ -36,4 +38,6 @@ CI builds the web version (the job `web`, Emscripten pinned) but never runs it.
 
 `node web/import.cjs <built folder> <game folder> [zip] [pictures folder]` checks the import: a first visit imports the folder (and leaves the documents out) and plays headless, a second on the same profile finds the files and plays in the canvas, a third forgets the files and imports the zip; then a page reads the folder over HTTP (`?files=`). It prints the time of each start, the bytes read, the cache and the memory; with a pictures folder it saves the launcher in both languages at desktop and phone widths and the game.
 
-All three need `playwright-core` (found through `NODE_PATH`) and its Chromium, or another one named by `CHROME`. CI never runs them: they need game files.
+`node web/loading.cjs <built folder> <game folder> [pictures folder]` checks the loading screen and the game page: per language, with the game files imported and over HTTP (reads made slow so that the bar can be seen), the bar moves with the reads, reaches the end and the screen goes; the page fits the window without scrollbars at 1232x953, 1920x1080 and 1366x768, scales a larger game down, and goes to full screen and back; an engine that stops leaves the error and the link back. With a pictures folder it saves the screen half way, the page and the error.
+
+All four need `playwright-core` (found through `NODE_PATH`) and its Chromium, or another one named by `CHROME`. CI never runs them: they need game files.

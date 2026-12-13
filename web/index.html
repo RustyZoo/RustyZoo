@@ -60,14 +60,35 @@
   footer { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; justify-content: space-between; padding: 12px 14px; background: var(--sand); }
   footer .links { display: flex; flex-wrap: wrap; gap: 6px 16px; }
   #play { min-width: 9rem; margin-left: auto; font-size: 1.15rem; }
-  /* While the game runs the page is the viewport: no margin, no scrollbars. The canvas is sized to
-     the window by the engine's own resize; the saved games panel floats over its corner. */
-  html.playing, html.playing body { height: 100%; margin: 0; padding: 0; overflow: hidden; background: #000; }
-  #game { position: fixed; inset: 0; background: #000; }
-  canvas { display: block; margin: auto; max-width: 100%; max-height: 100%; }
-  #saves { position: fixed; top: 0; right: 0; z-index: 10; padding: .3em .6em; color: #ccc; background: #000; font-size: 12px; opacity: .2; }
-  #saves:hover, #saves:focus-within { opacity: 1; }
+  /* While the game runs the page is the viewport: no scrollbars. The game sits in a wooden frame under a slim
+     header; its canvas keeps the game's size, scaled down (ratio kept) when the frame is smaller. */
+  html.playing, html.playing body { height: 100%; margin: 0; padding: 0; overflow: hidden; }
+  #game { position: fixed; inset: 0; display: flex; flex-direction: column; gap: 8px; padding: 8px 16px;
+    background: var(--paper) radial-gradient(var(--dot) 1px, transparent 1.3px) 0 0 / 5px 5px; }
+  #game > header { margin: 0; padding: 4px 12px; }
+  #game > header img { width: 28px; height: 28px; }
+  #game > header h1 { font-size: 1.4rem; }
+  #panel { flex: 1; min-height: 0; padding: 10px; background: var(--wood);
+    background-image: repeating-linear-gradient(170deg, transparent 0 5px, rgba(70, 46, 24, .35) 5px 7px);
+    border: 3px solid; border-color: var(--wood-light) var(--wood-dark) var(--wood-dark) var(--wood-light);
+    box-shadow: 4px 6px 0 rgba(31, 36, 22, .25); }
+  #stage { container-type: size; height: 100%; display: grid; place-items: center; }
+  canvas { display: block; max-width: calc(100cqw - 8px); max-height: calc(100cqh - 8px); background: #000;
+    box-shadow: 0 0 0 2px var(--sand-dark), 0 0 0 4px var(--sand-light); }
+  #bar { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; padding: 6px 12px; background: var(--sand); font-size: .9375rem; }
+  #bar .links { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; flex: 1; }
+  #bar button.act { min-height: 30px; padding: 2px 14px; font-size: .9375rem; }
+  #saves { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+  #saves label { margin-right: 0; cursor: pointer; }
+  #saves button { font: inherit; }
   #log { display: none; }
+  /* The loading screen over the canvas, in the launcher's frame, until the game draws its first frame. */
+  #loading { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 16px; transition: opacity .4s;
+    background: var(--paper) radial-gradient(var(--dot) 1px, transparent 1.3px) 0 0 / 5px 5px; }
+  #loading.done { opacity: 0; pointer-events: none; }
+  #loading .frame { width: min(30rem, 100%); }
+  #loading section { margin-bottom: 0; }
+  #loading progress { display: block; margin: 10px 0 4px; }
 </style>
 <main id="launcher">
   <header>
@@ -106,8 +127,8 @@
     <div>
       <label><input type="checkbox" id="at-start"> <span data-t="SHOW"></span></label>
       <div class="links">
-        <a id="changelog" target="_blank" rel="noopener" data-t="CHANGELOG"></a>
-        <a id="privacy" target="_blank" rel="noopener" data-t="PRIVACY"></a>
+        <a data-page="CHANGELOG" target="_blank" rel="noopener" data-t="CHANGELOG"></a>
+        <a data-page="PRIVACY" target="_blank" rel="noopener" data-t="PRIVACY"></a>
         <button class="plain" id="forget" data-t="FORGET_SAVES"></button>
       </div>
     </div>
@@ -115,11 +136,33 @@
   </footer>
 </main>
 <div id="game" hidden>
-  <canvas id="canvas" oncontextmenu="event.preventDefault()"></canvas>
-  <div id="saves">
-    <select id="list"></select> <button id="export">Export</button>
-    <label>Import a saved game <input id="import" type="file" accept=".zoo"></label>
-    <a href="?setup">Launcher</a>
+  <header>
+    <img src="rustyzoo-64.png" alt="" width="28" height="28">
+    <h1>RustyZoo</h1>
+  </header>
+  <div id="panel"><div id="stage"><canvas id="canvas" oncontextmenu="event.preventDefault()"></canvas></div></div>
+  <div id="bar" class="bevel">
+    <div class="links">
+      <a data-page="CHANGELOG" target="_blank" rel="noopener" data-t="CHANGELOG"></a>
+      <a data-page="PRIVACY" target="_blank" rel="noopener" data-t="PRIVACY"></a>
+      <a id="launcher-link" data-t="BACK"></a>
+    </div>
+    <div id="saves">
+      <select id="list"></select> <button id="export" data-t="EXPORT"></button>
+      <label><span data-t="IMPORT_SAVE"></span> <input id="import" type="file" accept=".zoo"></label>
+    </div>
+    <button class="act" id="fullscreen" data-t="FULLSCREEN"></button>
+  </div>
+  <div id="loading" role="status">
+    <div class="frame">
+      <header><img src="rustyzoo-64.png" alt="" width="40" height="40"><h1>RustyZoo</h1></header>
+      <section class="bevel">
+        <p id="stage-text"></p>
+        <progress id="boot" max="1" value="0"></progress>
+        <p id="stopped" class="error" hidden></p>
+        <a id="back" data-t="BACK"></a>
+      </section>
+    </div>
   </div>
   <pre id="log"></pre>
 </div>
@@ -150,6 +193,14 @@
     SERVED: ["The game files are read from this site.", "Les fichiers du jeu sont lus depuis ce site."],
     LOCAL: ["Your files stay on this device: the game files you choose are copied into this browser's storage, and nothing is sent anywhere. Your settings and saved games stay in this browser too.", "Vos fichiers restent sur cet appareil : les fichiers du jeu choisis sont copiés dans le stockage de ce navigateur, et rien n'est envoyé nulle part. Vos réglages et vos parties restent aussi dans ce navigateur."],
     FORGET_SAVES: ["Forget my settings and saved games", "Oublier mes réglages et mes parties"],
+    STAGE_DOWNLOAD: ["Downloading the game files...", "Téléchargement des fichiers du jeu..."],
+    STAGE_READ: ["Reading the game files...", "Lecture des fichiers du jeu..."],
+    STAGE_START: ["Starting the game...", "Démarrage du jeu..."],
+    STOPPED: ["The game stopped: {}", "Le jeu s'est arrêté : {}"],
+    BACK: ["Back to the launcher", "Retour au lanceur"],
+    EXPORT: ["Export", "Exporter"],
+    IMPORT_SAVE: ["Import a saved game", "Importer une partie"],
+    FULLSCREEN: ["Full screen", "Plein écran"],
     BROWSER: ["This browser cannot run the game yet: use a recent Chrome or Edge for now.", "Ce navigateur ne peut pas encore lancer le jeu : utilisez pour l'instant un Chrome ou un Edge récent."],
   };
   const PAGES = { CHANGELOG: ["https://rustyzoo.com/changelog/", "https://rustyzoo.com/fr/changelog/"], PRIVACY: ["https://rustyzoo.com/privacy/", "https://rustyzoo.com/fr/confidentialite/"] };
@@ -176,7 +227,7 @@
     document.documentElement.lang = french ? 'fr' : 'en';
     for (const el of document.querySelectorAll('[data-t]')) el.textContent = tr(el.dataset.t);
     for (const b of document.querySelectorAll('[data-lang]')) b.setAttribute('aria-pressed', String((b.dataset.lang === 'fr') === french));
-    for (const [id, urls] of Object.entries(PAGES)) $(id.toLowerCase()).href = urls[+french];
+    for (const a of document.querySelectorAll('[data-page]')) a.href = PAGES[a.dataset.page][+french];
     $('browser').hidden = usable;
     $('served').hidden = !served;
     for (const id of ['folder-title', 'local']) $(id).hidden = !!served;
@@ -277,12 +328,13 @@
 
   // Play: the game files mounted at /zt, then `rustyzoo --data /zt run`. `files` and the wasm
   // `memory` are globals for the tests (web/import.cjs).
-  let files = null, memory = null;
+  let files = null, memory = null, listed = null;
   async function play() {
     if ($('play').disabled) return;
     $('play').disabled = true;
     try {
-      files = lazyFs(FS, served ? served.filter((f) => needed(f.path)) : await importedFiles());
+      listed = served ? served.filter((f) => needed(f.path)) : await importedFiles();
+      files = lazyFs(FS, listed);
     } catch (e) {
       fail(tr('NOT_COPIED', e.message || e));
       return;
@@ -294,13 +346,85 @@
     $('game').hidden = false;
     const args = ['--data', '/zt', 'run', '--profile', document.querySelector('[name=profile]:checked').value];
     args.push(...(query.get('args') || '').split(' ').filter(Boolean));
+    loading.start(!args.includes('--headless'), listed.reduce((n, f) => n + f.size, 0));
     if (script !== null) {
       FS.writeFile('/script.txt', script);
       args.push('--script', '/script.txt');
     }
-    Module.callMain(args);
+    // The engine's end, before its first frame, is an error (callMain is async: its answer is the exit code).
+    Module.callMain(args).then((code) => loading.fail(`exit ${code ?? 0}`), (e) => loading.fail(e.message || e));
   }
   $('play').onclick = play;
+  // Full screen is the game's own switch, Alt+Enter, sent to it as keys: the engine then fills the
+  // screen as it does natively.
+  $('fullscreen').onclick = (e) => {
+    e.target.blur();
+    const key = (type, code, extra) => dispatchEvent(new KeyboardEvent(type, { code, key: code.replace('Left', ''), altKey: true, bubbles: true, ...extra }));
+    for (const [type, code] of [['keydown', 'AltLeft'], ['keydown', 'Enter'], ['keyup', 'Enter'], ['keyup', 'AltLeft']]) key(type, code);
+  };
+
+  // The loading screen, from Play until the game draws its first frame (the first WebGL draw call,
+  // seen by the next two animation frames). Its bar follows the bytes the file system has read
+  // against what a start reads (measured at the first frame, the same over HTTP or from OPFS, and
+  // taken by the size of the game files: the base trial, the expansion trial, the full game); more
+  // than that, or an unknown game, it is indeterminate. It shows
+  // the engine's end before that first frame as an error, with a way back to the launcher.
+  const EXPECTED = [[64e6, 4.7e6], [512e6, 5.9e6], [Infinity, 62e6]];
+  const loading = (() => {
+    const [bar, box] = [$('boot'), $('loading')];
+    let total = 0, timer = 0, framed = false, stopped = false, drawn = 0, active = false;
+    const back = new URLSearchParams(query.has('files') ? { files: query.get('files') } : {});
+    back.set('setup', '');
+    for (const id of ['back', 'launcher-link']) $(id).href = `?${back}`;
+    const update = () => {
+      const read = files ? files.stats.read : 0;
+      const [ratio, stage] = read >= total ? [-1, 'STAGE_START'] : [read / total, served ? 'STAGE_DOWNLOAD' : 'STAGE_READ'];
+      $('stage-text').textContent = tr(stage);
+      if (ratio < 0) bar.removeAttribute('value'); else bar.value = ratio;
+      box.dataset.read = read;
+    };
+    const end = () => { clearInterval(timer); timer = 0; };
+    const fail = (what) => {
+      if (!active || framed || stopped) return;
+      stopped = true;
+      end();
+      $('stage-text').hidden = bar.hidden = true;
+      $('stopped').textContent = tr('STOPPED', what);
+      $('stopped').hidden = $('back').hidden = false;
+      box.classList.remove('done');
+      box.hidden = false;
+    };
+    const done = () => {
+      if (framed || stopped) return;
+      framed = true;
+      end();
+      $('stage-text').textContent = tr('STAGE_START');
+      bar.value = 1;
+      box.classList.add('done');
+      log(`rustyzoo-web: first frame, ${drawn} bytes read`);
+      setTimeout(() => { box.hidden = true; }, 500);
+    };
+    for (const C of [WebGLRenderingContext, WebGL2RenderingContext]) {
+      for (const name of ['drawArrays', 'drawElements']) {
+        const draw = C.prototype[name];
+        C.prototype[name] = function (...a) {
+          if (timer) { drawn = files.stats.read; end(); requestAnimationFrame(() => requestAnimationFrame(done)); }
+          return draw.apply(this, a);
+        };
+      }
+    }
+    addEventListener('error', (e) => fail(e.message));
+    addEventListener('unhandledrejection', (e) => fail(e.reason?.message || e.reason));
+    return {
+      fail,
+      start(show, bytes) {
+        total = EXPECTED.find(([size]) => bytes < size)[1];
+        box.hidden = !(active = show);
+        $('back').hidden = $('stopped').hidden = true;
+        if (show) { update(); timer = setInterval(update, 100); }
+      },
+    };
+  })();
 
   // The engine, loaded at once: the import asks it which files to copy. The user folder (settings,
   // saved games) lives in IndexedDB: read before the game starts, written back after each file
@@ -339,7 +463,7 @@
       if (state.kept && $('at-start').checked === false && !query.has('setup')) play();
     },
     onExit: (code) => log(`rustyzoo-web: exit ${code}`),
-    onAbort: (what) => log(`rustyzoo-web: abort ${what}`),
+    onAbort: (what) => { log(`rustyzoo-web: abort ${what}`); loading.fail(what); },
   };
 
   show();
