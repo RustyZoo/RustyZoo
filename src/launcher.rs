@@ -602,11 +602,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
             texture = textures.create_texture_streaming(PixelFormat::RGBA32, pw, ph)?;
             texture.set_scale_mode(ScaleMode::Nearest);
         }
-        // The focus stays on a place of the page shown, or it starts again on the new page.
-        let places = spots(state, &asked, extra);
-        if state.focus.is_some_and(|f| places.iter().all(|p| p.0 != f)) {
-            state.focus = focus::start(&places);
-        }
+        focus::keep(state, &spots(state, &asked, extra));
         paint(&mut picture, &mut fonts, state);
         texture.update(None, &picture.pixels, pw as usize * 4)?;
         canvas.copy(&texture, None, None)?;
@@ -949,6 +945,16 @@ fn page(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
     };
     let (label, at) = (to_cp1252(text::PLAY.get(fr)), place(Hit::Play, n, extra));
     button(fb, &mut fonts.play, at, &label, colours, ink, play);
+}
+
+/// A state for the tests of the focus: a game found and every question answered, or neither.
+#[cfg(test)]
+fn tests_state(playable: bool, asks: [bool; 2]) -> State {
+    let answers = if playable { [Some(true); 2] } else { [None; 2] };
+    let mut state = State::new(None, answers, asks);
+    state.language = playable.then_some(0x09);
+    state.row = !playable;
+    state
 }
 
 /// The settings key of that box, `[RustyZoo] showLauncher`.
