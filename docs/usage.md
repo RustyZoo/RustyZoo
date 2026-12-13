@@ -423,7 +423,7 @@ Save Game and Ctrl+S open the same dialog, and Load Game and Ctrl+L ask the thir
   |---|---|
   | Left stick | the pointer (at the screen edge it scrolls the map, as the mouse does) |
   | A (bottom) | left button: click, hold to drag (fences, paths, an area), two presses within 0.4 s a double click |
-  | B (right) | right button: cancels the tool on the map |
+  | B (right) | the Escape key: backs out one step, closing the help window, a list, a panel or a question, or leaving a tool; on a bare map it asks to leave, as Escape does |
   | X (left) | pause (the Pause key) |
   | Y (top) | the zoo status window (the Z key) |
   | Start | the game options window (save, load, quit) |
