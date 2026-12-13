@@ -1110,7 +1110,7 @@ fn the_enhanced_tooltip_sliders_are_written_to_the_ini() {
     );
 }
 
-/// The enhanced profile adds a "Report a bug" button under Exit Game on the File Options page: it
+/// The enhanced profile adds a "Report a bug" button under Exit Game on the first page: it
 /// asks for the bug report form as F8 does (or says why there is none). The original's page stays
 /// as it is.
 #[test]
