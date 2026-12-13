@@ -847,3 +847,28 @@ fn a_click_behind_a_stream_of_mouse_moves_is_handled_in_the_same_frame() {
             .any(|e| matches!(e, Some(Event::MouseButtonDown { .. })))
     );
 }
+
+#[test]
+fn a_place_not_shown_is_neither_clicked_nor_focused() {
+    for (updates, playable, asks) in [
+        (None, true, [false, false]),
+        (Some(true), true, [false, false]),
+        (None, false, [true, true]),
+        (Some(false), false, [true, false]),
+    ] {
+        let mut state = tests_state(playable, asks);
+        state.updates = updates;
+        let (asked, extra) = (state.asked(), state.extra());
+        let spots = spots(&state, &asked, extra);
+        for &(h, _) in PLACES.iter() {
+            let [l, t, r, b] = place(h, asked.len(), extra);
+            let at = hit((l + r) / 2, (t + b) / 2, &asked, extra);
+            // Where a place is hidden, nothing of it is clicked or focused.
+            if !asked.shows(h, extra) && !matches!(h, Hit::Answer(..)) {
+                assert!(at != Some(h) && spots.iter().all(|s| s.0 != h), "{h:?}");
+            }
+        }
+        assert_eq!(asked.shows(Hit::Updates, extra), updates.is_some());
+        assert_eq!(asked.shows(Hit::Trial(0), extra), !playable);
+    }
+}
