@@ -38,6 +38,7 @@ use sdl3::render::ScaleMode;
 use sdl3::video::Window;
 
 mod draw;
+mod focus;
 mod notes;
 mod panels;
 mod press;
@@ -223,6 +224,41 @@ fn update_hit(x: i32, y: i32, n: usize, extra: i32) -> Option<Hit> {
         .find_map(|(h, [l, t, r, b])| ((l..=r).contains(&x) && (t..=b).contains(&y)).then_some(h))
 }
 
+/// What the focus of a gamepad can land on in the page shown, with `asked` the questions shown
+/// and `extra` the pixels of trial row.
+fn spots(state: &State, asked: &[usize], extra: i32) -> Vec<(Hit, [i32; 4])> {
+    let n = asked.len();
+    if state.offer.is_some() {
+        let all = update_places(n, extra).into_iter();
+        return all
+            .filter(|p| p.0 != Hit::Updates || state.updates.is_some())
+            .collect();
+    }
+    if state.log.is_some() {
+        return vec![(Hit::Back, place(Hit::Quit, n, extra))];
+    }
+    if state.trials.license.is_some() {
+        return vec![
+            (Hit::Decline, place(Hit::Quit, n, extra)),
+            (Hit::Accept, place(Hit::Play, n, extra)),
+        ];
+    }
+    PLACES
+        .iter()
+        .filter_map(|&(h, _)| {
+            let at = place(h, n, extra);
+            match h {
+                Hit::Answer(slot, yes) => asked.get(slot).map(|&q| (Hit::Answer(q, yes), at)),
+                Hit::Privacy if n == 0 => None,
+                Hit::Trial(_) if extra == 0 || state.language.is_some() => None,
+                Hit::Updates if state.updates.is_none() => None,
+                Hit::Play if !state.playable() => None,
+                _ => Some((h, at)),
+            }
+        })
+        .collect()
+}
+
 /// What the launcher shows and the player chose.
 struct State {
     folder: Option<PathBuf>,
@@ -256,6 +292,9 @@ struct State {
     /// The free trials, offered in a row of their own while no usable folder was found.
     trials: trial::Flow,
     row: bool,
+    /// What the gamepad's focus is on, once a gamepad was used and until the mouse moves.
+    focus: Option<Hit>,
+    stick: focus::Stick,
 }
 
 impl State {
@@ -278,6 +317,8 @@ impl State {
             busy: false,
             trials: trial::Flow::new(trial::REAL, None),
             row: false,
+            focus: None,
+            stick: focus::Stick::default(),
         };
         state.set_folder(folder);
         state.row = state.language.is_none();
@@ -515,6 +556,12 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
     let textures = canvas.texture_creator();
     let mut texture = textures.create_texture_streaming(PixelFormat::RGBA32, 1, 1)?;
     let mut pump = sdl.event_pump()?;
+    // Only to receive the events of the gamepads, plugged in at any time.
+    let settings = crate::window::pad::Settings {
+        speed: 100,
+        invert_y: false,
+    };
+    let mut pads = crate::window::pad::Pad::open(&sdl, settings);
     let (mut fonts, mut picture) = (Fonts::new(), Framebuffer::new(1, 1));
     let picked: Arc<Mutex<Option<Option<PathBuf>>>> = Arc::new(Mutex::new(None));
     let mut browsing = false;
@@ -555,6 +602,11 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
             texture = textures.create_texture_streaming(PixelFormat::RGBA32, pw, ph)?;
             texture.set_scale_mode(ScaleMode::Nearest);
         }
+        // The focus stays on a place of the page shown, or it starts again on the new page.
+        let places = spots(state, &asked, extra);
+        if state.focus.is_some_and(|f| places.iter().all(|p| p.0 != f)) {
+            state.focus = focus::start(&places);
+        }
         paint(&mut picture, &mut fonts, state);
         texture.update(None, &picture.pixels, pw as usize * 4)?;
         canvas.copy(&texture, None, None)?;
@@ -589,7 +641,12 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                 }
                 _ => {}
             }
-            let clicked = mouse(state, event.as_ref(), now, target);
+            if let (Some(pads), Some(event)) = (&mut pads, &event) {
+                pads.watch(event);
+            }
+            let places = spots(state, &asked, extra);
+            let clicked = mouse(state, event.as_ref(), now, target)
+                .or_else(|| focus::pad(state, event.as_ref(), now, &places));
             let clicked = clicked.or_else(|| state.pointer.take_due(now));
             match clicked {
                 Some(Hit::Changelog) => state.open_log(&fonts.body, (n, extra)),
@@ -760,6 +817,15 @@ fn status(state: &State) -> String {
 }
 
 fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
+    page(fb, fonts, state);
+    let places = spots(state, &state.asked(), state.extra());
+    let at = state.focus.and_then(|f| places.iter().find(|p| p.0 == f));
+    if let Some(&(_, at)) = at {
+        focus::ring(fb, at);
+    }
+}
+
+fn page(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
     let asked = state.asked();
     let (n, extra) = (asked.len(), state.extra());
     let h = height(n, extra);

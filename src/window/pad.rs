@@ -195,15 +195,24 @@ impl Pad {
         deflection(self.axes[x as usize], self.axes[y as usize])
     }
 
-    /// Takes one event at tick `now`: a gamepad plugged or unplugged, a stick, a trigger or a
-    /// button, and a mouse move, which the pointer follows when the stick is at rest.
-    pub fn note(&mut self, event: &Event, now: u64, mouse: &mut Vec<Raw>, out: &mut Vec<Command>) {
+    /// Opens a gamepad that is plugged in and forgets one that is unplugged, which is all a
+    /// loop that reads the events itself (the launcher, the intro) asks of it.
+    pub fn watch(&mut self, event: &Event) {
         match *event {
             Event::GamepadAdded { which, .. } => self.plug(which),
             Event::GamepadRemoved { which, .. } => {
                 self.open.retain(|g| g.id().ok() != Some(which));
                 self.axes = [0; 6];
             }
+            _ => {}
+        }
+    }
+
+    /// Takes one event at tick `now`: a gamepad plugged or unplugged, a stick, a trigger or a
+    /// button, and a mouse move, which the pointer follows when the stick is at rest.
+    pub fn note(&mut self, event: &Event, now: u64, mouse: &mut Vec<Raw>, out: &mut Vec<Command>) {
+        self.watch(event);
+        match *event {
             // While the stick drives, a move is the late echo of an older move of the cursor.
             Event::MouseMotion { x, y, .. } if self.held_since.is_none() => self.at = (x, y),
             Event::GamepadAxisMotion { axis, value, .. } => {
@@ -296,7 +305,7 @@ impl Pad {
 }
 
 #[cfg(test)]
-mod tests {
+pub(in crate::window) mod tests {
     use super::*;
 
     #[test]
@@ -399,7 +408,7 @@ mod tests {
     /// The gamepad events of `ours` SDL has, taken from its queue without pumping it (only the
     /// thread that started SDL's video may pump, and the tests run in threads).
     #[cfg(not(target_os = "macos"))]
-    fn events_of(ours: JoystickId) -> Vec<Event> {
+    pub(in crate::window) fn events_of(ours: JoystickId) -> Vec<Event> {
         use sdl3::sys::events::{
             SDL_EVENT_GAMEPAD_AXIS_MOTION, SDL_EVENT_GAMEPAD_REMAPPED, SDL_Event, SDL_GETEVENT,
             SDL_PeepEvents,

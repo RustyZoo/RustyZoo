@@ -16,7 +16,7 @@ mod cursor;
 mod events;
 mod fullscreen;
 mod intro;
-mod pad;
+pub(crate) mod pad;
 mod screen;
 mod size;
 mod sound;
@@ -585,6 +585,8 @@ pub fn run(
     let mut pass = 0;
     let (mut booted, mut start_lines) = (None, Vec::new());
     let menu;
+    // The gamepads are opened before the intro movies, which they can skip.
+    let mut pad = open_pad(&sdl, ini, &screen, flags.profile, scripted);
     if loaded.is_some() {
         menu = sound.start_music(vfs, ini);
     } else {
@@ -594,6 +596,7 @@ pub fn run(
             texture: &mut texture,
             pump: &mut pump,
             sound: &mut sound,
+            pad: pad.as_mut(),
         };
         let Some((made, music)) = start_up(
             &mut stage,
@@ -627,7 +630,7 @@ pub fn run(
         interface: app.interface().is_some(),
         alternate,
         scripted,
-        pad: open_pad(&sdl, ini, &screen, flags.profile, scripted),
+        pad,
         ..State::default()
     };
     let seen_alternate = show_busy(&mut app, &cursors, alternate);
