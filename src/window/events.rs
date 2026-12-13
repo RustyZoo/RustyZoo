@@ -58,6 +58,8 @@ pub struct State {
     /// A script drives the run: the real mouse is ignored, as a headless run has none (its
     /// moves and clicks would land between the script's `mouse` and `down`).
     pub scripted: bool,
+    /// The gamepads of the enhanced profile, which add to the mouse messages and the commands.
+    pub pad: Option<super::pad::Pad>,
 }
 
 impl State {
@@ -72,6 +74,9 @@ impl State {
         self.toggle |= input::alt_enter(&event);
         self.alternate ^= input::ctrl_c(&event);
         if self.interface {
+            if let Some(pad) = &mut self.pad {
+                pad.note(&event, sdl3::timer::ticks(), &mut self.mouse, commands);
+            }
             commands.extend(input::interface_command(&event));
             match event {
                 Event::MouseMotion { x, y, .. } => self.mouse.push(Raw::Move(x, y)),

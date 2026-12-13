@@ -16,6 +16,7 @@ mod cursor;
 mod events;
 mod fullscreen;
 mod intro;
+mod pad;
 mod screen;
 mod size;
 mod sound;
@@ -463,6 +464,37 @@ fn bug_form(
     sdl3::timer::ticks() - from
 }
 
+/// The gamepads, in a game of the enhanced profile that the player drives (not a script). The
+/// pointer starts in the middle of the window.
+fn open_pad(
+    sdl: &sdl3::Sdl,
+    ini: &Config,
+    screen: &Screen,
+    profile: rustyzoo::profile::Profile,
+    scripted: bool,
+) -> Option<pad::Pad> {
+    if scripted || profile != rustyzoo::profile::Profile::Enhanced {
+        return None;
+    }
+    let mut pad = pad::Pad::open(sdl, pad::Settings::read(ini))?;
+    let (w, h) = screen.canvas.window().size();
+    pad.at = (w as f32 / 2.0, h as f32 / 2.0);
+    Some(pad)
+}
+
+/// The sticks of the gamepads since the last pass; the system cursor follows the pointer.
+fn pad_pass(state: &mut State, screen: &Screen, sdl: &sdl3::Sdl, commands: &mut Vec<Command>) {
+    let Some(pad) = state.pad.as_mut().filter(|_| state.interface) else {
+        return;
+    };
+    let (w, h) = screen.canvas.window().size();
+    let now = sdl3::timer::ticks();
+    if let Some((x, y)) = pad.tick(now, (w as f32, h as f32), &mut state.mouse, commands) {
+        sdl.mouse()
+            .warp_mouse_in_window(screen.canvas.window(), x, y);
+    }
+}
+
 fn busy_number(alternate: bool) -> u32 {
     rustyzoo::cursor::number(rustyzoo::cursor::BUSY, alternate)
 }
@@ -586,6 +618,7 @@ pub fn run(
         interface: app.interface().is_some(),
         alternate,
         scripted,
+        pad: open_pad(&sdl, ini, &screen, flags.profile, scripted),
         ..State::default()
     };
     let seen_alternate = show_busy(&mut app, &cursors, alternate);
@@ -611,6 +644,7 @@ pub fn run(
         while let Some(event) = pump.poll_event() {
             state.note(event, &mut commands);
         }
+        pad_pass(&mut state, &screen, &sdl, &mut commands);
         state.mouse_commands(|at| screen.pointer(at), &mut commands)?;
         // Without the focus the sound is silent, the voices running on.
         sound.focus(focused(screen.canvas.window().window_flags().into()));
