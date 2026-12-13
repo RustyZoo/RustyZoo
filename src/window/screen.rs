@@ -363,9 +363,10 @@ mod tests {
         sdl3::Sdl,
         sdl3::VideoSubsystem,
     ) {
-        // One window system at a time: the tests run in parallel threads.
-        static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        let guard = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        // One SDL at a time: the tests run in parallel threads.
+        let guard = crate::window::pad::tests::SDL
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         assert!(sdl3::hint::set_with_priority(
             "SDL_VIDEO_DRIVER",
             "dummy",

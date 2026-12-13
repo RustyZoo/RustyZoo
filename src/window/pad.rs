@@ -302,7 +302,7 @@ impl Pad {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -402,6 +402,10 @@ mod tests {
         assert_eq!(press(Button::Touchpad), None);
     }
 
+    /// The tests that start SDL take this: SDL's init and events are shared by the process.
+    #[cfg(not(target_os = "macos"))]
+    pub(crate) static SDL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     /// The gamepad events of `ours` SDL has, taken from its queue without pumping it (only the
     /// thread that started SDL's video may pump, and the tests run in threads).
     #[cfg(not(target_os = "macos"))]
@@ -442,6 +446,7 @@ mod tests {
     #[test]
     fn a_virtual_gamepad_points_clicks_and_drags_like_the_mouse() {
         use sdl3::joystick::{JoystickType, VirtualJoystickDescription};
+        let _one = SDL.lock().unwrap_or_else(|e| e.into_inner());
         let sdl = sdl3::init().unwrap();
         let joysticks = sdl.joystick().unwrap();
         let mut pad = Pad::open(
@@ -586,6 +591,7 @@ mod tests {
     #[test]
     fn a_pad_plugged_while_another_loop_took_the_events_is_found() {
         use sdl3::joystick::{JoystickType, VirtualJoystickDescription};
+        let _one = SDL.lock().unwrap_or_else(|e| e.into_inner());
         let sdl = sdl3::init().unwrap();
         let mut pad = Pad::open(
             &sdl,
@@ -620,6 +626,8 @@ mod tests {
 
     #[test]
     fn b_sends_back_and_not_a_right_click() {
+        #[cfg(not(target_os = "macos"))]
+        let _one = SDL.lock().unwrap_or_else(|e| e.into_inner());
         let mut pad = Pad {
             sub: sdl3::init().unwrap().gamepad().unwrap(),
             open: Vec::new(),

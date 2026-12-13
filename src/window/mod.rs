@@ -16,7 +16,7 @@ mod cursor;
 mod events;
 mod fullscreen;
 mod intro;
-mod pad;
+pub(crate) mod pad;
 mod screen;
 mod size;
 mod sound;
