@@ -97,6 +97,8 @@ enum Hit {
     Skip,
     /// The Changelog button, and the way back from its page.
     Changelog,
+    /// The "Report a bug" button: opens the bug report form.
+    Report,
     Back,
     /// The button of a free trial, in the order of the trials.
     Trial(usize),
@@ -106,8 +108,9 @@ enum Hit {
 }
 
 /// Where each clickable thing is: left, top, right, bottom, inclusive.
-const PLACES: [(Hit, [i32; 4]); 15] = [
+const PLACES: [(Hit, [i32; 4]); 16] = [
     (Hit::Changelog, [W - 124, 18, W - 24, 42]),
+    (Hit::Report, [W - 270, 18, W - 130, 42]),
     (Hit::Trial(0), [24, 130, 236, 152]),
     (Hit::Trial(1), [244, 130, 456, 152]),
     (Hit::Browse, [380, 86, 456, 108]),
@@ -197,6 +200,12 @@ fn hit(x: i32, y: i32, asked: &[usize], extra: i32) -> Option<Hit> {
     })
 }
 
+/// [`hit`] on the main page of `state`: the "Report a bug" button is not there in a build that
+/// sends no reports.
+fn main_hit(state: &State, (x, y): (i32, i32), asked: &[usize], extra: i32) -> Option<Hit> {
+    hit(x, y, asked, extra).filter(|h| state.report || *h != Hit::Report)
+}
+
 /// Where the three choices of the update page are, and the box on it, with `n` questions and
 /// `extra` pixels of trial row.
 fn update_places(n: usize, extra: i32) -> [(Hit, [i32; 4]); 4] {
@@ -255,6 +264,8 @@ struct State {
     /// The free trials, offered in a row of their own while no usable folder was found.
     trials: trial::Flow,
     row: bool,
+    /// The "Report a bug" button shows: this build sends reports.
+    report: bool,
 }
 
 impl State {
@@ -277,6 +288,7 @@ impl State {
             busy: false,
             trials: trial::Flow::new(trial::REAL, None),
             row: false,
+            report: rustyzoo::bugreport::unavailable().is_none(),
         };
         state.set_folder(folder);
         state.row = state.language.is_none();
@@ -573,7 +585,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                 (Some(_), ..) => update_hit(x, y, n, extra),
                 (None, Some(_), _) => log_hit(x, y, n, extra),
                 (None, None, Some(_)) => trial::hit(x, y, n, extra),
-                (None, None, None) => hit(x, y, &asked, extra),
+                (None, None, None) => main_hit(state, (x, y), &asked, extra),
             }
         };
         match event {
@@ -592,6 +604,12 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
         match clicked {
             Some(Hit::Changelog) => state.open_log(&fonts.body, (n, extra)),
             Some(Hit::Back) => state.log = None,
+            Some(Hit::Report) => {
+                let form = (&video, &mut pump, state.folder.as_deref());
+                if report(form, (&mut canvas, &texture)) {
+                    return Ok(false);
+                }
+            }
             Some(Hit::Trial(i)) if state.language.is_none() => {
                 if let Some(dir) = state.trials.click(i) {
                     state.set_folder(Some(dir));
@@ -681,6 +699,32 @@ fn mouse(
         _ => {}
     }
     None
+}
+
+/// Shows the bug report form over the launcher window, which is drawn again meanwhile (the
+/// picture it showed last), with no save to attach. Gives whether a quit request came while it was
+/// open.
+fn report(
+    (video, pump, folder): (&sdl3::VideoSubsystem, &mut sdl3::EventPump, Option<&Path>),
+    (canvas, texture): (&mut sdl3::render::Canvas<Window>, &sdl3::render::Texture),
+) -> bool {
+    // SAFETY: the clone shares the window's context and is dropped before the canvas.
+    let parent = unsafe { Window::from_ref(canvas.window().context()) };
+    let mut redraw = || {
+        if canvas.copy(texture, None, None).is_ok() {
+            canvas.present();
+        }
+    };
+    let quit = crate::report_form::show(
+        video,
+        pump,
+        &parent,
+        &mut redraw,
+        &mut || None,
+        folder.unwrap_or(Path::new("")),
+    );
+    drop(parent);
+    quit
 }
 
 /// Opens the privacy policy in the browser; a failure is a warning.
@@ -779,6 +823,11 @@ fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
     }
     let fr = state.french;
     let look = |hit| state.pointer.look(hit);
+    if state.report {
+        let at = place(Hit::Report, n, extra);
+        let label = to_cp1252(text::FORM_TITLE.get(fr));
+        button(fb, &mut fonts.bold, at, &label, SAND, INK, look(Hit::Report));
+    }
     let at = place(Hit::Changelog, n, extra);
     let changelog = to_cp1252(text::CHANGELOG.get(fr));
     button(

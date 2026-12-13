@@ -528,6 +528,39 @@ fn the_changelog_button_is_in_the_header_and_its_page_has_a_way_back() {
 }
 
 #[test]
+fn the_report_button_is_in_the_header_when_the_build_sends_reports() {
+    let mut fonts = Fonts::new();
+    let mut state = State::new(None, [Some(true); 2], [false; 2]);
+    for n in 0..=2 {
+        let [l, t, r, b] = place(Hit::Report, n, 0);
+        let (x, y) = ((l + r) / 2, (t + b) / 2);
+        let asked: Vec<usize> = (0..n).collect();
+        // In the header, beside the changelog button and over nothing else.
+        assert!(b < 58 && r < place(Hit::Changelog, n, 0)[0]);
+        for (other, _) in PLACES.iter().filter(|p| p.0 != Hit::Report) {
+            let [ol, ot, or, ob] = place(*other, n, 0);
+            assert!(r < ol || or < l || b < ot || ob < t, "{other:?}");
+        }
+        state.report = true;
+        assert_eq!(main_hit(&state, (x, y), &asked, 0), Some(Hit::Report), "{n}");
+        assert!(press::is_button(Hit::Report));
+        state.report = false;
+        assert_eq!(main_hit(&state, (x, y), &asked, 0), None, "{n}");
+        assert_eq!(main_hit(&state, (i32::MIN, i32::MAX), &asked, 0), None);
+    }
+    // It is drawn only with the switch, in both languages, with the words of the game's button.
+    assert_eq!(text::FORM_TITLE.get(false), rustyzoo::bugreport::BUTTON.0);
+    assert_eq!(text::FORM_TITLE.get(true), rustyzoo::bugreport::BUTTON.1);
+    for french in [false, true] {
+        state.french = french;
+        state.report = false;
+        let without = drawn(&mut fonts, &state).pixels;
+        state.report = true;
+        assert_ne!(drawn(&mut fonts, &state).pixels, without, "{french}");
+    }
+}
+
+#[test]
 fn the_changelog_and_update_pages_are_drawn_with_the_notes() {
     let tree = Temp::new("launcher-changelog");
     let mut state = State::new(
@@ -671,6 +704,7 @@ fn the_french_words_fit_their_buttons_and_lines() {
     // A label needs a margin of 8 pixels in its button.
     let main = [
         (&text::CHANGELOG, Hit::Changelog),
+        (&text::FORM_TITLE, Hit::Report),
         (&text::BROWSE, Hit::Browse),
         (&text::QUIT, Hit::Quit),
     ];

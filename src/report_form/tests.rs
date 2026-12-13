@@ -393,7 +393,7 @@ fn every_word_of_the_form_is_in_both_languages() {
     assert_ne!(text::FORM_SAY.get(en.french), text::FORM_SAY.get(fr.french));
     assert_eq!(
         bugreport::french(Path::new("/nonexistent")),
-        changelog::french(None, changelog::system_locale().as_deref())
+        rustyzoo::changelog::french(None, rustyzoo::changelog::system_locale().as_deref())
     );
 }
 

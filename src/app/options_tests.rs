@@ -119,7 +119,7 @@ fn files() -> Vec<(String, Vec<u8>)> {
     };
     vec![
         ("ui/opt.lyt".into(), opt.into_bytes()),
-        page(900, ""),
+        page(900, &button(1504, 0, "")),
         page(901, &sound),
         page(902, &tips),
         page(903, &advanced),
@@ -1108,4 +1108,44 @@ fn the_enhanced_tooltip_sliders_are_written_to_the_ini() {
             assert_eq!((t.slider(1523), t.slider(1525)), (10, 55));
         },
     );
+}
+
+/// The enhanced profile adds a "Report a bug" button under Exit Game on the File Options page: it
+/// asks for the bug report form as F8 does (or says why there is none). The original's page stays
+/// as it is.
+#[test]
+fn the_enhanced_options_window_has_a_report_button_that_opens_the_form() {
+    use super::ids::REPORT_BUTTON;
+    with_options("report-original", "", |t, _| {
+        t.open(1506);
+        assert!(t.ui().text(REPORT_BUTTON).is_none());
+        t.press(REPORT_BUTTON);
+        assert!(!t.app.take_report_request());
+    });
+    with_options("report-enhanced", "", |t, _| {
+        t.app.follow_window("auto");
+        t.open(1506);
+        let words = crate::bugreport::BUTTON;
+        let label = String::from_utf8(t.ui().text(REPORT_BUTTON).unwrap()).unwrap();
+        assert!([words.0, words.1].contains(&label.as_str()), "{label}");
+        // The button sits under the Exit Game one, in its page, and shows with it.
+        let at = |ui: &mut Interface, id| {
+            let p = ui.tree.elements[ui.tree.find(id).unwrap()].placed.unwrap();
+            (p.anchor, p.y)
+        };
+        let (exit, report) = (at(t.ui(), 1504), at(t.ui(), REPORT_BUTTON));
+        assert!(report.0.is_some() && report.1 > 0 && exit.0.is_none(), "{exit:?} {report:?}");
+        assert!(!t.app.take_report_request());
+        let off = crate::bugreport::unavailable();
+        t.press(REPORT_BUTTON);
+        assert_eq!(t.app.take_report_request(), off.is_none());
+        assert!(!t.app.take_report_request(), "once");
+        if let Some(why) = off {
+            assert!(t.lines.iter().any(|l| l.ends_with(why)), "{:?}", t.lines);
+        }
+        // Only one is made, whatever the passes and the size.
+        t.pass(&[Command::Size(1024, 768)]);
+        t.resize(1024, 768);
+        assert_eq!(t.ui().tree.elements.iter().filter(|e| e.id == REPORT_BUTTON).count(), 1);
+    });
 }
