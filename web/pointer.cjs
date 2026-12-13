@@ -60,9 +60,9 @@ const analyse = ({ b64, base, boxes }) => new Promise((ok) => {
       const full = () => page.evaluate(() => document.fullscreenElement?.id === 'canvas');
       const until = (want) => page.waitForFunction((w) => (document.fullscreenElement?.id === 'canvas') === w, want, { timeout: 15000 }).catch(() => {});
       // Which state the game is in now (the trials start in full screen, the full game as its ini says).
-      for (const want of (process.env.STATES || 'true,false').split(',').map((v) => v === 'true')) {
-        for (let i = 0; i < 3 && (await full()) !== want; i++) { await page.keyboard.press('Alt+Enter'); await until(want); await page.waitForTimeout(2500); }
-        const what = `dpr ${dpr} window ${vw}x${vh} ${want ? 'full screen' : 'framed'}`;
+      for (const [want, button] of (process.env.STATES || 'full,framed,button,framed').split(',').map((v) => [v !== 'framed', v === 'button'])) {
+        for (let i = 0; i < 3 && (await full()) !== want; i++) { if (button) await page.click('#fullscreen'); else await page.keyboard.press('Alt+Enter'); await until(want); await page.waitForTimeout(2500); }
+        const what = `dpr ${dpr} window ${vw}x${vh} ${want ? (button ? 'full screen by the button' : 'full screen') : 'framed'}`;
         const canvas = page.locator('#canvas');
         const rect = await canvas.evaluate((c) => { const r = c.getBoundingClientRect(); return [r.left, r.top, r.width, r.height, c.width, c.height, c.getAttribute('style')]; });
         const [x0, y0, cw, ch] = rect;
