@@ -24,7 +24,7 @@ addToLibrary({
         const res = await fetch(url, { method: 'POST', headers: head, body: HEAPU8.slice(body, body + bodyLength), redirect: 'manual', signal: control.signal });
         if (!res.ok) reason = `server answered ${res.status}`;
       } catch (e) {
-        reason = e.name === 'AbortError' ? 'no answer' : `the browser could not reach the server (${e.message || e})`;
+        reason = e.name === 'AbortError' ? 'no answer' : 'could not reach the server';
       } finally {
         clearTimeout(timer);
       }

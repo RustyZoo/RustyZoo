@@ -1,6 +1,6 @@
 # Web build
 
-An early build of RustyZoo that runs in a browser, on the player's own game files. Nothing is sent anywhere: the files are read in the page.
+An early build of RustyZoo that runs in a browser, on the player's own game files. Your files are read in the page and never leave it; the only thing the page sends is a bug report that the player writes and sends with F8 (below).
 
 ## Building
 
@@ -30,7 +30,7 @@ CI builds the web version (the job `web`, Emscripten pinned) but never runs it.
 - The same program as the native one, built with Emscripten. SDL3, built from source as elsewhere, draws in a WebGL canvas, plays through Web Audio and reads the mouse and keyboard.
 - The window loop is unchanged: it blocks, and JSPI (`-sJSPI`, the link flags are in `.cargo/config.toml`) suspends it at each wait so the browser gets its turn. It needs a browser with JSPI (Chromium-based ones today).
 - The game files are mounted read-only at `/zt` (`web/files.js`): a read of the engine waits, suspended by JSPI, for the 256 KB blocks it needs, read from OPFS (or over HTTP) and kept in a 64 MB cache, the least recently used dropped first; the page wraps the engine's `fd_read` and `fd_pread` imports for that. The user folder (`RUSTYZOO_USER_DIR=/user`: settings, snapshots) is IDBFS: read from the browser's IndexedDB before the game starts, written back after each file written, renamed or removed there. Its `Saved Games` is a MEMFS mount that IDBFS leaves out: the mirror of the saves folder, filled before the game starts and each time the game opens it to list it. The engine saves by writing a file beside and renaming it there; the page wraps the `__syscall_renameat` import so that the file is written to the folder (or downloaded) before the engine hears that the rename is done, and a folder that refuses it makes the rename fail, so the game says the save failed. The `__syscall_openat` import is wrapped the same way to read the folder again, or ask for files, when the game lists it.
-- No network: crash reports, start statistics and updates fail as they do offline. No threads: the paint order runs on the main thread, on the 32 MB stack the link flags give.
+- No sockets: crash reports, start statistics and updates fail as they do offline. The F8 bug report is the exception: the engine hands the envelope to the browser's `fetch` (`web/report.js`, a JavaScript library of the Emscripten link, `--js-library` in `.cargo/config.toml`; JSPI suspends the engine until the answer is in), and a server that does not answer, refuses or does not allow the page's origin (CORS) is the form's "not sent". The form is drawn on the game's own canvas, not in a second window, and the game is drawn again when it closes. The report is on only in a build made with `RUSTYZOO_CRASH_DSN` set, as on the other platforms. The error server (GlitchTip) answers the preflight for any origin. No threads: the paint order runs on the main thread, on the 32 MB stack the link flags give; the form sends the report in its own loop, after it has drawn "Sending" once.
 
 ## Smoke tests
 
@@ -42,4 +42,6 @@ CI builds the web version (the job `web`, Emscripten pinned) but never runs it.
 
 `node web/loading.cjs <built folder> <game folder> [pictures folder]` checks the loading screen and the game page: per language, with the game files imported and over HTTP (reads made slow so that the bar can be seen), the bar moves with the reads, reaches the end and the screen goes; the page fits the window without scrollbars at 1232x953, 1920x1080 and 1366x768, scales a larger game down, and goes to full screen and back; an engine that stops leaves the error and the link back. With a pictures folder it saves the screen half way, the page and the error.
 
-All four need `playwright-core` (found through `NODE_PATH`) and its Chromium, or another one named by `CHROME`. CI never runs them: they need game files.
+`node web/report.cjs <built folder> <game folder> [pictures folder]` checks the F8 bug report against a stub of the report server on 127.0.0.1:18089 (build the page with `RUSTYZOO_CRASH_DSN=http://testkey@127.0.0.1:18089/1`): the form opens in the game's frame, Send makes the browser's preflight and then posts the envelope with the text, the email, the log and the save, the thank-you dialog shows and OK gives the game back; a server that answers 500 and one without CORS headers give the form's "not sent". Nothing is sent to the real server.
+
+All five need `playwright-core` (found through `NODE_PATH`) and its Chromium, or another one named by `CHROME`. CI never runs them: they need game files.

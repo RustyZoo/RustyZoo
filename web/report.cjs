@@ -141,7 +141,7 @@ function items(body) {
     await click(240, 270);
     await page.waitForTimeout(1500);
     const back = await shot('game-back.png');
-    check('OK closes the dialog and the form', !back.equals(thanks) && !back.equals(form0));
+    check('OK closes the dialog and the form, and the game is drawn again', !back.equals(thanks) && !back.equals(form0) && back.length > game0.length / 2, [`${back.length} bytes against ${game0.length}`]);
 
     // B: the server answers 500.
     stub.wait = 0;
@@ -150,8 +150,11 @@ function items(body) {
     await page.waitForTimeout(1500);
     await click(240, 130);
     await page.keyboard.type('Second report', { delay: 250 });
+    await click(40, 262);
     await click(395, 387);
     await waitLine(/bug report not sent/);
+    const second = items(seen.filter((r) => r.method === 'POST').at(-1).body);
+    check('the save is attached when ticked', second.some(([h]) => h.filename === 'zoo.zoo' && h.length > 1000), second.map(([h]) => JSON.stringify(h)));
     check('a refusal of the server is a warning', lines.some((l) => /bug report not sent: server answered 500/.test(l)), lines.slice(-5));
     await page.waitForTimeout(500);
     await shot('form-refused.png');
@@ -165,8 +168,8 @@ function items(body) {
     await click(240, 130);
     await page.keyboard.type('Third report', { delay: 250 });
     await click(395, 387);
-    await waitLine(/bug report not sent: the browser could not reach/);
-    check('a server that does not allow the origin is a warning', lines.some((l) => /bug report not sent: the browser could not reach the server/.test(l)), lines.slice(-5));
+    await waitLine(/bug report not sent: could not reach/);
+    check('a server that does not allow the origin is a warning', lines.some((l) => /bug report not sent: could not reach the server/.test(l)), lines.slice(-5));
     await shot('form-blocked.png');
     await page.keyboard.press('Escape');
     check('the game goes on', !lines.some((l) => /pageerror|Aborted/.test(l)), lines.slice(-5));
