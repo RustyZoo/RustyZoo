@@ -71,6 +71,7 @@ macro_rules! playing {
 }
 
 pub use command::{Command, Key, Mouse};
+pub use options::OPTIONS_BUTTON;
 pub use told::UnitSound;
 
 /// A pass in which no timer fired.

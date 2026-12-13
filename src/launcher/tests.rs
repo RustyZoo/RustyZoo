@@ -50,7 +50,7 @@ fn a_question_not_asked_neither_shows_nor_waits() {
     let tree = Temp::new("launcher-asks");
     let game = install(&tree);
     let mut state = State::new(Some(game), none, [false, true]);
-    assert_eq!(state.asked(), [1]);
+    assert_eq!(*state.asked(), [1]);
     assert!(!state.playable());
     state.answers[1] = Some(false);
     assert!(state.playable());
@@ -62,14 +62,17 @@ fn a_question_not_asked_neither_shows_nor_waits() {
     assert_eq!(height(0, 0), H + PROFILE_ROW - 2 * ROW);
     assert_eq!(place(Hit::Play, 1, 0)[3], place(Hit::Play, 2, 0)[3] - ROW);
     assert_eq!(
-        hit(30, 188 + PROFILE_ROW, &[1], 0),
+        hit(30, 188 + PROFILE_ROW, &Shown::of([1]), 0),
         Some(Hit::Answer(1, true))
     );
-    assert_eq!(hit(30, 230 + PROFILE_ROW, &[1], 0), None);
-    assert_eq!(hit(30, 150, &[], 0), None);
-    assert_eq!(hit(W - 50, 276 + PROFILE_ROW - 2 * ROW, &[], 0), None);
+    assert_eq!(hit(30, 230 + PROFILE_ROW, &Shown::of([1]), 0), None);
+    assert_eq!(hit(30, 150, &Shown::of([]), 0), None);
     assert_eq!(
-        hit(50, 310 + PROFILE_ROW - 2 * ROW, &[], 0),
+        hit(W - 50, 276 + PROFILE_ROW - 2 * ROW, &Shown::of([]), 0),
+        None
+    );
+    assert_eq!(
+        hit(50, 310 + PROFILE_ROW - 2 * ROW, &Shown::of([]), 0),
         Some(Hit::Quit)
     );
 }
@@ -133,24 +136,30 @@ fn play_keeps_the_folder_and_the_answers() {
 
 #[test]
 fn clicks_land_on_their_places() {
-    assert_eq!(hit(400, 97, &[0, 1], 0), Some(Hit::Browse));
+    assert_eq!(hit(400, 97, &Shown::of([0, 1]), 0), Some(Hit::Browse));
     assert_eq!(
-        hit(30, 188 + PROFILE_ROW, &[0, 1], 0),
+        hit(30, 188 + PROFILE_ROW, &Shown::of([0, 1]), 0),
         Some(Hit::Answer(0, true))
     );
     assert_eq!(
-        hit(100, 252 + PROFILE_ROW, &[0, 1], 0),
+        hit(100, 252 + PROFILE_ROW, &Shown::of([0, 1]), 0),
         Some(Hit::Answer(1, false))
     );
-    assert_eq!(hit(50, 310 + PROFILE_ROW, &[0, 1], 0), Some(Hit::Quit));
-    assert_eq!(hit(W - 30, 329 + PROFILE_ROW, &[0, 1], 0), Some(Hit::Play));
     assert_eq!(
-        hit(W - 50, 276 + PROFILE_ROW, &[0, 1], 0),
+        hit(50, 310 + PROFILE_ROW, &Shown::of([0, 1]), 0),
+        Some(Hit::Quit)
+    );
+    assert_eq!(
+        hit(W - 30, 329 + PROFILE_ROW, &Shown::of([0, 1]), 0),
+        Some(Hit::Play)
+    );
+    assert_eq!(
+        hit(W - 50, 276 + PROFILE_ROW, &Shown::of([0, 1]), 0),
         Some(Hit::Privacy)
     );
-    assert_eq!(hit(200, 200, &[0, 1], 0), None);
-    assert_eq!(hit(-1, -1, &[0, 1], 0), None);
-    assert_eq!(hit(i32::MAX, i32::MIN, &[0, 1], 0), None);
+    assert_eq!(hit(200, 200, &Shown::of([0, 1]), 0), None);
+    assert_eq!(hit(-1, -1, &Shown::of([0, 1]), 0), None);
+    assert_eq!(hit(i32::MAX, i32::MIN, &Shown::of([0, 1]), 0), None);
 }
 
 #[test]
@@ -177,17 +186,20 @@ fn the_update_page_has_three_choices_and_the_box() {
         assert!(update_places(n, 0)[3].1[3] < place(Hit::Quit, n, 0)[1]);
     }
     // On the launcher the box sits between Quit and Play, and moves up with them.
-    assert_eq!(hit(200, 323 + PROFILE_ROW, &[0, 1], 0), Some(Hit::Updates));
     assert_eq!(
-        hit(200, 323 + PROFILE_ROW - ROW, &[1], 0),
+        hit(200, 323 + PROFILE_ROW, &Shown::of([0, 1]), 0),
         Some(Hit::Updates)
     );
     assert_eq!(
-        hit(200, 323 + PROFILE_ROW - 2 * ROW, &[], 0),
+        hit(200, 323 + PROFILE_ROW - ROW, &Shown::of([1]), 0),
         Some(Hit::Updates)
     );
     assert_eq!(
-        hit(200, 305 + PROFILE_ROW - 2 * ROW, &[], 0),
+        hit(200, 323 + PROFILE_ROW - 2 * ROW, &Shown::of([]), 0),
+        Some(Hit::Updates)
+    );
+    assert_eq!(
+        hit(200, 305 + PROFILE_ROW - 2 * ROW, &Shown::of([]), 0),
         Some(Hit::Show)
     );
 }
@@ -272,7 +284,7 @@ fn the_picture_follows_the_window_density() {
             px(&fb, l + 3) * W / pw as i32,
             px(&fb, t + 3) * W / pw as i32,
         );
-        assert_eq!(hit(back.0, back.1, &[0, 1], 0), Some(Hit::Play));
+        assert_eq!(hit(back.0, back.1, &Shown::of([0, 1]), 0), Some(Hit::Play));
         let [x, top, ..] = place(Hit::Answer(0, true), 2, 0);
         assert_eq!(at(x + 6, top + 6), LEAF[2]);
     }
@@ -465,10 +477,10 @@ fn the_version_choice_is_preselected_from_the_setting() {
     };
     assert_eq!((dot(f, f), dot(e, f)), (LEAF[2], FIELD));
     assert_eq!((dot(f, e), dot(e, e)), (FIELD, LEAF[2]));
-    assert_eq!(hit(150, 154, &[0, 1], 0), Some(Hit::Edition(f)));
-    assert_eq!(hit(260, 154, &[], 0), Some(Hit::Edition(e)));
+    assert_eq!(hit(150, 154, &Shown::of([0, 1]), 0), Some(Hit::Edition(f)));
+    assert_eq!(hit(260, 154, &Shown::of([]), 0), Some(Hit::Edition(e)));
     assert_eq!(
-        hit(260, 154 + trial::ROW, &[1], trial::ROW),
+        hit(260, 154 + trial::ROW, &Shown::of([1]), trial::ROW),
         Some(Hit::Edition(e))
     );
 }
@@ -512,7 +524,7 @@ fn the_changelog_button_is_in_the_header_and_its_page_has_a_way_back() {
     for n in 0..=2 {
         let [l, t, r, b] = place(Hit::Changelog, n, 0);
         let (x, y) = ((l + r) / 2, (t + b) / 2);
-        let asked: Vec<usize> = (0..n).collect();
+        let asked = Shown::new((0..n).collect(), true, true);
         assert_eq!(hit(x, y, &asked, 0), Some(Hit::Changelog), "{n}");
         // Above the panel, so it never covers another place.
         assert!(b < 58);
@@ -792,6 +804,10 @@ fn the_launcher_is_drawn_in_french_when_the_game_is() {
 #[test]
 fn a_click_behind_a_stream_of_mouse_moves_is_handled_in_the_same_frame() {
     use sdl3::event::Event;
+    // The frame takes every queued event, a virtual gamepad's too: the pad tests are not run beside it.
+    let _one = crate::window::pad::tests::SDL
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     // Never a real display (the override beats a driver the environment names).
     assert!(sdl3::hint::set_with_priority(
         "SDL_VIDEO_DRIVER",
@@ -834,4 +850,29 @@ fn a_click_behind_a_stream_of_mouse_moves_is_handled_in_the_same_frame() {
             .iter()
             .any(|e| matches!(e, Some(Event::MouseButtonDown { .. })))
     );
+}
+
+#[test]
+fn a_place_not_shown_is_neither_clicked_nor_focused() {
+    for (updates, playable, asks) in [
+        (None, true, [false, false]),
+        (Some(true), true, [false, false]),
+        (None, false, [true, true]),
+        (Some(false), false, [true, false]),
+    ] {
+        let mut state = tests_state(playable, asks);
+        state.updates = updates;
+        let (asked, extra) = (state.asked(), state.extra());
+        let spots = spots(&state, &asked, extra);
+        for &(h, _) in PLACES.iter() {
+            let [l, t, r, b] = place(h, asked.len(), extra);
+            let at = hit((l + r) / 2, (t + b) / 2, &asked, extra);
+            // Where a place is hidden, nothing of it is clicked or focused.
+            if !asked.shows(h, extra) && !matches!(h, Hit::Answer(..)) {
+                assert!(at != Some(h) && spots.iter().all(|s| s.0 != h), "{h:?}");
+            }
+        }
+        assert_eq!(asked.shows(Hit::Updates, extra), updates.is_some());
+        assert_eq!(asked.shows(Hit::Trial(0), extra), !playable);
+    }
 }
