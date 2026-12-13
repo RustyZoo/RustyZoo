@@ -522,3 +522,22 @@ fn rv_short_lists_tooltips_use_the_first_entry_with_the_fixes() {
 fn rv_short_lists_picture_use_the_first_entry_with_the_fixes() {
     rv_short_lists(true);
 }
+
+#[test]
+fn a_bar_tooltip_shows_its_value() {
+    let (mut ui, vfs, mut world) = panel_in_game("animal-panel-bar-tip");
+    let Part::Animal(a) = &mut world.units.get_mut(1).unwrap().part else {
+        panic!("not an animal");
+    };
+    a.happiness = 40;
+    let mut panel = Panel::default();
+    panel.select(1);
+    let told = panel.refresh(&mut ui, &world, &Catalogue::default(), &vfs, 0);
+    let told = told.unwrap();
+    let shown = told.split(" happiness ").nth(1).unwrap();
+    let shown = shown.split(' ').next().unwrap();
+    let el = &ui.tree.elements[ui.tree.find(3104).unwrap()];
+    let tip = ui.string(el.help_id[0]);
+    assert_eq!(tip, format!("Mood {shown}"));
+    assert!(!tip.contains('%'), "the placeholder is filled");
+}

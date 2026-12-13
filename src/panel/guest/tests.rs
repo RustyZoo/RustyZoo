@@ -214,3 +214,23 @@ fn the_follow_button_shows_the_types_picture_when_shown_and_when_forced_only() {
     panel.refresh(&mut ui, &world, &cat, &vfs, now);
     assert_eq!(shown(&ui), (false, None), "a periodic one does not");
 }
+
+#[test]
+fn a_bar_tooltip_shows_its_value() {
+    let (mut ui, vfs, mut world) = panel_in_game("guest-panel-bar-tip");
+    let Part::Guest(g) = &mut world.units.get_mut(2).unwrap().part else {
+        panic!("not a guest");
+    };
+    g.values = [50, 60, 30, 80, 10];
+    let mut panel = Panel::default();
+    panel.select(2);
+    let now = Calendar::new().date();
+    let told = panel.refresh(&mut ui, &world, &Catalogue::default(), &vfs, now);
+    let told = told.unwrap();
+    let shown = told.split(" happiness ").nth(1).unwrap();
+    let shown = shown.split(' ').next().unwrap();
+    let el = &ui.tree.elements[ui.tree.find(3404).unwrap()];
+    let tip = ui.string(el.help_id[0]);
+    assert_eq!(tip, format!("H {shown}"));
+    assert!(!tip.contains('%'), "the placeholder is filled");
+}
