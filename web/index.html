@@ -72,9 +72,12 @@
     background-image: repeating-linear-gradient(170deg, transparent 0 5px, rgba(70, 46, 24, .35) 5px 7px);
     border: 3px solid; border-color: var(--wood-light) var(--wood-dark) var(--wood-dark) var(--wood-light);
     box-shadow: 4px 6px 0 rgba(31, 36, 22, .25); }
-  #stage { container-type: size; height: 100%; display: grid; place-items: center; }
-  canvas { display: block; max-width: calc(100cqw - 8px); max-height: calc(100cqh - 8px); background: #000;
-    box-shadow: 0 0 0 2px var(--sand-dark), 0 0 0 4px var(--sand-light); }
+  #stage { container-type: size; height: 100%; display: grid; place-items: center; overflow: hidden; }
+  /* Left alone the canvas is as large as the game (SDL reads that size when it makes its window and when full screen ends);
+     the scaled size is a class, `fit`, that the page drops while SDL may read it. */
+  canvas { display: block; background: #000; box-shadow: 0 0 0 2px var(--sand-dark), 0 0 0 4px var(--sand-light); }
+  canvas.fit { width: var(--w) !important; height: var(--h) !important; }
+  canvas.fit.crisp { image-rendering: pixelated; }
   #bar { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; padding: 6px 12px; background: var(--sand); font-size: .9375rem; }
   #bar .links { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; flex: 1; }
   #bar button.act { min-height: 30px; padding: 2px 14px; font-size: .9375rem; }
@@ -518,21 +521,32 @@
   };
 
   // The canvas fills the frame, its ratio kept, scaled by CSS (SDL maps the mouse by the CSS
-  // size): crisp at a whole scale, smooth otherwise. Only once the game has drawn, as SDL reads the
-  // CSS size when it makes its window, and never in full screen, where SDL sizes it.
-  let fitting = false;
+  // size): crisp at a whole scale, smooth otherwise. Only once the game has drawn, and never in full
+  // screen, where SDL sizes it. SDL also reads the CSS size when full screen starts or ends, to
+  // learn the size of its window, and the canvas must then be as large as the game: the class `fit`
+  // (the scaled size) is taken off from the key that switches full screen (the game answers it a
+  // moment later) until the browser has told the change, and when the change comes, around the
+  // browser's own restoring of the canvas, which SDL answers at once.
+  let fitting = false, held = 0;
   function fit() {
     const [c, stage] = [$('canvas'), $('stage')];
-    if (!fitting || document.fullscreenElement || !c.width || !c.height) return;
+    if (!fitting || held || document.fullscreenElement || !c.width || !c.height) return;
     const k = Math.min((stage.clientWidth - 8) / c.width, (stage.clientHeight - 8) / c.height);
     if (!(k > 0)) return;
     const pixels = k * devicePixelRatio;
-    const style = { width: `${Math.floor(c.width * k)}px`, height: `${Math.floor(c.height * k)}px`, imageRendering: Math.abs(pixels - Math.round(pixels)) < 1e-3 ? 'pixelated' : 'auto' };
-    for (const [key, value] of Object.entries(style)) if (c.style[key] !== value) c.style[key] = value;
+    c.style.setProperty('--w', `${Math.floor(c.width * k)}px`);
+    c.style.setProperty('--h', `${Math.floor(c.height * k)}px`);
+    c.classList.add('fit');
+    c.classList.toggle('crisp', Math.abs(pixels - Math.round(pixels)) < 1e-3);
   }
+  const unfit = () => { $('canvas').classList.remove('fit'); };
   new ResizeObserver(fit).observe($('stage'));
-  new MutationObserver(fit).observe($('canvas'), { attributes: true, attributeFilter: ['width', 'height', 'style'] });
-  addEventListener('fullscreenchange', () => requestAnimationFrame(fit));
+  new MutationObserver(fit).observe($('canvas'), { attributes: true, attributeFilter: ['width', 'height'] });
+  addEventListener('keydown', (e) => {
+    if (e.altKey && e.code === 'Enter') { unfit(); held = setTimeout(() => { held = 0; fit(); }, 1500); }
+  }, true);
+  addEventListener('fullscreenchange', unfit, true);
+  addEventListener('fullscreenchange', () => { clearTimeout(held); held = 0; fit(); });
 
   // Play: the game files mounted at /zt, then `rustyzoo --data /zt run`. `files` and the wasm
   // `memory` are globals for the tests (web/import.cjs).
