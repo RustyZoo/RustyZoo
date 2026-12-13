@@ -1,0 +1,88 @@
+//! What the launcher's buttons do outside its own window: the background install, the bug report
+//! form, the policy page and the folder picker.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use rustyzoo::{crash, update};
+use sdl3::dialog::{DialogError, show_open_folder_dialog};
+use sdl3::video::Window;
+
+use super::State;
+
+/// Installs the offered version in a thread, which leaves its result in `slot`.
+pub(super) fn start_install(
+    state: &mut State,
+    slot: &Arc<Mutex<Option<Result<(), update::Failed>>>>,
+) {
+    let (Some(offer), slot) = (state.offer.clone(), Arc::clone(slot)) else {
+        return;
+    };
+    state.busy = true;
+    state.note = None;
+    std::thread::spawn(move || {
+        if let Ok(mut slot) = slot.lock() {
+            *slot = Some(update::install(&offer));
+        }
+    });
+}
+
+/// Shows the bug report form over the launcher window, which is drawn again meanwhile (the
+/// picture it showed last), with no save to attach. Gives whether a quit request came while it was
+/// open.
+pub(super) fn report(
+    (video, pump, folder): (&sdl3::VideoSubsystem, &mut sdl3::EventPump, Option<&Path>),
+    (canvas, texture): (&mut sdl3::render::Canvas<Window>, &sdl3::render::Texture),
+) -> bool {
+    // SAFETY: the clone shares the window's context and is dropped before the canvas.
+    let parent = unsafe { Window::from_ref(canvas.window().context()) };
+    let mut redraw = || {
+        if canvas.copy(texture, None, None).is_ok() {
+            canvas.present();
+        }
+    };
+    let quit = crate::report_form::show(
+        video,
+        pump,
+        &parent,
+        &mut redraw,
+        &mut || None,
+        folder.unwrap_or(Path::new("")),
+    );
+    drop(parent);
+    quit
+}
+
+/// Opens the privacy policy in the browser; a failure is a warning.
+pub(super) fn open_policy() {
+    if let Err(e) = sdl3::url::open_url(crash::POLICY) {
+        eprintln!("rustyzoo: warning: the privacy policy does not open: {e}");
+    }
+}
+
+/// Opens the folder picker over `window`, near `from`; the folder picked (none when the picker was
+/// closed) lands in `slot`.
+pub(super) fn browse(
+    from: Option<&Path>,
+    window: &Window,
+    slot: Arc<Mutex<Option<Option<PathBuf>>>>,
+) {
+    show_open_folder_dialog(
+        from,
+        false,
+        Some(window),
+        Box::new(move |result, _| {
+            let folder = match result {
+                Ok(dirs) => dirs.into_iter().next(),
+                Err(DialogError::Canceled) => None,
+                Err(e) => {
+                    eprintln!("rustyzoo: warning: no folder picker: {e}");
+                    None
+                }
+            };
+            if let Ok(mut slot) = slot.lock() {
+                *slot = Some(folder);
+            }
+        }),
+    );
+}
