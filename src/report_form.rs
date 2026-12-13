@@ -604,6 +604,8 @@ fn run(
     let mut form = Form::new(french);
     let sent: Arc<Mutex<Option<Result<String, String>>>> = Arc::new(Mutex::new(None));
     let install: PathBuf = install.to_path_buf();
+    #[cfg(target_os = "emscripten")]
+    let mut deferred: Option<bugreport::Report> = None;
     loop {
         if let Some(done) = sent.lock().ok().and_then(|mut slot| slot.take()) {
             if let Err(why) = &done {
@@ -623,6 +625,12 @@ fn run(
         texture.update(None, &picture.pixels, pw as usize * 4)?;
         canvas.copy(&texture, None, None)?;
         canvas.present();
+        #[cfg(target_os = "emscripten")]
+        if let Some(report) = deferred.take()
+            && let Ok(mut slot) = sent.lock()
+        {
+            *slot = Some(bugreport::send(&report, &install));
+        }
         let Some(event) = pump.wait_event_timeout_ms(100) else {
             redraw();
             continue;
@@ -696,13 +704,22 @@ fn run(
                     Some(Hit::Cancel | Hit::Ok) if !form.busy() => return Ok(false),
                     Some(Hit::Send) => {
                         if let Some(report) = form.send(&mut *save) {
-                            let (slot, install) = (Arc::clone(&sent), install.clone());
-                            std::thread::spawn(move || {
-                                let result = bugreport::send(&report, &install);
-                                if let Ok(mut slot) = slot.lock() {
-                                    *slot = Some(result);
-                                }
-                            });
+                            // The web build has no threads: the loop sends the report once it
+                            // has drawn "Sending", and waits for the answer there.
+                            #[cfg(target_os = "emscripten")]
+                            {
+                                deferred = Some(report);
+                            }
+                            #[cfg(not(target_os = "emscripten"))]
+                            {
+                                let (slot, install) = (Arc::clone(&sent), install.clone());
+                                std::thread::spawn(move || {
+                                    let result = bugreport::send(&report, &install);
+                                    if let Ok(mut slot) = slot.lock() {
+                                        *slot = Some(result);
+                                    }
+                                });
+                            }
                         }
                     }
                     _ => {}

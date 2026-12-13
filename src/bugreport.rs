@@ -150,7 +150,7 @@ pub fn send(report: &Report, install: &Path) -> Result<String, String> {
     let dsn = server().ok_or("Reports are off in this build.")?;
     let id = crash::event_id();
     let body = envelope(report, &crash::private_roots(install), &id, crash::now());
-    crash::post_envelope(&dsn, body)?;
+    crash::post_asked(&dsn, body)?;
     Ok(id)
 }
 

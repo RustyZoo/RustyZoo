@@ -30,6 +30,9 @@ use crate::userdir;
 
 mod save;
 
+#[cfg(target_os = "emscripten")]
+mod browser;
+
 /// The server address of this build, from `RUSTYZOO_CRASH_DSN` when the program is built.
 pub const DSN: Option<&str> = option_env!("RUSTYZOO_CRASH_DSN");
 
@@ -365,8 +368,8 @@ fn timeout(len: usize) -> u32 {
     10 + u32::try_from(len >> 18).unwrap_or(u32::MAX - 10)
 }
 
-/// Posts an envelope to the server of `dsn`.
-pub fn post_envelope(dsn: &Dsn, body: impl AsRef<[u8]>) -> Result<(), String> {
+/// The header lines and the time limit of an envelope of `len` bytes for `dsn`.
+fn envelope_request(dsn: &Dsn, len: usize) -> ([String; 2], u32) {
     let headers = [
         "Content-Type: application/x-sentry-envelope".to_string(),
         format!(
@@ -375,7 +378,25 @@ pub fn post_envelope(dsn: &Dsn, body: impl AsRef<[u8]>) -> Result<(), String> {
             env!("CARGO_PKG_VERSION")
         ),
     ];
-    post(&dsn.url, &headers, timeout(body.as_ref().len()), body)
+    (headers, timeout(len))
+}
+
+/// Posts an envelope to the server of `dsn`.
+pub fn post_envelope(dsn: &Dsn, body: impl AsRef<[u8]>) -> Result<(), String> {
+    let (headers, seconds) = envelope_request(dsn, body.as_ref().len());
+    post(&dsn.url, &headers, seconds, body)
+}
+
+/// Posts the envelope of a report that the player asked to send. The web build has no sockets
+/// and posts nothing else: this one goes out through the browser.
+pub fn post_asked(dsn: &Dsn, body: impl AsRef<[u8]>) -> Result<(), String> {
+    #[cfg(target_os = "emscripten")]
+    {
+        let (headers, seconds) = envelope_request(dsn, body.as_ref().len());
+        browser::post(&dsn.url, &headers, seconds, body.as_ref())
+    }
+    #[cfg(not(target_os = "emscripten"))]
+    post_envelope(dsn, body)
 }
 
 /// What to do with a report: nothing without a server address, send when the setting `key` says so,
