@@ -1,8 +1,9 @@
 // Checks the loading screen and the framed game page in headless Chromium. For each language, once
 // with the game files imported through the page and once read over HTTP (`?files=`, a local
 // server), it follows the bar from Play until the loading screen is gone, then checks that the page
-// fits the window without scrollbars at three sizes, and that the Full screen button works. An
-// engine that stops before its first frame must leave the error and the way back to the launcher.
+// fits the window without scrollbars at three sizes, the game filling its frame, and that the Full
+// screen button works. An engine that stops before its first frame must leave the error and the
+// way back to the launcher.
 // With a pictures folder it saves the loading screen half way, the page and the error.
 // usage: node web/loading.cjs <built web dir> <game folder> [pictures folder]
 // Needs what web/smoke.cjs needs. Never run by CI: it needs game files.
@@ -82,7 +83,9 @@ const fits = (page) => page.evaluate(() => {
   const root = document.documentElement;
   const inside = (el) => { const r = el.getBoundingClientRect(); return r.left >= 0 && r.top >= 0 && r.right <= w && r.bottom <= h; };
   const c = document.getElementById('canvas').getBoundingClientRect();
+  const stage = document.getElementById('stage');
   return {
+    fills: c.width >= stage.clientWidth - 9 || c.height >= stage.clientHeight - 9,
     scrolls: root.scrollWidth > w || root.scrollHeight > h || document.body.scrollWidth > w || document.body.scrollHeight > h,
     inside: ['panel', 'bar', 'canvas'].every((id) => inside(document.getElementById(id))),
     canvas: `${Math.round(c.width)}x${Math.round(c.height)}`,
@@ -122,13 +125,13 @@ const fits = (page) => page.evaluate(() => {
             await page.setViewportSize({ width: w, height: h });
             await page.waitForTimeout(500);
             const f = await fits(page);
-            check(`${what}: the page fits ${w}x${h} (canvas ${f.canvas})`, !f.scrolls && f.inside && f.ratio, [JSON.stringify(f)]);
+            check(`${what}: the page fits ${w}x${h} (canvas ${f.canvas})`, !f.scrolls && f.inside && f.ratio && f.fills, [JSON.stringify(f)]);
             if (lang === 'en' || w === SIZES[0][0]) await shot(page, `page-${lang}-${w}x${h}.png`);
           }
           // A game larger than the window is scaled down, its ratio kept.
           await page.evaluate(() => { Object.assign(document.getElementById('canvas'), { width: 1600, height: 1200 }); });
           const big = await fits(page);
-          check(`${what}: a 1600x1200 game is scaled down to fit (canvas ${big.canvas})`, !big.scrolls && big.inside && big.ratio, [JSON.stringify(big)]);
+          check(`${what}: a 1600x1200 game is scaled down to fit (canvas ${big.canvas})`, !big.scrolls && big.inside && big.ratio && big.fills, [JSON.stringify(big)]);
           await page.evaluate(() => { Object.assign(document.getElementById('canvas'), { width: 800, height: 600 }); });
           await page.setViewportSize({ width: SIZES[0][0], height: SIZES[0][1] });
           await page.click('#fullscreen');

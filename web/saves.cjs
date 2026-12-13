@@ -73,7 +73,7 @@ const inFolder = (page, name) => page.evaluate(async (n) => {
 const idbSaves = (page) => page.evaluate((saved) => new Promise((ok) => {
   const open = indexedDB.open('/user');
   open.onsuccess = () => {
-    const keys = open.result.transaction('FILE_DATA').objectStore('FILE_DATA').getAllKeys(IDBKeyRange.bound(`${saved}/`, `${saved}/￿`));
+    const keys = open.result.transaction('FILE_DATA').objectStore('FILE_DATA').getAllKeys(IDBKeyRange.bound(`${saved}/`, `${saved}/\uffff`));
     keys.onsuccess = () => { ok(keys.result); open.result.close(); };
   };
 }), SAVED);

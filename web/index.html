@@ -298,7 +298,7 @@
     location.reload();
   };
   const request = (r) => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
-  const OLD = IDBKeyRange.bound(`${SAVED}/`, `${SAVED}/￿`);
+  const OLD = IDBKeyRange.bound(`${SAVED}/`, `${SAVED}/\uffff`);
   async function forgetSettings() {
     try {
       if (!sessionStorage.getItem('rustyzoo.forget')) return;
@@ -314,7 +314,7 @@
       if (db) {
         const store = db.transaction('FILE_DATA', 'readwrite').objectStore('FILE_DATA');
         await request(store.delete(IDBKeyRange.upperBound(SAVED, true)));
-        await request(store.delete(IDBKeyRange.lowerBound(`${SAVED}/￿`, true)));
+        await request(store.delete(IDBKeyRange.lowerBound(`${SAVED}/\uffff`, true)));
         db.close();
       }
       log('rustyzoo-web: settings forgotten');
@@ -460,7 +460,7 @@
       let path = '';
       try { path = FS.lookupPath(text(args[3])).path; } catch {}
       if (done !== 0 || path.slice(0, path.lastIndexOf('/')) !== SAVED || !zoo(path)) return done;
-      return saved(path.slice(SAVED.length + 1)).then((ok) => (ok ? 0 : -29));
+      return saved(path.slice(SAVED.length + 1)).then((ok) => (ok ? 0 : -29), (e) => (warn('save')(e), -29));
     });
     out.__syscall_openat = new WebAssembly.Suspending((...args) => {
       const fd = env.__syscall_openat(...args);
