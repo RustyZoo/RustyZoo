@@ -47,6 +47,22 @@ fn the_map_view_is_shown_and_has_the_keys_until_another_element_has_the_focus() 
 }
 
 #[test]
+fn only_a_shown_text_field_with_the_focus_wants_typing() {
+    let mut ui = interface("typing", ROOT);
+    assert!(!ui.text_focus());
+    ui.show(4);
+    // The element after the map view, the timed text: a focus that is not a field.
+    ui.tree.elements[2].state |= FOCUSED;
+    assert!(!ui.text_focus());
+    ui.tree.elements[3].state |= FOCUSED;
+    assert!(ui.text_focus());
+    ui.tree.elements[3].state |= HIDDEN;
+    assert!(!ui.text_focus(), "hidden");
+    ui.tree.elements[3].state &= !(HIDDEN | FOCUSED);
+    assert!(!ui.text_focus());
+}
+
+#[test]
 fn a_paint_clears_dirty_and_a_show_sets_it() {
     let mut ui = interface("dirty", ROOT);
     let mut frame = Framebuffer::new(64, 48);

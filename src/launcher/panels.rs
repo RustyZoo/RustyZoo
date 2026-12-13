@@ -77,7 +77,7 @@ pub(super) fn paint_questions(fb: &mut Framebuffer, fonts: &mut Fonts, state: &S
             );
         }
     }
-    if n > 0 {
+    if asked.shows(Hit::Privacy, extra) {
         let privacy = to_cp1252(text::PRIVACY.get(fr));
         let privacy = privacy.as_slice();
         let top = place(Hit::Privacy, n, extra)[1];
