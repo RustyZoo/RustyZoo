@@ -5,7 +5,7 @@
 //! keeper's tanks are in [`tank`].
 
 use super::dropped::with_unit;
-use super::{Cx, DUTIES, ENTER_TANK, EXIT_TANK, HABITAT, NONE, RANDOM, stop_all};
+use super::{Cx, DUTIES, ENTER_TANK, EXIT_TANK, HABITAT, NONE, RANDOM};
 use crate::animal::{self, dirt, food};
 use crate::behaviour::Env;
 use crate::build::{cost, number};
@@ -146,14 +146,8 @@ impl<'c> Cx<'_, 'c> {
             return;
         }
         if on {
-            // `stopEverything(1, 0, 1)` (7.7 job 3 decide): the goal is reset and the set dropped;
-            // Enhanced (issue 1859) a toy user leaves at the exit first.
             with_unit(self.world, self.ctx, self.data, id, |cx| {
-                cx.cut_use();
-                stop_all(cx.unit);
-                if let Part::Animal(a) = &mut cx.unit.part {
-                    a.building = 0;
-                }
+                cx.stop_everything();
                 cx.unit.held = true;
             });
         } else if let Some(a) = self.world.units.get_mut(id) {

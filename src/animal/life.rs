@@ -74,7 +74,7 @@ pub(crate) fn sleep(a: &mut Animal, k: &Keys, class: &Class, env: &Env, out: &mu
 /// Starts the behaviour set `name` of the animal at position `at`. The sleep and sick checks only
 /// queue it as the pending call, not interruptible and not forced: the hook starts it once the top
 /// set no longer runs (behaviours 4.2.1), so an animal does not fall asleep in the middle of a walk.
-pub(super) fn start_or_queue(
+pub(crate) fn start_or_queue(
     unit: &mut Unit,
     world: &mut World,
     ctx: &mut Ctx,

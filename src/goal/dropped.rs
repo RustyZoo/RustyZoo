@@ -85,6 +85,17 @@ pub(crate) fn stir_units(world: &mut World, cat: &Catalogue, rng: &mut Rng, tank
 }
 
 impl Cx<'_, '_> {
+    /// An animal's `stopEverything(1, 0, 1)` (staff 7.7 job 3 decide): the set and the pending set
+    /// drop, the walk stops and the goal is reset, the building target forgotten. Enhanced (issue
+    /// 1859): a user of a visible-inside building leaves at its exit first.
+    pub(super) fn stop_everything(&mut self) {
+        self.cut_use();
+        stop_all(self.unit);
+        if let Part::Animal(a) = &mut self.unit.part {
+            a.building = 0;
+        }
+    }
+
     /// The AI reset of the unit's kind: a guest's (guest buildings 12.2 point 21); any other unit
     /// leaves its building when in a building task (a normal leave), stops everything and waits
     /// 1000 to 4999 ms (simulation 8.1), and a keeper then starts its duties at once (mode 0,
