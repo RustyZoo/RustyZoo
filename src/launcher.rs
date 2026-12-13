@@ -436,6 +436,17 @@ fn finish(
     Some(vec!["--data".into(), folder])
 }
 
+/// Flips the update box, and keeps the choice at once unless it is a reopened launcher (`setup`)
+/// outside the update page.
+fn toggle_updates(state: &mut State, user: Option<&Path>, setup: bool) {
+    let on = !state.updates.unwrap_or(true);
+    state.updates = Some(on);
+    let now = !setup || state.offer.is_some();
+    if let Some(Err(e)) = user.filter(|_| now).map(|dir| update::set_enabled(dir, on)) {
+        eprintln!("rustyzoo: warning: the update choice is not kept: {e}");
+    }
+}
+
 /// Shows the window until Play (`true`) or Quit (`false`). The update page comes first when there
 /// is an offer: Later and Skip go on to the launcher, or to Play when it is not needed;
 /// Install ends with Quit once the new version has started. The update choices are kept in the
@@ -446,11 +457,15 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
     let (n, extra) = (asked.len(), state.extra());
     let (h, sdl) = (height(n, extra), sdl3::init()?);
     let video = sdl.video()?;
-    let size = crate::window::dialog_size_on(&video, (W as u32 * SCALE, h as u32 * SCALE));
-    let mut window = video
-        .window("RustyZoo", size.0, size.1)
-        .high_pixel_density()
-        .build()?;
+    // On the display of the last run, else the primary one.
+    let display = crate::window::pick_display(&video, &crate::window::Saved::in_folder(user))
+        .ok()
+        .map(|(d, _)| d);
+    let size =
+        crate::window::dialog_size_on(display.as_ref(), (W as u32 * SCALE, h as u32 * SCALE));
+    let mut builder = video.window("RustyZoo", size.0, size.1);
+    crate::window::place(&mut builder, display.as_ref());
+    let mut window = builder.high_pixel_density().build()?;
     crate::window::set_icon(&mut window);
     let mut canvas = sdl3::render::create_renderer(window, None)?;
     let textures = canvas.texture_creator();
@@ -542,16 +557,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                 }
                 Some(Hit::Accept) => state.trials.accept(),
                 Some(Hit::Decline) => state.trials.decline(),
-                Some(Hit::Updates) if state.updates.is_some() => {
-                    let on = !state.updates.unwrap_or(true);
-                    state.updates = Some(on);
-                    let now = !setup || state.offer.is_some();
-                    if let Some(Err(e)) =
-                        user.filter(|_| now).map(|dir| update::set_enabled(dir, on))
-                    {
-                        eprintln!("rustyzoo: warning: the update choice is not kept: {e}");
-                    }
-                }
+                Some(Hit::Updates) if state.updates.is_some() => toggle_updates(state, user, setup),
                 Some(Hit::Show) => state.at_start = !state.at_start,
                 Some(Hit::Edition(profile)) => state.profile = profile,
                 Some(Hit::Install) if !state.busy => {
