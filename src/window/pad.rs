@@ -187,7 +187,7 @@ impl Pad {
 
     /// Whether a stick or a trigger is away from rest: the loop then does not wait long.
     pub fn held(&self) -> bool {
-        self.axes.iter().any(|&v| v.unsigned_abs() > 8192)
+        (self.axes.iter()).any(|&v| f32::from(v).abs() / 32767.0 > DEAD_ZONE)
     }
 
     fn stick(&self, x: Axis, y: Axis) -> (f32, f32) {
@@ -195,7 +195,7 @@ impl Pad {
     }
 
     /// Takes one event at tick `now`: a gamepad plugged or unplugged, a stick, a trigger or a
-    /// button, and a mouse move, which the pointer follows.
+    /// button, and a mouse move, which the pointer follows when the stick is at rest.
     pub fn note(&mut self, event: &Event, now: u64, mouse: &mut Vec<Raw>, out: &mut Vec<Command>) {
         match *event {
             Event::GamepadAdded { which, .. } => self.plug(which),
@@ -203,7 +203,8 @@ impl Pad {
                 self.open.retain(|g| g.id().ok() != Some(which));
                 self.axes = [0; 6];
             }
-            Event::MouseMotion { x, y, .. } => self.at = (x, y),
+            // While the stick drives, a move is the late echo of an older move of the cursor.
+            Event::MouseMotion { x, y, .. } if self.held_since.is_none() => self.at = (x, y),
             Event::GamepadAxisMotion { axis, value, .. } => {
                 let trigger = matches!(axis, Axis::TriggerLeft | Axis::TriggerRight);
                 let at = |v: i16| f32::from(v) / 32767.0 > PRESSED;
@@ -518,6 +519,19 @@ mod tests {
             .unwrap();
         take(&mut pad, 2100, &mut mouse, &mut out);
         let to = pad.at;
+        // The late echo of a warp of the cursor does not pull the pointer back.
+        let motion = |x, y| Event::MouseMotion {
+            timestamp: 0,
+            window_id: 0,
+            which: 0,
+            mousestate: sdl3::mouse::MouseState::from_sdl_state(0),
+            x,
+            y,
+            xrel: 0.0,
+            yrel: 0.0,
+        };
+        pad.note(&motion(1.0, 1.0), 2100, &mut Vec::new(), &mut out);
+        assert_eq!(pad.at, to);
         assert!(to.0 < x);
         assert_eq!(
             mouse,
@@ -540,5 +554,9 @@ mod tests {
         take(&mut pad, 2400, &mut mouse, &mut out);
         assert!(pad.open.iter().all(|g| g.id().ok() != Some(ours)));
         assert!(!pad.held());
+        // At rest, the real mouse moves it.
+        assert_eq!(pad.tick(2500, size, &mut mouse, &mut out), None);
+        pad.note(&motion(1.0, 1.0), 2500, &mut mouse, &mut out);
+        assert_eq!(pad.at, (1.0, 1.0));
     }
 }
