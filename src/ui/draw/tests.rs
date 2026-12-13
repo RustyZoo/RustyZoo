@@ -243,7 +243,7 @@ fn a_buttons_icon_is_drawn_over_its_picture_or_under_it_with_iconfirst() {
 }
 
 #[test]
-fn an_icon_with_a_sprite_file_is_centred_in_the_button_and_clipped_to_it() {
+fn an_icon_with_a_sprite_file_is_centred_in_the_button_and_not_clipped() {
     let root = format!(
         "[LayoutInfo]\nid=1\n{FULL}\
          [a]\ntype=UIButton\nid=2\nx=10\ny=5\ndx=2\ndy=1\nanimation=ui/b/b\n\
@@ -262,14 +262,79 @@ fn an_icon_with_a_sprite_file_is_centred_in_the_button_and_clipped_to_it() {
     // Without a file the 3 x 1 icon of the first sprite file (red) is centred on the button's
     // half width and overflows its 2 pixels.
     let frame = paint(&mut tree, &mut painter, &texts);
-    assert_eq!(at(&frame, 12, 5), [255, 0, 0], "not clipped");
-    // With the third file (blue) it is clipped to the button's two pixels.
+    assert_eq!(at(&frame, 12, 5), [255, 0, 0]);
+    // With the third file (blue) it is centred the same and overflows as well.
     tree.elements[1].look.icon_file = Some(2);
     tree.elements[1].state |= DIRTY;
     let frame = paint(&mut tree, &mut painter, &texts);
-    assert_eq!(at(&frame, 10, 5), [0, 0, 255]);
-    assert_eq!(at(&frame, 11, 5), [0, 0, 255]);
-    assert_ne!(at(&frame, 12, 5), [0, 0, 255], "clipped");
+    for x in 10..13 {
+        assert_eq!(at(&frame, x, 5), [0, 0, 255], "column {x}");
+    }
+    assert_eq!(at(&frame, 13, 5), [0, 0, 0]);
+}
+
+/// The members of `ui/<name>/<name>.ani`, four sprite files of one red `side` x `side` frame whose
+/// anchor is `off` columns and rows inside it.
+fn block(name: &str, side: u16, off: u16) -> Vec<(String, Vec<u8>)> {
+    let mut files = animation(name);
+    let mut frame = Vec::new();
+    for field in [side, side, off, off, 7] {
+        frame.extend(field.to_le_bytes());
+    }
+    let row = [vec![1, 0, side as u8], vec![1; side as usize]].concat();
+    for _ in 0..side {
+        frame.extend(&row);
+    }
+    for file in files.iter_mut().filter(|f| f.0.starts_with("a/b/s")) {
+        file.1 = sprite_file(None, 1, &[sized(&frame)]);
+    }
+    files
+}
+
+/// The pixels of the red block that a 16 x 16 button at (20, 20) shows (its centre (28, 28)) from
+/// a 8 x 8 frame anchored at (4, 4), at icon zoom `zoom`: the left, top, right and bottom
+/// columns and rows it fills.
+fn block_extent(zoom: i32) -> [u32; 4] {
+    let root = format!(
+        "[LayoutInfo]\nid=1\n{FULL}\
+         [a]\ntype=UIButton\nid=2\nx=20\ny=20\ndx=16\ndy=16\n\
+         [i]\ntype=UIImage\nid=3\nx=0\ny=40\nanimation=ui/b/b\n"
+    );
+    let mut tree = tree("icon-zoom", &root, &block("b", 8, 4));
+    for e in &mut tree.elements {
+        e.state &= !HIDDEN;
+    }
+    let icon = tree.elements[2].look.animation[0];
+    let look = &mut tree.elements[1].look;
+    (look.icon, look.icon_file, look.icon_zoom) = (icon, Some(0), zoom);
+    let frame = paint(&mut tree, &mut Painter::default(), &Texts::default());
+    let red: Vec<(u32, u32)> = (0..48)
+        .flat_map(|y| (0..64).map(move |x| (x, y)))
+        .filter(|&(x, y)| y < 40 && at(&frame, x, y) == [255, 0, 0])
+        .collect();
+    let xs = red.iter().map(|p| p.0);
+    let ys = red.iter().map(|p| p.1);
+    [xs.clone().min(), ys.clone().min(), xs.max(), ys.max()].map(|v| v.unwrap_or(0))
+}
+
+#[test]
+fn an_icon_is_drawn_at_the_zoom_of_its_type_below_the_centre_by_half_its_offset() {
+    // The anchor y offset 4 moves the picture down by 2; the frame is not clipped to the button.
+    assert_eq!(block_extent(0), [24, 26, 31, 33]);
+    assert_eq!(block_extent(1), [24, 26, 31, 33]);
+    // Zoomed out by 2 the shift is halved (1), the far routine keeps every second row and column:
+    // 4 x 4 pixels.
+    assert_eq!(block_extent(-2), [26, 27, 29, 30]);
+    // -1 draws as -2 but keeps the whole shift.
+    assert_eq!(block_extent(-1), [26, 28, 29, 31]);
+    // Three and more: the corner is the anchor less a third of the offsets, one pixel in three
+    // by three, the last short group of rows dropped.
+    assert_eq!(block_extent(-3), [27, 27, 29, 28]);
+    // Zoomed in: 16 x 16 pixels, the anchor moves down by 2 x 2.
+    assert_eq!(block_extent(2), [20, 24, 35, 39]);
+    // A huge or tiny zoom draws something sane and never panics.
+    block_extent(i32::MIN);
+    block_extent(i32::MAX);
 }
 
 #[test]
