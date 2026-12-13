@@ -16,7 +16,7 @@ fn no_save() -> Option<Vec<u8>> {
 
 #[test]
 fn the_boxes_are_unticked_and_a_click_ticks_them() {
-    let mut form = Form::new();
+    let mut form = Form::new(false);
     assert!(!form.log && !form.save);
     assert_eq!(click(&mut form, Hit::Log), Some(Hit::Log));
     assert!(form.log && !form.save);
@@ -28,7 +28,7 @@ fn the_boxes_are_unticked_and_a_click_ticks_them() {
 
 #[test]
 fn the_save_is_built_only_when_sent_with_the_box_ticked() {
-    let mut form = Form::new();
+    let mut form = Form::new(false);
     form.type_text("it broke");
     // Unticked: never built, however often the report is made.
     assert_eq!(form.report(no_save).unwrap().save, None);
@@ -42,14 +42,14 @@ fn the_save_is_built_only_when_sent_with_the_box_ticked() {
         .unwrap();
     assert_eq!((built, report.save), (1, Some(vec![1, 2, 3])));
     // A report that is refused builds nothing.
-    let mut empty = Form::new();
+    let mut empty = Form::new(false);
     click(&mut empty, Hit::Save);
     assert!(empty.report(no_save).is_err());
 }
 
 #[test]
 fn a_save_that_is_missing_or_too_big_is_left_out() {
-    let mut form = Form::new();
+    let mut form = Form::new(false);
     form.type_text("it broke");
     click(&mut form, Hit::Save);
     assert_eq!(form.report(|| None).unwrap().save, None);
@@ -94,7 +94,7 @@ fn a_quit_request_ends_the_form_and_goes_on_to_the_game() {
 
 #[test]
 fn what_happened_is_required_and_the_email_must_look_like_one() {
-    let mut form = Form::new();
+    let mut form = Form::new(false);
     assert_eq!(
         form.report(no_save).unwrap_err(),
         "Say what happened first."
@@ -116,7 +116,7 @@ fn what_happened_is_required_and_the_email_must_look_like_one() {
 
 #[test]
 fn typing_goes_to_the_focused_field_with_a_limit_and_enter_breaks_a_line() {
-    let mut form = Form::new();
+    let mut form = Form::new(false);
     form.type_text("a");
     form.enter();
     form.type_text("b\u{7}é");
@@ -140,14 +140,14 @@ fn typing_goes_to_the_focused_field_with_a_limit_and_enter_breaks_a_line() {
 #[test]
 fn a_sent_report_or_one_on_its_way_takes_no_more_input() {
     for status in [Status::Sending, Status::Sent("id".into())] {
-        let mut form = Form::new();
+        let mut form = Form::new(false);
         form.type_text("a");
         form.status = status.clone();
         form.type_text("b");
         form.backspace();
         click(&mut form, Hit::Log);
         assert_eq!(form.text, "a");
-        assert_eq!(form.log, !form.busy());
+        assert!(!form.log);
         assert_eq!(form.status, status);
     }
 }
@@ -155,7 +155,7 @@ fn a_sent_report_or_one_on_its_way_takes_no_more_input() {
 #[test]
 fn the_log_is_taken_only_when_ticked() {
     crash::log(format_args!("form test line"));
-    let mut form = Form::new();
+    let mut form = Form::new(false);
     form.type_text("it broke");
     assert_eq!(form.report(no_save).unwrap().log, None);
     click(&mut form, Hit::Log);
@@ -217,12 +217,184 @@ fn the_form_window_is_a_child_of_the_game_window() {
 
 #[test]
 fn the_form_warns_that_the_text_may_be_public_in_a_line_that_fits() {
-    let notice = NOTES.last().unwrap();
-    assert!(notice.contains("public GitHub issue") && notice.contains("personal data"));
     let font = Font::request("Arial", "8");
-    for line in NOTES {
-        assert!(font.width(line.as_bytes()) <= W - 48, "{line}");
+    for french in [false, true] {
+        let notice = NOTES.map(|n| n.get(french)).join(" ");
+        let words = if french {
+            [
+                "GitHub public",
+                "n'y mettez aucune donnée personnelle",
+                "jamais publié",
+            ]
+        } else {
+            ["public GitHub issue", "personal data", "never published"]
+        };
+        assert!(words.iter().all(|w| notice.contains(w)), "{notice}");
+        for line in NOTES {
+            let line = line.get(french);
+            assert!(
+                font.width(&to_cp1252(line)) <= W - 48,
+                "{line} {}",
+                font.width(&to_cp1252(line))
+            );
+        }
     }
+}
+
+#[test]
+fn a_report_that_went_out_is_thanked_and_ok_closes_the_form() {
+    let mut form = Form::new(false);
+    let mut sent = 0;
+    // Nothing to send while the form is empty: the fix is shown, the form stays editable.
+    assert!(form.send(no_save).is_none());
+    assert_eq!(form.status, Status::Fix("Say what happened first."));
+    form.type_text("it broke");
+    assert!(form.send(no_save).is_some());
+    assert!(form.busy() && !form.done());
+    // Sending: a second Send sends nothing, and the form takes no input.
+    assert!(
+        form.send(|| {
+            sent += 1;
+            None
+        })
+        .is_none()
+    );
+    form.type_text("more");
+    assert_eq!((sent, form.text.as_str()), (0, "it broke"));
+    form.arrived(Ok("abc123".into()));
+    assert!(form.done() && !form.busy());
+    assert_eq!(form.status, Status::Sent("abc123".into()));
+    // The dialog is shown: the buttons under it do nothing, only OK is hit.
+    for under in [Hit::Cancel, Hit::Send, Hit::Log, Hit::Privacy] {
+        assert_eq!(click(&mut form, under), None);
+    }
+    assert!(!form.log && form.send(no_save).is_none());
+    let (x, y) = center(Hit::Ok);
+    assert_eq!(form.press(x, y), Some(Hit::Ok));
+    assert_eq!(form.look(Hit::Ok), Look::Pressed);
+    // Released away from OK: nothing closes.
+    assert_eq!(form.release(0, 0), None);
+    form.press(x, y);
+    assert_eq!(form.release(x, y), Some(Hit::Ok));
+}
+
+#[test]
+fn a_report_that_failed_keeps_the_form_open_to_try_again() {
+    let mut form = Form::new(false);
+    form.type_text("it broke");
+    assert!(form.send(no_save).is_some());
+    form.arrived(Err("no network.".into()));
+    assert!(!form.done() && !form.busy());
+    assert_eq!(form.status, Status::Failed("no network.".into()));
+    // Everything works as before, and Send tries again.
+    let (x, y) = center(Hit::Send);
+    assert_eq!(form.press(x, y), Some(Hit::Send));
+    assert_eq!(form.release(x, y), Some(Hit::Send));
+    assert!(form.send(no_save).is_some());
+    assert!(form.busy());
+    // Typing a correction clears the error.
+    form.arrived(Err("again".into()));
+    form.type_text(" a lot");
+    assert_eq!(form.status, Status::Editing);
+}
+
+#[test]
+fn the_buttons_are_lit_under_the_pointer_and_pressed_when_held() {
+    let mut form = Form::new(false);
+    let (x, y) = center(Hit::Send);
+    assert_eq!(form.look(Hit::Send), Look::Rest);
+    form.moved(Some((x, y)));
+    assert_eq!(
+        (form.look(Hit::Send), form.look(Hit::Cancel)),
+        (Look::Hover, Look::Rest)
+    );
+    assert_eq!(form.press(x, y), Some(Hit::Send));
+    assert_eq!(form.look(Hit::Send), Look::Pressed);
+    // Dragged off the button: at rest, and releasing there does nothing.
+    form.moved(Some(center(Hit::Cancel)));
+    assert_eq!(
+        (form.look(Hit::Send), form.look(Hit::Cancel)),
+        (Look::Rest, Look::Rest)
+    );
+    let (cx, cy) = center(Hit::Cancel);
+    assert_eq!(form.release(cx, cy), None);
+    form.moved(None);
+    assert_eq!(form.look(Hit::Send), Look::Rest);
+    // A box is not held down.
+    let (lx, ly) = center(Hit::Log);
+    assert_eq!(form.press(lx, ly), Some(Hit::Log));
+    assert_eq!(form.release(lx, ly), None);
+}
+
+#[test]
+fn the_form_is_drawn_in_both_languages_with_the_dialog_over_it() {
+    let mut fonts = Fonts::new();
+    let shot = |fonts: &mut Fonts, french, sent: Option<bool>| {
+        let mut form = Form::new(french);
+        form.type_text("x");
+        if let Some(left_out) = sent {
+            form.save_left_out = left_out;
+            form.arrived(Ok("0123456789abcdef".into()));
+        }
+        let mut fb = Framebuffer::new(W as u32, H as u32);
+        paint(&mut fb, fonts, &form);
+        fb.pixels
+    };
+    let [en, fr] = [false, true].map(|f| shot(&mut fonts, f, None));
+    let [en_sent, fr_sent] = [false, true].map(|f| shot(&mut fonts, f, Some(false)));
+    let left_out = shot(&mut fonts, false, Some(true));
+    for (a, b) in [
+        (&en, &fr),
+        (&en, &en_sent),
+        (&en_sent, &fr_sent),
+        (&en_sent, &left_out),
+    ] {
+        assert_ne!(a, b);
+    }
+}
+
+#[test]
+fn the_french_form_points_to_the_french_privacy_page() {
+    assert_eq!(policy_url(false), crash::POLICY);
+    assert_eq!(policy_url(true), crash::POLICY_FR);
+    assert_ne!(crash::POLICY_FR, crash::POLICY);
+}
+
+#[test]
+fn every_word_of_the_form_is_in_both_languages() {
+    use crate::launcher::text::ALL;
+    for name in [
+        "FORM_TITLE",
+        "FORM_WHAT",
+        "FORM_EMAIL",
+        "FORM_LOG",
+        "FORM_SAVE",
+        "FORM_NOTE_1",
+        "FORM_NOTE_2",
+        "FORM_NOTE_3",
+        "FORM_NOTE_4",
+        "FORM_PRIVACY",
+        "FORM_SAY",
+        "FORM_BAD_EMAIL",
+        "FORM_SENDING",
+        "FORM_NOT_SENT",
+        "FORM_SEND",
+        "FORM_CANCEL",
+        "SENT_TITLE",
+        "SENT_BODY",
+        "SENT_ID",
+        "SENT_NO_SAVE",
+        "OK_BUTTON",
+    ] {
+        assert!(ALL.iter().any(|(n, _)| *n == name), "{name}");
+    }
+    // The checks of the form speak the form's language.
+    let (en, fr) = (Form::new(false), Form::new(true));
+    assert_ne!(text::FORM_SAY.get(en.french), text::FORM_SAY.get(fr.french));
+    assert_eq!(
+        french(Path::new("/nonexistent")),
+        changelog::french(None, changelog::system_locale().as_deref())
+    );
 }
 
 #[test]
@@ -234,7 +406,7 @@ fn the_form_text_is_smoothed_at_every_display_scale_and_readable() {
     for pixels in [480, 600, 720, 960] {
         let (pw, ph) = picture_size(pixels, H);
         let mut fb = Framebuffer::new(pw, ph);
-        paint(&mut fb, &mut fonts, &Form::new());
+        paint(&mut fb, &mut fonts, &Form::new(false));
         for rect in [
             [48, 232, 400, 248],
             [24, 276, 470, 322],
