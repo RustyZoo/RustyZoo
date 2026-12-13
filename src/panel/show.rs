@@ -6,7 +6,6 @@
 //! world; the admission and the frequency write into it. What shows and hides the window is
 //! [`crate::app`]'s.
 
-use crate::config::to_double;
 use crate::entity::Catalogue;
 use crate::money::{SYMBOL, Symbol};
 use crate::panel::exhibit::Clock;
@@ -80,8 +79,9 @@ fn frequencies(world: &World) -> [i32; 4] {
 }
 
 /// The number typed into the admission field (shows 33.5, information panels 19.6): the first
-/// currency `symbol` is cut, then every `group` separator, and the rest is read as `atof` does.
-pub(crate) fn typed(text: &[u8], symbol: &[u8], group: &[u8]) -> f64 {
+/// currency `symbol` is cut, then every `group` separator, and the rest is read as `atof` does
+/// (with a non-empty `decimal`, the Enhanced profile, the host mark and the comma are points).
+pub(crate) fn typed(text: &[u8], symbol: &[u8], group: &[u8], decimal: &[u8]) -> f64 {
     let mut text = text.to_vec();
     let find = |text: &[u8], part: &[u8]| text.windows(part.len()).position(|w| w == part);
     if !symbol.is_empty()
@@ -89,12 +89,13 @@ pub(crate) fn typed(text: &[u8], symbol: &[u8], group: &[u8]) -> f64 {
     {
         text.drain(at..at + symbol.len());
     }
-    while !group.is_empty()
-        && let Some(at) = find(&text, group)
-    {
-        text.drain(at..at + group.len());
-    }
-    to_double(&text)
+    crate::panel::building::read(&text, decimal, |t| {
+        while !group.is_empty()
+            && let Some(at) = find(t, group)
+        {
+            t.drain(at..at + group.len());
+        }
+    })
 }
 
 /// Whether `t` is the type id of an animal type.
@@ -283,7 +284,8 @@ impl Panel {
             &symbol
         };
         let group = to_cp1252(format::money_group());
-        let value = typed(&text, &to_cp1252(symbol), &group);
+        let decimal = crate::panel::building::decimal(world.fixes);
+        let value = typed(&text, &to_cp1252(symbol), &group, &decimal);
         if let Some(x) = self.exhibit.filter(|_| self.species.is_some()) {
             admission::type_admission(world, cat, x, self.species, value as f32);
         }
