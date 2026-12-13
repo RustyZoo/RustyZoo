@@ -429,6 +429,9 @@ pub fn asks() -> bool {
 /// Where the privacy policy, which the questions point to, is.
 pub const POLICY: &str = "https://rustyzoo.com/privacy/";
 
+/// The French page of the privacy policy, which the French form points to.
+pub const POLICY_FR: &str = "https://rustyzoo.com/fr/confidentialite/";
+
 /// Arms the panic hook of an interactive game: the hook only records the report; [`guard`] asks
 /// and sends once the panic ends the game. `ask` shows the question and gives the answer (`None` if
 /// it could not be asked). Without a server address in the build, or with `RUSTYZOO_NO_CRASH_REPORTS`

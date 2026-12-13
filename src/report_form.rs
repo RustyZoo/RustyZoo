@@ -1,8 +1,10 @@
 //! The bug report form (F8 in a game): a small window over the game, drawn like the launcher, with
 //! what happened, an optional email and two boxes, the log and the save, unticked at first. It says
 //! what will be sent, that the text may be published as a public GitHub issue (no personal data),
-//! and where the privacy policy is; Send posts the report ([`bugreport`]) and shows the event id or
-//! the error. The form is a modal child of the game's window ([`modal`]); the
+//! and where the privacy policy is; Send posts the report ([`bugreport`]). A report that went out
+//! is thanked in a small dialog with the event id, and OK closes it and the form; one that failed
+//! shows the error and stays open to try again. The words are the launcher's table, English or
+//! French as the launcher picks. The form is a modal child of the game's window ([`modal`]); the
 //! game waits while it is open, and is drawn again from time to time so that it does not look frozen.
 
 use std::path::{Path, PathBuf};
@@ -10,7 +12,7 @@ use std::sync::{Arc, Mutex};
 
 use rustyzoo::bugreport::{self, EMAIL_MAX, Report, SAVE_MAX, TEXT_MAX};
 use rustyzoo::text::{Font, Justify, to_cp1252};
-use rustyzoo::{Framebuffer, crash};
+use rustyzoo::{Framebuffer, changelog, crash, install, strings};
 use sdl3::event::{Event, WindowEvent};
 use sdl3::keyboard::Scancode;
 use sdl3::mouse::MouseButton;
@@ -19,9 +21,10 @@ use sdl3::render::ScaleMode;
 use sdl3::video::Window;
 use sdl3::{EventPump, VideoSubsystem};
 
+use crate::launcher::text::{self, Tr};
 use crate::launcher::{
-    CREAM, FIELD, Fonts, GRAIN, GREY, INK, LEAF, LINK, Look, NOTE, RED, Rgb, SAND, W, WOOD, bevel,
-    button, checkbox, fit, icon, line, picture_size, write,
+    CREAM, FIELD, Face, Fonts, GRAIN, GREY, INK, LEAF, LINK, Look, NOTE, RED, Rgb, SAND, W, WOOD,
+    bevel, button, checkbox, fit, icon, line, picture_size, write,
 };
 
 mod modal;
@@ -29,11 +32,11 @@ mod modal;
 const H: i32 = 414;
 
 /// What the form says about what is sent, and the warning that a report can become public.
-const NOTES: [&str; 4] = [
-    "Sent to the RustyZoo team: your text, your email, the version of the game,",
-    "your system and what you ticked. Folders of your computer are left out;",
-    "no game file is sent, only your save when ticked.",
-    "Your text may be a public GitHub issue: no personal data. Email is never published.",
+const NOTES: [&Tr; 4] = [
+    &text::FORM_NOTE_1,
+    &text::FORM_NOTE_2,
+    &text::FORM_NOTE_3,
+    &text::FORM_NOTE_4,
 ];
 
 /// What a click lands on.
@@ -46,6 +49,8 @@ enum Hit {
     Privacy,
     Cancel,
     Send,
+    /// The OK of the dialog that thanks the player, which is not one of [`PLACES`].
+    Ok,
 }
 
 /// Where each clickable thing is: left, top, right, bottom, inclusive.
@@ -54,12 +59,19 @@ const PLACES: [(Hit, [i32; 4]); 7] = [
     (Hit::Email, [24, 200, W - 25, 222]),
     (Hit::Log, [24, 232, W - 25, 248]),
     (Hit::Save, [24, 254, W - 25, 270]),
-    (Hit::Privacy, [24, 322, 260, 338]),
+    (Hit::Privacy, [24, 322, 360, 338]),
     (Hit::Cancel, [24, 374, 124, 400]),
     (Hit::Send, [W - 145, 372, W - 25, 402]),
 ];
 
+/// The dialog shown when the report went out, and its OK button.
+const DIALOG: [i32; 4] = [50, 110, W - 51, 300];
+const OK: [i32; 4] = [W / 2 - 50, 256, W / 2 + 50, 284];
+
 fn place(hit: Hit) -> [i32; 4] {
+    if hit == Hit::Ok {
+        return OK;
+    }
     PLACES.iter().find(|p| p.0 == hit).map_or([0; 4], |p| p.1)
 }
 
@@ -68,6 +80,21 @@ fn hit(x: i32, y: i32) -> Option<Hit> {
         .iter()
         .find(|(_, [l, t, r, b])| (*l..=*r).contains(&x) && (*t..=*b).contains(&y))
         .map(|p| p.0)
+}
+
+/// The privacy policy page in the language of the form.
+fn policy_url(french: bool) -> &'static str {
+    if french {
+        crash::POLICY_FR
+    } else {
+        crash::POLICY
+    }
+}
+
+/// Whether the game's language, else the system's, is French, as the launcher says.
+fn french(install_dir: &Path) -> bool {
+    let language = install::usable(install_dir).then(|| strings::Language::of(install_dir).number);
+    changelog::french(language, changelog::system_locale().as_deref())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -83,6 +110,7 @@ enum Status {
     /// Something to fix before sending.
     Fix(&'static str),
     Sending,
+    /// The report went out, with this id: the dialog that thanks the player is shown.
     Sent(String),
     Failed(String),
 }
@@ -97,11 +125,20 @@ struct Form {
     /// The save was over [`SAVE_MAX`] at the last Send and is left out.
     save_left_out: bool,
     status: Status,
+    /// The words are French.
+    french: bool,
+    /// Where the pointer is, in the form's own pixels.
+    mouse: Option<(i32, i32)>,
+    /// The button held down.
+    down: Option<Hit>,
 }
 
 impl Form {
-    fn new() -> Form {
+    fn new(french: bool) -> Form {
         Form {
+            french,
+            mouse: None,
+            down: None,
             text: String::new(),
             email: String::new(),
             focus: Field::Text,
@@ -168,7 +205,7 @@ impl Form {
     /// A click: moves the focus, ticks a box. Gives the hit for the shell to act on (the link and
     /// the buttons).
     fn click(&mut self, x: i32, y: i32) -> Option<Hit> {
-        let hit = hit(x, y);
+        let hit = self.target(x, y);
         match hit {
             Some(Hit::Text) => self.focus = Field::Text,
             Some(Hit::Email) => self.focus = Field::Email,
@@ -179,14 +216,83 @@ impl Form {
         hit
     }
 
+    /// What a click at `(x, y)` lands on: only the OK while the dialog is shown.
+    fn target(&self, x: i32, y: i32) -> Option<Hit> {
+        if !self.done() {
+            return hit(x, y);
+        }
+        let [l, t, r, b] = OK;
+        ((l..=r).contains(&x) && (t..=b).contains(&y)).then_some(Hit::Ok)
+    }
+
+    /// How `hit` is drawn: lit under the pointer, pressed while held there; at rest when it cannot
+    /// be used now or another button is held.
+    fn look(&self, hit: Hit) -> Look {
+        let over = self
+            .mouse
+            .is_some_and(|(x, y)| self.target(x, y) == Some(hit));
+        match (over, self.down) {
+            (false, _) => Look::Rest,
+            (true, Some(d)) if d == hit => Look::Pressed,
+            (true, None) => Look::Hover,
+            _ => Look::Rest,
+        }
+    }
+
+    /// The pointer moved to `at`, or left the window.
+    fn moved(&mut self, at: Option<(i32, i32)>) {
+        self.mouse = at;
+    }
+
+    /// The mouse button went down at `(x, y)`: gives what the click lands on, and a button of the
+    /// form, or the dialog, is held until [`Form::release`].
+    fn press(&mut self, x: i32, y: i32) -> Option<Hit> {
+        self.mouse = Some((x, y));
+        let hit = self.click(x, y);
+        self.down = hit.filter(|h| matches!(h, Hit::Cancel | Hit::Send | Hit::Ok));
+        hit
+    }
+
+    /// The mouse button went up at `(x, y)`: the button that was held, when the pointer is still
+    /// on it.
+    fn release(&mut self, x: i32, y: i32) -> Option<Hit> {
+        self.mouse = Some((x, y));
+        let held = self.down.take()?;
+        (self.target(x, y) == Some(held)).then_some(held)
+    }
+
+    /// Send was pressed: the report to send, with the form shown as sending. Nothing while a
+    /// report is on its way or went out; a form to fix says what to fix and sends nothing.
+    fn send(&mut self, save: impl FnOnce() -> Option<Vec<u8>>) -> Option<Report> {
+        if self.busy() || self.done() {
+            return None;
+        }
+        match self.report(save) {
+            Err(why) => self.status = Status::Fix(why),
+            Ok(report) => {
+                self.status = Status::Sending;
+                return Some(report);
+            }
+        }
+        None
+    }
+
+    /// The report was sent, or failed, with `result`.
+    fn arrived(&mut self, result: Result<String, String>) {
+        self.status = match result {
+            Ok(id) => Status::Sent(id),
+            Err(why) => Status::Failed(why),
+        };
+    }
+
     /// The report to send, or what to fix first. `save` builds the save of the zoo and is called
     /// only when the box is ticked; a save over [`SAVE_MAX`] is left out.
     fn report(&mut self, save: impl FnOnce() -> Option<Vec<u8>>) -> Result<Report, &'static str> {
         if self.text.trim().is_empty() {
-            return Err("Say what happened first.");
+            return Err(text::FORM_SAY.get(self.french));
         }
         if !bugreport::email_ok(&self.email) {
-            return Err("The email address does not look right.");
+            return Err(text::FORM_BAD_EMAIL.get(self.french));
         }
         let save = if self.save { save() } else { None };
         self.save_left_out = save.as_ref().is_some_and(|s| s.len() > SAVE_MAX);
@@ -236,15 +342,16 @@ fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, form: &Form) {
     write(
         fb,
         (&mut fonts.title, 58, W, 29),
-        b"Report a bug",
+        &to_cp1252(text::FORM_TITLE.get(form.french)),
         CREAM,
         Justify::Left,
     );
     bevel(fb, [10, 58, W - 11, H - 50], SAND, 2);
-    let label = |fb: &mut Framebuffer, fonts: &mut Fonts, y, text: &[u8]| {
-        write(fb, (&mut fonts.bold, 24, W, y), text, INK, Justify::Left)
+    let label = |fb: &mut Framebuffer, fonts: &mut Fonts, y, tr: &Tr| {
+        let bytes = to_cp1252(tr.get(form.french));
+        write(fb, (&mut fonts.bold, 24, W, y), &bytes, INK, Justify::Left)
     };
-    label(fb, fonts, 74, b"What happened? (required)");
+    label(fb, fonts, 74, &text::FORM_WHAT);
     let area = place(Hit::Text);
     bevel(fb, area, [FIELD, SAND[2], SAND[1]], 2);
     let focus = |f| form.focus == f;
@@ -263,7 +370,7 @@ fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, form: &Form) {
             Justify::Left,
         );
     }
-    label(fb, fonts, 190, b"Email (optional, only to answer you)");
+    label(fb, fonts, 190, &text::FORM_EMAIL);
     let field = place(Hit::Email);
     bevel(fb, field, [FIELD, SAND[2], SAND[1]], 2);
     let email = fit(
@@ -283,89 +390,136 @@ fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, form: &Form) {
         fb,
         fonts,
         place(Hit::Log),
-        (
-            b"Attach the log (the last warnings the game printed)",
-            form.log,
-            INK,
-        ),
+        (&to_cp1252(text::FORM_LOG.get(form.french)), form.log, INK),
     );
-    let save = format!("Attach my current save (up to {} MB)", SAVE_MAX >> 20);
+    let save = text::FORM_SAVE.fill(form.french, &[&(SAVE_MAX >> 20).to_string()]);
     checkbox(
         fb,
         fonts,
         place(Hit::Save),
-        (save.as_bytes(), form.save, INK),
+        (&to_cp1252(&save), form.save, INK),
     );
-    for (i, text) in NOTES.iter().enumerate() {
+    for (i, note) in NOTES.iter().enumerate() {
         let mid = 282 + 11 * i as i32;
         write(
             fb,
             (&mut fonts.note, 24, W, mid),
-            text.as_bytes(),
+            &to_cp1252(note.get(form.french)),
             NOTE,
             Justify::Left,
         );
     }
     let link = place(Hit::Privacy);
-    let policy = format!("Privacy policy: {}", crash::POLICY);
+    let policy = text::FORM_PRIVACY.fill(form.french, &[policy_url(form.french)]);
     write(
         fb,
         (&mut fonts.note, link[0], W, (link[1] + link[3]) / 2),
-        policy.as_bytes(),
+        &to_cp1252(&policy),
         LINK,
         Justify::Left,
     );
-    let (text, colour): (String, Rgb) = match &form.status {
-        Status::Editing => (String::new(), INK),
+    let (shown, colour): (String, Rgb) = match &form.status {
+        Status::Editing | Status::Sent(_) => (String::new(), INK),
         Status::Fix(why) => (why.to_string(), RED),
-        Status::Sending => ("Sending...".into(), LEAF[2]),
-        Status::Sent(id) if form.save_left_out => (
-            format!(
-                "Sent without the save, over {} MB. Report id: {id}",
-                SAVE_MAX >> 20
-            ),
-            LEAF[2],
-        ),
-        Status::Sent(id) => (format!("Sent. Report id: {id}"), LEAF[2]),
-        Status::Failed(why) => (format!("Not sent: {why} Nothing was sent."), RED),
+        Status::Sending => (text::FORM_SENDING.get(form.french).into(), LEAF[2]),
+        Status::Failed(why) => (text::FORM_NOT_SENT.fill(form.french, &[why]), RED),
     };
-    let text = fit(&fonts.body, &text, W - 48);
+    let shown = fit(&fonts.body, &shown, W - 48);
     write(
         fb,
         (&mut fonts.body, 24, W, 350),
-        &text,
+        &shown,
         colour,
         Justify::Left,
     );
-    let close: &[u8] = if form.done() { b"Close" } else { b"Cancel" };
     let plain = if form.busy() {
-        (GREY, [210, 210, 195])
+        (GREY, [210, 210, 195], Look::Rest)
     } else {
-        (SAND, INK)
+        (SAND, INK, form.look(Hit::Cancel))
     };
     button(
         fb,
         &mut fonts.bold,
         place(Hit::Cancel),
-        close,
+        &to_cp1252(text::FORM_CANCEL.get(form.french)),
         plain.0,
         plain.1,
-        Look::Rest,
+        plain.2,
     );
-    let ready = !form.busy() && !form.done();
-    let (colours, ink) = if ready {
-        (LEAF, CREAM)
+    let (colours, ink, look) = if form.busy() || form.done() {
+        (GREY, [210, 210, 195], Look::Rest)
     } else {
-        (GREY, [210, 210, 195])
+        (LEAF, CREAM, form.look(Hit::Send))
+    };
+    let send = if form.busy() {
+        &text::FORM_SENDING
+    } else {
+        &text::FORM_SEND
     };
     button(
         fb,
         &mut fonts.play,
         place(Hit::Send),
-        b"Send",
+        &to_cp1252(send.get(form.french)),
         colours,
         ink,
-        Look::Rest,
+        look,
+    );
+    if let Status::Sent(id) = &form.status {
+        paint_sent(fb, fonts, form, id);
+    }
+}
+
+/// The dialog that thanks the player over the form, dimmed: the report id, and that the save was
+/// left out when it was too big.
+fn paint_sent(fb: &mut Framebuffer, fonts: &mut Fonts, form: &Form, id: &str) {
+    for px in fb.pixels.as_chunks_mut::<4>().0 {
+        for c in &mut px[..3] {
+            *c = (u16::from(*c) * 2 / 3) as u8;
+        }
+    }
+    let fr = form.french;
+    let [l, t, r, b] = DIALOG;
+    bevel(fb, DIALOG, WOOD, 3);
+    bevel(fb, [l + 8, t + 8, r - 8, b - 8], SAND, 2);
+    let write_line = |fb: &mut Framebuffer, face: &mut Face, y: i32, bytes: &[u8], ink: Rgb| {
+        write(fb, (face, l + 16, r - 16, y), bytes, ink, Justify::Center)
+    };
+    write_line(
+        fb,
+        &mut fonts.title,
+        t + 36,
+        &to_cp1252(text::SENT_TITLE.get(fr)),
+        LEAF[2],
+    );
+    let mut y = t + 68;
+    for line in wrap(&fonts.body, text::SENT_BODY.get(fr), r - l - 40) {
+        write_line(fb, &mut fonts.body, y, &to_cp1252(&line), INK);
+        y += 16;
+    }
+    let megabytes = (SAVE_MAX >> 20).to_string();
+    let note = form
+        .save_left_out
+        .then(|| text::SENT_NO_SAVE.fill(fr, &[&megabytes]));
+    let lines: Vec<String> = note
+        .iter()
+        .flat_map(|n| wrap(&fonts.body, n, r - l - 40))
+        .collect();
+    for line in lines {
+        write_line(fb, &mut fonts.body, y, &to_cp1252(&line), INK);
+        y += 16;
+    }
+    let sent_id = text::SENT_ID.fill(fr, &[id]);
+    let sent_id = fit(&fonts.bold, &sent_id, r - l - 40);
+    write_line(fb, &mut fonts.bold, y + 6, &sent_id, INK);
+    button(
+        fb,
+        &mut fonts.bold,
+        OK,
+        &to_cp1252(text::OK_BUTTON.get(fr)),
+        LEAF,
+        CREAM,
+        form.look(Hit::Ok),
     );
 }
 
@@ -406,6 +560,13 @@ fn ends(event: &Event, id: u32, busy: bool) -> Option<bool> {
     }
 }
 
+/// The point `(x, y)` of the form's window in the form's own pixels.
+fn logical(canvas: &sdl3::render::Canvas<Window>, x: f32, y: f32) -> (i32, i32) {
+    let (w, h) = canvas.window().size();
+    let at = |v: f32, size: u32, logical: i32| (v * logical as f32 / size.max(1) as f32) as i32;
+    (at(x, w, W), at(y, h, H))
+}
+
 fn run(
     video: &VideoSubsystem,
     pump: &mut EventPump,
@@ -418,13 +579,15 @@ fn run(
         .is_some_and(|m| m.h >= 900);
     let scale = if tall { 2 } else { 1 };
     let size = crate::window::dialog_size_on(video, (W as u32 * scale, H as u32 * scale));
-    let mut window = match modal::child(video, parent, "Report a bug", size) {
+    let french = french(install);
+    let title = text::FORM_TITLE.get(french);
+    let mut window = match modal::child(video, parent, title, size) {
         Ok(window) => window,
         Err(e) => {
             crash::log(format_args!(
                 "rustyzoo: warning: the bug report form is not modal: {e}"
             ));
-            (video.window("Report a bug", size.0, size.1))
+            (video.window(title, size.0, size.1))
                 .high_pixel_density()
                 .build()?
         }
@@ -437,20 +600,17 @@ fn run(
     let mut texture = textures.create_texture_streaming(PixelFormat::RGBA32, 1, 1)?;
     let mut fonts = Fonts::new();
     let mut picture = Framebuffer::new(1, 1);
-    let mut form = Form::new();
+    let mut form = Form::new(french);
     let sent: Arc<Mutex<Option<Result<String, String>>>> = Arc::new(Mutex::new(None));
     let install: PathBuf = install.to_path_buf();
     loop {
         if let Some(done) = sent.lock().ok().and_then(|mut slot| slot.take()) {
-            form.status = match done {
-                Ok(id) => Status::Sent(id),
-                Err(why) => {
-                    crash::log(format_args!(
-                        "rustyzoo: warning: bug report not sent: {why}"
-                    ));
-                    Status::Failed(why)
-                }
-            };
+            if let Err(why) = &done {
+                crash::log(format_args!(
+                    "rustyzoo: warning: bug report not sent: {why}"
+                ));
+            }
+            form.arrived(done);
         }
         let (pw, ph) = picture_size(canvas.output_size()?.0, H);
         if (picture.width, picture.height) != (pw, ph) {
@@ -484,6 +644,7 @@ fn run(
                 ..
             } if window_id == id => match key {
                 Scancode::Escape if !form.busy() => return Ok(false),
+                Scancode::Return | Scancode::KpEnter if form.done() => return Ok(false),
                 Scancode::Backspace => form.backspace(),
                 Scancode::Return | Scancode::KpEnter => form.enter(),
                 Scancode::Tab => form.tab(),
@@ -498,6 +659,14 @@ fn run(
                 }
                 _ => {}
             },
+            Event::MouseMotion {
+                window_id, x, y, ..
+            } if window_id == id => form.moved(Some(logical(&canvas, x, y))),
+            Event::Window {
+                window_id,
+                win_event: WindowEvent::MouseLeave,
+                ..
+            } if window_id == id => form.moved(None),
             Event::MouseButtonDown {
                 window_id,
                 mouse_btn: MouseButton::Left,
@@ -505,32 +674,34 @@ fn run(
                 y,
                 ..
             } if window_id == id => {
-                let (w, h) = canvas.window().size();
-                let at = |v: f32, size: u32, logical: i32| {
-                    (v * logical as f32 / size.max(1) as f32) as i32
-                };
-                match form.click(at(x, w, W), at(y, h, H)) {
-                    Some(Hit::Privacy) => {
-                        if let Err(e) = sdl3::url::open_url(crash::POLICY) {
-                            crash::log(format_args!(
-                                "rustyzoo: warning: the privacy policy does not open: {e}"
-                            ));
-                        }
-                    }
-                    Some(Hit::Cancel) if !form.busy() => return Ok(false),
-                    Some(Hit::Send) if !form.busy() && !form.done() => {
-                        match form.report(&mut *save) {
-                            Err(why) => form.status = Status::Fix(why),
-                            Ok(report) => {
-                                form.status = Status::Sending;
-                                let (slot, install) = (Arc::clone(&sent), install.clone());
-                                std::thread::spawn(move || {
-                                    let result = bugreport::send(&report, &install);
-                                    if let Ok(mut slot) = slot.lock() {
-                                        *slot = Some(result);
-                                    }
-                                });
-                            }
+                let (x, y) = logical(&canvas, x, y);
+                if form.press(x, y) == Some(Hit::Privacy)
+                    && let Err(e) = sdl3::url::open_url(policy_url(form.french))
+                {
+                    crash::log(format_args!(
+                        "rustyzoo: warning: the privacy policy does not open: {e}"
+                    ));
+                }
+            }
+            Event::MouseButtonUp {
+                window_id,
+                mouse_btn: MouseButton::Left,
+                x,
+                y,
+                ..
+            } if window_id == id => {
+                let (x, y) = logical(&canvas, x, y);
+                match form.release(x, y) {
+                    Some(Hit::Cancel | Hit::Ok) if !form.busy() => return Ok(false),
+                    Some(Hit::Send) => {
+                        if let Some(report) = form.send(&mut *save) {
+                            let (slot, install) = (Arc::clone(&sent), install.clone());
+                            std::thread::spawn(move || {
+                                let result = bugreport::send(&report, &install);
+                                if let Ok(mut slot) = slot.lock() {
+                                    *slot = Some(result);
+                                }
+                            });
                         }
                     }
                     _ => {}
