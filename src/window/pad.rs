@@ -90,7 +90,7 @@ pub fn scroll(at: (f32, f32), invert_y: bool) -> Option<((i32, i32), u64)> {
     let dir = (step(at.0), step(y));
     let far = at.0.abs().max(at.1.abs());
     let ms = SCROLL_MS.0 - (SCROLL_MS.0 - SCROLL_MS.1) * (far - PRESSED) / (1.0 - PRESSED);
-    (dir != (0, 0)).then_some((dir, ms as u64))
+    (dir != (0, 0)).then_some((dir, ms.round() as u64))
 }
 
 /// What a button does: the left or the right mouse button at the pointer, or commands as its
@@ -388,21 +388,47 @@ mod tests {
         assert_eq!(press(Button::Touchpad), None);
     }
 
+    /// The gamepad events of `ours` SDL has, taken from its queue without pumping it (only the
+    /// thread that started SDL's video may pump, and the tests run in threads).
+    #[cfg(not(target_os = "macos"))]
+    fn events_of(ours: JoystickId) -> Vec<Event> {
+        use sdl3::sys::events::{
+            SDL_EVENT_GAMEPAD_AXIS_MOTION, SDL_EVENT_GAMEPAD_REMAPPED, SDL_Event, SDL_GETEVENT,
+            SDL_PeepEvents,
+        };
+        // SAFETY: SDL is started; the buffer holds as many events as it is told.
+        let mut raw: Vec<SDL_Event> = Vec::with_capacity(64);
+        unsafe {
+            sdl3::sys::joystick::SDL_UpdateJoysticks();
+            let n = SDL_PeepEvents(
+                raw.as_mut_ptr(),
+                64,
+                SDL_GETEVENT,
+                SDL_EVENT_GAMEPAD_AXIS_MOTION.into(),
+                SDL_EVENT_GAMEPAD_REMAPPED.into(),
+            );
+            raw.set_len(n.max(0) as usize);
+        }
+        (raw.into_iter().map(Event::from_ll))
+            .filter(|event| match *event {
+                Event::GamepadAdded { which, .. }
+                | Event::GamepadRemoved { which, .. }
+                | Event::GamepadAxisMotion { which, .. }
+                | Event::GamepadButtonDown { which, .. }
+                | Event::GamepadButtonUp { which, .. } => which == ours,
+                _ => false,
+            })
+            .collect()
+    }
+
     /// A virtual gamepad through SDL's own events: it points, clicks a button, double clicks,
     /// drags (a fence or a path is built so), cancels with B and zooms with a trigger.
-    // macOS requires SDL video on the main thread; test threads abort there.
+    // macOS reads its gamepads on the main thread only.
     #[cfg(not(target_os = "macos"))]
     #[test]
     fn a_virtual_gamepad_points_clicks_and_drags_like_the_mouse() {
         use sdl3::joystick::{JoystickType, VirtualJoystickDescription};
-        assert!(sdl3::hint::set_with_priority(
-            "SDL_VIDEO_DRIVER",
-            "dummy",
-            &sdl3::hint::Hint::Override
-        ));
         let sdl = sdl3::init().unwrap();
-        let _video = sdl.video().unwrap();
-        let mut pump = sdl.event_pump().unwrap();
         let joysticks = sdl.joystick().unwrap();
         let mut pad = Pad::open(
             &sdl,
@@ -428,20 +454,9 @@ mod tests {
         let ours = plugged.id();
         let stick = joysticks.open(ours).unwrap();
         let (mut mouse, mut out) = (Vec::new(), Vec::new());
-        // Only this pad's events: other tests share SDL's queue.
-        let mut take = |pad: &mut Pad, now, mouse: &mut Vec<Raw>, out: &mut Vec<Command>| {
-            joysticks.update();
-            for event in pump.poll_iter() {
-                let mine = match event {
-                    Event::GamepadAdded { which, .. }
-                    | Event::GamepadAxisMotion { which, .. }
-                    | Event::GamepadButtonDown { which, .. }
-                    | Event::GamepadButtonUp { which, .. } => which == ours,
-                    _ => false,
-                };
-                if mine {
-                    pad.note(&event, now, mouse, out);
-                }
+        let take = |pad: &mut Pad, now, mouse: &mut Vec<Raw>, out: &mut Vec<Command>| {
+            for event in events_of(ours) {
+                pad.note(&event, now, mouse, out);
             }
         };
         let size = (800.0, 600.0);
@@ -522,11 +537,7 @@ mod tests {
         // Unplugged: forgotten, and its sticks at rest.
         drop(stick);
         drop(plugged);
-        for event in pump.poll_iter() {
-            if matches!(event, Event::GamepadRemoved { which, .. } if which == ours) {
-                pad.note(&event, 2400, &mut mouse, &mut out);
-            }
-        }
+        take(&mut pad, 2400, &mut mouse, &mut out);
         assert!(pad.open.iter().all(|g| g.id().ok() != Some(ours)));
         assert!(!pad.held());
     }
