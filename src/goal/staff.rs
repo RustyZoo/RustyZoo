@@ -4,6 +4,7 @@
 //! ([`Cx::keeper_target`]), which is not the goal record's target tile (staff 7.4). A marine
 //! keeper's tanks are in [`tank`].
 
+use super::dropped::with_unit;
 use super::{Cx, DUTIES, ENTER_TANK, EXIT_TANK, HABITAT, NONE, RANDOM};
 use crate::animal::{self, dirt, food};
 use crate::behaviour::Env;
@@ -144,13 +145,13 @@ impl<'c> Cx<'_, 'c> {
             }
             return;
         }
-        if let Some(a) = self.world.units.get_mut(id) {
-            if on {
-                (a.destination, a.held) = (None, true);
-                movement::stop(a);
-            } else {
-                a.held = false;
-            }
+        if on {
+            with_unit(self.world, self.ctx, self.data, id, |cx| {
+                cx.stop_everything();
+                cx.unit.held = true;
+            });
+        } else if let Some(a) = self.world.units.get_mut(id) {
+            a.held = false;
         }
     }
 

@@ -227,7 +227,7 @@ impl Cx<'_, '_> {
     }
 
     /// The building and the slot the unit aims at; 0 and 0 for a unit with no target.
-    fn target(&mut self) -> (u32, usize) {
+    pub(in crate::goal) fn target(&mut self) -> (u32, usize) {
         self.aim().map_or((0, 0), |(b, s, _)| (*b, *s))
     }
 

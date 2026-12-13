@@ -825,6 +825,31 @@ fn a_hungry_animal_takes_the_keeper_food_task_unless_it_has_it_or_is_in_the_buil
 }
 
 #[test]
+fn keeper_food_and_thirst_skip_only_the_entering_using_and_leaving_tasks() {
+    // Goals 10.1 points 4 and 8: 0x66 and 0x67 do not count as a building task.
+    for (task, takes) in [
+        (102, true),
+        (103, true),
+        (104, false),
+        (105, false),
+        (106, false),
+    ] {
+        for (flag, name) in [("food", "keeperfood"), ("thirst", "drinkwater")] {
+            let (mut w, mut s) = (map("animals"), sim());
+            let u = w.units.get_mut(1).unwrap();
+            (u.goal.record.task, u.started) = (task, true);
+            let Part::Animal(a) = &mut u.part else {
+                panic!("not an animal");
+            };
+            (a.wants_food, a.thirsty) = (flag == "food", flag == "thirst");
+            let log = run(&mut w, &mut s, 1);
+            let took = log.iter().any(|l| l.contains(&format!("goal 1 {name}")));
+            assert_eq!(took, takes, "task {task} {flag}");
+        }
+    }
+}
+
+#[test]
 fn the_reset_of_an_animal_lowers_its_need_flags() {
     let (mut w, mut rng) = (map("animals"), Rng::default());
     if let Part::Animal(a) = &mut w.units.get_mut(1).unwrap().part {
@@ -909,4 +934,22 @@ fn an_animal_on_an_escape_walk_runs_and_its_wander_ends_on_the_last_tile() {
         cx.abort();
         assert!(walk(cx).is_none());
     });
+}
+
+#[test]
+fn rev1873_a_done_entering_task_ends_the_ladder_before_thirst() {
+    for task in [102, 103] {
+        let (mut w, mut s) = (map("animals"), sim());
+        let u = w.units.get_mut(1).unwrap();
+        (u.goal.record.task, u.goal.record.done, u.started) = (task, true, true);
+        let Part::Animal(a) = &mut u.part else {
+            panic!("not an animal");
+        };
+        a.thirsty = true;
+        let log = run(&mut w, &mut s, 1);
+        assert!(
+            !log.iter().any(|l| l.contains("goal 1 drinkwater")),
+            "task {task}"
+        );
+    }
 }
