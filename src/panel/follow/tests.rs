@@ -169,3 +169,68 @@ fn setting_the_picture_again_restarts_its_animation() {
     ui.animate(1255, false);
     assert!(green(&mut ui));
 }
+
+/// The icon zoom the follow button `3114` got for `name` from a type with `ints` in its
+/// `[Characteristics/Integers]`.
+fn zoom_of(ints: &str, name: &str) -> i32 {
+    let (mut ui, vfs) = button("follow-icon-zoom");
+    let all = format!(
+        "idle = ui/z/z.ani\negg_idle = ui/y/y.ani\nbox_idle = ui/x/x.ani\n\
+         [Characteristics/Integers]\n{ints}"
+    );
+    let cat = animals_catalogue("animals", "beast", &all);
+    set_follow_icon(&mut ui, &vfs, 3114, cat.types.first(), name);
+    ui.tree.elements[ui.tree.find(3114).unwrap()].look.icon_zoom
+}
+
+#[test]
+fn the_picture_is_zoomed_by_the_icon_zoom_of_its_state() {
+    let ints = "cIconZoom = -2\ncBoxedIconZoom = -4\ncEggIconZoom = 2\n";
+    assert_eq!(zoom_of(ints, "idle"), -2);
+    assert_eq!(zoom_of(ints, "box_idle"), -4);
+    assert_eq!(zoom_of(ints, "egg_idle"), 2);
+    // A crate without its own key takes the type's zoom, an egg without one is not zoomed.
+    assert_eq!(zoom_of("cIconZoom = -3\n", "box_idle"), -3);
+    assert_eq!(zoom_of("cIconZoom = -3\n", "egg_idle"), 0);
+    // Missing, zero, huge and not a number.
+    assert_eq!(zoom_of("", "idle"), 0);
+    assert_eq!(zoom_of("cIconZoom = 0\n", "idle"), 0);
+    assert_eq!(zoom_of("cIconZoom = -99999999999\n", "idle"), i32::MIN);
+    assert_eq!(zoom_of("cIconZoom = soon\n", "idle"), 0);
+    // A button given no picture is not zoomed.
+    let (mut ui, vfs) = button("follow-icon-zoom-none");
+    let cat = animals_catalogue(
+        "animals",
+        "beast",
+        "idle = ui/z/z.ani\n[Characteristics/Integers]\ncIconZoom = -2\n",
+    );
+    set_follow_icon(&mut ui, &vfs, 3114, cat.types.first(), "idle");
+    set_follow_icon(&mut ui, &vfs, 3114, None, "idle");
+    assert_eq!(
+        ui.tree.elements[ui.tree.find(3114).unwrap()].look.icon_zoom,
+        0
+    );
+}
+
+#[test]
+fn an_animal_with_a_default_subtype_takes_the_plain_icon_zoom() {
+    let (mut ui, vfs) = button("follow-icon-zoom-plain");
+    let text = "[Global]\nDefaultSubtype = m\n[Animations]\nidle = ui/z/z.ani\n\
+                [Characteristics/Integers]\ncIconZoom = -2\n[m/Characteristics/Integers]\ncMonthlyCost = 1\n";
+    let mut cat = Catalogue::default();
+    cat.push(EntityType {
+        class: "animals",
+        type_name: b"beast".to_vec(),
+        subtype: b"m".to_vec(),
+        file: None,
+        config: Some(std::sync::Arc::new(Config::parse(text.as_bytes()).unwrap())),
+        name_id: 0,
+        footprint: [1, 1, 1],
+        height: 0,
+    });
+    set_follow_icon(&mut ui, &vfs, 3114, cat.types.first(), "idle");
+    assert_eq!(
+        ui.tree.elements[ui.tree.find(3114).unwrap()].look.icon_zoom,
+        -2
+    );
+}
