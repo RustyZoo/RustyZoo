@@ -639,7 +639,7 @@ pub fn run(
     };
     let seen_alternate = show_busy(&mut app, &cursors, alternate);
     // The window gets typed characters as text input events.
-    let mut typing = Typing::new(screen.canvas.window(), state.interface);
+    let mut typing = Typing::new(screen.canvas.window(), state.interface, flags.profile);
     if let Some(log) = &mut log {
         for line in &start_lines {
             writeln!(log, "startup {line}")?;

@@ -51,7 +51,7 @@ pub(crate) use draw::{
     Fonts, Look, bevel, button, checkbox, disc, fit, icon, line, picture_size, write,
 };
 use panels::{paint_edition, paint_log, paint_questions, paint_update};
-use places::{height, hit, log_hit, place, spots, update_hit, update_places};
+use places::{Shown, height, hit, log_hit, place, spots, update_hit, update_places};
 
 /// The size of the drawing, in a window twice as large; the height is for two questions.
 pub(crate) const W: i32 = 480;
@@ -273,8 +273,9 @@ impl State {
     }
 
     /// The numbers of the questions shown, in order.
-    fn asked(&self) -> Vec<usize> {
-        (0..2).filter(|&q| self.asks[q]).collect()
+    fn asked(&self) -> Shown {
+        let asked = (0..2).filter(|&q| self.asks[q]).collect();
+        Shown::new(asked, self.updates.is_some(), self.language.is_none())
     }
 
     /// Whether the launcher is needed whatever the box says, see [`needed`].
@@ -491,7 +492,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
             texture = textures.create_texture_streaming(PixelFormat::RGBA32, pw, ph)?;
             texture.set_scale_mode(ScaleMode::Nearest);
         }
-        focus::keep(state, &spots(state, &asked, extra));
+        focus::keep(state, &spots(state, &state.asked(), extra));
         paint(&mut picture, &mut fonts, state);
         texture.update(None, &picture.pixels, pw as usize * 4)?;
         canvas.copy(&texture, None, None)?;
@@ -511,7 +512,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                 (Some(_), ..) => update_hit(x, y, n, extra),
                 (None, Some(_), _) => log_hit(x, y, n, extra),
                 (None, None, Some(_)) => trial::hit(x, y, n, extra),
-                (None, None, None) => hit(x, y, &asked, extra),
+                (None, None, None) => hit(x, y, &state.asked(), extra),
             }
         };
         for event in events {
@@ -527,7 +528,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                 _ => {}
             }
             (pads.iter_mut().zip(event.as_ref())).for_each(|(pad, e)| pad.watch(e));
-            let places = spots(state, &asked, extra);
+            let places = spots(state, &state.asked(), extra);
             let clicked = mouse(state, event.as_ref(), now, target)
                 .or_else(|| focus::pad(state, event.as_ref(), now, &places));
             let clicked = clicked.or_else(|| state.pointer.take_due(now));
@@ -819,7 +820,7 @@ fn page(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
         ink,
         Justify::Left,
     );
-    if state.language.is_none() && state.row {
+    if asked.shows(Hit::Trial(0), extra) {
         trial::paint_row(fb, fonts, (&state.trials, &state.pointer), n);
     }
     paint_edition(fb, fonts, state);
@@ -834,7 +835,7 @@ fn page(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
     let quit = to_cp1252(text::QUIT.get(fr));
     let at = place(Hit::Quit, n, extra);
     button(fb, &mut fonts.bold, at, &quit, SAND, INK, look(Hit::Quit));
-    if let Some(on) = state.updates {
+    if let Some(on) = state.updates.filter(|_| asked.shows(Hit::Updates, extra)) {
         let label = to_cp1252(text::UPDATES.get(fr));
         let at = place(Hit::Updates, n, extra);
         checkbox(fb, fonts, at, (&label, on, CREAM));

@@ -1,6 +1,7 @@
 //! The typed characters of the game window, and the on-screen keyboard of the systems that have
 //! one (Steam Deck, Big Picture): there, the keyboard shows only while a text field has the
-//! focus. Elsewhere typing stays on, as the keys of the map view come as characters too.
+//! focus, in the enhanced profile (the one that has the gamepads). Elsewhere typing stays on, as
+//! the keys of the map view come as characters too.
 
 use sdl3::sys::keyboard::{
     SDL_CAPITALIZE_NONE, SDL_HasScreenKeyboardSupport, SDL_PROP_TEXTINPUT_AUTOCORRECT_BOOLEAN,
@@ -12,6 +13,8 @@ use sdl3::sys::properties::{
     SDL_CreateProperties, SDL_DestroyProperties, SDL_SetBooleanProperty, SDL_SetNumberProperty,
 };
 use sdl3::video::Window;
+
+use rustyzoo::profile::Profile;
 
 /// Starts text input in `window`: plain text on one line, no correction. A refusal is a warning.
 pub(crate) fn start_text_input(window: &Window) {
@@ -39,6 +42,13 @@ pub(crate) fn start_text_input(window: &Window) {
     }
 }
 
+/// Whether the on-screen keyboard is kept out of the way until a field asks for it: a system that
+/// has one, a game with an interface, and the enhanced profile; the original profile has no
+/// gamepad to replace the typed keys of its map view.
+fn keyboard_on_demand(screen_keyboard: bool, interface: bool, profile: Profile) -> bool {
+    screen_keyboard && interface && profile == Profile::Enhanced
+}
+
 /// Whether typing is on, and whether the system has an on-screen keyboard to keep out of the way.
 pub(super) struct Typing {
     screen_keyboard: bool,
@@ -46,17 +56,18 @@ pub(super) struct Typing {
 }
 
 impl Typing {
-    /// Typing starts on in a game with an interface, unless the system has an on-screen keyboard:
-    /// then a field has to ask for it.
-    pub(super) fn new(window: &Window, interface: bool) -> Typing {
+    /// Typing starts on in a game with an interface, unless the keyboard is on demand
+    /// ([`keyboard_on_demand`]): then a field has to ask for it.
+    pub(super) fn new(window: &Window, interface: bool, profile: Profile) -> Typing {
         // SAFETY: SDL is started (the window exists).
         let screen_keyboard = unsafe { SDL_HasScreenKeyboardSupport() };
+        let screen_keyboard = keyboard_on_demand(screen_keyboard, interface, profile);
         let on = interface && !screen_keyboard;
         if on {
             start_text_input(window);
         }
         Typing {
-            screen_keyboard: screen_keyboard && interface,
+            screen_keyboard,
             on,
         }
     }
@@ -74,5 +85,21 @@ impl Typing {
             unsafe { SDL_StopTextInput(window.raw()) };
         }
         self.on = field;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_original_profile_keeps_typing_on() {
+        for (keyboard, interface) in [(false, false), (false, true), (true, false), (true, true)] {
+            assert!(!keyboard_on_demand(keyboard, interface, Profile::Faithful));
+        }
+        // Only the enhanced profile with an interface on a system with a keyboard asks for it.
+        assert!(keyboard_on_demand(true, true, Profile::Enhanced));
+        assert!(!keyboard_on_demand(false, true, Profile::Enhanced));
+        assert!(!keyboard_on_demand(true, false, Profile::Enhanced));
     }
 }

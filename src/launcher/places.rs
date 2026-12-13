@@ -3,6 +3,50 @@
 
 use super::*;
 
+/// What the main page shows: the numbers of the questions asked, in order, and whether the update
+/// box and the trial buttons are there. The click, the focus and the paint all ask [`shows`].
+///
+/// [`shows`]: Shown::shows
+pub(super) struct Shown {
+    asked: Vec<usize>,
+    updates: bool,
+    trials: bool,
+}
+
+impl std::ops::Deref for Shown {
+    type Target = [usize];
+    fn deref(&self) -> &[usize] {
+        &self.asked
+    }
+}
+
+impl Shown {
+    pub(super) fn new(asked: Vec<usize>, updates: bool, trials: bool) -> Self {
+        Self {
+            asked,
+            updates,
+            trials,
+        }
+    }
+
+    /// The page with the questions `asked`, the update box and the trial buttons there.
+    #[cfg(test)]
+    pub(super) fn of<const N: usize>(asked: [usize; N]) -> Self {
+        Self::new(asked.to_vec(), true, true)
+    }
+
+    /// Whether the place `hit` is on the page, with `extra` pixels for the trial buttons.
+    pub(super) fn shows(&self, hit: Hit, extra: i32) -> bool {
+        match hit {
+            Hit::Answer(slot, _) => slot < self.len(),
+            Hit::Privacy => !self.is_empty(),
+            Hit::Trial(_) => self.trials && extra != 0,
+            Hit::Updates => self.updates,
+            _ => true,
+        }
+    }
+}
+
 /// The height of the drawing with `n` questions and `extra` pixels for the trial buttons.
 pub(super) fn height(n: usize, extra: i32) -> i32 {
     H - ROW * (2 - n.min(2) as i32) + extra + PROFILE_ROW
@@ -30,21 +74,19 @@ pub(super) fn place(hit: Hit, n: usize, extra: i32) -> [i32; 4] {
     [l, t - up, r, b - up]
 }
 
-/// What a click at (`x`, `y`) lands on when the questions `asked` (their numbers, in order) are
-/// shown, with `extra` pixels for the trial buttons (none: they are not there).
-pub(super) fn hit(x: i32, y: i32, asked: &[usize], extra: i32) -> Option<Hit> {
+/// What a click at (`x`, `y`) lands on when `shown` is shown, with `extra` pixels for the trial
+/// buttons (none: they are not there).
+pub(super) fn hit(x: i32, y: i32, shown: &Shown, extra: i32) -> Option<Hit> {
     PLACES.iter().find_map(|&(h, _)| {
-        let [l, t, r, b] = place(h, asked.len(), extra);
+        let [l, t, r, b] = place(h, shown.len(), extra);
         let inside = (l..=r).contains(&x) && (t..=b).contains(&y);
-        match h {
-            Hit::Answer(slot, yes) => asked
-                .get(slot)
-                .filter(|_| inside)
-                .map(|&q| Hit::Answer(q, yes)),
-            Hit::Privacy if asked.is_empty() => None,
-            Hit::Trial(_) if extra == 0 => None,
-            _ => inside.then_some(h),
+        if !inside || !shown.shows(h, extra) {
+            return None;
         }
+        Some(match h {
+            Hit::Answer(slot, yes) => Hit::Answer(shown[slot], yes),
+            _ => h,
+        })
     })
 }
 
@@ -73,10 +115,11 @@ pub(super) fn update_hit(x: i32, y: i32, n: usize, extra: i32) -> Option<Hit> {
         .find_map(|(h, [l, t, r, b])| ((l..=r).contains(&x) && (t..=b).contains(&y)).then_some(h))
 }
 
-/// What the focus of a gamepad can land on in the page shown, with `asked` the questions shown
-/// and `extra` the pixels of trial row.
-pub(super) fn spots(state: &State, asked: &[usize], extra: i32) -> Vec<(Hit, [i32; 4])> {
-    let n = asked.len();
+/// What the focus of a gamepad can land on in the page shown, with `shown` the main page and
+/// `extra` the pixels of trial row. A click lands on the same places, but for Play, which is drawn
+/// grey and not focused while the game cannot start.
+pub(super) fn spots(state: &State, shown: &Shown, extra: i32) -> Vec<(Hit, [i32; 4])> {
+    let n = shown.len();
     if state.offer.is_some() {
         let all = update_places(n, extra).into_iter();
         return all
@@ -94,15 +137,12 @@ pub(super) fn spots(state: &State, asked: &[usize], extra: i32) -> Vec<(Hit, [i3
     }
     PLACES
         .iter()
-        .filter_map(|&(h, _)| {
+        .filter(|&&(h, _)| shown.shows(h, extra) && (h != Hit::Play || state.playable()))
+        .map(|&(h, _)| {
             let at = place(h, n, extra);
             match h {
-                Hit::Answer(slot, yes) => asked.get(slot).map(|&q| (Hit::Answer(q, yes), at)),
-                Hit::Privacy if n == 0 => None,
-                Hit::Trial(_) if extra == 0 || state.language.is_some() => None,
-                Hit::Updates if state.updates.is_none() => None,
-                Hit::Play if !state.playable() => None,
-                _ => Some((h, at)),
+                Hit::Answer(slot, yes) => (Hit::Answer(shown[slot], yes), at),
+                _ => (h, at),
             }
         })
         .collect()
