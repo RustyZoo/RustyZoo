@@ -417,6 +417,23 @@ Save Game and Ctrl+S open the same dialog, and Load Game and Ctrl+L ask the thir
 - The Help button of that window and F1 open the help window: its topics are those of the `help*.cfg` files with a `[Version] version` above 0, About first, then Support, Quick start and the others by title, a title that comes twice once; the game is paused while it is open, and Escape or its close button closes it.
 - While the game is paused or a dialog is open, every sound that is playing is muted by 50 dB and gets its volume back at the end; sounds that start meanwhile are not muted. A unit's call that is already playing and is called again takes the new volume and the new pan for what is left of it. With `[advanced] use8BitSound` in `zoo.ini` a number other than 0, read at start-up, every sound is looked for under `altsound/` first and falls back to its normal name.
 - `--shot FILE` reads back what the renderer presents and writes it as a PNG, in pixels of the output.
+- In the enhanced profile a gamepad plays the game (SDL's standard layout: the Steam Deck's own controls, Xbox, PlayStation and Switch pads; plugged in or out at any time; none needed). The left stick moves the mouse pointer, the system cursor following it: a small dead zone, slow near the centre and faster at full travel, twice as fast after 0.6 s held; it starts in the middle of the window, and the real mouse still works and moves it too. The buttons send what the mouse and the keys do:
+
+  | Button | Does |
+  |---|---|
+  | Left stick | the pointer (at the screen edge it scrolls the map, as the mouse does) |
+  | A (bottom) | left button: click, hold to drag (fences, paths, an area), two presses within 0.4 s a double click |
+  | B (right) | right button: cancels the tool on the map |
+  | X (left) | pause (the Pause key) |
+  | Y (top) | the zoo status window (the Z key) |
+  | Start | the game options window (save, load, quit) |
+  | Back, Select or View | the bug report form (F8) |
+  | LB, RB | rotate the map left, right |
+  | LT, RT | zoom out, in |
+  | D-pad | the arrow keys: a step of the map, or a move in a list or a field |
+  | Right stick | scrolls the map, faster the further it goes |
+
+  `padSpeed=<percent>` under `[RustyZoo]` in the `zoo.ini` of the user folder sets the pointer speed (100 when missing or not a number, 10 to 1000), and `padInvertY=1` makes up on the right stick scroll down. A system without gamepad support only gets a warning. The faithful profile and scripted runs never read a gamepad.
 
 High-density displays: the window is enlarged by the display scale, rounded to a whole number `k` (at least 1), so it has the size of the original's window and the picture stays sharp on every system: an 800x600 game is 1600x1200 pixels at 200%, on Windows and X11 (where the window size is in pixels) as well as on macOS and Wayland (where it is in points, 800x600, with twice the pixels). The launcher and the bug report form are drawn at the pixel size of their window, their text with fonts scaled alike, so they stay sharp at any scale, fractional ones included, and again after a move to a screen of another density.
 

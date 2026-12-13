@@ -10,7 +10,7 @@
 //! The keys become commands in `input`; the loop reads the cursor.
 //!
 //! The parts: `size` (game and window size), `screen` (the window), `events`, `sound` (the
-//! menu music), `wait` (the pacing).
+//! menu music), `wait` (the pacing), `pad` (the gamepads of the enhanced profile).
 
 mod cursor;
 mod events;
