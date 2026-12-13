@@ -475,6 +475,8 @@ mod tests {
         };
         let size = (800.0, 600.0);
         take(&mut pad, 0, &mut mouse, &mut out);
+        // Tests share the event queue: a tick finds the pad even when its event went elsewhere.
+        pad.tick(0, size, &mut mouse, &mut out);
         assert!(pad.open.iter().any(|g| g.id().ok() == Some(ours)));
         pad.at = (100.0, 100.0);
         // Full right for a second (in passes of 20 ms), then let go.
