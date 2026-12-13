@@ -205,8 +205,8 @@
     CHANGE: ["Change", "Changer"],
     ALLOW: ["Allow", "Autoriser"],
     DOWNLOADS: ["Saved games are downloaded, and Load Game asks for the file", "Les parties sont téléchargées, et Charger une partie demande le fichier"],
-    MIGRATE: ["Write the {} saved games of this browser into the folder", "Écrire dans le dossier les {} parties de ce navigateur"],
-    MIGRATE_DOWNLOAD: ["Download the {} saved games of this browser", "Télécharger les {} parties de ce navigateur"],
+    MIGRATE: ["Write this browser's saved games ({}) into the folder", "Écrire dans le dossier les parties de ce navigateur ({})"],
+    MIGRATE_DOWNLOAD: ["Download this browser's saved games ({})", "Télécharger les parties de ce navigateur ({})"],
     FULLSCREEN: ["Full screen", "Plein écran"],
     BROWSER: ["This browser cannot run the game yet: use a recent Chrome or Edge for now.", "Ce navigateur ne peut pas encore lancer le jeu : utilisez pour l'instant un Chrome ou un Edge récent."],
   };
@@ -427,7 +427,10 @@
   async function listing() {
     try {
       const handle = await folder(true);
-      if (handle) return await mirror(handle);
+      if (handle) {
+        await mirror(handle);
+        return log('rustyzoo-web: saves folder read');
+      }
       if (!navigator.userActivation?.isActive) return;
       const input = $('load-files');
       input.value = '';

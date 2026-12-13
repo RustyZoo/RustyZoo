@@ -160,7 +160,7 @@ const shot = (locator, name) => pictures && locator.screenshot({ path: path.join
     // The pictures: the bar and the game filling its frame, in a window.
     if (pictures) {
       for (const lang of ['en', 'fr']) {
-        await visit(server, profile, `localStorage.setItem('rustyzoo.lang', '${lang}'); (${folderPicker})()`, '', async (page) => {
+        await visit(server, profile, `localStorage.setItem('rustyzoo.lang', '${lang}'); (${folderPicker})()`, '', async (page, lines) => {
           await pick(page, game);
           await page.waitForSelector('#loading', { state: 'hidden', timeout: 120000 });
           await page.waitForTimeout(1000);
@@ -180,6 +180,11 @@ const shot = (locator, name) => pictures && locator.screenshot({ path: path.join
             await shot(page, `framed-${lang}-${width}x${height}.png`);
           }
           await shot(page.locator('#bar'), `bar-${lang}.png`);
+          // A click on Load Saved Game (399,370 of the 800x600 menu), scaled: the list is read.
+          const box = await page.locator('#canvas').boundingBox();
+          await page.mouse.click(box.x + (box.width * 399) / 800, box.y + (box.height * 370) / 600);
+          await waitFor(page, lines, /saves folder read$/);
+          check(`${lang}: a click on the scaled game lands where it is drawn`, has(lines, /saves folder read$/), lines.slice(-5));
         });
       }
     }
