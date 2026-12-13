@@ -105,9 +105,9 @@ pub enum Press {
 pub fn press(button: Button) -> Option<Press> {
     Some(match button {
         Button::South => Press::Left,
-        // Escape backs out one step: the same cascade as the right button, and on a bare map
-        // the question to leave, with windows, lists and questions too.
-        Button::East => Press::Keys(&[Command::Key(Key::Escape, false, false)]),
+        // Escape backs out one step (windows, lists, questions, tools), but on a bare map does
+        // not ask to leave.
+        Button::East => Press::Keys(&[Command::Back]),
         Button::West => Press::Keys(&[Command::Pause]),
         // The Z key: the zoo status window.
         Button::North => Press::Keys(&[Command::Char(b'z')]),
@@ -382,10 +382,7 @@ pub(in crate::window) mod tests {
     #[test]
     fn the_buttons_click_and_press_the_keys_of_the_game() {
         assert_eq!(press(Button::South), Some(Press::Left));
-        assert_eq!(
-            press(Button::East),
-            Some(Press::Keys(&[Command::Key(Key::Escape, false, false)]))
-        );
+        assert_eq!(press(Button::East), Some(Press::Keys(&[Command::Back])));
         assert_eq!(press(Button::West), Some(Press::Keys(&[Command::Pause])));
         assert_eq!(
             press(Button::North),
@@ -531,7 +528,7 @@ pub(in crate::window) mod tests {
                 Raw::Up(x, y)
             ]
         );
-        assert_eq!(out, [Command::Key(Key::Escape, false, false)]);
+        assert_eq!(out, [Command::Back]);
         out.clear();
         // A held while the stick moves left: a drag.
         mouse.clear();
@@ -633,7 +630,7 @@ pub(in crate::window) mod tests {
     }
 
     #[test]
-    fn b_backs_out_like_escape_and_is_not_a_second_cancel() {
+    fn b_sends_back_and_not_a_right_click() {
         let mut pad = Pad {
             sub: sdl3::init().unwrap().gamepad().unwrap(),
             open: Vec::new(),
@@ -667,7 +664,7 @@ pub(in crate::window) mod tests {
             };
             pad.note(&event, now, &mut mouse, &mut out);
         }
-        assert_eq!(out, [Command::Key(Key::Escape, false, false)]);
+        assert_eq!(out, [Command::Back]);
         assert!(mouse.is_empty(), "{mouse:?}");
     }
 }
