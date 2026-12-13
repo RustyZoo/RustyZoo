@@ -20,6 +20,7 @@ pub(crate) mod pad;
 mod screen;
 mod size;
 mod sound;
+mod typing;
 mod wait;
 
 use std::cell::{Cell, RefCell};
@@ -56,6 +57,8 @@ use size::follow;
 pub(crate) use size::follows;
 pub(crate) use size::{UI_SCALE_KEY, UiScale, dialog_size_on, resolve as resolve_ui_scale};
 use sound::Sound;
+use typing::Typing;
+pub(crate) use typing::start_text_input;
 use wait::Wait;
 
 /// What the command line asks of a windowed run.
@@ -634,11 +637,8 @@ pub fn run(
         ..State::default()
     };
     let seen_alternate = show_busy(&mut app, &cursors, alternate);
-    if state.interface {
-        // The window gets typed characters as text input events.
-        // SAFETY: the window is open and owned by `screen` for the whole run.
-        unsafe { sdl3::sys::keyboard::SDL_StartTextInput(screen.canvas.window().raw()) };
-    }
+    // The window gets typed characters as text input events.
+    let mut typing = Typing::new(screen.canvas.window(), state.interface);
     if let Some(log) = &mut log {
         for line in &start_lines {
             writeln!(log, "startup {line}")?;
@@ -695,6 +695,10 @@ pub fn run(
             None => false,
         };
         commands.clear();
+        typing.follow(
+            screen.canvas.window(),
+            app.interface().is_some_and(|ui| ui.text_focus()),
+        );
         start += bug_form(
             &mut app,
             (&video, &mut pump),

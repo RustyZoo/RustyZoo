@@ -408,6 +408,9 @@ pub(in crate::window) mod tests {
     /// The gamepad events of `ours` SDL has, taken from its queue without pumping it (only the
     /// thread that started SDL's video may pump, and the tests run in threads).
     #[cfg(not(target_os = "macos"))]
+    /// The tests that plug a virtual gamepad take this: SDL's events are shared by the process.
+    pub(in crate::window) static SDL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     pub(in crate::window) fn events_of(ours: JoystickId) -> Vec<Event> {
         use sdl3::sys::events::{
             SDL_EVENT_GAMEPAD_AXIS_MOTION, SDL_EVENT_GAMEPAD_REMAPPED, SDL_Event, SDL_GETEVENT,
@@ -444,6 +447,7 @@ pub(in crate::window) mod tests {
     #[cfg(not(target_os = "macos"))]
     #[test]
     fn a_virtual_gamepad_points_clicks_and_drags_like_the_mouse() {
+        let _one = SDL.lock().unwrap_or_else(|e| e.into_inner());
         use sdl3::joystick::{JoystickType, VirtualJoystickDescription};
         let sdl = sdl3::init().unwrap();
         let joysticks = sdl.joystick().unwrap();

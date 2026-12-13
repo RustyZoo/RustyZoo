@@ -232,6 +232,58 @@ fn movies(
 mod tests {
     use super::*;
 
+    /// A virtual gamepad through SDL's own events: A, B and Start skip the movie that plays, the
+    /// other buttons do not.
+    // macOS reads its gamepads on the main thread only.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn a_and_b_and_start_of_a_virtual_gamepad_skip() {
+        use super::super::pad::tests::{SDL, events_of};
+        use super::super::pad::{Pad, Settings};
+        use sdl3::gamepad::Axis;
+        use sdl3::joystick::{JoystickType, VirtualJoystickDescription};
+        let _one = SDL.lock().unwrap_or_else(|e| e.into_inner());
+        let sdl = sdl3::init().unwrap();
+        let joysticks = sdl.joystick().unwrap();
+        let settings = Settings {
+            speed: 100,
+            invert_y: false,
+        };
+        let mut pad = Pad::open(&sdl, settings).unwrap();
+        // SDL maps a virtual gamepad's buttons in order: the ones before Start are there too.
+        let buttons = [
+            Button::South,
+            Button::East,
+            Button::West,
+            Button::North,
+            Button::Back,
+            Button::Guide,
+            Button::Start,
+        ];
+        let desc = VirtualJoystickDescription::new()
+            .name("intro pad")
+            .joystick_type(JoystickType::Gamepad)
+            .with_axes([Axis::LeftX, Axis::LeftY])
+            .with_buttons(buttons);
+        let plugged = joysticks.attach_virtual_joystick(desc).unwrap();
+        let ours = plugged.id();
+        let stick = joysticks.open(ours).unwrap();
+        // The intro opens the gamepad as it is plugged, and hears its buttons.
+        for event in events_of(ours) {
+            pad.watch(&event);
+        }
+        let skips = |button: Button, on: bool| {
+            stick.set_virtual_button(button as u32, on).unwrap();
+            let events = events_of(ours);
+            events.iter().any(|e| react(e) == Reaction::Skip)
+        };
+        for button in [Button::South, Button::East, Button::Start] {
+            assert!(skips(button, true), "{button:?} down");
+            assert!(!skips(button, false), "{button:?} up does not skip again");
+        }
+        assert!(!skips(Button::North, true), "Y is not a skip");
+    }
+
     #[test]
     fn keys_and_the_left_and_right_buttons_skip_and_a_close_quits() {
         let key = Event::KeyDown {
