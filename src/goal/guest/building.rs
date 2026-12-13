@@ -499,7 +499,9 @@ impl Cx<'_, '_> {
         }
         let id = self.target().0;
         let unit = self.unit.id;
-        let shown = self.building(id).is_some_and(|(_, k)| !k.hide && !k.outside);
+        let shown = self
+            .building(id)
+            .is_some_and(|(_, k)| !k.hide && !k.outside);
         let listed = (self.world.units.buildings.get(&id))
             .is_some_and(|l| l.users.iter().any(|u| u.0 == unit));
         if shown && listed {

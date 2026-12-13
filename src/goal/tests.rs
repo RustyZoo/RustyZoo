@@ -827,7 +827,13 @@ fn a_hungry_animal_takes_the_keeper_food_task_unless_it_has_it_or_is_in_the_buil
 #[test]
 fn keeper_food_and_thirst_skip_only_the_tasks_0x68_to_0x6a() {
     // Goals 10.1 points 4 and 8: 0x66 and 0x67 do not count as a building task.
-    for (task, takes) in [(102, true), (103, true), (104, false), (105, false), (106, false)] {
+    for (task, takes) in [
+        (102, true),
+        (103, true),
+        (104, false),
+        (105, false),
+        (106, false),
+    ] {
         for (flag, name) in [("food", "keeperfood"), ("thirst", "drinkwater")] {
             let (mut w, mut s) = (map("animals"), sim());
             let u = w.units.get_mut(1).unwrap();

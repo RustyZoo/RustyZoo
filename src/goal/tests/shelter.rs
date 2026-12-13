@@ -836,7 +836,8 @@ fn a_heal_that_cuts_a_rock_use_puts_the_animal_at_the_exit_only_in_the_enhanced_
 }
 
 #[test]
-fn a_death_starts_forced_and_not_interruptible_and_cuts_a_rock_use_at_the_exit_in_the_enhanced_build() {
+fn a_death_starts_forced_and_not_interruptible_and_cuts_a_rock_use_at_the_exit_in_the_enhanced_build()
+ {
     for (fixes, tile, listed) in [(false, (5, 8), 1), (true, (5, 9), 0)] {
         let (mut w, cat, sets, _) = in_use(fixes);
         let (mut rng, at) = (Rng::default(), w.find(1).unwrap());
@@ -853,6 +854,10 @@ fn a_death_starts_forced_and_not_interruptible_and_cuts_a_rock_use_at_the_exit_i
         assert_eq!(u.runner.top(), Some("bDie"), "{fixes}");
         assert_eq!(u.runner.start_flags(), (false, true), "{fixes}");
         *w.units.get_mut(1).unwrap() = u;
-        assert_eq!((tile_of_animal(&w), users(&w, 8)), (tile, listed), "{fixes}");
+        assert_eq!(
+            (tile_of_animal(&w), users(&w, 8)),
+            (tile, listed),
+            "{fixes}"
+        );
     }
 }
