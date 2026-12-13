@@ -1019,3 +1019,22 @@ fn rows_filled_with_hidden_ones_keep_their_numbers_and_the_bar_counts_shown_rows
     assert!(!ui.fill_rows(21, rows(1), vec![], (None, 0)), "not a list");
     assert_eq!(ui.list_top(21), 0);
 }
+
+#[test]
+fn an_enhanced_numeric_field_takes_the_comma_whatever_the_host() {
+    for (fixes, want) in [(true, "12,50"), (false, "1250")] {
+        let mut ui = interface("review-comma");
+        ui.fixes = fixes;
+        click(&mut ui, 55, 25);
+        for byte in *b"12,50" {
+            ui.char(byte);
+        }
+        assert_eq!(text(&ui, 31), want);
+        ui.char(b'.');
+        assert_eq!(
+            text(&ui, 31),
+            if fixes { want } else { "1250." },
+            "one mark only"
+        );
+    }
+}

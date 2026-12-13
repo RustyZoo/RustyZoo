@@ -222,6 +222,11 @@ pub(crate) fn money_group() -> &'static str {
     &profile().money.group
 }
 
+/// The decimal mark of money, which the Enhanced profile also reads in a typed amount.
+pub(crate) fn money_decimal() -> &'static str {
+    &profile().money.decimal
+}
+
 /// An amount held as a decimal number, rounded to whole units: to the nearest, halves to even.
 pub(crate) fn whole_units(amount: f64) -> i64 {
     amount.round_ties_even() as i64
