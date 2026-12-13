@@ -10,7 +10,8 @@
 //! The keys become commands in `input`; the loop reads the cursor.
 //!
 //! The parts: `size` (game and window size), `screen` (the window), `events`, `sound` (the
-//! menu music), `wait` (the pacing), `pad` (the gamepads of the enhanced profile).
+//! menu music), `wait` (the pacing), `pad` (the gamepads of the enhanced profile),
+//! `typing` (the typed characters and the on-screen keyboard).
 
 mod cursor;
 mod events;
@@ -695,10 +696,7 @@ pub fn run(
             None => false,
         };
         commands.clear();
-        typing.follow(
-            screen.canvas.window(),
-            app.interface().is_some_and(|ui| ui.text_focus()),
-        );
+        typing.follow(screen.canvas.window(), &mut app);
         start += bug_form(
             &mut app,
             (&video, &mut pump),

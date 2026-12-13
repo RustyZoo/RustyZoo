@@ -61,8 +61,9 @@ impl Typing {
         }
     }
 
-    /// Shows the on-screen keyboard while `field` (a text field has the focus), hides it after.
-    pub(super) fn follow(&mut self, window: &Window, field: bool) {
+    /// Shows the on-screen keyboard while a text field of the game has the focus, hides it after.
+    pub(super) fn follow(&mut self, window: &Window, app: &mut rustyzoo::app::App) {
+        let field = app.interface().is_some_and(|ui| ui.text_focus());
         if !self.screen_keyboard || field == self.on {
             return;
         }

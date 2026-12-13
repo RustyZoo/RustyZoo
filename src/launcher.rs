@@ -17,7 +17,9 @@
 //!
 //! The launcher's own words (see [`text`]) are in French when the game is, or without a game when
 //! the system is, like the notes, else English. A button under the pointer is lit, one held down is
-//! drawn pressed, and a click keeps it so for a moment before it acts (see [`press`]).
+//! drawn pressed, and a click keeps it so for a moment before it acts (see [`press`]). A gamepad
+//! works it alone: the D-pad or the left stick moves a focus ring, A acts, B goes back, Start plays
+//! (see [`focus`]).
 
 use std::error::Error;
 use std::ffi::OsString;
@@ -556,12 +558,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
     let textures = canvas.texture_creator();
     let mut texture = textures.create_texture_streaming(PixelFormat::RGBA32, 1, 1)?;
     let mut pump = sdl.event_pump()?;
-    // Only to receive the events of the gamepads, plugged in at any time.
-    let settings = crate::window::pad::Settings {
-        speed: 100,
-        invert_y: false,
-    };
-    let mut pads = crate::window::pad::Pad::open(&sdl, settings);
+    let mut pads = watch_pads(&sdl);
     let (mut fonts, mut picture) = (Fonts::new(), Framebuffer::new(1, 1));
     let picked: Arc<Mutex<Option<Option<PathBuf>>>> = Arc::new(Mutex::new(None));
     let mut browsing = false;
@@ -571,12 +568,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
             state.busy = false;
             match done {
                 Ok(()) => return Ok(false),
-                Err(update::Failed::Untouched(e)) => {
-                    state.note = Some(text::NOT_UPDATED.fill(state.french, &[&e.to_string()]));
-                }
-                Err(update::Failed::NotStarted(e)) => {
-                    state.note = Some(text::NOT_STARTED.fill(state.french, &[&e.to_string()]));
-                }
+                Err(failed) => state.note = Some(not_installed(&failed, state.french)),
             }
         }
         if let Some(dir) = state.trials.poll() {
@@ -637,9 +629,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                 }
                 _ => {}
             }
-            if let (Some(pads), Some(event)) = (&mut pads, &event) {
-                pads.watch(event);
-            }
+            (pads.iter_mut().zip(event.as_ref())).for_each(|(pad, e)| pad.watch(e));
             let places = spots(state, &asked, extra);
             let clicked = mouse(state, event.as_ref(), now, target)
                 .or_else(|| focus::pad(state, event.as_ref(), now, &places));
@@ -704,6 +694,23 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
             }
         }
     }
+}
+
+/// What the update page says of an install that failed.
+fn not_installed(failed: &update::Failed, french: bool) -> String {
+    match failed {
+        update::Failed::Untouched(e) => text::NOT_UPDATED.fill(french, &[&e.to_string()]),
+        update::Failed::NotStarted(e) => text::NOT_STARTED.fill(french, &[&e.to_string()]),
+    }
+}
+
+/// The gamepads, only to receive their events, plugged in at any time.
+fn watch_pads(sdl: &sdl3::Sdl) -> Option<crate::window::pad::Pad> {
+    let settings = crate::window::pad::Settings {
+        speed: 100,
+        invert_y: false,
+    };
+    crate::window::pad::Pad::open(sdl, settings)
 }
 
 /// The events of one frame: the first within `wait` milliseconds (`None` on a timeout), then all
