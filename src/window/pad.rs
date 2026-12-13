@@ -93,12 +93,11 @@ pub fn scroll(at: (f32, f32), invert_y: bool) -> Option<((i32, i32), u64)> {
     (dir != (0, 0)).then_some((dir, ms.round() as u64))
 }
 
-/// What a button does: the left or the right mouse button at the pointer, or commands as its
-/// key does, when it goes down.
+/// What a button does: the left mouse button at the pointer, or commands as its key does, when
+/// it goes down.
 #[derive(Debug, PartialEq)]
 pub enum Press {
     Left,
-    Right,
     Keys(&'static [Command]),
 }
 
@@ -106,7 +105,9 @@ pub enum Press {
 pub fn press(button: Button) -> Option<Press> {
     Some(match button {
         Button::South => Press::Left,
-        Button::East => Press::Right,
+        // Escape backs out one step: the same cascade as the right button, and on a bare map
+        // the question to leave, with windows, lists and questions too.
+        Button::East => Press::Keys(&[Command::Key(Key::Escape, false, false)]),
         Button::West => Press::Keys(&[Command::Pause]),
         // The Z key: the zoo status window.
         Button::North => Press::Keys(&[Command::Char(b'z')]),
@@ -233,7 +234,6 @@ impl Pad {
             },
             Event::GamepadButtonUp { button, .. } => match press(button) {
                 Some(Press::Left) => mouse.push(Raw::Up(self.at.0, self.at.1)),
-                Some(Press::Right) => mouse.push(Raw::Right(self.at.0, self.at.1)),
                 _ => {}
             },
             _ => {}
@@ -251,6 +251,13 @@ impl Pad {
         out: &mut Vec<Command>,
     ) -> Option<(f32, f32)> {
         let last = self.last.replace(now).unwrap_or(now);
+        // Another loop (the bug report form) may have taken the added and removed events.
+        let present = self.sub.gamepads().unwrap_or_default();
+        self.open
+            .retain(|g| g.id().is_ok_and(|id| present.contains(&id)));
+        for id in present {
+            self.plug(id);
+        }
         // The sticks are read, not followed: another loop (the bug report form) may have taken
         // their events.
         for axis in [Axis::LeftX, Axis::LeftY, Axis::RightX, Axis::RightY] {
@@ -367,7 +374,10 @@ mod tests {
     #[test]
     fn the_buttons_click_and_press_the_keys_of_the_game() {
         assert_eq!(press(Button::South), Some(Press::Left));
-        assert_eq!(press(Button::East), Some(Press::Right));
+        assert_eq!(
+            press(Button::East),
+            Some(Press::Keys(&[Command::Key(Key::Escape, false, false)]))
+        );
         assert_eq!(press(Button::West), Some(Press::Keys(&[Command::Pause])));
         assert_eq!(
             press(Button::North),
@@ -506,10 +516,11 @@ mod tests {
                 Raw::Down(x, y),
                 Raw::Up(x, y),
                 Raw::Double(x, y),
-                Raw::Up(x, y),
-                Raw::Right(x, y)
+                Raw::Up(x, y)
             ]
         );
+        assert_eq!(out, [Command::Key(Key::Escape, false, false)]);
+        out.clear();
         // A held while the stick moves left: a drag.
         mouse.clear();
         stick
@@ -569,5 +580,82 @@ mod tests {
         assert_eq!(pad.tick(2500, size, &mut mouse, &mut out), None);
         pad.note(&motion(1.0, 1.0), 2500, &mut mouse, &mut out);
         assert_eq!(pad.at, (1.0, 1.0));
+    }
+
+    /// A tick finds a pad plugged, or unplugged, without its event (another loop, the bug report
+    /// form, may have taken it).
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn a_pad_plugged_while_another_loop_took_the_events_is_found() {
+        use sdl3::joystick::{JoystickType, VirtualJoystickDescription};
+        let sdl = sdl3::init().unwrap();
+        let mut pad = Pad::open(
+            &sdl,
+            Settings {
+                speed: 100,
+                invert_y: false,
+            },
+        )
+        .unwrap();
+        let joysticks = sdl.joystick().unwrap();
+        let desc = VirtualJoystickDescription::new()
+            .name("late pad")
+            .joystick_type(JoystickType::Gamepad)
+            .with_axes([
+                Axis::LeftX,
+                Axis::LeftY,
+                Axis::RightX,
+                Axis::RightY,
+                Axis::TriggerLeft,
+                Axis::TriggerRight,
+            ])
+            .with_buttons([Button::South, Button::East]);
+        let plugged = joysticks.attach_virtual_joystick(desc).unwrap();
+        let ours = plugged.id();
+        let (mut mouse, mut out) = (Vec::new(), Vec::new());
+        pad.tick(100, (800.0, 600.0), &mut mouse, &mut out);
+        assert!(pad.open.iter().any(|g| g.id().ok() == Some(ours)));
+        drop(plugged);
+        pad.tick(200, (800.0, 600.0), &mut mouse, &mut out);
+        assert!(pad.open.iter().all(|g| g.id().ok() != Some(ours)));
+    }
+
+    #[test]
+    fn b_backs_out_like_escape_and_is_not_a_second_cancel() {
+        let mut pad = Pad {
+            sub: sdl3::init().unwrap().gamepad().unwrap(),
+            open: Vec::new(),
+            settings: Settings {
+                speed: 100,
+                invert_y: false,
+            },
+            axes: [0; 6],
+            at: (0.0, 0.0),
+            last: None,
+            held_since: None,
+            scroll_due: 0,
+            last_a: None,
+        };
+        let (mut mouse, mut out) = (Vec::new(), Vec::new());
+        let which: JoystickId = 1.into();
+        let button = Button::East;
+        for (down, now) in [(true, 10), (false, 60)] {
+            let event = if down {
+                Event::GamepadButtonDown {
+                    timestamp: 0,
+                    which,
+                    button,
+                }
+            } else {
+                Event::GamepadButtonUp {
+                    timestamp: 0,
+                    which,
+                    button,
+                }
+            };
+            pad.note(&event, now, &mut mouse, &mut out);
+        }
+        assert_eq!(out, [Command::Key(Key::Escape, false, false)]);
+        assert!(mouse.is_empty(), "{mouse:?}");
     }
 }
