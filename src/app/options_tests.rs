@@ -1128,7 +1128,7 @@ fn the_enhanced_options_window_has_a_report_button_that_opens_the_form() {
         let words = crate::bugreport::BUTTON;
         let label = String::from_utf8(t.ui().text(REPORT_BUTTON).unwrap()).unwrap();
         assert!([words.0, words.1].contains(&label.as_str()), "{label}");
-        // The button sits under the Exit Game one, in its page, and shows with it.
+        // The button sits under the Exit Game one, in its page.
         let at = |ui: &mut Interface, id| {
             let p = ui.tree.elements[ui.tree.find(id).unwrap()].placed.unwrap();
             (p.anchor, p.y)
