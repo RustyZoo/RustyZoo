@@ -222,8 +222,10 @@ pub(crate) struct Look {
     pub icon_first: bool,
     /// The picture the game's code put in a button, drawn over its own or under it (`iconfirst`).
     pub icon: Option<Picture>,
-    /// The sprite file of an animated icon that is centred in the button and clipped to it.
+    /// The sprite file of an animated icon that is centred in the button (information panels
+    /// 4.3.1.1) and `icon_zoom`, the icon zoom of the unit's type that it is drawn at.
     pub icon_file: Option<usize>,
+    pub icon_zoom: i32,
     pub color_as_icon: bool,
     pub volatile: bool,
     pub update_while_paused: bool,

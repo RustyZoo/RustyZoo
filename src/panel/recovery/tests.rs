@@ -59,7 +59,7 @@ fn panel_in(name: &str, darts: u32) -> (Interface, Vfs, World, Catalogue) {
     let mut ui = Interface::new(tree, Box::new(Texts));
     ui.show(LAYOUT);
     let text = "[Characteristics/Strings]\ncTrainingIconName = ui/z/z\ncTrainingIconName = ui/z/z\n\
-        [Characteristics/Integers]\ncMonthlyCost = 2000.4\ncTrainingTooltip = 11\ncTrainingTooltip = 12\n\
+        [Characteristics/Integers]\ncMonthlyCost = 2000.4\ncIconZoom = -2\ncTrainingTooltip = 11\ncTrainingTooltip = 12\n\
         [Animations]\nidle = ui/z/z.ani\n";
     let mut cat = Catalogue::default();
     cat.push(EntityType {
@@ -159,6 +159,13 @@ fn the_name_and_the_follow_button_are_set_when_shown_and_the_button_is_enabled()
     assert_eq!(text(&ui, NAME), "Heli");
     assert_eq!(state(&ui) & (SELECTED | crate::ui::layout::DISABLED), 0);
     assert!(follow::shown(&ui, FOLLOW).0, "the team's icon");
+    // The helicopter's icon zoom reaches the picture (information panels 4.3.1.1).
+    assert_eq!(
+        ui.tree.elements[ui.tree.find(FOLLOW).unwrap()]
+            .look
+            .icon_zoom,
+        -2
+    );
     // The player follows and types: a refresh of the clock leaves both; a reselect starts over.
     ui.set_down(FOLLOW, true);
     ui.set_text(NAME, b"typed");
