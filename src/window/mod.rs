@@ -482,8 +482,17 @@ fn open_pad(
     Some(pad)
 }
 
-/// The sticks of the gamepads since the last pass; the system cursor follows the pointer.
-fn pad_pass(state: &mut State, screen: &Screen, sdl: &sdl3::Sdl, commands: &mut Vec<Command>) {
+/// The waiting events, then the sticks of the gamepads since the last pass; the system cursor
+/// follows the pointer.
+fn take_events(
+    pump: &mut EventPump,
+    state: &mut State,
+    (screen, sdl): (&Screen, &sdl3::Sdl),
+    commands: &mut Vec<Command>,
+) {
+    while let Some(event) = pump.poll_event() {
+        state.note(event, commands);
+    }
     let Some(pad) = state.pad.as_mut().filter(|_| state.interface) else {
         return;
     };
@@ -641,10 +650,7 @@ pub fn run(
     let mut wait = Wait::default();
     let mut seen = false;
     loop {
-        while let Some(event) = pump.poll_event() {
-            state.note(event, &mut commands);
-        }
-        pad_pass(&mut state, &screen, &sdl, &mut commands);
+        take_events(&mut pump, &mut state, (&screen, &sdl), &mut commands);
         state.mouse_commands(|at| screen.pointer(at), &mut commands)?;
         // Without the focus the sound is silent, the voices running on.
         sound.focus(focused(screen.canvas.window().window_flags().into()));
