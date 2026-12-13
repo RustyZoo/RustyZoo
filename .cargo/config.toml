@@ -13,7 +13,7 @@ CMAKE_TOOLCHAIN_FILE_aarch64_pc_windows_msvc = { value = ".cargo/static-crt.cmak
 # The web build (docs/web.md): the window loop keeps blocking, JSPI gives the browser its turn at
 # each wait; the paint order recursion, which runs on a big thread elsewhere, needs a big stack;
 # IDBFS keeps the settings in the browser; the page starts `main` itself, after its own steps,
-# and asks the engine which files an import copies.
+# and asks the engine which files an import copies; the bug reports go through `fetch`.
 [target.wasm32-unknown-emscripten]
 rustflags = [
     "-C", "link-arg=-sJSPI",
@@ -26,4 +26,5 @@ rustflags = [
     "-C", "link-arg=-sEXPORTED_FUNCTIONS=_main,_rustyzoo_needed",
     "-C", "link-arg=-sINVOKE_RUN=0",
     "-C", "link-arg=-lidbfs.js",
+    "-C", "link-arg=--js-library=web/report.js",
 ]
