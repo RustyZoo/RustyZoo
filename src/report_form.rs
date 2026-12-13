@@ -17,7 +17,7 @@ use sdl3::event::{Event, WindowEvent};
 use sdl3::keyboard::Scancode;
 use sdl3::mouse::MouseButton;
 use sdl3::pixels::PixelFormat;
-use sdl3::render::ScaleMode;
+use sdl3::render::{Canvas, ScaleMode};
 use sdl3::video::Window;
 use sdl3::{EventPump, VideoSubsystem};
 
@@ -27,6 +27,7 @@ use crate::launcher::{
     bevel, button, checkbox, fit, icon, line, picture_size, write,
 };
 
+#[cfg(not(target_os = "emscripten"))]
 mod modal;
 
 const H: i32 = 414;
@@ -528,6 +529,7 @@ fn paint_sent(fb: &mut Framebuffer, fonts: &mut Fonts, form: &Form, id: &str) {
 /// that cannot open is a warning, and the game goes on. The form is a modal child of `parent`, the
 /// game's window, and `redraw` draws the game again about ten times a second and when its window is
 /// exposed. Gives whether the game must quit: a quit request came while the form was open.
+#[cfg(not(target_os = "emscripten"))]
 pub fn show(
     video: &VideoSubsystem,
     pump: &mut EventPump,
@@ -566,6 +568,7 @@ fn logical((w, h): (u32, u32), x: f32, y: f32) -> (i32, i32) {
     (at(x, w, W), at(y, h, H))
 }
 
+#[cfg(not(target_os = "emscripten"))]
 fn run(
     video: &VideoSubsystem,
     pump: &mut EventPump,
@@ -592,10 +595,51 @@ fn run(
         }
     };
     crate::window::set_icon(&mut window);
-    let id = window.id();
     // SAFETY: the window is open and owned by the canvas below until the end of this function.
     unsafe { sdl3::sys::keyboard::SDL_StartTextInput(window.raw()) };
     let mut canvas = sdl3::render::create_renderer(window, None)?;
+    looped(video, pump, &mut canvas, redraw, save, (install, french))
+}
+
+/// Shows the form on the game's own canvas, which the web page shares between the game and its
+/// windows: another window and renderer there would take the game's context away. The game is not
+/// drawn again under it; it draws itself once the form is closed.
+#[cfg(target_os = "emscripten")]
+pub fn show_on(
+    video: &VideoSubsystem,
+    pump: &mut EventPump,
+    canvas: &mut Canvas<Window>,
+    save: &mut dyn FnMut() -> Option<Vec<u8>>,
+    install: &Path,
+) -> bool {
+    // SAFETY: the window is open and outlives the call.
+    unsafe { sdl3::sys::keyboard::SDL_StartTextInput(canvas.window().raw()) };
+    let quit = looped(
+        video,
+        pump,
+        canvas,
+        &mut || {},
+        save,
+        (install, french(install)),
+    );
+    // SAFETY: as above.
+    unsafe { sdl3::sys::keyboard::SDL_StopTextInput(canvas.window().raw()) };
+    quit.unwrap_or_else(|e| {
+        crash::log(format_args!("rustyzoo: warning: no bug report form: {e}"));
+        false
+    })
+}
+
+/// The form's loop on `canvas`, over the window that the canvas draws in.
+fn looped(
+    video: &VideoSubsystem,
+    pump: &mut EventPump,
+    canvas: &mut Canvas<Window>,
+    redraw: &mut dyn FnMut(),
+    save: &mut dyn FnMut() -> Option<Vec<u8>>,
+    (install, french): (&Path, bool),
+) -> Result<bool, Box<dyn std::error::Error>> {
+    let id = canvas.window().id();
     let textures = canvas.texture_creator();
     let mut texture = textures.create_texture_streaming(PixelFormat::RGBA32, 1, 1)?;
     let mut fonts = Fonts::new();
@@ -605,11 +649,6 @@ fn run(
     let install: PathBuf = install.to_path_buf();
     #[cfg(target_os = "emscripten")]
     let mut deferred: Option<bugreport::Report> = None;
-    // The web page has one canvas for the game's window and the form's: the browser's mouse
-    // belongs to either, by the pointer's whim, and counts in the pixels of the one it names.
-    let mouse =
-        |window_id| window_id == id || (cfg!(target_os = "emscripten") && window_id == parent.id());
-    let extent = |window_id, own: (u32, u32)| if window_id == id { own } else { parent.size() };
     loop {
         if let Some(done) = sent.lock().ok().and_then(|mut slot| slot.take()) {
             if let Err(why) = &done {
@@ -674,24 +713,20 @@ fn run(
             },
             Event::MouseMotion {
                 window_id, x, y, ..
-            } if mouse(window_id) => form.moved(Some(logical(
-                extent(window_id, canvas.window().size()),
-                x,
-                y,
-            ))),
+            } if window_id == id => form.moved(Some(logical(canvas.window().size(), x, y))),
             Event::Window {
                 window_id,
                 win_event: WindowEvent::MouseLeave,
                 ..
-            } if mouse(window_id) => form.moved(None),
+            } if window_id == id => form.moved(None),
             Event::MouseButtonDown {
                 window_id,
                 mouse_btn: MouseButton::Left,
                 x,
                 y,
                 ..
-            } if mouse(window_id) => {
-                let (x, y) = logical(extent(window_id, canvas.window().size()), x, y);
+            } if window_id == id => {
+                let (x, y) = logical(canvas.window().size(), x, y);
                 if form.press(x, y) == Some(Hit::Privacy)
                     && let Err(e) = sdl3::url::open_url(policy_url(form.french))
                 {
@@ -706,8 +741,8 @@ fn run(
                 x,
                 y,
                 ..
-            } if mouse(window_id) => {
-                let (x, y) = logical(extent(window_id, canvas.window().size()), x, y);
+            } if window_id == id => {
+                let (x, y) = logical(canvas.window().size(), x, y);
                 match form.release(x, y) {
                     Some(Hit::Cancel | Hit::Ok) if !form.busy() => return Ok(false),
                     Some(Hit::Send) => {

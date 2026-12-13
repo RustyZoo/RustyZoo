@@ -440,25 +440,37 @@ fn bug_form(
             .ok()
     };
     let from = sdl3::timer::ticks();
-    let full = screen.fullscreen && screen.request(false);
-    if full {
-        screen.canvas.window().sync();
-    }
-    // SAFETY: the clone shares the window's context and is dropped before the screen.
-    let parent = unsafe { sdl3::video::Window::from_ref(screen.canvas.window().context()) };
-    let mut warned = false;
-    let mut redraw = || {
-        if present(screen, texture).is_err() && !std::mem::replace(&mut warned, true) {
-            rustyzoo::logln!("rustyzoo: warning: the game is not drawn under the form");
-        }
+    // The web page has one canvas, which the form draws on: no full screen change, no redraw.
+    #[cfg(target_os = "emscripten")]
+    let quit = {
+        let _ = texture;
+        crate::report_form::show_on(video, pump, &mut screen.canvas, &mut save, vfs.root())
     };
-    if crate::report_form::show(video, pump, &parent, &mut redraw, &mut save, vfs.root()) {
+    #[cfg(not(target_os = "emscripten"))]
+    let quit = {
+        let full = screen.fullscreen && screen.request(false);
+        if full {
+            screen.canvas.window().sync();
+        }
+        // SAFETY: the clone shares the window's context and is dropped before the screen.
+        let parent = unsafe { sdl3::video::Window::from_ref(screen.canvas.window().context()) };
+        let mut warned = false;
+        let mut redraw = || {
+            if present(screen, texture).is_err() && !std::mem::replace(&mut warned, true) {
+                rustyzoo::logln!("rustyzoo: warning: the game is not drawn under the form");
+            }
+        };
+        let quit =
+            crate::report_form::show(video, pump, &parent, &mut redraw, &mut save, vfs.root());
+        drop(parent);
+        if full {
+            screen.request(true);
+            screen.canvas.window().sync();
+        }
+        quit
+    };
+    if quit {
         app.quit_now();
-    }
-    drop(parent);
-    if full {
-        screen.request(true);
-        screen.canvas.window().sync();
     }
     sdl3::timer::ticks() - from
 }

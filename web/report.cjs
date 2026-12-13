@@ -44,11 +44,22 @@ const server$ = () => http.createServer((req, res) => {
   });
 }).listen(PORT, '127.0.0.1');
 
-// The envelope's items: each header line with the bytes after it (a JSON line, or `length` bytes).
+// The envelope's items: [header, payload text]; a payload is the next line, or `length` bytes.
 function items(body) {
-  const lines = body.toString('utf8').split('\n');
+  const line = (at) => {
+    const end = body.indexOf(10, at);
+    return [body.subarray(at, end).toString('utf8'), end + 1];
+  };
+  let [, at] = line(0);
   const out = [];
-  for (let i = 1; i < lines.length - 1; i += 2) out.push([JSON.parse(lines[i]), lines[i + 1]]);
+  while (at < body.length) {
+    let head;
+    [head, at] = line(at);
+    const h = JSON.parse(head);
+    const end = h.length === undefined ? body.indexOf(10, at) : at + h.length;
+    out.push([h, body.subarray(at, end).toString('utf8')]);
+    at = end + 1;
+  }
   return out;
 }
 
