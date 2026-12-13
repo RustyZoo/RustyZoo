@@ -15,6 +15,9 @@
 //! French when the game is, else English): Install, Later, or Skip this version. A Changelog button
 //! opens the notes of every version.
 //!
+//! A "Report a bug" button in the header (only in a build that sends reports) opens the bug report
+//! form over the window, with no save to attach.
+//!
 //! The launcher's own words (see [`text`]) are in French when the game is, or without a game when
 //! the system is, like the notes, else English. A button under the pointer is lit, one held down is
 //! drawn pressed, and a click keeps it so for a moment before it acts (see [`press`]).

@@ -294,7 +294,7 @@ pub struct App<'a> {
     /// The scroll settings a game opens its camera with, and whether the window is full screen.
     settings: Settings,
     fullscreen: bool,
-    /// F8 asked for the bug report form and the shell has not shown it yet.
+    /// F8 or the options window's button asked for the bug report form and the shell has not shown it yet.
     report_wanted: bool,
     /// The question that is open and what it leads to.
     asked: Option<Asked>,
