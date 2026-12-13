@@ -154,17 +154,24 @@ impl Interface {
 
     /// Gives the button `id` this icon (none removes it); `false` if there is no such element.
     pub(crate) fn set_icon(&mut self, id: i32, icon: Option<Picture>) -> bool {
-        self.set_icon_file(id, icon, None)
+        self.set_icon_file(id, icon, None, 0)
     }
 
     /// As [`Interface::set_icon`] for an animated icon shown from sprite file `file` of its set,
-    /// centred in the button and clipped to it.
-    pub fn set_icon_file(&mut self, id: i32, icon: Option<Picture>, file: Option<usize>) -> bool {
+    /// centred in the button, at the icon zoom `zoom` of the unit's type (information panels
+    /// 4.3.1.1).
+    pub fn set_icon_file(
+        &mut self,
+        id: i32,
+        icon: Option<Picture>,
+        file: Option<usize>,
+        zoom: i32,
+    ) -> bool {
         let Some(i) = self.tree.find(id) else {
             return false;
         };
         let look = &mut self.tree.elements[i].look;
-        (look.icon, look.icon_file) = (icon, file);
+        (look.icon, look.icon_file, look.icon_zoom) = (icon, file, zoom);
         self.painter.restart_icon(i);
         self.dirty = true;
         true

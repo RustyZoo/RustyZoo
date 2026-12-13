@@ -88,7 +88,7 @@ impl<'a> MapRenderer<'a> {
                 let tile = scene.tile_at(obj.x, obj.y).map(|t| &scene.tiles[t]);
                 fence_name(ty, meta.life, tile, obj.facing)
             }
-            "animals" | "guests" | "keeper" | "maint" | "tour" => {
+            "animals" | "guests" | "keeper" | "maint" | "tour" | "helicopter" => {
                 meta.shown.map_or("idle", |(name, _)| name).to_string()
             }
             _ => rest_name(ty, meta.life, meta.off, meta.food, self.fixes)
