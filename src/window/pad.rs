@@ -241,10 +241,9 @@ impl Pad {
                 Some(Press::Keys(keys)) => out.extend_from_slice(keys),
                 _ => {}
             },
-            Event::GamepadButtonUp { button, .. } => match press(button) {
-                Some(Press::Left) => mouse.push(Raw::Up(self.at.0, self.at.1)),
-                _ => {}
-            },
+            Event::GamepadButtonUp { button, .. } if press(button) == Some(Press::Left) => {
+                mouse.push(Raw::Up(self.at.0, self.at.1));
+            }
             _ => {}
         }
     }
