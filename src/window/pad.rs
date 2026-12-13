@@ -633,6 +633,8 @@ pub(crate) mod tests {
 
     #[test]
     fn b_sends_back_and_not_a_right_click() {
+        #[cfg(not(target_os = "macos"))]
+        let _one = SDL.lock().unwrap_or_else(|e| e.into_inner());
         let mut pad = Pad {
             sub: sdl3::init().unwrap().gamepad().unwrap(),
             open: Vec::new(),
