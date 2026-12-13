@@ -23,7 +23,7 @@ pub(super) fn typed_number(ui: &Interface, id: i32) -> f64 {
         &symbol
     };
     let group = to_cp1252(crate::text::format::money_group());
-    panel::typed(&text, &to_cp1252(symbol), &group)
+    panel::typed(&text, &to_cp1252(symbol), &group, &panel::decimal(ui.fixes))
 }
 
 impl App<'_> {

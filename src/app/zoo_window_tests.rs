@@ -673,3 +673,22 @@ fn a_new_game_puts_the_tabs_and_the_graph_tabs_back_to_their_first() {
         assert_eq!(down, [true, false, true, false]);
     });
 }
+
+#[test]
+fn a_trailing_comma_with_cents_is_a_decimal_mark_on_every_host() {
+    run("zw-review-comma", |s| {
+        s.app.fix_original_bugs(true);
+        s.app.sim.status.price = 22.0;
+        open(s);
+        for (typed, want) in [
+            ("12,50", 12.5),
+            ("12,5", 12.5),
+            ("$12,50", 12.5),
+            ("1,2", 1.2),
+        ] {
+            s.app.interface().unwrap().set_text(4190, typed.as_bytes());
+            s.app.zoo_price_typed();
+            assert_eq!(s.app.sim.status.price, want, "{typed}");
+        }
+    });
+}

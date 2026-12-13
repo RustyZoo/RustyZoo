@@ -751,12 +751,15 @@ impl Interface {
     /// Runs an edit on the text and caret of field `i`, and tells what came of it.
     fn edit_field(&mut self, i: usize, f: impl FnOnce(&mut Vec<u8>, &mut Caret, Limits) -> Edited) {
         let mut text = self.field_text(i);
+        // The Enhanced profile takes the comma as a decimal mark too, whatever the host.
+        let mark = if self.fixes { b',' } else { 0 };
         let Kind::EditableText(field) = &mut self.tree.elements[i].kind else {
             return;
         };
         let limits = Limits {
             numeric: field.numeric,
             limit: usize::try_from(field.char_limit).unwrap_or(0),
+            mark,
         };
         let wide = field.wide;
         let mut caret = field.caret;
