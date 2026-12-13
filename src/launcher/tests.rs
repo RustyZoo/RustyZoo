@@ -804,6 +804,10 @@ fn the_launcher_is_drawn_in_french_when_the_game_is() {
 #[test]
 fn a_click_behind_a_stream_of_mouse_moves_is_handled_in_the_same_frame() {
     use sdl3::event::Event;
+    // The frame takes every queued event, a virtual gamepad's too: the pad tests are not run beside it.
+    let _one = crate::window::pad::tests::SDL
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     // Never a real display (the override beats a driver the environment names).
     assert!(sdl3::hint::set_with_priority(
         "SDL_VIDEO_DRIVER",

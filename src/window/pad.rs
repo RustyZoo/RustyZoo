@@ -311,7 +311,7 @@ impl Pad {
 }
 
 #[cfg(test)]
-pub(in crate::window) mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -413,7 +413,7 @@ pub(in crate::window) mod tests {
 
     /// The tests that plug a virtual gamepad take this: SDL's events are shared by the process.
     #[cfg(not(target_os = "macos"))]
-    pub(in crate::window) static SDL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    pub(crate) static SDL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     /// The gamepad events of `ours` SDL has, taken from its queue without pumping it (only the
     /// thread that started SDL's video may pump, and the tests run in threads).
@@ -598,6 +598,7 @@ pub(in crate::window) mod tests {
     #[test]
     fn a_pad_plugged_while_another_loop_took_the_events_is_found() {
         use sdl3::joystick::{JoystickType, VirtualJoystickDescription};
+        let _one = SDL.lock().unwrap_or_else(|e| e.into_inner());
         let sdl = sdl3::init().unwrap();
         let mut pad = Pad::open(
             &sdl,

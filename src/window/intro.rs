@@ -268,10 +268,20 @@ mod tests {
         let plugged = joysticks.attach_virtual_joystick(desc).unwrap();
         let ours = plugged.id();
         let stick = joysticks.open(ours).unwrap();
-        // The intro opens the gamepad as it is plugged, and hears its buttons.
-        for event in events_of(ours) {
-            pad.watch(&event);
+        // The intro opens the gamepad as it is plugged, and hears its buttons: wait for SDL to
+        // announce it.
+        let mut added = false;
+        for _ in 0..200 {
+            for event in events_of(ours) {
+                added |= matches!(event, Event::GamepadAdded { .. });
+                pad.watch(&event);
+            }
+            if added {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
         }
+        assert!(added, "the virtual gamepad is announced");
         let skips = |button: Button, on: bool| {
             stick.set_virtual_button(button as u32, on).unwrap();
             let events = events_of(ours);
