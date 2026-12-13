@@ -138,7 +138,8 @@ pub struct Pad {
     sub: sdl3::GamepadSubsystem,
     open: Vec<Gamepad>,
     settings: Settings,
-    /// The sticks and the triggers, by [`Axis`].
+    /// The sticks (as read at the last tick) and the triggers (as their events said), by
+    /// [`Axis`].
     axes: [i16; 6],
     /// The pointer in points of the window.
     pub at: (f32, f32),
@@ -250,6 +251,12 @@ impl Pad {
         out: &mut Vec<Command>,
     ) -> Option<(f32, f32)> {
         let last = self.last.replace(now).unwrap_or(now);
+        // The sticks are read, not followed: another loop (the bug report form) may have taken
+        // their events.
+        for axis in [Axis::LeftX, Axis::LeftY, Axis::RightX, Axis::RightY] {
+            let values = self.open.iter().map(|g| g.axis(axis));
+            self.axes[axis as usize] = values.max_by_key(|v| v.unsigned_abs()).unwrap_or(0);
+        }
         if let Some((dir, next)) = scroll(
             self.stick(Axis::RightX, Axis::RightY),
             self.settings.invert_y,
@@ -548,6 +555,10 @@ mod tests {
             .unwrap();
         take(&mut pad, 2300, &mut mouse, &mut out);
         assert_eq!(out, [Command::Zoom(true)]);
+        // Another loop (the bug report form) took the events of the stick let go: it is read.
+        stick.set_virtual_axis(Axis::LeftX as u32, 0).unwrap();
+        assert!(!events_of(ours).is_empty());
+        assert_eq!(pad.tick(2350, size, &mut mouse, &mut out), None);
         // Unplugged: forgotten, and its sticks at rest.
         drop(stick);
         drop(plugged);
