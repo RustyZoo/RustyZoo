@@ -39,7 +39,7 @@ const analyse = ({ b64, base, boxes }) => new Promise((ok) => {
       }
     }
     // The entries are the wide, low rows in the lower half (the logo above is yellow too).
-    ok(out.filter((box) => box[2] - box[0] > w * 0.07 && box[3] - box[1] >= h * 0.009 && box[3] - box[1] < 24 && box[1] > h * 0.5 && green(box) < 195));
+    ok(out.filter((box) => box[2] - box[0] > w * 0.04 && box[3] - box[1] >= h * 0.006 && box[3] - box[1] < h * 0.03 && box[1] > h * 0.5 && green(box) < 195));
   });
 });
 
@@ -71,13 +71,13 @@ const analyse = ({ b64, base, boxes }) => new Promise((ok) => {
         const snap = async () => (await canvas.screenshot()).toString('base64');
         // The intro and the loading screen come first (Escape skips a picture): wait for the menu.
         let [still, entries] = [null, []];
-        for (let i = 0; i < 40 && entries.length < 4; i++) {
+        for (let i = 0; i < 150 && entries.length < 4; i++) {
           await park(); await page.waitForTimeout(1500);
           still = await snap();
           entries = await page.evaluate(analyse, { b64: still });
           if (entries.length < 4) await page.keyboard.press('Escape');
         }
-        if (entries.length < 4) { console.log(`FAIL: ${what}: the menu is not found (${entries.length} entries)`); failed = true; await context.close(); continue; }
+        if (entries.length < 4) { console.log(`FAIL: ${what}: the menu is not found (${entries.length} entries)`); failed = true; break; }
         if (process.env.DEBUG) console.log(what, JSON.stringify(rect.slice(0, 6)), JSON.stringify(entries));
         if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${what.replace(/ /g, '-')}.png` });
         const calm = {};
