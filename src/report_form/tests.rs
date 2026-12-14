@@ -27,6 +27,20 @@ fn the_boxes_are_unticked_and_a_click_ticks_them() {
 }
 
 #[test]
+fn a_box_with_nothing_to_attach_is_not_offered_nor_clickable() {
+    let mut form = Form::new(false);
+    form.has_save = false;
+    assert_eq!(click(&mut form, Hit::Save), None);
+    assert!(!form.save);
+    assert_eq!(click(&mut form, Hit::Log), Some(Hit::Log));
+    form.has_log = false;
+    assert_eq!(click(&mut form, Hit::Log), None);
+    // Still drawn without the boxes.
+    let (mut fb, mut fonts) = (Framebuffer::new(W as u32, H as u32), Fonts::new());
+    paint(&mut fb, &mut fonts, &form);
+}
+
+#[test]
 fn the_save_is_built_only_when_sent_with_the_box_ticked() {
     let mut form = Form::new(false);
     form.type_text("it broke");
@@ -396,8 +410,8 @@ fn every_word_of_the_form_is_in_both_languages() {
     let (en, fr) = (Form::new(false), Form::new(true));
     assert_ne!(text::FORM_SAY.get(en.french), text::FORM_SAY.get(fr.french));
     assert_eq!(
-        french(Path::new("/nonexistent")),
-        changelog::french(None, changelog::system_locale().as_deref())
+        bugreport::french(Path::new("/nonexistent")),
+        rustyzoo::changelog::french(None, rustyzoo::changelog::system_locale().as_deref())
     );
 }
 

@@ -24,6 +24,9 @@ pub(super) const DAY_PATTERN: i32 = 22013;
 pub(super) const OPTIONS_PANEL: i32 = 5;
 pub(super) const MAIN_MENU_BUTTON: i32 = 1503;
 pub(super) const EXIT_BUTTON: i32 = 1504;
+/// The button of the enhanced profile under Exit Game that opens the bug report form (no layout
+/// has it: the id is far above the ones of the layouts and of the region copies).
+pub(super) const REPORT_BUTTON: i32 = 1_500_000_001;
 /// The questions: save before starting a new zoo, before exiting.
 pub(super) const ASK_LEAVE: i32 = 153;
 pub(super) const ASK_EXIT: i32 = 151;

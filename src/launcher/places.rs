@@ -4,13 +4,14 @@
 use super::*;
 
 /// What the main page shows: the numbers of the questions asked, in order, and whether the update
-/// box and the trial buttons are there. The click, the focus and the paint all ask [`shows`].
+/// box, the trial buttons and the "Report a bug" button are there. The click, the focus and the paint all ask [`shows`].
 ///
 /// [`shows`]: Shown::shows
 pub(super) struct Shown {
     asked: Vec<usize>,
     updates: bool,
     trials: bool,
+    report: bool,
 }
 
 impl std::ops::Deref for Shown {
@@ -21,18 +22,19 @@ impl std::ops::Deref for Shown {
 }
 
 impl Shown {
-    pub(super) fn new(asked: Vec<usize>, updates: bool, trials: bool) -> Self {
+    pub(super) fn new(asked: Vec<usize>, updates: bool, trials: bool, report: bool) -> Self {
         Self {
             asked,
             updates,
             trials,
+            report,
         }
     }
 
     /// The page with the questions `asked`, the update box and the trial buttons there.
     #[cfg(test)]
     pub(super) fn of<const N: usize>(asked: [usize; N]) -> Self {
-        Self::new(asked.to_vec(), true, true)
+        Self::new(asked.to_vec(), true, true, true)
     }
 
     /// Whether the place `hit` is on the page, with `extra` pixels for the trial buttons.
@@ -42,6 +44,7 @@ impl Shown {
             Hit::Privacy => !self.is_empty(),
             Hit::Trial(_) => self.trials && extra != 0,
             Hit::Updates => self.updates,
+            Hit::Report => self.report,
             _ => true,
         }
     }

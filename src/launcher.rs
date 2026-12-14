@@ -15,6 +15,9 @@
 //! French when the game is, else English): Install, Later, or Skip this version. A Changelog button
 //! opens the notes of every version.
 //!
+//! A "Report a bug" button in the header (only in a build that sends reports) opens the bug report
+//! form over the window, with no save to attach.
+//!
 //! The launcher's own words (see [`text`]) are in French when the game is, or without a game when
 //! the system is, like the notes, else English. A button under the pointer is lit, one held down is
 //! drawn pressed, and a click keeps it so for a moment before it acts (see [`press`]). A gamepad
@@ -32,13 +35,12 @@ use std::time::Instant;
 use rustyzoo::text::{Font, Justify, to_cp1252};
 use rustyzoo::{Framebuffer, changelog, crash, install, stats, strings, update, userdir};
 use sdl3::EventPump;
-use sdl3::dialog::{DialogError, show_open_folder_dialog};
 use sdl3::event::{Event, WindowEvent};
 use sdl3::mouse::MouseButton;
 use sdl3::pixels::PixelFormat;
 use sdl3::render::ScaleMode;
-use sdl3::video::Window;
 
+mod actions;
 mod draw;
 mod focus;
 mod notes;
@@ -47,6 +49,7 @@ mod places;
 mod press;
 pub(crate) mod text;
 mod trial;
+use actions::{browse, open_policy, report, start_install};
 pub(crate) use draw::{
     Face, Fonts, Look, bevel, button, checkbox, disc, fit, icon, line, picture_size, write,
 };
@@ -103,6 +106,8 @@ enum Hit {
     Skip,
     /// The Changelog button, and the way back from its page.
     Changelog,
+    /// The "Report a bug" button: opens the bug report form.
+    Report,
     Back,
     /// The button of a free trial, in the order of the trials.
     Trial(usize),
@@ -112,8 +117,9 @@ enum Hit {
 }
 
 /// Where each clickable thing is: left, top, right, bottom, inclusive.
-const PLACES: [(Hit, [i32; 4]); 15] = [
+const PLACES: [(Hit, [i32; 4]); 16] = [
     (Hit::Changelog, [W - 124, 18, W - 24, 42]),
+    (Hit::Report, [W - 270, 18, W - 130, 42]),
     (Hit::Trial(0), [24, 130, 236, 152]),
     (Hit::Trial(1), [244, 130, 456, 152]),
     (Hit::Browse, [380, 86, 456, 108]),
@@ -191,6 +197,8 @@ struct State {
     /// The free trials, offered in a row of their own while no usable folder was found.
     trials: trial::Flow,
     row: bool,
+    /// The "Report a bug" button shows: this build sends reports.
+    report: bool,
     /// What the gamepad's focus is on, once a gamepad was used and until the mouse moves.
     focus: Option<Hit>,
     stick: focus::Stick,
@@ -216,6 +224,7 @@ impl State {
             busy: false,
             trials: trial::Flow::new(trial::REAL, None),
             row: false,
+            report: rustyzoo::bugreport::unavailable().is_none(),
             focus: None,
             stick: focus::Stick::default(),
         };
@@ -275,7 +284,12 @@ impl State {
     /// The numbers of the questions shown, in order.
     fn asked(&self) -> Shown {
         let asked = (0..2).filter(|&q| self.asks[q]).collect();
-        Shown::new(asked, self.updates.is_some(), self.language.is_none())
+        Shown::new(
+            asked,
+            self.updates.is_some(),
+            self.language.is_none(),
+            self.report,
+        )
     }
 
     /// Whether the launcher is needed whatever the box says, see [`needed`].
@@ -550,6 +564,12 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
             match clicked {
                 Some(Hit::Changelog) => state.open_log(&fonts.body, (n, extra)),
                 Some(Hit::Back) => state.log = None,
+                Some(Hit::Report) => {
+                    let form = (&video, &mut pump, state.folder.as_deref());
+                    if report(form, (&mut canvas, &texture)) {
+                        return Ok(false);
+                    }
+                }
                 Some(Hit::Trial(i)) if state.language.is_none() => {
                     if let Some(dir) = state.trials.click(i) {
                         state.set_folder(Some(dir));
@@ -560,17 +580,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                 Some(Hit::Updates) if state.updates.is_some() => toggle_updates(state, user, setup),
                 Some(Hit::Show) => state.at_start = !state.at_start,
                 Some(Hit::Edition(profile)) => state.profile = profile,
-                Some(Hit::Install) if !state.busy => {
-                    let (offer, slot) = (state.offer.clone(), Arc::clone(&installed));
-                    let Some(offer) = offer else { continue };
-                    state.busy = true;
-                    state.note = None;
-                    std::thread::spawn(move || {
-                        if let Ok(mut slot) = slot.lock() {
-                            *slot = Some(update::install(&offer));
-                        }
-                    });
-                }
+                Some(Hit::Install) if !state.busy => start_install(state, &installed),
                 Some(Hit::Skip | Hit::Later) if !state.busy => {
                     if let (Some(Hit::Skip), Some(offer), Some(dir)) = (clicked, &state.offer, user)
                         && let Err(e) = update::skip(dir, &offer.version)
@@ -660,36 +670,6 @@ fn mouse(
     None
 }
 
-/// Opens the privacy policy in the browser; a failure is a warning.
-fn open_policy() {
-    if let Err(e) = sdl3::url::open_url(crash::POLICY) {
-        eprintln!("rustyzoo: warning: the privacy policy does not open: {e}");
-    }
-}
-
-/// Opens the folder picker over `window`, near `from`; the folder picked (none when the picker was
-/// closed) lands in `slot`.
-fn browse(from: Option<&Path>, window: &Window, slot: Arc<Mutex<Option<Option<PathBuf>>>>) {
-    show_open_folder_dialog(
-        from,
-        false,
-        Some(window),
-        Box::new(move |result, _| {
-            let folder = match result {
-                Ok(dirs) => dirs.into_iter().next(),
-                Err(DialogError::Canceled) => None,
-                Err(e) => {
-                    eprintln!("rustyzoo: warning: no folder picker: {e}");
-                    None
-                }
-            };
-            if let Ok(mut slot) = slot.lock() {
-                *slot = Some(folder);
-            }
-        }),
-    );
-}
-
 /// The name of the language number `lcid`, by its primary language.
 fn language_name(lcid: u32, french: bool) -> String {
     use text::*;
@@ -765,6 +745,12 @@ fn page(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
     }
     let fr = state.french;
     let look = |hit| state.pointer.look(hit);
+    if state.report {
+        let at = place(Hit::Report, n, extra);
+        let label = to_cp1252(text::FORM_TITLE.get(fr));
+        let report = look(Hit::Report);
+        button(fb, &mut fonts.bold, at, &label, SAND, INK, report);
+    }
     let at = place(Hit::Changelog, n, extra);
     let changelog = to_cp1252(text::CHANGELOG.get(fr));
     button(
