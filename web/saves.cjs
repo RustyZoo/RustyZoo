@@ -180,7 +180,7 @@ const shot = (locator, name) => pictures && locator.screenshot({ path: path.join
             await shot(page, `framed-${lang}-${width}x${height}.png`);
           }
           await shot(page.locator('#bar'), `bar-${lang}.png`);
-          // A click on Load Saved Game (399,370 of the 800x600 menu), scaled: the list is read.
+          // A click on the main menu's load button (399,370 of the 800x600 menu), scaled: the list is read.
           const box = await page.locator('#canvas').boundingBox();
           await page.mouse.click(box.x + (box.width * 399) / 800, box.y + (box.height * 370) / 600);
           await waitFor(page, lines, /saves folder read$/);
