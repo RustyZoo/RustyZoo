@@ -1,6 +1,6 @@
 [package]
 name = "rustyzoo"
-version = "2026.12.1201"
+version = "2026.12.1401"
 edition = "2024"
 description = "Open-source engine that loads the original Zoo Tycoon game data"
 license = "GPL-3.0-or-later AND AGPL-3.0-or-later"
@@ -62,6 +62,10 @@ store = []
 
 [lints.clippy]
 too_many_lines = "warn"
+
+# Builds the folder picker of the iOS build (ios/picker.m, build.rs).
+[build-dependencies]
+cc = "1.8"
 
 # Embeds the application icon in rustyzoo.exe (build.rs).
 [target.'cfg(windows)'.build-dependencies]

@@ -88,6 +88,9 @@ impl App<'_> {
                     };
                     self.ask(kind);
                 }
+                REPORT_BUTTON if self.game.is_some() => {
+                    self.report_bug(crate::bugreport::unavailable());
+                }
                 undo::UNDO if self.game.is_some() => self.undo(),
                 t if show::BUTTONS.contains(&t) && self.game.is_some() => self.show_pressed(t),
                 animal::EXHIBIT if self.game.is_some() => self.animal_exhibit(),

@@ -19,6 +19,7 @@ pub(super) fn is_button(hit: Hit) -> bool {
             | Hit::Quit
             | Hit::Play
             | Hit::Changelog
+            | Hit::Report
             | Hit::Back
             | Hit::Install
             | Hit::Later

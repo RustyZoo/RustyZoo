@@ -9,6 +9,8 @@ mod cli;
 mod console;
 mod findcmd;
 mod input;
+#[cfg(target_os = "ios")]
+mod ios;
 mod launcher;
 mod layout;
 mod probe;
@@ -41,6 +43,16 @@ pub extern "C" fn rustyzoo_needed(path: *const std::ffi::c_char) -> bool {
 }
 
 fn main() -> ExitCode {
+    // On iOS SDL owns the run loop of the application and calls `start` once it is up.
+    #[cfg(target_os = "ios")]
+    let code = ios::run_app();
+    #[cfg(not(target_os = "ios"))]
+    let code = start();
+    ExitCode::from(code)
+}
+
+/// The program: the exit code (0, 1 for a failure, 2 for a wrong command line).
+fn start() -> u8 {
     #[cfg(windows)]
     console::attach();
     let args: Vec<_> = std::env::args_os().skip(1).collect();
@@ -50,24 +62,24 @@ fn main() -> ExitCode {
     let args = if boxed {
         match launcher::start(setup) {
             Some(args) => args,
-            None => return ExitCode::SUCCESS,
+            None => return 0,
         }
     } else {
         args
     };
     match cli::run(args) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(()) => 0,
         Err(CliError::Usage) => {
             // A closed standard error is not worth a panic, which `eprintln!` would raise.
             let _ = writeln!(io::stderr(), "{USAGE}");
-            ExitCode::from(2)
+            2
         }
         Err(CliError::Failed(err)) => {
             let _ = writeln!(io::stderr(), "rustyzoo: {err}");
             if boxed {
                 show_box(&err.to_string());
             }
-            ExitCode::FAILURE
+            1
         }
     }
 }

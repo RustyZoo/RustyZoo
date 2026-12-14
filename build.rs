@@ -1,6 +1,6 @@
 // Lists the player changelog (`changelog/<version>.en.md` with its `.fr.md`) for `src/changelog.rs`
-// to embed; windows also puts the application icon in the .exe (Explorer, taskbar). A missing icon
-// or a changelog file without its pair fails the build.
+// to embed; iOS also builds its folder picker; windows also puts the application icon in the .exe
+// (Explorer, taskbar). A missing icon or a changelog file without its pair fails the build.
 use std::{env, fs, path::Path};
 
 fn main() {
@@ -36,6 +36,17 @@ fn main() {
         list,
     )
     .unwrap();
+    // The folder picker of the iOS build, in Objective-C: SDL has no dialog there.
+    println!("cargo:rerun-if-changed=ios/picker.m");
+    if env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "ios") {
+        cc::Build::new()
+            .file("ios/picker.m")
+            .flag("-fobjc-arc")
+            .compile("picker");
+        for framework in ["UIKit", "UniformTypeIdentifiers", "Foundation"] {
+            println!("cargo:rustc-link-lib=framework={framework}");
+        }
+    }
     #[cfg(windows)]
     embed_resource::compile_for_everything("rustyzoo.rc", embed_resource::NONE)
         .manifest_required()

@@ -11,6 +11,7 @@ use std::path::Path;
 
 use crate::crash::{self, Dsn, strip_paths, strip_paths_in_text};
 use crate::mcp::json::Json;
+use crate::{changelog, install, strings};
 
 /// The biggest save sent: a bigger one is left out, and the form says so.
 pub const SAVE_MAX: usize = 5 << 20;
@@ -29,6 +30,21 @@ pub struct Report {
     /// The save of the zoo as it is, when ticked and not over [`SAVE_MAX`]; built when Send is
     /// pressed.
     pub save: Option<Vec<u8>>,
+}
+
+/// The words of the buttons that open the form (English, French), in the game and in the launcher.
+pub const BUTTON: (&str, &str) = ("Report a bug", "Signaler un bogue");
+
+/// The tooltip of the button in the game (English, French).
+pub const BUTTON_TIP: (&str, &str) = (
+    "Send a bug report to the RustyZoo team",
+    "Envoyer un rapport de bogue à l'équipe RustyZoo",
+);
+
+/// Whether the game's language, else the system's, is French, as the launcher says.
+pub fn french(install_dir: &Path) -> bool {
+    let language = install::usable(install_dir).then(|| strings::Language::of(install_dir).number);
+    changelog::french(language, changelog::system_locale().as_deref())
 }
 
 /// Why no report can be sent in this run, or `None` when one can.

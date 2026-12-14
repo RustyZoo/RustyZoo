@@ -461,6 +461,14 @@ impl Interface {
             .is_some_and(|i| self.tree.elements[i].state & FOCUSED != 0)
     }
 
+    /// Whether a shown text field has the keyboard focus: what a typed character goes to, and
+    /// when a system with an on-screen keyboard shows it.
+    pub fn text_focus(&self) -> bool {
+        (self.tree.elements.iter()).any(|e| {
+            matches!(e.kind, Kind::EditableText(_)) && e.state & (FOCUSED | HIDDEN) == FOCUSED
+        })
+    }
+
     /// Takes the keyboard focus from the element `id`, if it has it.
     pub(crate) fn unfocus(&mut self, id: i32) {
         if self.has_focus(id) {

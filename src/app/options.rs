@@ -8,8 +8,13 @@ use super::*;
 use crate::timing::ini_whole;
 use crate::ui::layout::DISABLED;
 
-pub(super) const OPTIONS_BUTTON: i32 = 1004;
+/// The button of the main bar that opens the game options window (its File tab saves, loads and
+/// quits).
+pub const OPTIONS_BUTTON: i32 = 1004;
 const HELP_BUTTON: i32 = 1509;
+/// How far below Exit Game the button of the enhanced profile sits (the distance between the four
+/// buttons of the page).
+const REPORT_STEP: i32 = 31;
 const FILE_TAB: i32 = 1506;
 const SHORT: i32 = 1520;
 const LONG: i32 = 1521;
@@ -315,9 +320,13 @@ impl App<'_> {
     /// The window shown or hidden since the last look (16.1), and a change of mode or display.
     pub(super) fn options_pass(&mut self) {
         self.options_start();
-        let Some(ui) = self.ui.as_mut().filter(|_| self.game.is_some()) else {
+        if self.game.is_none() {
             return;
-        };
+        }
+        if self.options.follows {
+            self.report_button();
+        }
+        let Some(ui) = self.ui.as_mut() else { return };
         let shown = ui.shown(OPTIONS_PANEL);
         if shown && !self.options.shown {
             ui.set_button(BULLDOZER, false, true);
@@ -363,6 +372,30 @@ impl App<'_> {
         if self.options.checked != Some(look) {
             self.options.checked = Some(look);
             self.video_check();
+        }
+    }
+
+    /// The enhanced profile's "Report a bug" button under Exit Game (once): it opens the form of
+    /// F8 for a player without that key.
+    fn report_button(&mut self) {
+        if self
+            .ui
+            .as_ref()
+            .is_none_or(|ui| ui.text(REPORT_BUTTON).is_some())
+        {
+            return;
+        }
+        let fr = crate::bugreport::french(self.renderer.vfs().root());
+        let label = crate::bugreport::BUTTON;
+        let tip = crate::bugreport::BUTTON_TIP;
+        let tip = (if fr { tip.1 } else { tip.0 }).to_string();
+        let text = to_cp1252(if fr { label.1 } else { label.0 });
+        let size = (self.frame.width as i32, self.frame.height as i32);
+        if let Some(ui) = &mut self.ui
+            && ui.add_button_below(EXIT_BUTTON, REPORT_BUTTON, &text, REPORT_STEP)
+        {
+            ui.set_tip(REPORT_BUTTON, tip);
+            ui.resize(size.0, size.1);
         }
     }
 

@@ -1,0 +1,19 @@
+name: site-refresh
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+permissions: {}
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run release-watch on the website
+        env:
+          GH_TOKEN: ${{ secrets.WEBSITE_DISPATCH_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::secret WEBSITE_DISPATCH_TOKEN is empty or missing"
+            exit 1
+          fi
+          gh api -X POST repos/RustyZoo/website/actions/workflows/release-watch.yml/dispatches -f ref=main

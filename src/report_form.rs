@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 
 use rustyzoo::bugreport::{self, EMAIL_MAX, Report, SAVE_MAX, TEXT_MAX};
 use rustyzoo::text::{Font, Justify, to_cp1252};
-use rustyzoo::{Framebuffer, changelog, crash, install, strings};
+use rustyzoo::{Framebuffer, crash};
 use sdl3::event::{Event, WindowEvent};
 use sdl3::keyboard::Scancode;
 use sdl3::mouse::MouseButton;
@@ -92,12 +92,6 @@ fn policy_url(french: bool) -> &'static str {
     }
 }
 
-/// Whether the game's language, else the system's, is French, as the launcher says.
-fn french(install_dir: &Path) -> bool {
-    let language = install::usable(install_dir).then(|| strings::Language::of(install_dir).number);
-    changelog::french(language, changelog::system_locale().as_deref())
-}
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Field {
     Text,
@@ -123,6 +117,10 @@ struct Form {
     focus: Field,
     log: bool,
     save: bool,
+    /// The log box is offered: the game printed warnings.
+    has_log: bool,
+    /// The save box is offered: a game is running, so a save can be built.
+    has_save: bool,
     /// The save was over [`SAVE_MAX`] at the last Send and is left out.
     save_left_out: bool,
     status: Status,
@@ -145,6 +143,8 @@ impl Form {
             focus: Field::Text,
             log: false,
             save: false,
+            has_log: true,
+            has_save: true,
             save_left_out: false,
             status: Status::Editing,
         }
@@ -220,7 +220,11 @@ impl Form {
     /// What a click at `(x, y)` lands on: only the OK while the dialog is shown.
     fn target(&self, x: i32, y: i32) -> Option<Hit> {
         if !self.done() {
-            return hit(x, y);
+            return hit(x, y).filter(|h| match h {
+                Hit::Log => self.has_log,
+                Hit::Save => self.has_save,
+                _ => true,
+            });
         }
         let [l, t, r, b] = OK;
         ((l..=r).contains(&x) && (t..=b).contains(&y)).then_some(Hit::Ok)
@@ -387,19 +391,23 @@ fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, form: &Form) {
         INK,
         Justify::Left,
     );
-    checkbox(
-        fb,
-        fonts,
-        place(Hit::Log),
-        (&to_cp1252(text::FORM_LOG.get(form.french)), form.log, INK),
-    );
-    let save = text::FORM_SAVE.fill(form.french, &[&(SAVE_MAX >> 20).to_string()]);
-    checkbox(
-        fb,
-        fonts,
-        place(Hit::Save),
-        (&to_cp1252(&save), form.save, INK),
-    );
+    if form.has_log {
+        checkbox(
+            fb,
+            fonts,
+            place(Hit::Log),
+            (&to_cp1252(text::FORM_LOG.get(form.french)), form.log, INK),
+        );
+    }
+    if form.has_save {
+        let save = text::FORM_SAVE.fill(form.french, &[&(SAVE_MAX >> 20).to_string()]);
+        checkbox(
+            fb,
+            fonts,
+            place(Hit::Save),
+            (&to_cp1252(&save), form.save, INK),
+        );
+    }
     for (i, note) in NOTES.iter().enumerate() {
         let mid = 282 + 11 * i as i32;
         write(
@@ -525,7 +533,8 @@ fn paint_sent(fb: &mut Framebuffer, fonts: &mut Fonts, form: &Form, id: &str) {
 }
 
 /// Shows the form until it is closed. `save` builds the zoo as it is saved, when Send is pressed
-/// with the box ticked; `install` is the game folder, a folder to leave out of the texts. A form
+/// with the box ticked; none when no game runs (the launcher), and the save box is then not
+/// offered, nor the log box when the game printed no warning yet; `install` is the game folder, a folder to leave out of the texts. A form
 /// that cannot open is a warning, and the game goes on. The form is a modal child of `parent`, the
 /// game's window, and `redraw` draws the game again about ten times a second and when its window is
 /// exposed. Gives whether the game must quit: a quit request came while the form was open.
@@ -535,7 +544,7 @@ pub fn show(
     pump: &mut EventPump,
     parent: &Window,
     redraw: &mut dyn FnMut(),
-    save: &mut dyn FnMut() -> Option<Vec<u8>>,
+    save: Option<&mut dyn FnMut() -> Option<Vec<u8>>>,
     install: &Path,
 ) -> bool {
     run(video, pump, (parent, redraw), save, install).unwrap_or_else(|e| {
@@ -573,15 +582,16 @@ fn run(
     video: &VideoSubsystem,
     pump: &mut EventPump,
     (parent, redraw): (&Window, &mut dyn FnMut()),
-    save: &mut dyn FnMut() -> Option<Vec<u8>>,
+    mut save: Option<&mut dyn FnMut() -> Option<Vec<u8>>>,
     install: &Path,
 ) -> Result<bool, Box<dyn std::error::Error>> {
-    let tall = (video.get_primary_display().ok())
-        .and_then(|d| d.get_mode().ok())
-        .is_some_and(|m| m.h >= 900);
+    // Sized for the display of the game window.
+    let display = (parent.get_display().ok()).or_else(|| video.get_primary_display().ok());
+    let tall = (display.and_then(|d| d.get_mode().ok())).is_some_and(|m| m.h >= 900);
     let scale = if tall { 2 } else { 1 };
-    let size = crate::window::dialog_size_on(video, (W as u32 * scale, H as u32 * scale));
-    let french = french(install);
+    let size =
+        crate::window::dialog_size_on(display.as_ref(), (W as u32 * scale, H as u32 * scale));
+    let french = bugreport::french(install);
     let title = text::FORM_TITLE.get(french);
     let mut window = match modal::child(video, parent, title, size) {
         Ok(window) => window,
@@ -595,8 +605,7 @@ fn run(
         }
     };
     crate::window::set_icon(&mut window);
-    // SAFETY: the window is open and owned by the canvas below until the end of this function.
-    unsafe { sdl3::sys::keyboard::SDL_StartTextInput(window.raw()) };
+    crate::window::start_text_input(&window);
     let mut canvas = sdl3::render::create_renderer(window, None)?;
     looped(video, pump, &mut canvas, redraw, save, (install, french))
 }
@@ -612,17 +621,16 @@ pub fn show_on(
     save: &mut dyn FnMut() -> Option<Vec<u8>>,
     install: &Path,
 ) -> bool {
-    // SAFETY: the window is open and outlives the call.
-    unsafe { sdl3::sys::keyboard::SDL_StartTextInput(canvas.window().raw()) };
+    crate::window::start_text_input(canvas.window());
     let quit = looped(
         video,
         pump,
         canvas,
         &mut || {},
-        save,
+        Some(save),
         (install, french(install)),
     );
-    // SAFETY: as above.
+    // SAFETY: the window is open and outlives the call.
     unsafe { sdl3::sys::keyboard::SDL_StopTextInput(canvas.window().raw()) };
     quit.unwrap_or_else(|e| {
         crash::log(format_args!("rustyzoo: warning: no bug report form: {e}"));
@@ -636,7 +644,7 @@ fn looped(
     pump: &mut EventPump,
     canvas: &mut Canvas<Window>,
     redraw: &mut dyn FnMut(),
-    save: &mut dyn FnMut() -> Option<Vec<u8>>,
+    mut save: Option<&mut dyn FnMut() -> Option<Vec<u8>>>,
     (install, french): (&Path, bool),
 ) -> Result<bool, Box<dyn std::error::Error>> {
     let id = canvas.window().id();
@@ -645,6 +653,8 @@ fn looped(
     let mut fonts = Fonts::new();
     let mut picture = Framebuffer::new(1, 1);
     let mut form = Form::new(french);
+    form.has_save = save.is_some();
+    form.has_log = !crash::recent_log().is_empty();
     let sent: Arc<Mutex<Option<Result<String, String>>>> = Arc::new(Mutex::new(None));
     let install: PathBuf = install.to_path_buf();
     #[cfg(target_os = "emscripten")]
@@ -746,7 +756,7 @@ fn looped(
                 match form.release(x, y) {
                     Some(Hit::Cancel | Hit::Ok) if !form.busy() => return Ok(false),
                     Some(Hit::Send) => {
-                        if let Some(report) = form.send(&mut *save) {
+                        if let Some(report) = form.send(|| save.as_mut().and_then(|s| s())) {
                             // The web build has no threads: the loop sends the report once it
                             // has drawn "Sending", and waits for the answer there.
                             #[cfg(target_os = "emscripten")]

@@ -10,15 +10,19 @@
 //! The keys become commands in `input`; the loop reads the cursor.
 //!
 //! The parts: `size` (game and window size), `screen` (the window), `events`, `sound` (the
-//! menu music), `wait` (the pacing).
+//! menu music), `wait` (the pacing), `pad` (the gamepads of the enhanced profile),
+//! `typing` (the typed characters and the on-screen keyboard).
 
 mod cursor;
+mod display;
 mod events;
 mod fullscreen;
 mod intro;
+pub(crate) mod pad;
 mod screen;
 mod size;
 mod sound;
+mod typing;
 mod wait;
 
 use std::cell::{Cell, RefCell};
@@ -48,6 +52,7 @@ use crate::CliError;
 use crate::boot::{Booted, boot};
 use crate::probe;
 use cursor::Cursors;
+pub(crate) use display::{Saved, pick as pick_display, place};
 use events::{State, asleep, focused, maximised};
 use screen::Screen;
 pub(crate) use screen::{icon_pixels, set_icon};
@@ -55,6 +60,8 @@ use size::follow;
 pub(crate) use size::follows;
 pub(crate) use size::{UI_SCALE_KEY, UiScale, dialog_size_on, resolve as resolve_ui_scale};
 use sound::Sound;
+use typing::Typing;
+pub(crate) use typing::start_text_input;
 use wait::Wait;
 
 /// What the command line asks of a windowed run.
@@ -169,12 +176,17 @@ fn options<'t>(
         app.resized(want, ok);
     }
     screen.refit(video);
-    app.set_display(screen::desktop(video));
+    if take(&mut state.display_changed) {
+        screen.remember_display();
+    }
+    app.set_display(screen::desktop(screen, video));
     // A resize of the window, a switch of full screen, another display or another density changes
     // the output: the game takes its size by the logged `size W H`.
+    // On a device with a safe area, the game takes the size of that part of the output.
     if let (Some(asked), Some(ui), Ok(out)) = (asked, screen.ui, screen.canvas.output_size()) {
-        commands.extend(follow(out, ui, asked));
+        commands.extend(follow(screen.area(out).size(), ui, asked));
     }
+    state.exposed |= screen.area_moved();
 }
 
 /// Writes the mode into the settings of the user folder (`[user] fullscreen`), which the next
@@ -247,7 +259,12 @@ fn make_app<'c>(
         app
     });
     let dir = userdir::dir();
-    rustyzoo::stats::after_start(made, flags.stats, dir.as_deref(), crate::ask_statistics)
+    rustyzoo::stats::after_start(
+        made,
+        (flags.stats, flags.profile),
+        dir.as_deref(),
+        crate::ask_statistics,
+    )
 }
 
 /// The game: the map `loaded` (its types are kept in `catalogue`) with the menu music `menu`
@@ -461,7 +478,14 @@ fn bug_form(
             }
         };
         let quit =
-            crate::report_form::show(video, pump, &parent, &mut redraw, &mut save, vfs.root());
+            crate::report_form::show(
+            video,
+            pump,
+            &parent,
+            &mut redraw,
+            Some(&mut save),
+            vfs.root(),
+        );
         drop(parent);
         if full {
             screen.request(true);
@@ -473,6 +497,48 @@ fn bug_form(
         app.quit_now();
     }
     sdl3::timer::ticks() - from
+}
+
+/// The gamepads, in a game of the enhanced profile that the player drives (not a script). The
+/// pointer starts in the middle of the window.
+fn open_pad(
+    sdl: &sdl3::Sdl,
+    ini: &Config,
+    screen: &Screen,
+    profile: rustyzoo::profile::Profile,
+    scripted: bool,
+) -> Option<pad::Pad> {
+    if scripted || profile != rustyzoo::profile::Profile::Enhanced {
+        return None;
+    }
+    let mut pad = pad::Pad::open(sdl, pad::Settings::read(ini))?;
+    let (w, h) = screen.canvas.window().size();
+    pad.at = (w as f32 / 2.0, h as f32 / 2.0);
+    Some(pad)
+}
+
+/// The waiting events, then the sticks of the gamepads since the last pass; the system cursor
+/// follows the pointer.
+fn take_events(
+    pump: &mut EventPump,
+    state: &mut State,
+    (screen, sdl): (&Screen, &sdl3::Sdl),
+    commands: &mut Vec<Command>,
+) {
+    let (w, h) = screen.canvas.window().size();
+    state.points = (w as f32, h as f32);
+    while let Some(event) = pump.poll_event() {
+        state.note(event, commands);
+    }
+    let now = sdl3::timer::ticks();
+    state.touch_tick(now, commands);
+    let Some(pad) = state.pad.as_mut().filter(|_| state.interface) else {
+        return;
+    };
+    if let Some((x, y)) = pad.tick(now, (w as f32, h as f32), &mut state.mouse, commands) {
+        sdl.mouse()
+            .warp_mouse_in_window(screen.canvas.window(), x, y);
+    }
 }
 
 fn busy_number(alternate: bool) -> u32 {
@@ -556,6 +622,8 @@ pub fn run(
     let mut pass = 0;
     let (mut booted, mut start_lines) = (None, Vec::new());
     let menu;
+    // The gamepads are opened before the intro movies, which they can skip.
+    let mut pad = open_pad(&sdl, ini, &screen, flags.profile, scripted);
     if loaded.is_some() {
         menu = sound.start_music(vfs, ini);
     } else {
@@ -565,6 +633,7 @@ pub fn run(
             texture: &mut texture,
             pump: &mut pump,
             sound: &mut sound,
+            pad: pad.as_mut(),
         };
         let Some((made, music)) = start_up(
             &mut stage,
@@ -598,14 +667,12 @@ pub fn run(
         interface: app.interface().is_some(),
         alternate,
         scripted,
+        pad,
         ..State::default()
     };
     let seen_alternate = show_busy(&mut app, &cursors, alternate);
-    if state.interface {
-        // The window gets typed characters as text input events.
-        // SAFETY: the window is open and owned by `screen` for the whole run.
-        unsafe { sdl3::sys::keyboard::SDL_StartTextInput(screen.canvas.window().raw()) };
-    }
+    // The window gets typed characters as text input events.
+    let mut typing = Typing::new(screen.canvas.window(), state.interface, flags.profile);
     if let Some(log) = &mut log {
         for line in &start_lines {
             writeln!(log, "startup {line}")?;
@@ -616,13 +683,13 @@ pub fn run(
     let (mut shown, mut pointer) = (false, None);
     // The dummy driver has no pointer and reports one in the corner, which would scroll the view;
     // a script moves its own pointer, and a real one at the edge would scroll the view under it.
-    let has_pointer = !scripted && video.current_video_driver() != "dummy";
+    // A touch screen has none either: the last touch would stay at an edge and scroll the view.
+    let has_pointer =
+        !scripted && video.current_video_driver() != "dummy" && !cfg!(target_os = "ios");
     let mut wait = Wait::default();
     let mut seen = false;
     loop {
-        while let Some(event) = pump.poll_event() {
-            state.note(event, &mut commands);
-        }
+        take_events(&mut pump, &mut state, (&screen, &sdl), &mut commands);
         state.mouse_commands(|at| screen.pointer(at), &mut commands)?;
         // Without the focus the sound is silent, the voices running on.
         sound.focus(focused(screen.canvas.window().window_flags().into()));
@@ -664,6 +731,7 @@ pub fn run(
             None => false,
         };
         commands.clear();
+        typing.follow(screen.canvas.window(), &mut app);
         start += bug_form(
             &mut app,
             (&video, &mut pump),

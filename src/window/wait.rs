@@ -27,7 +27,15 @@ impl Wait {
         state: &mut State,
         commands: &mut Vec<Command>,
     ) {
-        let due = app.next_due(sdl3::timer::ticks() - start);
+        // A held stick moves the pointer or scrolls every few milliseconds.
+        let now = sdl3::timer::ticks() - start;
+        let held = state.pad.as_ref().is_some_and(super::pad::Pad::held);
+        let cap = if held {
+            super::pad::HELD_WAIT_MS
+        } else {
+            u64::MAX
+        };
+        let (due, end) = (app.next_due(now).min(cap), now.saturating_add(cap));
         let early = due
             .saturating_sub(self.slack.ceil() as u64 + 1)
             .min(u64::from(u32::MAX));
@@ -40,7 +48,9 @@ impl Wait {
                     let over = waited.elapsed().as_secs_f64() * 1e3 - early as f64;
                     self.slack = over.clamp(0.0, MAX_SLACK_MS).max(self.slack * 0.99);
                 }
-                while app.next_due(sdl3::timer::ticks() - start) > 0 {
+                while app.next_due(sdl3::timer::ticks() - start) > 0
+                    && sdl3::timer::ticks() - start < end
+                {
                     if let Some(event) = pump.poll_event() {
                         state.note(event, commands);
                         break;

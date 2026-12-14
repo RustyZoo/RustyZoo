@@ -7,8 +7,8 @@ use sdl3::render::{Canvas, FRect, ScaleMode, Texture};
 use sdl3::surface::Surface;
 use sdl3::video::{Window, WindowPos};
 
-use super::fullscreen;
 use super::size::{UiScale, clamp, game_size, ini_size, plan};
+use super::{display, fullscreen};
 use crate::CliError;
 
 /// An open window.
@@ -29,6 +29,10 @@ pub struct Screen {
     fit: Fit,
     /// The picture cannot be smoothed: it was warned once, and the nearest copy is used from then on.
     no_smooth: bool,
+    /// The display the settings hold for the next start.
+    display: display::Saved,
+    /// The area of the output the picture had at the last [`Screen::area_moved`].
+    seen_area: Area,
 }
 
 /// When the window is fitted to the game size: at once in a window, and when a full screen is
@@ -59,10 +63,11 @@ impl Screen {
     pub fn copy(&mut self, texture: &Texture) -> Result<(), CliError> {
         let out = self.canvas.output_size()?;
         let (x, y, w, h) = self.rect(out);
+        let inner = self.area(out).size();
         // At the interface scale a fractional factor is enlarged to the next whole one first.
-        let k = match self.scale(out) {
+        let k = match self.scale(inner) {
             Some(s) => (s.ceil() as u32).max(1),
-            None => fullscreen::whole(out, self.size),
+            None => fullscreen::whole(inner, self.size),
         };
         self.canvas.set_draw_color(Color::RGB(0, 0, 0));
         self.canvas.clear();
@@ -98,13 +103,30 @@ impl Screen {
         (in_points(w, self.canvas.window().pixel_density()) * 100.0).round() / 100.0
     }
 
-    /// Where the picture goes on an output of `out` pixels.
+    /// Where the picture goes on an output of `out` pixels: in the safe area of the window.
     fn rect(&self, out: (u32, u32)) -> (f32, f32, f32, f32) {
-        match self.scale(out) {
-            Some(s) => fullscreen::scaled(out, self.size, s),
+        let area = self.area(out);
+        let inner = area.size();
+        let (x, y, w, h) = match self.scale(inner) {
+            Some(s) => fullscreen::scaled(inner, self.size, s),
             None => None,
         }
-        .unwrap_or_else(|| fullscreen::fit(out, self.size))
+        .unwrap_or_else(|| fullscreen::fit(inner, self.size));
+        (x + area.0 as f32, y + area.1 as f32, w, h)
+    }
+
+    /// The part of an output of `out` pixels that the picture may use (see [`area_of`]).
+    pub fn area(&self, out: (u32, u32)) -> Area {
+        area_of(self.canvas.window(), out)
+    }
+
+    /// Whether the safe area is not what it was at the last call (the device was turned over).
+    pub fn area_moved(&mut self) -> bool {
+        let Ok(out) = self.canvas.output_size() else {
+            return false;
+        };
+        let now = self.area(out);
+        std::mem::replace(&mut self.seen_area, now) != now
     }
 
     /// Enlarges the game picture `k` times with the nearest pixel into the kept texture (made
@@ -169,14 +191,15 @@ impl Screen {
         }
     }
 
-    /// Starts in full screen when the ini file says so; whether it did.
+    /// Starts in full screen when the ini file says so (always on iOS); whether it did.
     pub fn start(&mut self, ini: &Config) -> bool {
-        self.fullscreen = super::size::ini_fullscreen(ini) && self.request(true);
+        self.fullscreen =
+            (super::size::ini_fullscreen(ini) || cfg!(target_os = "ios")) && self.request(true);
         self.fullscreen
     }
 
     /// Gives the game another size (16.9 point 2): the window takes the new size times the factor
-    /// of the display and is centred on the primary screen. In full screen the picture is scaled
+    /// of the display and is centred on the display the window is on. In full screen the picture is scaled
     /// to the display, so only the size changes, and the window is fitted when it is left
     /// ([`Screen::refit`]). Whether it was done; a failure warns and changes nothing.
     pub fn resize(&mut self, video: &sdl3::VideoSubsystem, size: (u32, u32)) -> bool {
@@ -223,6 +246,22 @@ impl Screen {
         Ok(())
     }
 
+    /// Keeps the display the window is on in the settings, when it is not the one they hold: the
+    /// next start opens there.
+    pub fn remember_display(&mut self) {
+        let Ok(on) = self.canvas.window().get_display() else {
+            return;
+        };
+        let now = display::Saved {
+            id: Some(on.to_ll().0),
+            name: on.get_name().ok(),
+        };
+        if self.display != now {
+            self.display = now;
+            display::remember(&on);
+        }
+    }
+
     /// The pixel of the game under the cursor at `at`, in points of the window.
     pub fn pointer(&self, at: (f32, f32)) -> Result<(i32, i32), CliError> {
         let out = self.canvas.output_size()?;
@@ -233,6 +272,42 @@ impl Screen {
             self.rect(out),
             self.size,
         ))
+    }
+}
+
+/// A part of the output: left, top, width and height in pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Area(pub u32, pub u32, pub u32, pub u32);
+
+impl Area {
+    pub fn size(self) -> (u32, u32) {
+        (self.2, self.3)
+    }
+}
+
+/// The part of the output of `window` (`out` pixels) that the game uses: the safe area of the
+/// window on iOS, where a notch, rounded corners and the home bar hide a part of the screen, and
+/// the whole output elsewhere.
+fn area_of(window: &Window, out: (u32, u32)) -> Area {
+    let whole = Area(0, 0, out.0, out.1);
+    if !cfg!(target_os = "ios") {
+        return whole;
+    }
+    match window.safe_area() {
+        Ok(safe) => {
+            let (x, y, w, h) = fullscreen::safe_pixels(
+                (
+                    safe.x(),
+                    safe.y(),
+                    safe.width() as i32,
+                    safe.height() as i32,
+                ),
+                window.size(),
+                out,
+            );
+            Area(x, y, w, h)
+        }
+        Err(_) => whole,
     }
 }
 
@@ -253,9 +328,12 @@ fn in_points(factor: f32, density: f32) -> f32 {
     factor / density
 }
 
-/// The desktop of the primary display: width, height and bits per pixel (ui layout 16.3).
-pub fn desktop(video: &sdl3::VideoSubsystem) -> Option<rustyzoo::app::Display> {
-    let mode = video.get_primary_display().ok()?.get_mode().ok()?;
+/// The desktop of the display the window is on: width, height and bits per pixel (ui layout 16.3).
+pub fn desktop(screen: &Screen, video: &sdl3::VideoSubsystem) -> Option<rustyzoo::app::Display> {
+    let display = on_display(screen.canvas.window().get_display(), || {
+        video.get_primary_display()
+    });
+    let mode = display.ok()?.get_mode().ok()?;
     Some((mode.w, mode.h, i32::from(mode.format.bits_per_pixel())))
 }
 
@@ -269,9 +347,8 @@ pub fn open(
     size: Option<(u32, u32)>,
     ui: Option<UiScale>,
 ) -> Result<Screen, CliError> {
-    let display = video.get_primary_display()?;
-    let usable = display.get_usable_bounds()?;
-    let usable = (usable.width(), usable.height());
+    let saved = display::Saved::from_ini(ini);
+    let (display, usable) = display::pick(video, &saved)?;
     // The scale of the display, before there is a window: its content scale and pixel density.
     let density = display.get_mode().map_or(1.0, |m| m.pixel_density);
     let scale = display.get_content_scale().unwrap_or(1.0) * density;
@@ -283,11 +360,15 @@ pub fn open(
         clamp(ini_size(ini), (pixels(usable.0), pixels(usable.1)))
     });
     let (k, want) = plan(size, scale, density, usable);
-    let mut window = video
-        .window("RustyZoo", want.0, want.1)
-        // On the primary display where a window can be placed (not on Wayland, where the
-        // compositor chooses).
-        .position_centered()
+    let mut builder = video.window("RustyZoo", want.0, want.1);
+    // Centred on that display where a window can be placed (not on Wayland, where the
+    // compositor chooses).
+    display::place(&mut builder, Some(&display));
+    // The window of an iPad is the whole screen.
+    if cfg!(target_os = "ios") {
+        builder.fullscreen();
+    }
+    let mut window = builder
         .high_pixel_density()
         // The maximise button, which goes to full screen, needs a resizable window.
         .resizable()
@@ -300,7 +381,8 @@ pub fn open(
     let canvas = sdl3::render::create_renderer(window, None)?;
     let output = canvas.output_size()?;
     // The game follows the window from the start: its size is in the log header.
-    let size = ui.map_or(size, |ui| game_size(output, ui));
+    let seen_area = area_of(canvas.window(), output);
+    let size = ui.map_or(size, |ui| game_size(seen_area.size(), ui));
     println!("game {}x{} factor {k}", size.0, size.1);
     println!(
         "window {}x{} pixels {}x{} output {}x{}",
@@ -324,6 +406,8 @@ pub fn open(
         fullscreen: false,
         fit: Fit::default(),
         no_smooth: false,
+        seen_area,
+        display: saved,
     })
 }
 
@@ -363,9 +447,10 @@ mod tests {
         sdl3::Sdl,
         sdl3::VideoSubsystem,
     ) {
-        // One window system at a time: the tests run in parallel threads.
-        static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        let guard = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        // One SDL at a time: the tests run in parallel threads.
+        let guard = crate::window::pad::tests::SDL
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         assert!(sdl3::hint::set_with_priority(
             "SDL_VIDEO_DRIVER",
             "dummy",
@@ -420,6 +505,27 @@ mod tests {
             .ok()
             .unwrap();
         assert!(!screen.start(&ini) && !screen.canvas.window().mouse_grab());
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn the_window_opens_on_the_saved_display_else_the_primary_one() {
+        let (_guard, _sdl, video) = dummy();
+        let primary = video.get_primary_display().unwrap().to_ll().0;
+        for (saved, shown) in [
+            (primary.to_string(), primary),
+            ("987654".into(), primary),
+            ("0".into(), primary),
+            ("-4".into(), primary),
+            ("x".into(), primary),
+        ] {
+            let ini = Config::parse(format!("[user]\ndisplay={saved}\n").as_bytes()).unwrap();
+            let screen = super::open(&video, &ini, Some((640, 480)), None)
+                .ok()
+                .unwrap();
+            let on = screen.canvas.window().get_display().unwrap().to_ll().0;
+            assert_eq!(on, shown, "{saved}");
+        }
     }
 
     #[test]

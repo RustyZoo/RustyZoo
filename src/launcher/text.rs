@@ -47,7 +47,7 @@ table! {
     ENHANCED = "Enhanced", "Amélioré";
     ENHANCED_NOTE = "Enhanced fills wide screens and adds optional improvements.", "Amélioré remplit les écrans larges et ajoute des améliorations facultatives.";
     STATS_Q = "Send anonymous start statistics?", "Envoyer des statistiques de démarrage anonymes ?";
-    STATS_NOTE = "Version, build, system and architecture only. No identifier.", "Version, build, système et architecture seulement. Aucun identifiant.";
+    STATS_NOTE = "Version, build, system, architecture and game version only. No identifier.", "Version, build, système, architecture et version du jeu seulement. Aucun identifiant.";
     CRASH_Q = "Send a report when the game crashes?", "Envoyer un rapport en cas de plantage du jeu ?";
     CRASH_NOTE = "The error, the version, your system. Never your files or saved games.", "L'erreur, la version, votre système. Jamais vos fichiers ni vos parties.";
     YES = "Yes", "Oui";
@@ -61,6 +61,7 @@ table! {
     INSTALLING = "Downloading and installing, please wait...", "Téléchargement et installation, veuillez patienter...";
     UPDATE_HINT = "Nothing is downloaded until you choose Install.", "Rien n'est téléchargé avant que vous choisissiez Installer.";
     NOT_UPDATED = "Not updated: {}. Nothing was changed.", "Mise à jour impossible : {}. Rien n'a été modifié.";
+    NOT_IMPORTED = "The game folder was not imported: {}.", "Le dossier du jeu n'a pas été importé : {}.";
     NOT_STARTED = "Updated, but it did not start: {}. Start it again.", "Mise à jour faite, mais le jeu n'a pas démarré : {}. Relancez-le.";
     SKIP = "Skip this version", "Ignorer cette version";
     LATER = "Later", "Plus tard";
