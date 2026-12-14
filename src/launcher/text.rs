@@ -47,7 +47,7 @@ table! {
     ENHANCED = "Enhanced", "Amélioré";
     ENHANCED_NOTE = "Enhanced fills wide screens and adds optional improvements.", "Amélioré remplit les écrans larges et ajoute des améliorations facultatives.";
     STATS_Q = "Send anonymous start statistics?", "Envoyer des statistiques de démarrage anonymes ?";
-    STATS_NOTE = "Version, build, system and architecture only. No identifier.", "Version, build, système et architecture seulement. Aucun identifiant.";
+    STATS_NOTE = "Version, build, system, architecture and game version only. No identifier.", "Version, build, système, architecture et version du jeu seulement. Aucun identifiant.";
     CRASH_Q = "Send a report when the game crashes?", "Envoyer un rapport en cas de plantage du jeu ?";
     CRASH_NOTE = "The error, the version, your system. Never your files or saved games.", "L'erreur, la version, votre système. Jamais vos fichiers ni vos parties.";
     YES = "Yes", "Oui";
