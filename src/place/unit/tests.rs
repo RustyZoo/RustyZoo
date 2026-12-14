@@ -620,7 +620,7 @@ fn a_large_animal_runs_the_footprint_check_and_needs_room_inside_the_fences() {
     };
     let w = world(pen());
     let cat = catalogue();
-    let point = (2 * 64 + 32, 2 * 64 + 32);
+    let point = (2 * 64 + 32, 3 * 64 + 32);
     let free = pending(
         &w,
         &cat,
@@ -1231,10 +1231,10 @@ fn a_picked_up_escaped_animal_is_a_crate_that_may_stand_on_the_grounds() {
     assert_eq!(judged(&w, &carry, ZEBRA, (2, 2)), valid);
     assert_eq!(judged(&w, &carry, ORCA, (4, 4)), valid);
     // A crate takes its own footprint: 2 by 2 by default, so the long stegosaurus is not large;
-    // a 4 by 4 crate is, and its quarters may not touch water (tile 5, 5).
+    // a 4 by 4 crate is, and its quarters may not touch water (tile 5, 5): the crate snaps to the tile corner.
     assert_eq!(judged(&w, &carry, BIG, (6, 2)), valid);
     assert_eq!(judged(&w, &carry, wide, (5, 2)), valid);
-    assert_eq!(judged(&w, &carry, wide, (5, 4)).0, Verdict::Invalid);
+    assert_eq!(judged(&w, &carry, wide, (5, 5)).0, Verdict::Invalid);
 }
 
 #[test]
@@ -1700,4 +1700,62 @@ fn a_crating_lets_the_holding_animal_go_at_the_pick_up_and_at_the_refusal() {
     release(&mut w);
     assert!(refuse(&mut w, &cat, id, 0, &NoData));
     assert_eq!(state(&w), (false, 0, false, false));
+}
+
+#[test]
+fn a_pending_unit_snaps_each_axis_by_its_own_footprint() {
+    // Unit placing 5.1.1 worked cases: flat ground, view 0 (facing 4, no swap).
+    let sized = |name: &str, fp: [i32; 2], ini: &str| {
+        let mut t = ty("m", name, ini);
+        t.footprint = [fp[0], fp[1], 1];
+        t
+    };
+    let egg = "[m/Characteristics/Integers]\ncEggFootprintX=2\ncEggFootprintY=2\n\
+               cBoxFootprintX=4\ncBoxFootprintY=4\n";
+    let mut cat = Catalogue::default();
+    for (name, fp) in [("zebra", [1, 2]), ("elephant", [2, 2]), ("komodo", [2, 4])] {
+        cat.push(sized(name, fp, ""));
+    }
+    cat.push(sized("gazelle", [1, 1], ""));
+    cat.push(sized("trex", [6, 10], egg));
+    let w = world_with(Vec::new(), |z| {
+        (z.width, z.height) = (24, 24);
+        z.tiles = vec![z.tiles[0]; 24 * 24];
+    });
+    let held = |ty, view, form, p: (i64, i64)| {
+        let aim = aim(view, (p.0, p.1, 0));
+        let dir = super::super::facing(0, view);
+        let p = pending_of(&w, &cat, &[false, true], ty, dir, view, aim, 0.0, form).unwrap();
+        (p.x, p.y)
+    };
+    assert_eq!(held(0, 0, Form::Plain, (650, 1300)), (656, 1312));
+    assert_eq!(held(0, 1, Form::Plain, (650, 1300)), (672, 1296));
+    let p = (700, 1350);
+    assert_eq!(held(1, 0, Form::Plain, p), (672, 1376));
+    assert_eq!(held(2, 0, Form::Plain, p), (672, 1344));
+    assert_eq!(held(3, 0, Form::Plain, p), (688, 1360));
+    assert_eq!(held(4, 0, Form::Egg, p), (672, 1376));
+    assert_eq!(held(4, 0, Form::Crate, p), (640, 1344));
+}
+
+#[test]
+fn a_carried_unit_snaps_with_its_pick_up_rotation_whatever_the_view() {
+    let mut zebra = ty("m", "zebra", "");
+    zebra.footprint = [1, 2, 1];
+    let mut cat = Catalogue::default();
+    cat.push(zebra);
+    let w = world_with(Vec::new(), |z| {
+        (z.width, z.height) = (24, 24);
+        z.tiles = vec![z.tiles[0]; 24 * 24];
+    });
+    let carry = Carry {
+        id: 0,
+        ty: 0,
+        from: (0, 0, 0),
+        at: (0, 0, 0),
+        facing: 4,
+        view: 0,
+    };
+    let p = carried(&w, &cat, &[false, true], &carry, 1, aim(1, (650, 1300, 0))).unwrap();
+    assert_eq!((p.x, p.y), (656, 1312));
 }

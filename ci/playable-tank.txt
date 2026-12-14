@@ -102,7 +102,7 @@
 148 down
 149 up
 152 key escape
-# adopt panel: two manta rays
+# adopt panel: two manta rays (4 x 4 quarters, snapped to a tile corner: the clicks are two tiles apart)
 154 mouse 25 81
 155 down
 156 up
@@ -115,7 +115,7 @@
 165 mouse 140 120
 166 down
 167 up
-168 mouse 444 179
+168 mouse 508 179
 169 down
 170 up
 172 key escape

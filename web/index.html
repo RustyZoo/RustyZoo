@@ -126,6 +126,10 @@
     <label><input type="radio" name="profile" value="enhanced"> <span data-t="ENHANCED"></span></label>
     <p class="note" data-t="ENHANCED_NOTE"></p>
   </section>
+  <section class="bevel" id="game-lang" hidden>
+    <h2 data-t="GAME_LANGUAGE"></h2>
+    <div id="game-langs"></div>
+  </section>
   <footer class="bevel">
     <div>
       <label><input type="checkbox" id="at-start"> <span data-t="SHOW"></span></label>
@@ -195,7 +199,7 @@
     KEPT: ["({} files, {} MB)", "({} fichiers, {} Mo)"],
     FORGET_FILES: ["Forget my files", "Oublier mes fichiers"],
     SERVED: ["The game files are read from this site.", "Les fichiers du jeu sont lus depuis ce site."],
-    LOCAL: ["Your files stay on this device: the game files you choose are copied into this browser's storage, and nothing is sent anywhere. Your saved games go in a folder of your disk that you choose, and your settings stay in this browser.", "Vos fichiers restent sur cet appareil : les fichiers du jeu choisis sont copiés dans le stockage de ce navigateur, et rien n'est envoyé nulle part. Vos parties vont dans un dossier de votre disque que vous choisissez, et vos réglages restent dans ce navigateur."],
+    LOCAL: ["Your files stay on this device: the game files you choose are copied into this browser's storage, and nothing leaves this device except a bug report you choose to send (F8). Your saved games go in a folder of your disk that you choose, and your settings stay in this browser.", "Vos fichiers restent sur cet appareil : les fichiers du jeu choisis sont copiés dans le stockage de ce navigateur, et rien ne quitte cet appareil, sauf un rapport de bogue que vous choisissez d'envoyer (F8). Vos parties vont dans un dossier de votre disque que vous choisissez, et vos réglages restent dans ce navigateur."],
     FORGET_SETTINGS: ["Forget my settings", "Oublier mes réglages"],
     STAGE_DOWNLOAD: ["Downloading the game files...", "Téléchargement des fichiers du jeu..."],
     STAGE_READ: ["Reading the game files...", "Lecture des fichiers du jeu..."],
@@ -210,6 +214,7 @@
     DOWNLOADS: ["Saved games are downloaded, and Load Game asks for the file", "Les parties sont téléchargées, et Charger une partie demande le fichier"],
     MIGRATE: ["Write this browser's saved games ({}) into the folder", "Écrire dans le dossier les parties de ce navigateur ({})"],
     MIGRATE_DOWNLOAD: ["Download this browser's saved games ({})", "Télécharger les parties de ce navigateur ({})"],
+    GAME_LANGUAGE: ["Game language", "Langue du jeu"],
     FULLSCREEN: ["Full screen", "Plein écran"],
     BROWSER: ["This browser cannot run the game yet: use a recent Chrome or Edge for now.", "Ce navigateur ne peut pas encore lancer le jeu : utilisez pour l'instant un Chrome ou un Edge récent."],
   };
@@ -228,6 +233,8 @@
   const query = new URLSearchParams(location.search);
   const script = query.get('script');
   let served = query.get('files');
+  const filesUrl = served;
+  let langs = null;
   const state = { module: false, kept: null, busy: false };
   let loaded;
   const engine = new Promise((ok) => { loaded = ok; });
@@ -240,6 +247,7 @@
     for (const a of document.querySelectorAll('[data-page]')) a.href = PAGES[a.dataset.page][+french];
     $('browser').hidden = usable;
     $('served').hidden = !served;
+    $('game-lang').hidden = !langs;
     for (const id of ['folder-title', 'local']) $(id).hidden = !!served;
     $('drop').hidden = !!state.kept || state.busy || !!served;
     $('ready').hidden = !state.kept || state.busy || !!served;
@@ -255,6 +263,36 @@
   const profile = store('rustyzoo.profile') === 'enhanced' ? 'enhanced' : 'faithful';
   document.querySelector(`[name=profile][value=${profile}]`).checked = true;
   for (const r of document.querySelectorAll('[name=profile]')) r.onchange = () => store('rustyzoo.profile', r.value);
+  // The game language of a `?files=` folder that has `langs.txt`: the listing of that language.
+  let latest = 0;
+  const pickLang = async (code) => {
+    const mine = ++latest;
+    state.kept = null;
+    show();
+    try {
+      const list = await servedFiles(filesUrl, code);
+      if (mine !== latest) return;
+      served = list;
+      state.kept = { files: served.length, bytes: served.reduce((n, f) => n + f.size, 0) };
+      fail('');
+    } catch (e) {
+      if (mine === latest) fail(tr('NOT_COPIED', e.message || e));
+    }
+    show();
+  };
+  const langChoice = () => {
+    const box = $('game-langs');
+    const saved = store('rustyzoo.gameLang');
+    const code = langs.some((l) => l.code === saved) ? saved : langs[0].code;
+    for (const l of langs) {
+      const label = document.createElement('label');
+      const input = Object.assign(document.createElement('input'), { type: 'radio', name: 'game-lang', value: l.code, checked: l.code === code });
+      input.onchange = () => { store('rustyzoo.gameLang', l.code); pickLang(l.code); };
+      label.append(input, ` ${l.name}`);
+      box.append(label);
+    }
+    return code;
+  };
   $('at-start').checked = store('rustyzoo.atStart') !== '0';
   $('at-start').onchange = () => store('rustyzoo.atStart', $('at-start').checked ? '1' : '0');
 
@@ -712,7 +750,8 @@
   show();
   (async () => {
     try {
-      served &&= await servedFiles(served);
+      langs = served ? await servedLangs(served) : null;
+      served &&= await servedFiles(served, langs && langChoice());
       state.kept = !usable ? null : served ? { files: served.length, bytes: served.reduce((n, f) => n + f.size, 0) } : await stored();
     } catch (e) {
       fail(tr('NOT_COPIED', e.message || e));
