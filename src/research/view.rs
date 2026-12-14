@@ -2,6 +2,7 @@
 //! 8.5).
 
 use super::{Branch, Category, Program, Tree};
+use crate::text::format::whole_units;
 
 /// The cost of a level a day, as a float: 1/30 of a month's (5.6).
 const PER_DAY: f32 = 0.033_333_335;
@@ -37,7 +38,7 @@ impl Branch {
     /// range.
     pub(crate) fn funding_text(&self) -> Option<(i32, i64)> {
         let level = self.funding.get(self.level)?;
-        Some((level.name, (level.cost * PER_DAY).round() as i64))
+        Some((level.name, whole_units(f64::from(level.cost * PER_DAY))))
     }
 
     /// The next level up, held at the last one (0 for no levels).

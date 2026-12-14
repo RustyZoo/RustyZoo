@@ -13,6 +13,7 @@ use crate::panel::exhibit::Clock;
 use crate::panel::follow::set_follow_icon;
 use crate::panel::staff::{job_text, training};
 use crate::staff;
+use crate::text::format::whole_units;
 use crate::text::to_cp1252;
 use crate::ui::interface::Interface;
 use crate::vfs::Vfs;
@@ -84,7 +85,7 @@ impl Panel {
         );
         let ty = heli_at.and_then(|h| type_at(world, cat, h));
         let money = Symbol::new(ui.string(SYMBOL));
-        let cost = money.text(ty.map_or(0.0, staff::monthly).round() as i64);
+        let cost = money.text(whole_units(f64::from(ty.map_or(0.0, staff::monthly))));
         ui.set_text(COST, &to_cp1252(&cost));
         let duty = unit.map_or(String::new(), |u| {
             job_text(ui, world, cat, u, ty.map_or(0, |t| t.name_id))

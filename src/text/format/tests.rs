@@ -178,13 +178,18 @@ fn the_symbol_comes_from_the_string_table() {
 }
 
 #[test]
-fn amounts_round_to_whole_units_with_halves_to_even() {
+fn amounts_are_cut_toward_zero_to_whole_units() {
     for (amount, whole) in [
         (74878.4, 74878),
+        (57.6, 57),
+        (-57.6, -57),
+        (-1.99, -1),
         (-0.4, 0),
+        (0.99, 0),
+        (1234.99, 1234),
+        (99.99, 99),
         (0.5, 0),
-        (1.5, 2),
-        (2.5, 2),
+        (1.5, 1),
         (-2.5, -2),
         (-1234.0, -1234),
         (f64::NAN, 0),
@@ -193,6 +198,18 @@ fn amounts_round_to_whole_units_with_halves_to_even() {
     ] {
         assert_eq!(whole_units(amount), whole, "{amount}");
     }
+}
+
+#[test]
+fn whole_unit_money_texts_cut_the_cents_and_a_negative_cut_to_zero_has_no_parentheses() {
+    let us = |amount: f64| money(&game(), whole_units(amount), true);
+    assert_eq!(us(57.6), "$57");
+    assert_eq!(us(-57.6), "($57)");
+    assert_eq!(us(-1.99), "($1)");
+    assert_eq!(us(-0.4), "$0");
+    assert_eq!(us(0.99), "$0");
+    assert_eq!(us(1234.99), "$1,234");
+    assert_eq!(money(&game(), whole_units(99.99), false), "$99");
 }
 
 fn day(year: u32, month: u32, day: u32, weekday: u32) -> Date {

@@ -178,6 +178,27 @@ fn bad_accounts_do_not_panic() {
 }
 
 #[test]
+fn the_cents_are_cut_and_the_admissions_row_has_no_grouping() {
+    let mut m = Money {
+        cash: 1234.99,
+        ..Money::default()
+    };
+    m.monthly[4][0] = 1_234_567.6; // admissions
+    m.monthly[3][0] = 57.6; // construction: the row is -57.6
+    let c = cells(&m, &Plain);
+    assert_eq!(text(&c, 3930), "1234567", "no grouping");
+    assert_eq!(text(&c, 3930 + 2), "($57)");
+    assert_eq!(text(&c, 3926), "$1,234");
+    let m = Money {
+        cash: -0.5,
+        ..Money::default()
+    };
+    let c = cells(&m, &Plain);
+    assert_eq!(text(&c, 3926), "$0");
+    assert_eq!(colour(&c, 3926).map(|c| c.negative), Some(true));
+}
+
+#[test]
 fn the_colour_follows_the_sign_of_the_unrounded_value() {
     let mut m = Money {
         cash: -0.4,

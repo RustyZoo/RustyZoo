@@ -219,12 +219,13 @@ fn a_booking_goes_to_the_column_of_the_month_and_the_year() {
 fn the_status_bar_shows_whole_units_in_one_of_three_colours() {
     let bar = |cash: f32| money(cash).bar();
     assert_eq!(bar(50_000.0), (50_000, Tone::Green));
-    assert_eq!(bar(0.6), (1, Tone::Green));
-    assert_eq!(bar(0.5), (0, Tone::Yellow), "halves go to even");
-    assert_eq!(bar(0.4), (0, Tone::Yellow));
-    assert_eq!(bar(1.5), (2, Tone::Green));
+    assert_eq!(bar(0.6), (0, Tone::Yellow), "cut, not rounded");
+    assert_eq!(bar(0.5), (0, Tone::Yellow));
+    assert_eq!(bar(1234.99), (1234, Tone::Green));
+    assert_eq!(bar(1.5), (1, Tone::Green));
     assert_eq!(bar(-0.4), (0, Tone::Yellow));
-    assert_eq!(bar(-0.6), (-1, Tone::Red));
+    assert_eq!(bar(-0.5), (0, Tone::Yellow), "no red for a cash cut to 0");
+    assert_eq!(bar(-1.99), (-1, Tone::Red));
     assert_eq!(bar(-1234.0), (-1234, Tone::Red));
     assert_eq!(bar(f32::MAX).1, Tone::Green);
     assert_eq!(Tone::Green.rgb(), [83, 219, 83]);
