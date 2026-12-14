@@ -39,6 +39,28 @@ fn the_launcher_shows_without_a_folder_or_an_answer() {
 }
 
 #[test]
+fn a_pick_that_failed_is_said_and_a_closed_picker_changes_nothing() {
+    let tree = Temp::new("launcher-pick");
+    let mut state = State::new(None, [None, None], [true, true]);
+    state.french = false;
+    state.pick_done(Ok(None));
+    assert!(state.folder.is_none() && state.trials.note.is_none());
+    state.pick_done(Err("the folder holds no zoo.ini".into()));
+    assert!(state.folder.is_none());
+    let note = state.trials.note.clone().unwrap();
+    assert!(
+        note.contains("not imported") && note.contains("no zoo.ini"),
+        "{note}"
+    );
+    state.french = true;
+    state.pick_done(Err("x".into()));
+    assert!(state.trials.note.as_deref().unwrap().contains("importé"));
+    let game = install(&tree);
+    state.pick_done(Ok(Some(game.clone())));
+    assert_eq!(state.folder, Some(game));
+}
+
+#[test]
 fn a_question_not_asked_neither_shows_nor_waits() {
     let dir = Path::new("game");
     let none = [None, None];

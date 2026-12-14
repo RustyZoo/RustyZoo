@@ -49,7 +49,7 @@ mod places;
 mod press;
 pub(crate) mod text;
 mod trial;
-use actions::{browse, open_policy, report, start_install};
+use actions::{Picked, browse, open_policy, report, start_install};
 pub(crate) use draw::{
     Face, Fonts, Look, bevel, button, checkbox, disc, fit, icon, line, picture_size, write,
 };
@@ -231,6 +231,16 @@ impl State {
         state.set_folder(folder);
         state.row = state.language.is_none();
         state
+    }
+
+    /// The answer of the folder picker: a folder picked is the game's, a failed pick is said on the
+    /// line of the trial row, a closed picker changes nothing.
+    fn pick_done(&mut self, answer: Result<Option<PathBuf>, String>) {
+        match answer {
+            Ok(Some(folder)) => self.set_folder(Some(folder)),
+            Ok(None) => {}
+            Err(e) => self.trials.note = Some(text::NOT_IMPORTED.fill(self.french, &[&e])),
+        }
     }
 
     fn set_folder(&mut self, folder: Option<PathBuf>) {
@@ -487,7 +497,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
     let mut pump = sdl.event_pump()?;
     let mut pads = watch_pads(&sdl);
     let (mut fonts, mut picture) = (Fonts::new(), Framebuffer::new(1, 1));
-    let picked: Arc<Mutex<Option<Option<PathBuf>>>> = Arc::new(Mutex::new(None));
+    let picked: Picked = Arc::new(Mutex::new(None));
     let mut browsing = false;
     let installed: Arc<Mutex<Option<Result<(), update::Failed>>>> = Arc::new(Mutex::new(None));
     loop {
@@ -510,9 +520,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
         );
         if let Some(folder) = picked.lock().ok().and_then(|mut slot| slot.take()) {
             browsing = false;
-            if folder.is_some() {
-                state.set_folder(folder);
-            }
+            state.pick_done(folder);
         }
         // Drawn at the window's size in pixels, again after a move to a screen of another density.
         let (pw, ph) = picture_size(canvas.output_size()?.0, h);

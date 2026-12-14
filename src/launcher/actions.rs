@@ -59,14 +59,13 @@ pub(super) fn open_policy() {
     }
 }
 
-/// Opens the folder picker over `window`, near `from`; the folder picked (none when the picker was
-/// closed) lands in `slot`.
+/// What the folder picker answers: the folder picked (none when the picker was closed), or why a
+/// pick failed.
+pub(super) type Picked = Arc<Mutex<Option<Result<Option<PathBuf>, String>>>>;
+
+/// Opens the folder picker over `window`, near `from`; its answer lands in `slot`.
 #[cfg(not(target_os = "ios"))]
-pub(super) fn browse(
-    from: Option<&Path>,
-    window: &Window,
-    slot: Arc<Mutex<Option<Option<PathBuf>>>>,
-) {
+pub(super) fn browse(from: Option<&Path>, window: &Window, slot: Picked) {
     use sdl3::dialog::{DialogError, show_open_folder_dialog};
     show_open_folder_dialog(
         from,
@@ -82,19 +81,15 @@ pub(super) fn browse(
                 }
             };
             if let Ok(mut slot) = slot.lock() {
-                *slot = Some(folder);
+                *slot = Some(Ok(folder));
             }
         }),
     );
 }
 
 /// SDL has no dialog on iOS: the system's picker, which also copies the files the game reads into
-/// the app's storage; the copy's folder lands in `slot`.
+/// the app's storage; the copy's folder, or why there is none, lands in `slot`.
 #[cfg(target_os = "ios")]
-pub(super) fn browse(
-    _from: Option<&Path>,
-    _window: &Window,
-    slot: Arc<Mutex<Option<Option<PathBuf>>>>,
-) {
+pub(super) fn browse(_from: Option<&Path>, _window: &Window, slot: Picked) {
     crate::ios::pick_folder(slot);
 }

@@ -19,7 +19,7 @@ CI builds the same app (the job `ios`, a macOS runner, no game data) and keeps i
 
 ## Giving it the game
 
-The launcher shows at the first start. Browse opens the system's document picker: choose the folder that holds `zoo.ini` (or `zoodemo.ini`), or the folder above it. To put the folder in the simulator, drag it onto the simulator window, or into Files > On My iPad. A zip is not read: tap it in Files to unpack it first. The files the game reads are copied into the app's storage (`Library/Application Support/RustyZoo/Game`; the files that only the original installer uses, the documents and the videos of Windows Media are left out, as in the web build: `install::needed`), then the launcher's Play starts the game. The next starts find the copy by themselves. To start again, delete the app.
+The launcher shows at the first start. Browse opens the system's document picker: choose the folder that holds `zoo.ini` (or `zoodemo.ini`), or the folder above it. To put the folder in the simulator, drag it onto the simulator window, or into Files > On My iPad. A zip is not read: tap it in Files to unpack it first. The files the game reads are copied into the app's storage (`Library/Application Support/RustyZoo/Game`; the files that only the original installer uses, the documents and the videos of Windows Media are left out, as in the web build: `install::needed`), then the launcher's Play starts the game. The next starts find the copy by themselves. A folder that cannot be copied (no `zoo.ini`, or a failed read) is said under the trial buttons. To start again, delete the app.
 
 Saved games and settings: `Documents/RustyZoo/Saved Games` is shown in the Files app (On My iPad > RustyZoo), so a save can be copied out or in.
 

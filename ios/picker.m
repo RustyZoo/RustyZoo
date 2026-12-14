@@ -1,6 +1,6 @@
 // The folder picker of the iOS build: SDL has no dialog on iOS. Shows the system's document picker
 // for a folder; the answer goes to the engine (src/ios.rs) as the folder's path, or NULL when the
-// picker was closed or the folder cannot be read. The access that the picker gives is never given
+// picker was closed or no folder was picked. The access that the picker gives is never given
 // up (the engine copies the files it needs once, then never uses the folder again).
 #import <UIKit/UIKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
@@ -16,7 +16,10 @@ static RZPickerDelegate *delegate;
 @implementation RZPickerDelegate
 - (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
     NSURL *url = urls.firstObject;
-    if (url != nil && [url startAccessingSecurityScopedResource]) {
+    if (url != nil) {
+        // NO is no failure (a folder in the app's own Documents needs no scope): the engine tries
+        // the copy, which reports a folder it cannot read.
+        [url startAccessingSecurityScopedResource];
         rustyzoo_ios_picked(url.fileSystemRepresentation);
     } else {
         rustyzoo_ios_picked(NULL);

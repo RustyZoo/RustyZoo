@@ -9,8 +9,9 @@ use std::sync::{Arc, Mutex};
 use rustyzoo::{install, userdir};
 use sdl3::sys::main::SDL_RunApp;
 
-/// Where the launcher waits for the folder: `Some(None)` is a pick that gave nothing.
-pub type Slot = Arc<Mutex<Option<Option<PathBuf>>>>;
+/// Where the launcher waits for the folder: `Some(Ok(None))` is a picker closed, `Some(Err(why))`
+/// a folder that was not imported.
+pub type Slot = Arc<Mutex<Option<Result<Option<PathBuf>, String>>>>;
 
 static WAITING: Mutex<Option<Slot>> = Mutex::new(None);
 
@@ -47,8 +48,8 @@ extern "C" fn entry(_argc: c_int, _argv: *mut *mut c_char) -> c_int {
     c_int::from(super::start())
 }
 
-/// Shows the folder picker; the folder copied into the app's storage (none when the player closed
-/// the picker, or the folder holds no game) lands in `slot`.
+/// Shows the folder picker; the folder copied into the app's storage (or why there is none) lands
+/// in `slot`.
 pub fn pick_folder(slot: Slot) {
     if let Ok(mut waiting) = WAITING.lock() {
         *waiting = Some(slot);
@@ -70,29 +71,22 @@ pub extern "C" fn rustyzoo_ios_picked(path: *const c_char) {
     });
     // The copy takes a while: the main thread goes on serving the window.
     std::thread::spawn(move || {
-        let imported = from.and_then(|from| import(&from));
+        let imported = from.map(|from| import(&from)).transpose();
         if let Ok(mut slot) = slot.lock() {
             *slot = Some(imported);
         }
     });
 }
 
-/// Copies the files of the game folder `from` into the user folder; the copy's path. A failure is
-/// a warning.
-fn import(from: &Path) -> Option<PathBuf> {
-    let Some(user) = userdir::dir() else {
-        eprintln!("rustyzoo: warning: the system gives no user folder, the game is not imported");
-        return None;
-    };
-    let to = user.join(install::IMPORTED);
-    match install::import(from, &to) {
-        Ok(bytes) => {
-            eprintln!("rustyzoo: imported {bytes} bytes of the game folder");
-            Some(to)
-        }
-        Err(e) => {
-            eprintln!("rustyzoo: warning: the game folder is not imported: {e}");
-            None
-        }
-    }
+/// Copies the files of the game folder `from` into the user folder; the copy's path, or why not
+/// (also a warning, and the launcher shows it).
+fn import(from: &Path) -> Result<PathBuf, String> {
+    let to = userdir::dir()
+        .ok_or("the system gives no user folder")?
+        .join(install::IMPORTED);
+    let bytes = install::import(from, &to).inspect_err(|e| {
+        eprintln!("rustyzoo: warning: the game folder is not imported: {e}");
+    })?;
+    eprintln!("rustyzoo: imported {bytes} bytes of the game folder");
+    Ok(to)
 }
