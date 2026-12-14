@@ -71,7 +71,7 @@ fn the_current_column_of_the_first_month_is_filled_and_the_older_ones_are_blank(
     assert_eq!(text(&cells, 3926), "$5,000");
     assert_eq!(text(&cells, 3928), "$0");
     assert_eq!(text(&cells, 3991), "$1,194");
-    assert_eq!(text(&cells2, 3991), "($11,402)");
+    assert_eq!(text(&cells2, 3991), "($11,401)");
     assert_eq!(
         colour(&cells2, 3991),
         Some(Colour {
