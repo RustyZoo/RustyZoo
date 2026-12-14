@@ -8,7 +8,9 @@ use super::*;
 use crate::timing::ini_whole;
 use crate::ui::layout::DISABLED;
 
-pub(super) const OPTIONS_BUTTON: i32 = 1004;
+/// The button of the main bar that opens the game options window (its File tab saves, loads and
+/// quits).
+pub const OPTIONS_BUTTON: i32 = 1004;
 const HELP_BUTTON: i32 = 1509;
 /// How far below Exit Game the button of the enhanced profile sits (the distance between the four
 /// buttons of the page).

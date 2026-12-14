@@ -154,17 +154,24 @@ impl Interface {
 
     /// Gives the button `id` this icon (none removes it); `false` if there is no such element.
     pub(crate) fn set_icon(&mut self, id: i32, icon: Option<Picture>) -> bool {
-        self.set_icon_file(id, icon, None)
+        self.set_icon_file(id, icon, None, 0)
     }
 
     /// As [`Interface::set_icon`] for an animated icon shown from sprite file `file` of its set,
-    /// centred in the button and clipped to it.
-    pub fn set_icon_file(&mut self, id: i32, icon: Option<Picture>, file: Option<usize>) -> bool {
+    /// centred in the button, at the icon zoom `zoom` of the unit's type (information panels
+    /// 4.3.1.1).
+    pub fn set_icon_file(
+        &mut self,
+        id: i32,
+        icon: Option<Picture>,
+        file: Option<usize>,
+        zoom: i32,
+    ) -> bool {
         let Some(i) = self.tree.find(id) else {
             return false;
         };
         let look = &mut self.tree.elements[i].look;
-        (look.icon, look.icon_file) = (icon, file);
+        (look.icon, look.icon_file, look.icon_zoom) = (icon, file, zoom);
         self.painter.restart_icon(i);
         self.dirty = true;
         true
@@ -452,6 +459,14 @@ impl Interface {
         self.tree
             .find(id)
             .is_some_and(|i| self.tree.elements[i].state & FOCUSED != 0)
+    }
+
+    /// Whether a shown text field has the keyboard focus: what a typed character goes to, and
+    /// when a system with an on-screen keyboard shows it.
+    pub fn text_focus(&self) -> bool {
+        (self.tree.elements.iter()).any(|e| {
+            matches!(e.kind, Kind::EditableText(_)) && e.state & (FOCUSED | HIDDEN) == FOCUSED
+        })
     }
 
     /// Takes the keyboard focus from the element `id`, if it has it.
@@ -744,12 +759,15 @@ impl Interface {
     /// Runs an edit on the text and caret of field `i`, and tells what came of it.
     fn edit_field(&mut self, i: usize, f: impl FnOnce(&mut Vec<u8>, &mut Caret, Limits) -> Edited) {
         let mut text = self.field_text(i);
+        // The Enhanced profile takes the comma as a decimal mark too, whatever the host.
+        let mark = if self.fixes { b',' } else { 0 };
         let Kind::EditableText(field) = &mut self.tree.elements[i].kind else {
             return;
         };
         let limits = Limits {
             numeric: field.numeric,
             limit: usize::try_from(field.char_limit).unwrap_or(0),
+            mark,
         };
         let wide = field.wide;
         let mut caret = field.caret;

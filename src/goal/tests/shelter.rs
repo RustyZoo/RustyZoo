@@ -784,3 +784,110 @@ fn the_failed_shelter_walk_lowers_the_need_flags_of_the_animal() {
         (0, false, false, false)
     );
 }
+
+/// The rock with the animal in the middle of its use (task 0x6a, listed, its set running).
+fn in_use(fixes: bool) -> (World, Catalogue, Sets, Sim) {
+    let set = ["fEnterBuilding()", "fPlayTime(a,500)", "fExitBuilding()"];
+    let (mut w, cat, sets) = rock(&set);
+    w.fixes = fixes;
+    let mut s = sim();
+    for _ in 0..1000 {
+        step_in(&mut w, &mut s, &cat, &sets);
+        w.units.get_mut(1).unwrap().status_timer = i32::MAX / 2;
+        if users(&w, 8) == 1 && w.units.get(1).unwrap().runner.running() {
+            return (w, cat, sets, s);
+        }
+    }
+    panic!("the animal never used the rock");
+}
+
+fn tile_of_animal(w: &World) -> (i32, i32) {
+    let c = w.zoo.entities[w.find(1).unwrap()].common.as_ref().unwrap();
+    (c.x.div_euclid(64), c.y.div_euclid(64))
+}
+
+#[test]
+fn a_stop_everything_resets_the_goal_of_a_rock_user_in_both_builds() {
+    // Staff 7.7 job 3 decide: set dropped, goal reset, building target forgotten.
+    for fixes in [false, true] {
+        let (mut w, cat, sets, _) = in_use(fixes);
+        assert_eq!(w.units.get(1).unwrap().goal.record.task, USE);
+        with_cat(&mut w, &mut Rng::default(), &cat, |cx| cx.stop_everything());
+        let u = w.units.get(1).unwrap();
+        assert_eq!(u.goal.record.task, NONE, "{fixes}");
+        assert!(!u.runner.running() && u.runner.top().is_none(), "{fixes}");
+        assert_eq!(animal(&w).building, 0, "{fixes}");
+        let _ = sets;
+    }
+}
+
+#[test]
+fn a_heal_that_cuts_a_rock_use_puts_the_animal_at_the_exit_only_in_the_enhanced_build() {
+    // Guest buildings 12.1.1 point 4.1 (original: stays at the centre) and the Enhanced fix.
+    let (mut w, cat, _, _) = in_use(false);
+    let centre = tile_of_animal(&w);
+    assert_eq!(centre, (5, 8));
+    with_cat(&mut w, &mut Rng::default(), &cat, |cx| cx.stop_everything());
+    assert_eq!((tile_of_animal(&w), users(&w, 8)), ((5, 8), 1), "original");
+    let (mut w, cat, _, _) = in_use(true);
+    with_cat(&mut w, &mut Rng::default(), &cat, |cx| cx.stop_everything());
+    assert_eq!((tile_of_animal(&w), users(&w, 8)), ((5, 9), 0), "enhanced");
+    assert!(!w.units.get(1).unwrap().hidden);
+}
+
+#[test]
+fn a_death_starts_forced_and_not_interruptible_and_cuts_a_rock_use_at_the_exit_in_the_enhanced_build()
+ {
+    for (fixes, tile, listed) in [(false, (5, 8), 1), (true, (5, 9), 0)] {
+        let (mut w, cat, sets, _) = in_use(fixes);
+        let (mut rng, at) = (Rng::default(), w.find(1).unwrap());
+        let mut u = w.units.get(1).unwrap().clone();
+        let mut ctx = Ctx {
+            rng: &mut rng,
+            events: &Events::default(),
+            removals: &mut Vec::new(),
+            step: 67,
+            cat: &cat,
+        };
+        crate::animal::life::start_or_queue(&mut u, &mut w, &mut ctx, at, &sets, "bDie");
+        // Guest buildings 12.1.1 point 4.2: forced, not interruptible, over the use set.
+        assert_eq!(u.runner.top(), Some("bDie"), "{fixes}");
+        assert_eq!(u.runner.start_flags(), (false, true), "{fixes}");
+        *w.units.get_mut(1).unwrap() = u;
+        assert_eq!(
+            (tile_of_animal(&w), users(&w, 8)),
+            (tile, listed),
+            "{fixes}"
+        );
+    }
+}
+
+#[test]
+fn rev1873_a_dart_cut_puts_the_rock_user_at_the_exit_in_the_enhanced_build() {
+    for (fixes, tile, listed) in [(false, (5, 8), 1), (true, (5, 9), 0)] {
+        let (mut w, cat, sets, _) = in_use(fixes);
+        let (mut rng, at) = (Rng::default(), w.find(1).unwrap());
+        let mut keeper = w.units.get(1).unwrap().clone();
+        keeper.goal.record.job_target.id = 1;
+        let mut ctx = Ctx {
+            rng: &mut rng,
+            events: &Events::default(),
+            removals: &mut Vec::new(),
+            step: 67,
+            cat: &cat,
+        };
+        let mut cx = Cx {
+            unit: &mut keeper,
+            world: &mut w,
+            ctx: &mut ctx,
+            at,
+            data: &sets,
+        };
+        cx.dart_complete();
+        assert_eq!(
+            (tile_of_animal(&w), users(&w, 8)),
+            (tile, listed),
+            "{fixes}"
+        );
+    }
+}

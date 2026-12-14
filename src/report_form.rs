@@ -583,11 +583,12 @@ fn run(
     mut save: Option<&mut dyn FnMut() -> Option<Vec<u8>>>,
     install: &Path,
 ) -> Result<bool, Box<dyn std::error::Error>> {
-    let tall = (video.get_primary_display().ok())
-        .and_then(|d| d.get_mode().ok())
-        .is_some_and(|m| m.h >= 900);
+    // Sized for the display of the game window.
+    let display = (parent.get_display().ok()).or_else(|| video.get_primary_display().ok());
+    let tall = (display.and_then(|d| d.get_mode().ok())).is_some_and(|m| m.h >= 900);
     let scale = if tall { 2 } else { 1 };
-    let size = crate::window::dialog_size_on(video, (W as u32 * scale, H as u32 * scale));
+    let size =
+        crate::window::dialog_size_on(display.as_ref(), (W as u32 * scale, H as u32 * scale));
     let french = bugreport::french(install);
     let title = text::FORM_TITLE.get(french);
     let mut window = match modal::child(video, parent, title, size) {
@@ -603,8 +604,7 @@ fn run(
     };
     crate::window::set_icon(&mut window);
     let id = window.id();
-    // SAFETY: the window is open and owned by the canvas below until the end of this function.
-    unsafe { sdl3::sys::keyboard::SDL_StartTextInput(window.raw()) };
+    crate::window::start_text_input(&window);
     let mut canvas = sdl3::render::create_renderer(window, None)?;
     let textures = canvas.texture_creator();
     let mut texture = textures.create_texture_streaming(PixelFormat::RGBA32, 1, 1)?;

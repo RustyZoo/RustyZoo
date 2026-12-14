@@ -48,6 +48,8 @@ pub struct State {
     pub exposed: bool,
     /// Alt+Enter was released.
     pub toggle: bool,
+    /// The window went to another display.
+    pub display_changed: bool,
     /// The alternate cursors are on (Ctrl+C switches them, input 3.2).
     pub alternate: bool,
     /// The game has an interface: the mouse, the keys it reads and the typed characters become
@@ -58,6 +60,8 @@ pub struct State {
     /// A script drives the run: the real mouse is ignored, as a headless run has none (its
     /// moves and clicks would land between the script's `mouse` and `down`).
     pub scripted: bool,
+    /// The gamepads of the enhanced profile, which add to the mouse messages and the commands.
+    pub pad: Option<super::pad::Pad>,
 }
 
 impl State {
@@ -72,6 +76,9 @@ impl State {
         self.toggle |= input::alt_enter(&event);
         self.alternate ^= input::ctrl_c(&event);
         if self.interface {
+            if let Some(pad) = &mut self.pad {
+                pad.note(&event, sdl3::timer::ticks(), &mut self.mouse, commands);
+            }
             commands.extend(input::interface_command(&event));
             match event {
                 Event::MouseMotion { x, y, .. } => self.mouse.push(Raw::Move(x, y)),
@@ -119,6 +126,10 @@ impl State {
                     WindowEvent::Exposed | WindowEvent::Resized(..) | WindowEvent::PixelSizeChanged(..),
                 ..
             } => self.exposed = true,
+            Event::Window {
+                win_event: WindowEvent::DisplayChanged(..),
+                ..
+            } => self.display_changed = true,
             // The release of a Shift key may go to another window: let go of it.
             Event::Window {
                 win_event: WindowEvent::FocusLost,
@@ -207,6 +218,9 @@ mod tests {
         assert!(!state.exposed && commands.is_empty());
         state.note(window(WindowEvent::Exposed), &mut commands);
         assert!(state.exposed);
+        assert!(!state.display_changed);
+        state.note(window(WindowEvent::DisplayChanged(2)), &mut commands);
+        assert!(state.display_changed);
         for resize in [
             WindowEvent::Resized(5, 5),
             WindowEvent::PixelSizeChanged(0, -1),

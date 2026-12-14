@@ -20,7 +20,9 @@
 //!
 //! The launcher's own words (see [`text`]) are in French when the game is, or without a game when
 //! the system is, like the notes, else English. A button under the pointer is lit, one held down is
-//! drawn pressed, and a click keeps it so for a moment before it acts (see [`press`]).
+//! drawn pressed, and a click keeps it so for a moment before it acts (see [`press`]). A gamepad
+//! works it alone: the D-pad or the left stick moves a focus ring, A acts, B goes back, Start plays
+//! (see [`focus`]).
 
 use std::error::Error;
 use std::ffi::OsString;
@@ -32,6 +34,7 @@ use std::time::Instant;
 
 use rustyzoo::text::{Font, Justify, to_cp1252};
 use rustyzoo::{Framebuffer, changelog, crash, install, stats, strings, update, userdir};
+use sdl3::EventPump;
 use sdl3::event::{Event, WindowEvent};
 use sdl3::mouse::MouseButton;
 use sdl3::pixels::PixelFormat;
@@ -39,8 +42,10 @@ use sdl3::render::ScaleMode;
 
 mod actions;
 mod draw;
+mod focus;
 mod notes;
 mod panels;
+mod places;
 mod press;
 pub(crate) mod text;
 mod trial;
@@ -49,6 +54,7 @@ pub(crate) use draw::{
     Face, Fonts, Look, bevel, button, checkbox, disc, fit, icon, line, picture_size, write,
 };
 use panels::{paint_edition, paint_log, paint_questions, paint_update};
+use places::{Shown, height, hit, log_hit, place, spots, update_hit, update_places};
 
 /// The size of the drawing, in a window twice as large; the height is for two questions.
 pub(crate) const W: i32 = 480;
@@ -158,82 +164,6 @@ pub(crate) fn colours(fb: &Framebuffer, [l, t, r, b]: [i32; 4]) -> usize {
     seen.len()
 }
 
-/// The height of the drawing with `n` questions and `extra` pixels for the trial buttons.
-fn height(n: usize, extra: i32) -> i32 {
-    H - ROW * (2 - n.min(2) as i32) + extra + PROFILE_ROW
-}
-
-/// Where `hit` is with `n` questions: the things under them move up when fewer are asked, and
-/// down by `extra` pixels when the trial buttons take a row.
-fn place(hit: Hit, n: usize, extra: i32) -> [i32; 4] {
-    let [l, t, r, b] = PLACES
-        .iter()
-        .find(|(h, _)| *h == hit)
-        .map_or([0; 4], |p| p.1);
-    let up = if matches!(
-        hit,
-        Hit::Privacy | Hit::Quit | Hit::Play | Hit::Updates | Hit::Show
-    ) {
-        H - height(n, extra)
-    } else {
-        match hit {
-            Hit::Answer(..) => -extra - PROFILE_ROW,
-            Hit::Edition(_) => -extra,
-            _ => 0,
-        }
-    };
-    [l, t - up, r, b - up]
-}
-
-/// What a click at (`x`, `y`) lands on when the questions `asked` (their numbers, in order) are
-/// shown, with `extra` pixels for the trial buttons (none: they are not there).
-fn hit(x: i32, y: i32, asked: &[usize], extra: i32) -> Option<Hit> {
-    PLACES.iter().find_map(|&(h, _)| {
-        let [l, t, r, b] = place(h, asked.len(), extra);
-        let inside = (l..=r).contains(&x) && (t..=b).contains(&y);
-        match h {
-            Hit::Answer(slot, yes) => asked
-                .get(slot)
-                .filter(|_| inside)
-                .map(|&q| Hit::Answer(q, yes)),
-            Hit::Privacy if asked.is_empty() => None,
-            Hit::Trial(_) if extra == 0 => None,
-            _ => inside.then_some(h),
-        }
-    })
-}
-
-/// [`hit`] on the main page of `state`: the "Report a bug" button is not there in a build that
-/// sends no reports.
-fn main_hit(state: &State, (x, y): (i32, i32), asked: &[usize], extra: i32) -> Option<Hit> {
-    hit(x, y, asked, extra).filter(|h| state.report || *h != Hit::Report)
-}
-
-/// Where the three choices of the update page are, and the box on it, with `n` questions and
-/// `extra` pixels of trial row.
-fn update_places(n: usize, extra: i32) -> [(Hit, [i32; 4]); 4] {
-    let [_, top, _, bottom] = place(Hit::Quit, n, extra);
-    [
-        (Hit::Skip, [24, top, 164, bottom]),
-        (Hit::Later, [W - 270, top, W - 155, bottom]),
-        (Hit::Install, place(Hit::Play, n, extra)),
-        (Hit::Updates, [24, top - 20, 214, top - 8]),
-    ]
-}
-
-/// What a click at (`x`, `y`) lands on in the Changelog page.
-fn log_hit(x: i32, y: i32, n: usize, extra: i32) -> Option<Hit> {
-    let [l, t, r, b] = place(Hit::Quit, n, extra);
-    ((l..=r).contains(&x) && (t..=b).contains(&y)).then_some(Hit::Back)
-}
-
-/// What a click at (`x`, `y`) lands on in the update page.
-fn update_hit(x: i32, y: i32, n: usize, extra: i32) -> Option<Hit> {
-    update_places(n, extra)
-        .into_iter()
-        .find_map(|(h, [l, t, r, b])| ((l..=r).contains(&x) && (t..=b).contains(&y)).then_some(h))
-}
-
 /// What the launcher shows and the player chose.
 struct State {
     folder: Option<PathBuf>,
@@ -269,6 +199,9 @@ struct State {
     row: bool,
     /// The "Report a bug" button shows: this build sends reports.
     report: bool,
+    /// What the gamepad's focus is on, once a gamepad was used and until the mouse moves.
+    focus: Option<Hit>,
+    stick: focus::Stick,
 }
 
 impl State {
@@ -292,6 +225,8 @@ impl State {
             trials: trial::Flow::new(trial::REAL, None),
             row: false,
             report: rustyzoo::bugreport::unavailable().is_none(),
+            focus: None,
+            stick: focus::Stick::default(),
         };
         state.set_folder(folder);
         state.row = state.language.is_none();
@@ -347,8 +282,14 @@ impl State {
     }
 
     /// The numbers of the questions shown, in order.
-    fn asked(&self) -> Vec<usize> {
-        (0..2).filter(|&q| self.asks[q]).collect()
+    fn asked(&self) -> Shown {
+        let asked = (0..2).filter(|&q| self.asks[q]).collect();
+        Shown::new(
+            asked,
+            self.updates.is_some(),
+            self.language.is_none(),
+            self.report,
+        )
     }
 
     /// Whether the launcher is needed whatever the box says, see [`needed`].
@@ -509,6 +450,17 @@ fn finish(
     Some(vec!["--data".into(), folder])
 }
 
+/// Flips the update box, and keeps the choice at once unless it is a reopened launcher (`setup`)
+/// outside the update page.
+fn toggle_updates(state: &mut State, user: Option<&Path>, setup: bool) {
+    let on = !state.updates.unwrap_or(true);
+    state.updates = Some(on);
+    let now = !setup || state.offer.is_some();
+    if let Some(Err(e)) = user.filter(|_| now).map(|dir| update::set_enabled(dir, on)) {
+        eprintln!("rustyzoo: warning: the update choice is not kept: {e}");
+    }
+}
+
 /// Shows the window until Play (`true`) or Quit (`false`). The update page comes first when there
 /// is an offer: Later and Skip go on to the launcher, or to Play when it is not needed;
 /// Install ends with Quit once the new version has started. The update choices are kept in the
@@ -519,16 +471,21 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
     let (n, extra) = (asked.len(), state.extra());
     let (h, sdl) = (height(n, extra), sdl3::init()?);
     let video = sdl.video()?;
-    let size = crate::window::dialog_size_on(&video, (W as u32 * SCALE, h as u32 * SCALE));
-    let mut window = video
-        .window("RustyZoo", size.0, size.1)
-        .high_pixel_density()
-        .build()?;
+    // On the display of the last run, else the primary one.
+    let display = crate::window::pick_display(&video, &crate::window::Saved::in_folder(user))
+        .ok()
+        .map(|(d, _)| d);
+    let size =
+        crate::window::dialog_size_on(display.as_ref(), (W as u32 * SCALE, h as u32 * SCALE));
+    let mut builder = video.window("RustyZoo", size.0, size.1);
+    crate::window::place(&mut builder, display.as_ref());
+    let mut window = builder.high_pixel_density().build()?;
     crate::window::set_icon(&mut window);
     let mut canvas = sdl3::render::create_renderer(window, None)?;
     let textures = canvas.texture_creator();
     let mut texture = textures.create_texture_streaming(PixelFormat::RGBA32, 1, 1)?;
     let mut pump = sdl.event_pump()?;
+    let mut pads = watch_pads(&sdl);
     let (mut fonts, mut picture) = (Fonts::new(), Framebuffer::new(1, 1));
     let picked: Arc<Mutex<Option<Option<PathBuf>>>> = Arc::new(Mutex::new(None));
     let mut browsing = false;
@@ -538,12 +495,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
             state.busy = false;
             match done {
                 Ok(()) => return Ok(false),
-                Err(update::Failed::Untouched(e)) => {
-                    state.note = Some(text::NOT_UPDATED.fill(state.french, &[&e.to_string()]));
-                }
-                Err(update::Failed::NotStarted(e)) => {
-                    state.note = Some(text::NOT_STARTED.fill(state.french, &[&e.to_string()]));
-                }
+                Err(failed) => state.note = Some(not_installed(&failed, state.french)),
             }
         }
         if let Some(dir) = state.trials.poll() {
@@ -569,6 +521,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
             texture = textures.create_texture_streaming(PixelFormat::RGBA32, pw, ph)?;
             texture.set_scale_mode(ScaleMode::Nearest);
         }
+        focus::keep(state, &spots(state, &state.asked(), extra));
         paint(&mut picture, &mut fonts, state);
         texture.update(None, &picture.pixels, pw as usize * 4)?;
         canvas.copy(&texture, None, None)?;
@@ -578,7 +531,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
             .pointer
             .wait(now)
             .map_or(100, |d| d.as_millis().clamp(1, 100) as u32);
-        let event = pump.wait_event_timeout_ms(wait);
+        let events = next_events(&mut pump, wait);
         let now = Instant::now();
         let (w, wh) = canvas.window().size();
         let at = |v: f32, size: u32, logical: i32| (v * logical as f32 / size.max(1) as f32) as i32;
@@ -588,75 +541,98 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                 (Some(_), ..) => update_hit(x, y, n, extra),
                 (None, Some(_), _) => log_hit(x, y, n, extra),
                 (None, None, Some(_)) => trial::hit(x, y, n, extra),
-                (None, None, None) => main_hit(state, (x, y), &asked, extra),
+                (None, None, None) => hit(x, y, &state.asked(), extra),
             }
         };
-        match event {
-            Some(Event::Quit { .. })
-            | Some(Event::Window {
-                win_event: WindowEvent::CloseRequested,
-                ..
-            }) if !state.busy => return Ok(false),
-            Some(Event::MouseWheel { integer_y, .. }) => {
-                state.scroll(integer_y.saturating_mul(-3), &fonts, (n, extra));
-            }
-            _ => {}
-        }
-        let clicked = mouse(state, event.as_ref(), now, target);
-        let clicked = clicked.or_else(|| state.pointer.take_due(now));
-        match clicked {
-            Some(Hit::Changelog) => state.open_log(&fonts.body, (n, extra)),
-            Some(Hit::Back) => state.log = None,
-            Some(Hit::Report) => {
-                let form = (&video, &mut pump, state.folder.as_deref());
-                if report(form, (&mut canvas, &texture)) {
-                    return Ok(false);
+        for event in events {
+            match event {
+                Some(Event::Quit { .. })
+                | Some(Event::Window {
+                    win_event: WindowEvent::CloseRequested,
+                    ..
+                }) if !state.busy => return Ok(false),
+                Some(Event::MouseWheel { integer_y, .. }) => {
+                    state.scroll(integer_y.saturating_mul(-3), &fonts, (n, extra));
                 }
+                _ => {}
             }
-            Some(Hit::Trial(i)) if state.language.is_none() => {
-                if let Some(dir) = state.trials.click(i) {
-                    state.set_folder(Some(dir));
+            (pads.iter_mut().zip(event.as_ref())).for_each(|(pad, e)| pad.watch(e));
+            let places = spots(state, &state.asked(), extra);
+            let clicked = mouse(state, event.as_ref(), now, target)
+                .or_else(|| focus::pad(state, event.as_ref(), now, &places));
+            let clicked = clicked.or_else(|| state.pointer.take_due(now));
+            match clicked {
+                Some(Hit::Changelog) => state.open_log(&fonts.body, (n, extra)),
+                Some(Hit::Back) => state.log = None,
+                Some(Hit::Report) => {
+                    let form = (&video, &mut pump, state.folder.as_deref());
+                    if report(form, (&mut canvas, &texture)) {
+                        return Ok(false);
+                    }
                 }
-            }
-            Some(Hit::Accept) => state.trials.accept(),
-            Some(Hit::Decline) => state.trials.decline(),
-            Some(Hit::Updates) if state.updates.is_some() => {
-                let on = !state.updates.unwrap_or(true);
-                state.updates = Some(on);
-                let now = !setup || state.offer.is_some();
-                if let Some(Err(e)) = user.filter(|_| now).map(|dir| update::set_enabled(dir, on)) {
-                    eprintln!("rustyzoo: warning: the update choice is not kept: {e}");
+                Some(Hit::Trial(i)) if state.language.is_none() => {
+                    if let Some(dir) = state.trials.click(i) {
+                        state.set_folder(Some(dir));
+                    }
                 }
-            }
-            Some(Hit::Show) => state.at_start = !state.at_start,
-            Some(Hit::Edition(profile)) => state.profile = profile,
-            Some(Hit::Install) if !state.busy => start_install(state, &installed),
-            Some(Hit::Skip | Hit::Later) if !state.busy => {
-                if let (Some(Hit::Skip), Some(offer), Some(dir)) = (clicked, &state.offer, user)
-                    && let Err(e) = update::skip(dir, &offer.version)
-                {
-                    eprintln!("rustyzoo: warning: the skipped version is not kept: {e}");
+                Some(Hit::Accept) => state.trials.accept(),
+                Some(Hit::Decline) => state.trials.decline(),
+                Some(Hit::Updates) if state.updates.is_some() => toggle_updates(state, user, setup),
+                Some(Hit::Show) => state.at_start = !state.at_start,
+                Some(Hit::Edition(profile)) => state.profile = profile,
+                Some(Hit::Install) if !state.busy => start_install(state, &installed),
+                Some(Hit::Skip | Hit::Later) if !state.busy => {
+                    if let (Some(Hit::Skip), Some(offer), Some(dir)) = (clicked, &state.offer, user)
+                        && let Err(e) = update::skip(dir, &offer.version)
+                    {
+                        eprintln!("rustyzoo: warning: the skipped version is not kept: {e}");
+                    }
+                    state.offer = None;
+                    if !wanted(setup, false, state.at_start, state.missing()) {
+                        return Ok(true);
+                    }
                 }
-                state.offer = None;
-                if !wanted(setup, false, state.at_start, state.missing()) {
-                    return Ok(true);
+                Some(Hit::Browse) if !browsing => {
+                    browsing = true;
+                    browse(
+                        state.folder.as_deref(),
+                        canvas.window(),
+                        Arc::clone(&picked),
+                    );
                 }
+                Some(Hit::Answer(question, yes)) => state.answers[question] = Some(yes),
+                Some(Hit::Privacy) => open_policy(),
+                Some(Hit::Quit) => return Ok(false),
+                Some(Hit::Play) if state.playable() => return Ok(true),
+                _ => {}
             }
-            Some(Hit::Browse) if !browsing => {
-                browsing = true;
-                browse(
-                    state.folder.as_deref(),
-                    canvas.window(),
-                    Arc::clone(&picked),
-                );
-            }
-            Some(Hit::Answer(question, yes)) => state.answers[question] = Some(yes),
-            Some(Hit::Privacy) => open_policy(),
-            Some(Hit::Quit) => return Ok(false),
-            Some(Hit::Play) if state.playable() => return Ok(true),
-            _ => {}
         }
     }
+}
+
+/// What the update page says of an install that failed.
+fn not_installed(failed: &update::Failed, french: bool) -> String {
+    match failed {
+        update::Failed::Untouched(e) => text::NOT_UPDATED.fill(french, &[&e.to_string()]),
+        update::Failed::NotStarted(e) => text::NOT_STARTED.fill(french, &[&e.to_string()]),
+    }
+}
+
+/// The gamepads, only to receive their events, plugged in at any time.
+fn watch_pads(sdl: &sdl3::Sdl) -> Option<crate::window::pad::Pad> {
+    let settings = crate::window::pad::Settings {
+        speed: 100,
+        invert_y: false,
+    };
+    crate::window::pad::Pad::open(sdl, settings)
+}
+
+/// The events of one frame: the first within `wait` milliseconds (`None` on a timeout), then all
+/// that are already queued. Handled one per frame, a stream of mouse moves would hold a click back.
+fn next_events(pump: &mut EventPump, wait: u32) -> Vec<Option<Event>> {
+    let mut events = vec![pump.wait_event_timeout_ms(wait)];
+    events.extend(pump.poll_iter().map(Some));
+    events
 }
 
 /// What a mouse event does to the pointer of `state`, with `target` telling what lies at a
@@ -728,6 +704,15 @@ fn status(state: &State) -> String {
 }
 
 fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
+    page(fb, fonts, state);
+    let places = spots(state, &state.asked(), state.extra());
+    let at = state.focus.and_then(|f| places.iter().find(|p| p.0 == f));
+    if let Some(&(_, at)) = at {
+        focus::ring(fb, at);
+    }
+}
+
+fn page(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
     let asked = state.asked();
     let (n, extra) = (asked.len(), state.extra());
     let h = height(n, extra);
@@ -763,15 +748,8 @@ fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
     if state.report {
         let at = place(Hit::Report, n, extra);
         let label = to_cp1252(text::FORM_TITLE.get(fr));
-        button(
-            fb,
-            &mut fonts.bold,
-            at,
-            &label,
-            SAND,
-            INK,
-            look(Hit::Report),
-        );
+        let report = look(Hit::Report);
+        button(fb, &mut fonts.bold, at, &label, SAND, INK, report);
     }
     let at = place(Hit::Changelog, n, extra);
     let changelog = to_cp1252(text::CHANGELOG.get(fr));
@@ -834,7 +812,7 @@ fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
         ink,
         Justify::Left,
     );
-    if state.language.is_none() && state.row {
+    if asked.shows(Hit::Trial(0), extra) {
         trial::paint_row(fb, fonts, (&state.trials, &state.pointer), n);
     }
     paint_edition(fb, fonts, state);
@@ -849,7 +827,7 @@ fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
     let quit = to_cp1252(text::QUIT.get(fr));
     let at = place(Hit::Quit, n, extra);
     button(fb, &mut fonts.bold, at, &quit, SAND, INK, look(Hit::Quit));
-    if let Some(on) = state.updates {
+    if let Some(on) = state.updates.filter(|_| asked.shows(Hit::Updates, extra)) {
         let label = to_cp1252(text::UPDATES.get(fr));
         let at = place(Hit::Updates, n, extra);
         checkbox(fb, fonts, at, (&label, on, CREAM));
@@ -864,6 +842,16 @@ fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
     };
     let (label, at) = (to_cp1252(text::PLAY.get(fr)), place(Hit::Play, n, extra));
     button(fb, &mut fonts.play, at, &label, colours, ink, play);
+}
+
+/// A state for the tests of the focus: a game found and every question answered, or neither.
+#[cfg(test)]
+fn tests_state(playable: bool, asks: [bool; 2]) -> State {
+    let answers = if playable { [Some(true); 2] } else { [None; 2] };
+    let mut state = State::new(None, answers, asks);
+    state.language = playable.then_some(0x09);
+    state.row = !playable;
+    state
 }
 
 /// The settings key of that box, `[RustyZoo] showLauncher`.

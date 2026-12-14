@@ -35,6 +35,9 @@
 //!
 //! The only thing the check sends is a GET with the user agent `RustyZoo/<version> (<os>; <arch>)`.
 
+// The web build has no network: its HTTPS client below is left unused there.
+#![cfg_attr(target_os = "emscripten", allow(dead_code, unused_imports))]
+
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
 use std::io::{Read, Write};
@@ -91,6 +94,7 @@ pub(crate) type Get<'a> = &'a dyn Fn(&str) -> Result<Box<dyn Read>, String>;
 
 /// The HTTPS client of the updater: `seconds` in all (0: no limit), a few redirects, HTTPS only
 /// unless `https_only` is off (tests).
+#[cfg(not(target_os = "emscripten"))]
 pub(crate) fn http(
     seconds: u32,
     https_only: bool,
@@ -115,6 +119,12 @@ pub(crate) fn http(
             Box::new(body)
         })
     }
+}
+
+/// The web build has no network.
+#[cfg(target_os = "emscripten")]
+pub(crate) fn http(_: u32, _: bool) -> impl Fn(&str) -> Result<Box<dyn Read>, String> {
+    |_: &str| Err(crate::crash::NO_NETWORK.to_string())
 }
 
 /// A reader that fails when no byte comes for `stall` (the body is read by a thread that ends with
