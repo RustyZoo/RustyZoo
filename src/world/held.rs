@@ -215,6 +215,30 @@ impl World {
         }
     }
 
+    /// Whether an object holding a quarter of tile `t` has a footprint other than exactly 1 by 1
+    /// half tiles: the tile then keeps its shape when the ground is shaped.
+    pub(crate) fn sized(&self, t: usize) -> bool {
+        (0..4)
+            .filter_map(|q| self.quadrant(t, q))
+            .filter_map(|e| self.quad_footprint(e))
+            .any(|fp| fp != (1, 1))
+    }
+
+    /// The footprint of the entity at `e` that holds quadrants: its crate's for a crate (unit
+    /// placing 9.2.1 point 12), else its shape's.
+    pub(super) fn quad_footprint(&self, e: usize) -> Option<(i32, i32)> {
+        self.held_footprint(e)
+            .or_else(|| self.shapes[e].map(|s| s.footprint))
+    }
+
+    /// Whether the object holding the quarter of tile `t` at local (32..64, 32..64) has a footprint
+    /// above 2 half tiles in x or in y.
+    pub(crate) fn big(&self, t: usize) -> bool {
+        self.quadrant(t, 3)
+            .and_then(|e| self.quad_footprint(e))
+            .is_some_and(|fp| fp.0 > 2 || fp.1 > 2)
+    }
+
     /// Whether the entity at position `at` is painted.
     #[cfg(test)]
     pub(crate) fn is_drawn(&self, at: usize) -> bool {
