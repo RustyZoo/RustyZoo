@@ -1,107 +1,729 @@
 <!doctype html>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RustyZoo</title>
 <style>
-  body { margin: 0; background: #000; color: #ccc; font: 14px sans-serif; }
-  #pick, #saves { padding: 1em; }
-  canvas { display: block; }
-  #log { white-space: pre-wrap; font: 12px monospace; max-height: 30vh; overflow: auto; margin: 0; }
+  /* The colours of the native launcher (src/launcher.rs) on the paper of rustyzoo.com. */
+  :root {
+    --paper: #f1e8cf; --dot: rgba(31, 36, 22, .07); --ink: #34241a; --note: #46321c;
+    --wood: #7a542e; --wood-light: #a87c4a; --wood-dark: #462e18;
+    --sand: #e2d0a0; --sand-light: #f6eac6; --sand-dark: #aa9462;
+    --leaf: #468434; --leaf-light: #7ab658; --leaf-dark: #24521c;
+    --cream: #fff8dc; --field: #faf4e0; --link: #14388c; --red: #961e14;
+    --sans: Jost, Futura, "Century Gothic", "Trebuchet MS", system-ui, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) { :root { --paper: #15190f; --dot: rgba(236, 227, 200, .04); } }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0; min-height: 100vh; padding: 24px 16px; color: var(--ink);
+    background: var(--paper) radial-gradient(var(--dot) 1px, transparent 1.3px) 0 0 / 5px 5px;
+    font: 400 1rem/1.45 var(--sans);
+  }
+  #launcher {
+    max-width: 40rem; margin: 0 auto; padding: 10px; background: var(--wood);
+    background-image: repeating-linear-gradient(170deg, transparent 0 5px, rgba(70, 46, 24, .35) 5px 7px);
+    border: 3px solid; border-color: var(--wood-light) var(--wood-dark) var(--wood-dark) var(--wood-light);
+    box-shadow: 6px 8px 0 rgba(31, 36, 22, .25);
+  }
+  .bevel { border: 2px solid; border-color: var(--sand-light) var(--sand-dark) var(--sand-dark) var(--sand-light); }
+  header {
+    display: flex; align-items: center; gap: 12px; padding: 8px 12px; margin-bottom: 10px; background: var(--leaf);
+    border: 2px solid; border-color: var(--leaf-light) var(--leaf-dark) var(--leaf-dark) var(--leaf-light);
+  }
+  header img { width: 40px; height: 40px; image-rendering: pixelated; }
+  h1 { flex: 1; margin: 0; font: 800 1.9rem/1 var(--sans); letter-spacing: -.02em; color: var(--cream); }
+  .lang { display: inline-flex; border: 1.5px solid var(--cream); }
+  .lang button { padding: 4px 9px; border: 0; background: none; color: var(--cream); font: 600 .875rem var(--sans); cursor: pointer; }
+  .lang button[aria-pressed="true"] { background: var(--cream); color: var(--leaf-dark); }
+  section { background: var(--sand); padding: 12px 14px; margin-bottom: 10px; }
+  h2 { margin: 0 0 8px; font: 700 1.1rem/1.2 var(--sans); }
+  p { margin: 6px 0; }
+  .note { color: var(--note); font-size: .9375rem; }
+  .error { color: var(--red); font-weight: 600; }
+  #drop { padding: 16px; text-align: center; background: var(--field); border: 2px dashed var(--sand-dark); }
+  #drop.over { border-color: var(--leaf); background: var(--cream); }
+  .buttons { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  #drop .buttons { justify-content: center; }
+  button.act {
+    min-height: 40px; padding: 6px 16px; font: 600 1rem var(--sans); color: var(--cream); background: var(--leaf); cursor: pointer;
+    border: 2px solid; border-color: var(--leaf-light) var(--leaf-dark) var(--leaf-dark) var(--leaf-light);
+  }
+  button.act:hover:not(:disabled) { background: #4f963b; }
+  button.act:active:not(:disabled) { border-color: var(--leaf-dark) var(--leaf-light) var(--leaf-light) var(--leaf-dark); padding-top: 7px; padding-bottom: 5px; }
+  button.act:disabled { background: #969682; border-color: #b4b4a0 #6e6e5f #6e6e5f #b4b4a0; cursor: default; }
+  button.plain { padding: 0; border: 0; background: none; color: var(--link); font: inherit; text-decoration: underline; cursor: pointer; }
+  progress { width: 100%; height: 14px; accent-color: var(--leaf); }
+  label { display: inline-flex; gap: 8px; align-items: center; margin-right: 18px; cursor: pointer; }
+  input[type=radio], input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--leaf); }
+  a { color: var(--link); }
+  footer { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; justify-content: space-between; padding: 12px 14px; background: var(--sand); }
+  footer .links { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+  #play { min-width: 9rem; margin-left: auto; font-size: 1.15rem; }
+  /* While the game runs the page is the viewport: no scrollbars. The game sits in a wooden frame under a slim
+     header; its canvas keeps the game's size, scaled down (ratio kept) when the frame is smaller. */
+  html.playing, html.playing body { height: 100%; margin: 0; padding: 0; overflow: hidden; }
+  #game { position: fixed; inset: 0; display: flex; flex-direction: column; gap: 8px; padding: 8px 16px;
+    background: var(--paper) radial-gradient(var(--dot) 1px, transparent 1.3px) 0 0 / 5px 5px; }
+  #game > header { margin: 0; padding: 4px 12px; }
+  #game > header img { width: 28px; height: 28px; }
+  #game > header h1 { font-size: 1.4rem; }
+  #panel { flex: 1; min-height: 0; padding: 10px; background: var(--wood);
+    background-image: repeating-linear-gradient(170deg, transparent 0 5px, rgba(70, 46, 24, .35) 5px 7px);
+    border: 3px solid; border-color: var(--wood-light) var(--wood-dark) var(--wood-dark) var(--wood-light);
+    box-shadow: 4px 6px 0 rgba(31, 36, 22, .25); }
+  #stage { container-type: size; height: 100%; display: grid; place-items: center; overflow: hidden; }
+  /* Left alone the canvas is as large as the game (SDL reads that size when it makes its window and when full screen ends);
+     the scaled size is a class, `fit`, that the page drops while SDL may read it. */
+  canvas { display: block; background: #000; box-shadow: 0 0 0 2px var(--sand-dark), 0 0 0 4px var(--sand-light); }
+  canvas.fit { width: var(--w) !important; height: var(--h) !important; }
+  canvas.fit.crisp { image-rendering: pixelated; }
+  #bar { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; padding: 6px 12px; background: var(--sand); font-size: .9375rem; }
+  #bar .links { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; flex: 1; }
+  #bar button.act { min-height: 30px; padding: 2px 14px; font-size: .9375rem; }
+  #saves { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+  #saves button { font: inherit; }
+  #saves .dot:has(+ [hidden]) { display: none; }
+  #log { display: none; }
+  /* The loading screen over the canvas, in the launcher's frame, until the game draws its first frame. */
+  #loading { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 16px; transition: opacity .4s;
+    background: var(--paper) radial-gradient(var(--dot) 1px, transparent 1.3px) 0 0 / 5px 5px; }
+  #loading.done { opacity: 0; pointer-events: none; }
+  #loading .frame { width: min(30rem, 100%); }
+  #loading section { margin-bottom: 0; }
+  #loading progress { display: block; margin: 10px 0 4px; }
 </style>
-<div id="pick">
-  <p>Pick the folder of your Zoo Tycoon game. Its files are read here, in your browser; nothing is sent anywhere.
-    Your settings and saved games stay in this browser.</p>
-  <input id="folder" type="file" webkitdirectory>
-  <p><button id="forget">Forget my settings and saved games</button></p>
+<main id="launcher">
+  <header>
+    <img src="rustyzoo-64.png" alt="" width="40" height="40">
+    <h1>RustyZoo</h1>
+    <div class="lang"><button data-lang="en">English</button><button data-lang="fr">Français</button></div>
+  </header>
+  <section id="browser" class="bevel" hidden><p class="error" data-t="BROWSER"></p></section>
+  <section class="bevel">
+    <p id="served" data-t="SERVED" hidden></p>
+    <h2 id="folder-title" data-t="GAME_FOLDER"></h2>
+    <div id="drop">
+      <p data-t="DROP"></p>
+      <div class="buttons">
+        <button class="act" id="pick-folder" data-t="BROWSE"></button>
+        <button class="act" id="pick-zip" data-t="PICK_ZIP"></button>
+      </div>
+      <input id="folder" type="file" webkitdirectory hidden>
+      <input id="zip" type="file" accept=".zip" hidden>
+    </div>
+    <div id="ready" class="buttons" hidden>
+      <p><b data-t="READY"></b> <span id="kept" class="note"></span></p>
+      <button class="plain" id="forget-files" data-t="FORGET_FILES"></button>
+    </div>
+    <div id="copying" hidden><p data-t="COPYING"></p><progress id="progress" max="1" value="0"></progress><p id="amount" class="note"></p></div>
+    <p id="status" class="error" hidden></p>
+    <p id="local" class="note" data-t="LOCAL"></p>
+  </section>
+  <section class="bevel">
+    <h2 data-t="GAME_VERSION"></h2>
+    <label><input type="radio" name="profile" value="faithful"> <span data-t="ORIGINAL"></span></label>
+    <label><input type="radio" name="profile" value="enhanced"> <span data-t="ENHANCED"></span></label>
+    <p class="note" data-t="ENHANCED_NOTE"></p>
+  </section>
+  <footer class="bevel">
+    <div>
+      <label><input type="checkbox" id="at-start"> <span data-t="SHOW"></span></label>
+      <div class="links">
+        <a data-page="CHANGELOG" target="_blank" rel="noopener" data-t="CHANGELOG"></a>
+        <a data-page="PRIVACY" target="_blank" rel="noopener" data-t="PRIVACY"></a>
+        <button class="plain" id="forget" data-t="FORGET_SETTINGS"></button>
+      </div>
+    </div>
+    <button class="act" id="play" data-t="PLAY" disabled></button>
+  </footer>
+</main>
+<div id="game" hidden>
+  <header>
+    <img src="rustyzoo-64.png" alt="" width="28" height="28">
+    <h1>RustyZoo</h1>
+  </header>
+  <div id="panel"><div id="stage"><canvas id="canvas" oncontextmenu="event.preventDefault()"></canvas></div></div>
+  <div id="bar" class="bevel">
+    <div class="links">
+      <a data-page="CHANGELOG" target="_blank" rel="noopener" data-t="CHANGELOG"></a>
+      <a data-page="PRIVACY" target="_blank" rel="noopener" data-t="PRIVACY"></a>
+      <a id="launcher-link" data-t="TO_LAUNCHER"></a>
+    </div>
+    <div id="saves">
+      <span id="folder-text"></span><span class="dot" aria-hidden="true">·</span><button class="plain" id="folder-pick"></button>
+      <span class="dot" aria-hidden="true">·</span><button class="plain" id="migrate"></button>
+      <input id="load-files" type="file" accept=".zoo" multiple hidden>
+    </div>
+    <button class="act" id="fullscreen" data-t="FULLSCREEN"></button>
+  </div>
+  <div id="loading" role="status">
+    <div class="frame">
+      <header><img src="rustyzoo-64.png" alt="" width="40" height="40"><h1>RustyZoo</h1></header>
+      <section class="bevel">
+        <p id="stage-text"></p>
+        <progress id="boot" max="1" value="0"></progress>
+        <p id="stopped" class="error" hidden></p>
+        <a id="back" data-t="TO_LAUNCHER"></a>
+      </section>
+    </div>
+  </div>
+  <pre id="log"></pre>
 </div>
-<canvas id="canvas" oncontextmenu="event.preventDefault()"></canvas>
-<div id="saves" hidden>
-  <select id="list"></select> <button id="export">Export</button>
-  <label>Import a saved game <input id="import" type="file" accept=".zoo"></label>
-</div>
-<pre id="log"></pre>
+<script src="files.js"></script>
 <script>
-  const log = (line) => { document.getElementById('log').textContent += line + '\n'; console.log(line); };
-  // The user folder (settings, saved games) lives in IndexedDB: read before the game starts,
-  // written back after each file written there. `?args=` adds words after `run`, `?script=` a script.
+  // The launcher's words: the strings that the native launcher also has are the same as in its
+  // table (src/launcher/text.rs, whose tests check it).
+  const WORDS = {
+    CHANGELOG: ["Changelog", "Nouveautés"],
+    GAME_FOLDER: ["Game folder", "Dossier du jeu"],
+    BROWSE: ["Browse...", "Parcourir"],
+    NOT_AN_INSTALL: ["This folder holds no Zoo Tycoon install", "Ce dossier ne contient pas d'installation de Zoo Tycoon"],
+    GAME_VERSION: ["Game version", "Version du jeu"],
+    ORIGINAL: ["Original", "Original"],
+    ENHANCED: ["Enhanced", "Amélioré"],
+    ENHANCED_NOTE: ["Enhanced fills wide screens and adds optional improvements.", "Amélioré remplit les écrans larges et ajoute des améliorations facultatives."],
+    PRIVACY: ["Privacy policy", "Politique de confidentialité"],
+    PLAY: ["Play", "Jouer"],
+    SHOW: ["Show this window at start", "Afficher au démarrage"],
+    MEGABYTES: ["{} of {} MB", "{} sur {} Mo"],
+    DROP: ["Drop your Zoo Tycoon folder here, or a zip of it, or choose it:", "Déposez ici votre dossier Zoo Tycoon, ou un zip de ce dossier, ou choisissez-le :"],
+    PICK_ZIP: ["Choose a zip...", "Choisir un zip"],
+    COPYING: ["Copying the game files, please wait...", "Copie des fichiers du jeu, veuillez patienter..."],
+    NOT_COPIED: ["Not copied: {}", "Copie impossible : {}"],
+    READY: ["Your game files are ready", "Vos fichiers de jeu sont prêts"],
+    KEPT: ["({} files, {} MB)", "({} fichiers, {} Mo)"],
+    FORGET_FILES: ["Forget my files", "Oublier mes fichiers"],
+    SERVED: ["The game files are read from this site.", "Les fichiers du jeu sont lus depuis ce site."],
+    LOCAL: ["Your files stay on this device: the game files you choose are copied into this browser's storage, and nothing is sent anywhere. Your saved games go in a folder of your disk that you choose, and your settings stay in this browser.", "Vos fichiers restent sur cet appareil : les fichiers du jeu choisis sont copiés dans le stockage de ce navigateur, et rien n'est envoyé nulle part. Vos parties vont dans un dossier de votre disque que vous choisissez, et vos réglages restent dans ce navigateur."],
+    FORGET_SETTINGS: ["Forget my settings", "Oublier mes réglages"],
+    STAGE_DOWNLOAD: ["Downloading the game files...", "Téléchargement des fichiers du jeu..."],
+    STAGE_READ: ["Reading the game files...", "Lecture des fichiers du jeu..."],
+    STAGE_START: ["Starting the game...", "Démarrage du jeu..."],
+    STOPPED: ["The game stopped: {}", "Le jeu s'est arrêté : {}"],
+    TO_LAUNCHER: ["Back to the launcher", "Retour au lanceur"],
+    SAVES_FOLDER: ["Saves folder: {}", "Dossier des parties : {}"],
+    NO_FOLDER: ["none", "aucun"],
+    CHOOSE: ["Choose", "Choisir"],
+    CHANGE: ["Change", "Changer"],
+    ALLOW: ["Allow", "Autoriser"],
+    DOWNLOADS: ["Saved games are downloaded, and Load Game asks for the file", "Les parties sont téléchargées, et Charger une partie demande le fichier"],
+    MIGRATE: ["Write this browser's saved games ({}) into the folder", "Écrire dans le dossier les parties de ce navigateur ({})"],
+    MIGRATE_DOWNLOAD: ["Download this browser's saved games ({})", "Télécharger les parties de ce navigateur ({})"],
+    FULLSCREEN: ["Full screen", "Plein écran"],
+    BROWSER: ["This browser cannot run the game yet: use a recent Chrome or Edge for now.", "Ce navigateur ne peut pas encore lancer le jeu : utilisez pour l'instant un Chrome ou un Edge récent."],
+  };
+  const PAGES = { CHANGELOG: ["https://rustyzoo.com/changelog/", "https://rustyzoo.com/fr/changelog/"], PRIVACY: ["https://rustyzoo.com/privacy/", "https://rustyzoo.com/fr/confidentialite/"] };
+
+  const $ = (id) => document.getElementById(id);
+  const log = (line) => { $('log').textContent += line + '\n'; console.log(line); };
+  const store = (key, value) => { try { if (value === undefined) return localStorage.getItem(key); localStorage.setItem(key, value); } catch {} return null; };
+  let french = (store('rustyzoo.lang') || navigator.language).startsWith('fr');
+  const tr = (key, ...args) => { let n = 0; return WORDS[key][+french].replace(/\{\}/g, () => args[n++] ?? ''); };
+  const mb = (bytes) => (bytes / 1048576).toFixed(0);
+
+  // `?args=` adds words after `run`, `?script=` a script, `?files=` reads the game files from that
+  // HTTP folder instead of the imported ones, `?setup` shows this page whatever the box says.
   const USER = '/user', SAVED = USER + '/Saved Games';
   const query = new URLSearchParams(location.search);
   const script = query.get('script');
-  const args = ['--data', '/zt', 'run', ...(query.get('args') || '').split(' ').filter(Boolean)];
-  if (script !== null) args.push('--script', '/script.txt');
+  let served = query.get('files');
+  const state = { module: false, kept: null, busy: false };
+  let loaded;
+  const engine = new Promise((ok) => { loaded = ok; });
+  const usable = typeof WebAssembly.Suspending === 'function' && !!navigator.storage?.getDirectory;
 
-  document.getElementById('forget').addEventListener('click', () => {
-    const done = (what) => () => log(`rustyzoo-web: ${what}`);
-    const request = indexedDB.deleteDatabase(USER);
-    request.onsuccess = done('settings and saved games forgotten');
-    request.onerror = done('warning: cannot forget the settings and saved games');
-  });
+  function show() {
+    document.documentElement.lang = french ? 'fr' : 'en';
+    for (const el of document.querySelectorAll('[data-t]')) el.textContent = tr(el.dataset.t);
+    for (const b of document.querySelectorAll('[data-lang]')) b.setAttribute('aria-pressed', String((b.dataset.lang === 'fr') === french));
+    for (const a of document.querySelectorAll('[data-page]')) a.href = PAGES[a.dataset.page][+french];
+    $('browser').hidden = usable;
+    $('served').hidden = !served;
+    for (const id of ['folder-title', 'local']) $(id).hidden = !!served;
+    $('drop').hidden = !!state.kept || state.busy || !!served;
+    $('ready').hidden = !state.kept || state.busy || !!served;
+    $('forget-files').hidden = !!served;
+    $('kept').textContent = state.kept ? tr('KEPT', state.kept.files, mb(state.kept.bytes)) : '';
+    $('copying').hidden = !state.busy;
+    $('play').disabled = !(usable && state.module && state.kept && !state.busy);
+    showSaves();
+  }
+  const fail = (text) => { $('status').textContent = text; $('status').hidden = !text; };
 
-  // The saved games of the user folder, listed when the list is opened.
-  const list = document.getElementById('list');
-  const refresh = () => {
-    let names = [];
-    try { names = FS.readdir(SAVED).filter((n) => n.toLowerCase().endsWith('.zoo')); } catch {}
-    list.replaceChildren(...names.map((n) => new Option(n)));
-  };
-  list.addEventListener('focus', refresh);
-  document.getElementById('export').addEventListener('click', () => {
-    if (!list.value) return;
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([FS.readFile(`${SAVED}/${list.value}`)]));
-    a.download = list.value;
-    a.click();
-    URL.revokeObjectURL(a.href);
-  });
-  document.getElementById('import').addEventListener('change', async (e) => {
-    for (const f of e.target.files) {
-      FS.mkdirTree(SAVED);
-      FS.writeFile(`${SAVED}/${f.name}`, new Uint8Array(await f.arrayBuffer()));
-      log(`rustyzoo-web: imported ${f.name}`);
+  for (const b of document.querySelectorAll('[data-lang]')) b.onclick = () => { french = b.dataset.lang === 'fr'; store('rustyzoo.lang', b.dataset.lang); show(); };
+  const profile = store('rustyzoo.profile') === 'enhanced' ? 'enhanced' : 'faithful';
+  document.querySelector(`[name=profile][value=${profile}]`).checked = true;
+  for (const r of document.querySelectorAll('[name=profile]')) r.onchange = () => store('rustyzoo.profile', r.value);
+  $('at-start').checked = store('rustyzoo.atStart') !== '0';
+  $('at-start').onchange = () => store('rustyzoo.atStart', $('at-start').checked ? '1' : '0');
+
+  // The import: a folder or a zip picked or dropped.
+  const needed = (path) => Module.ccall('rustyzoo_needed', 'boolean', ['string'], [path]);
+  async function copy(listing) {
+    if (state.busy) return;
+    state.busy = true;
+    fail('');
+    show();
+    try {
+      await engine;
+      const files = await listing;
+      const kept = await importFiles(files, needed, (done, total) => {
+        $('progress').value = done / Math.max(total, 1);
+        $('amount').textContent = tr('MEGABYTES', mb(done), mb(total));
+      });
+      if (kept) log(`rustyzoo-web: ${kept.files} files imported, ${kept.bytes} bytes`);
+      else fail(tr('NOT_AN_INSTALL'));
+      state.kept = kept || state.kept;
+    } catch (e) {
+      fail(tr('NOT_COPIED', e.message || e));
+      state.kept = await stored();
     }
-    refresh();
-  });
+    state.busy = false;
+    show();
+  }
+  $('pick-folder').onclick = () => $('folder').click();
+  $('pick-zip').onclick = () => $('zip').click();
+  $('folder').onchange = (e) => copy(folderFiles(e.target.files));
+  $('zip').onchange = (e) => e.target.files[0] && copy(zipFiles(e.target.files[0]));
+  $('drop').ondragover = (e) => { e.preventDefault(); $('drop').classList.add('over'); };
+  $('drop').ondragleave = () => $('drop').classList.remove('over');
+  $('drop').ondrop = (e) => {
+    e.preventDefault();
+    $('drop').classList.remove('over');
+    copy(droppedFiles([...e.dataTransfer.items].map((i) => i.webkitGetAsEntry())));
+  };
+  $('forget-files').onclick = async () => { await forgetFiles(); state.kept = null; log('rustyzoo-web: game files forgotten'); show(); };
+  // The engine holds the user folder open: the settings are forgotten by the next page, before the
+  // engine loads, with the saves folder chosen; the saved games of step 2 still in IndexedDB stay.
+  $('forget').onclick = () => {
+    try { sessionStorage.setItem('rustyzoo.forget', '1'); } catch {}
+    location.reload();
+  };
+  const request = (r) => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+  const OLD = IDBKeyRange.bound(`${SAVED}/`, `${SAVED}/\uffff`);
+  async function forgetSettings() {
+    try {
+      if (!sessionStorage.getItem('rustyzoo.forget')) return;
+      sessionStorage.removeItem('rustyzoo.forget');
+    } catch {
+      return;
+    }
+    try {
+      await request(indexedDB.deleteDatabase('rustyzoo'));
+      const open = indexedDB.open(USER);
+      open.onupgradeneeded = () => open.transaction.abort();
+      const db = await request(open).catch(() => null);
+      if (db) {
+        const store = db.transaction('FILE_DATA', 'readwrite').objectStore('FILE_DATA');
+        await request(store.delete(IDBKeyRange.upperBound(SAVED, true)));
+        await request(store.delete(IDBKeyRange.lowerBound(`${SAVED}/\uffff`, true)));
+        db.close();
+      }
+      log('rustyzoo-web: settings forgotten');
+    } catch (e) {
+      log(`rustyzoo-web: warning: cannot forget the settings: ${e.message || e}`);
+    }
+  }
 
-  // The game folder: the files picked, copied into the in-memory file system under /zt.
-  document.getElementById('folder').addEventListener('change', async (e) => {
-    const files = [...e.target.files];
-    document.getElementById('pick').hidden = true;
-    const data = await Promise.all(files.map(async (f) => {
-      const path = f.webkitRelativePath.split('/').slice(1).join('/');
-      return [path, new Uint8Array(await f.arrayBuffer())];
-    }));
-    window.Module = {
-      arguments: args,
-      canvas: document.getElementById('canvas'),
-      print: log,
-      printErr: log,
-      preRun: [() => {
-        for (const [path, bytes] of data) {
-          const dir = '/zt/' + path.split('/').slice(0, -1).join('/');
-          FS.mkdirTree(dir);
-          FS.writeFile('/zt/' + path, bytes);
-        }
-        log(`rustyzoo-web: ${data.length} files`);
-        if (script !== null) FS.writeFile('/script.txt', script);
-        ENV.RUSTYZOO_USER_DIR = USER;
-        // Every sync reports; autoPersist syncs after each file written, renamed or removed.
-        const syncfs = IDBFS.syncfs;
-        IDBFS.syncfs = (mount, populate, done) => syncfs(mount, populate, (err) => {
-          const what = populate ? 'read' : 'stored';
-          log(err ? `rustyzoo-web: warning: user folder not ${what}: ${err}` : `rustyzoo-web: user folder ${what}`);
-          done(err);
-        });
-        FS.mkdir(USER);
-        FS.mount(IDBFS, { autoPersist: true }, USER);
-        addRunDependency('user');
-        // The saved games folder is made at once, so that the first save can go there.
-        FS.syncfs(true, () => { FS.mkdirTree(SAVED); removeRunDependency('user'); });
-      }],
-      onRuntimeInitialized: () => { document.getElementById('saves').hidden = false; },
-      onExit: (code) => log(`rustyzoo-web: exit ${code}`),
-      onAbort: (what) => log(`rustyzoo-web: abort ${what}`),
+  // The saved games live in a folder of the player's disk (File System Access), its handle kept in
+  // the page's database. /user/Saved Games is a MEMFS mount that mirrors it: filled from the folder
+  // before the game starts and each time the game lists it; a save, which the engine writes beside
+  // and renames there, is written to the folder before the engine hears that the rename is done
+  // (see `savesHooks`). Without the API, or without the permission, a save is downloaded and Load
+  // Game asks for the files.
+  const PICKER = typeof showDirectoryPicker === 'function';
+  const saves = { handle: null, granted: false, refused: false, old: [] };
+  const zoo = (name) => name.toLowerCase().endsWith('.zoo');
+  const warn = (what) => (e) => log(`rustyzoo-web: warning: ${what}: ${e?.message || e}`);
+  const kept = async (mode, op) => {
+    const open = indexedDB.open('rustyzoo', 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('kv');
+    const db = await request(open);
+    try { return await request(op(db.transaction('kv', mode).objectStore('kv'))); } finally { db.close(); }
+  };
+  const keep = async (handle) => {
+    Object.assign(saves, { handle, granted: true, refused: false });
+    await kept('readwrite', (s) => s.put(handle, 'folder')).catch(warn('the saves folder is not kept'));
+    log(`rustyzoo-web: saves folder ${handle.name}`);
+  };
+  // The folder, if the page may write in it. `ask` asks for the permission, or for a folder when
+  // none was chosen: only right after a click of the player, and not again in this visit after a no.
+  async function folder(ask) {
+    const mode = { mode: 'readwrite' };
+    try {
+      if (!PICKER) return null;
+      saves.granted = !!saves.handle && (await saves.handle.queryPermission(mode)) === 'granted';
+      if (saves.granted) return saves.handle;
+      if (!ask || saves.refused || !navigator.userActivation?.isActive) return null;
+      if (!saves.handle) return await choose();
+      saves.granted = (await saves.handle.requestPermission(mode)) === 'granted';
+      saves.refused = !saves.granted;
+      return saves.granted ? saves.handle : null;
+    } catch (e) {
+      warn('saves folder')(e);
+      return null;
+    } finally {
+      showSaves();
+    }
+  }
+  // A folder picked by the player, kept; null when the picker is closed.
+  async function choose() {
+    try {
+      const handle = await showDirectoryPicker({ id: 'rustyzoo-saves', mode: 'readwrite', startIn: 'documents' });
+      await keep(handle);
+      return handle;
+    } catch (e) {
+      if (e.name !== 'AbortError') warn('saves folder')(e);
+      saves.refused = true;
+      return null;
+    }
+  }
+  // Makes /user/Saved Games hold the .zoo files of the folder `handle`.
+  async function mirror(handle) {
+    const found = new Set();
+    for await (const [name, entry] of handle.entries()) {
+      if (entry.kind !== 'file' || !zoo(name)) continue;
+      found.add(name);
+      const f = await entry.getFile();
+      const path = `${SAVED}/${name}`;
+      const was = FS.analyzePath(path).exists ? FS.stat(path) : null;
+      if (was && was.size === f.size && was.mtime.getTime() === f.lastModified) continue;
+      FS.writeFile(path, new Uint8Array(await f.arrayBuffer()));
+      FS.utime(path, f.lastModified, f.lastModified);
+    }
+    for (const name of FS.readdir(SAVED)) if (zoo(name) && !found.has(name)) FS.unlink(`${SAVED}/${name}`);
+  }
+  async function write(handle, name, bytes) {
+    const out = await (await handle.getFileHandle(name, { create: true })).createWritable();
+    await out.write(bytes);
+    await out.close();
+  }
+  function download(name, bytes) {
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([bytes])), download: name });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  }
+  // The save `name` the engine just wrote: to the folder, else downloaded. False when the folder
+  // refuses it: the engine then says the save failed.
+  async function saved(name) {
+    const path = `${SAVED}/${name}`;
+    const bytes = FS.readFile(path);
+    const handle = await folder(true);
+    if (!handle) {
+      download(name, bytes);
+      log(`rustyzoo-web: ${name} downloaded`);
+      return true;
+    }
+    try {
+      await write(handle, name, bytes);
+      FS.utime(path, Date.now(), (await (await handle.getFileHandle(name)).getFile()).lastModified);
+      log(`rustyzoo-web: ${name} written to the saves folder`);
+      return true;
+    } catch (e) {
+      warn(`${name} not written to the saves folder`)(e);
+      FS.unlink(path);
+      return false;
+    }
+  }
+  // The engine lists /user/Saved Games: the folder is read again, or the player picks files.
+  async function listing() {
+    try {
+      const handle = await folder(true);
+      if (handle) {
+        await mirror(handle);
+        return log('rustyzoo-web: saves folder read');
+      }
+      if (!navigator.userActivation?.isActive) return;
+      const input = $('load-files');
+      input.value = '';
+      const picked = await new Promise((ok) => {
+        input.onchange = () => ok([...input.files]);
+        input.oncancel = () => ok([]);
+        input.click();
+      });
+      for (const f of picked.filter((f) => zoo(f.name))) FS.writeFile(`${SAVED}/${f.name}`, new Uint8Array(await f.arrayBuffer()));
+      log(`rustyzoo-web: ${picked.length} saved games picked`);
+    } catch (e) {
+      warn('saved games not listed')(e);
+    }
+  }
+  // The engine's imports `env` with the renames into /user/Saved Games and the openings of that
+  // folder made to wait for `saved` and `listing`. A rename the folder refuses is an EIO.
+  function savesHooks(env) {
+    const out = { ...env };
+    const text = (at) => {
+      const bytes = new Uint8Array(memory.buffer);
+      let end = at >>> 0;
+      while (bytes[end]) end++;
+      return new TextDecoder().decode(bytes.subarray(at >>> 0, end));
     };
+    out.__syscall_renameat = new WebAssembly.Suspending((...args) => {
+      const done = env.__syscall_renameat(...args);
+      let path = '';
+      try { path = FS.lookupPath(text(args[3])).path; } catch {}
+      if (done !== 0 || path.slice(0, path.lastIndexOf('/')) !== SAVED || !zoo(path)) return done;
+      return saved(path.slice(SAVED.length + 1)).then((ok) => (ok ? 0 : -29), (e) => (warn('save')(e), -29));
+    });
+    out.__syscall_openat = new WebAssembly.Suspending((...args) => {
+      const fd = env.__syscall_openat(...args);
+      const stream = fd >= 0 ? FS.getStream(fd) : null;
+      if (stream?.path !== SAVED) return fd;
+      return listing().then(() => fd);
+    });
+    return out;
+  }
+  function showSaves() {
+    $('folder-text').textContent = PICKER ? tr('SAVES_FOLDER', saves.handle?.name || tr('NO_FOLDER')) : tr('DOWNLOADS');
+    $('folder-pick').hidden = !PICKER;
+    $('folder-pick').textContent = tr(!saves.handle ? 'CHOOSE' : saves.granted ? 'CHANGE' : 'ALLOW');
+    $('migrate').hidden = !saves.old.length;
+    $('migrate').textContent = tr(PICKER ? 'MIGRATE' : 'MIGRATE_DOWNLOAD', saves.old.length);
+  }
+  $('folder-pick').onclick = async (e) => {
+    e.target.blur();
+    saves.refused = false;
+    const handle = saves.handle && !saves.granted ? await folder(true) : await choose();
+    if (handle) await mirror(handle).catch(warn('saves folder not read'));
+    showSaves();
+  };
+  // The saved games that step 2 kept in IndexedDB (IDBFS, under /user/Saved Games), offered once:
+  // written to the folder (a name taken gets a number) or downloaded, then removed from there.
+  const oldStore = (mode) => new Promise((ok, no) => IDBFS.getDB(USER, (e, db) => (e ? no(e) : ok(db.transaction(['FILE_DATA'], mode).objectStore('FILE_DATA')))));
+  async function oldSaves() {
+    const store = await oldStore('readonly');
+    const [keys, values] = await Promise.all([request(store.getAllKeys(OLD)), request(store.getAll(OLD))]);
+    return keys.map((k, i) => ({ name: k.slice(SAVED.length + 1), bytes: values[i].contents }))
+      .filter((s) => zoo(s.name) && !s.name.includes('/') && s.bytes);
+  }
+  const free = async (handle, name) => {
+    for (let i = 2, n = name; ; n = name.replace(/(\.zoo)$/i, ` (${i++})$1`)) {
+      try { await handle.getFileHandle(n); } catch { return n; }
+    }
+  };
+  $('migrate').onclick = async (e) => {
+    e.target.blur();
+    saves.refused = false;
+    const handle = await folder(true);
+    if (PICKER && !handle) return;
+    try {
+      for (const s of saves.old) {
+        if (handle) await write(handle, await free(handle, s.name), s.bytes); else download(s.name, s.bytes);
+      }
+      await request((await oldStore('readwrite')).delete(OLD));
+      log(`rustyzoo-web: ${saves.old.length} saved games of this browser ${handle ? 'written to the saves folder' : 'downloaded'}`);
+      saves.old = [];
+      if (handle) await mirror(handle);
+    } catch (err) {
+      warn('the saved games of this browser are not moved')(err);
+    }
+    showSaves();
+  };
+
+  // The canvas fills the frame, its ratio kept, scaled by CSS (SDL maps the mouse by the CSS
+  // size): crisp at a whole scale, smooth otherwise. Only once the game has drawn, and never in full
+  // screen, where SDL sizes it. SDL also reads the CSS size when full screen starts or ends, to
+  // learn the size of its window, and the canvas must then be as large as the game: the class `fit`
+  // (the scaled size) is taken off from the key that switches full screen (the game answers it a
+  // moment later) until the browser has told the change, and when the change comes, around the
+  // browser's own restoring of the canvas, which SDL answers at once.
+  let fitting = false, held = 0;
+  function fit() {
+    const [c, stage] = [$('canvas'), $('stage')];
+    if (!fitting || held || document.fullscreenElement || !c.width || !c.height) return;
+    const k = Math.min((stage.clientWidth - 8) / c.width, (stage.clientHeight - 8) / c.height);
+    if (!(k > 0)) return;
+    const pixels = k * devicePixelRatio;
+    c.style.setProperty('--w', `${Math.floor(c.width * k)}px`);
+    c.style.setProperty('--h', `${Math.floor(c.height * k)}px`);
+    c.classList.add('fit');
+    c.classList.toggle('crisp', Math.abs(pixels - Math.round(pixels)) < 1e-3);
+  }
+  const unfit = () => { $('canvas').classList.remove('fit'); };
+  new ResizeObserver(fit).observe($('stage'));
+  new MutationObserver(fit).observe($('canvas'), { attributes: true, attributeFilter: ['width', 'height'] });
+  addEventListener('keydown', (e) => {
+    if (e.altKey && e.code === 'Enter') { unfit(); held = setTimeout(() => { held = 0; fit(); }, 1500); }
+  }, true);
+  addEventListener('fullscreenchange', unfit, true);
+  addEventListener('fullscreenchange', () => { clearTimeout(held); held = 0; fit(); });
+
+  // Play: the game files mounted at /zt, then `rustyzoo --data /zt run`. `files` and the wasm
+  // `memory` are globals for the tests (web/import.cjs).
+  let files = null, memory = null, listed = null;
+  async function play() {
+    if ($('play').disabled) return;
+    $('play').disabled = true;
+    // The click asks again for the permission on the saves folder kept from a former visit.
+    if (saves.handle && !saves.granted) {
+      const handle = await folder(true);
+      if (handle) await mirror(handle).catch(warn('saves folder not read'));
+    }
+    try {
+      listed = served ? served.filter((f) => needed(f.path)) : await importedFiles();
+      files = lazyFs(FS, listed);
+    } catch (e) {
+      fail(tr('NOT_COPIED', e.message || e));
+      return;
+    }
+    FS.mkdir('/zt');
+    FS.mount(files, {}, '/zt');
+    $('launcher').hidden = true;
+    document.documentElement.classList.add('playing');
+    $('game').hidden = false;
+    const args = ['--data', '/zt', 'run', '--profile', document.querySelector('[name=profile]:checked').value];
+    args.push(...(query.get('args') || '').split(' ').filter(Boolean));
+    loading.start(!args.includes('--headless'), listed.reduce((n, f) => n + f.size, 0));
+    if (script !== null) {
+      FS.writeFile('/script.txt', script);
+      args.push('--script', '/script.txt');
+    }
+    // The engine's end, before its first frame, is an error (callMain is async: its answer is the exit code).
+    Module.callMain(args).then((code) => loading.fail(`exit ${code ?? 0}`), (e) => loading.fail(e.message || e));
+  }
+  $('play').onclick = play;
+  // Full screen is the game's own switch, Alt+Enter, sent to it as keys: the engine then fills the
+  // screen as it does natively.
+  $('fullscreen').onclick = (e) => {
+    e.target.blur();
+    const key = (type, code, extra) => dispatchEvent(new KeyboardEvent(type, { code, key: code.replace('Left', ''), altKey: true, bubbles: true, ...extra }));
+    for (const [type, code] of [['keydown', 'AltLeft'], ['keydown', 'Enter'], ['keyup', 'Enter'], ['keyup', 'AltLeft']]) key(type, code);
+  };
+
+  // The loading screen, from Play until the game draws its first frame (the first WebGL draw call,
+  // seen by the next two animation frames). Its bar follows the bytes the file system has read
+  // against what a start reads (measured at the first frame, the same over HTTP or from OPFS, and
+  // taken by the size of the game files: the base trial, the expansion trial, the full game); more
+  // than that, or an unknown game, it is indeterminate. It shows
+  // the engine's end before that first frame as an error, with a way back to the launcher.
+  const EXPECTED = [[64e6, 4.7e6], [512e6, 5.9e6], [Infinity, 62e6]];
+  const loading = (() => {
+    const [bar, box] = [$('boot'), $('loading')];
+    let total = 0, timer = 0, framed = false, stopped = false, drawn = 0, active = false;
+    const back = new URLSearchParams(query.has('files') ? { files: query.get('files') } : {});
+    back.set('setup', '');
+    for (const id of ['back', 'launcher-link']) $(id).href = `?${back}`;
+    const update = () => {
+      const read = files ? files.stats.read : 0;
+      const [ratio, stage] = read >= total ? [-1, 'STAGE_START'] : [read / total, served ? 'STAGE_DOWNLOAD' : 'STAGE_READ'];
+      $('stage-text').textContent = tr(stage);
+      if (ratio < 0) bar.removeAttribute('value'); else bar.value = ratio;
+      box.dataset.read = read;
+    };
+    const end = () => { clearInterval(timer); timer = 0; };
+    const fail = (what) => {
+      if (!active || framed || stopped) return;
+      stopped = true;
+      end();
+      $('stage-text').hidden = bar.hidden = true;
+      $('stopped').textContent = tr('STOPPED', what);
+      $('stopped').hidden = $('back').hidden = false;
+      box.classList.remove('done');
+      box.hidden = false;
+    };
+    const done = () => {
+      if (framed || stopped) return;
+      framed = true;
+      end();
+      fitting = true;
+      fit();
+      $('stage-text').textContent = tr('STAGE_START');
+      bar.value = 1;
+      box.classList.add('done');
+      log(`rustyzoo-web: first frame, ${drawn} bytes read`);
+      setTimeout(() => { box.hidden = true; }, 500);
+    };
+    for (const C of [WebGLRenderingContext, WebGL2RenderingContext]) {
+      for (const name of ['drawArrays', 'drawElements']) {
+        const draw = C.prototype[name];
+        C.prototype[name] = function (...a) {
+          if (timer) { drawn = files.stats.read; end(); requestAnimationFrame(() => requestAnimationFrame(done)); }
+          return draw.apply(this, a);
+        };
+      }
+    }
+    addEventListener('error', (e) => fail(e.message));
+    addEventListener('unhandledrejection', (e) => fail(e.reason?.message || e.reason));
+    return {
+      fail,
+      start(show, bytes) {
+        total = EXPECTED.find(([size]) => bytes < size)[1];
+        box.hidden = !(active = show);
+        $('back').hidden = $('stopped').hidden = true;
+        if (show) { update(); timer = setInterval(update, 100); }
+      },
+    };
+  })();
+
+  // The engine, loaded at once: the import asks it which files to copy. The user folder (settings)
+  // lives in IndexedDB: read before the game starts, written back after each file written there.
+  // Its Saved Games folder is the mirror of the saves folder, and IDBFS leaves it out both ways.
+  window.Module = {
+    canvas: $('canvas'),
+    print: log,
+    printErr: log,
+    instantiateWasm(imports, done) {
+      const env = savesHooks(waitingReads(FS, imports.env, () => memory, { fill: (...a) => files.fill(...a), trim: () => files.trim() }, log));
+      WebAssembly.instantiateStreaming(fetch('rustyzoo.wasm'), { env, wasi_snapshot_preview1: env }).then(({ instance, module }) => {
+        memory = instance.exports.memory;
+        done(instance, module);
+      }, (e) => log(`rustyzoo-web: the game does not load: ${e}`));
+      return {};
+    },
+    preRun: [() => {
+      ENV.RUSTYZOO_USER_DIR = USER;
+      // Every sync reports; autoPersist syncs after each file written, renamed or removed.
+      const syncfs = IDBFS.syncfs;
+      IDBFS.syncfs = (mount, populate, done) => syncfs(mount, populate, (err) => {
+        const what = populate ? 'read' : 'stored';
+        log(err ? `rustyzoo-web: warning: user folder not ${what}: ${err}` : `rustyzoo-web: user folder ${what}`);
+        done(err);
+      });
+      const outside = (set) => {
+        for (const key of [...set.entries.keys()]) if (key === SAVED || key.startsWith(`${SAVED}/`)) set.entries.delete(key);
+        return set;
+      };
+      for (const name of ['getLocalSet', 'getRemoteSet']) {
+        const get = IDBFS[name];
+        IDBFS[name] = (mount, done) => get(mount, (err, set) => done(err, set && outside(set)));
+      }
+      FS.mkdir(USER);
+      FS.mount(IDBFS, { autoPersist: true }, USER);
+      addRunDependency('user');
+      FS.syncfs(true, async () => {
+        FS.mkdirTree(SAVED);
+        FS.mount(MEMFS, {}, SAVED);
+        saves.old = await oldSaves().catch(() => []);
+        const handle = await folder(false);
+        if (handle) await mirror(handle).catch(warn('saves folder not read'));
+        removeRunDependency('user');
+      });
+    }],
+    onRuntimeInitialized: () => {
+      state.module = true;
+      loaded();
+      show();
+      if (state.kept && $('at-start').checked === false && !query.has('setup')) play();
+    },
+    onExit: (code) => log(`rustyzoo-web: exit ${code}`),
+    onAbort: (what) => { log(`rustyzoo-web: abort ${what}`); loading.fail(what); },
+  };
+
+  show();
+  (async () => {
+    try {
+      served &&= await servedFiles(served);
+      state.kept = !usable ? null : served ? { files: served.length, bytes: served.reduce((n, f) => n + f.size, 0) } : await stored();
+    } catch (e) {
+      fail(tr('NOT_COPIED', e.message || e));
+    }
+    show();
+    if (!usable) return;
+    await forgetSettings();
+    if (PICKER) saves.handle = (await kept('readonly', (s) => s.get('folder')).catch(() => null)) ?? null;
+    showSaves();
     const tag = document.createElement('script');
     tag.src = 'rustyzoo.js';
     document.body.appendChild(tag);
-  });
+  })();
 </script>

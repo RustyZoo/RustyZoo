@@ -1,6 +1,11 @@
-// Checks that the user folder outlives the browser: a headless game saves itself, the browser
-// closes, a second browser on the same profile lists the save and loads it, with the settings
-// of the first. usage: node web/saves.cjs <built web dir> <game folder>
+// Checks the saved games in headless Chromium, the folder picker answered with a folder of the
+// page's own storage (OPFS `saves-test`): a game saved in play reaches the folder before the game
+// says it is saved, and never IndexedDB; a new browser on the same profile lists it in Load Game
+// and loads it; saved games left in IndexedDB by an older page are written into the folder once;
+// without the folder API, Load Game asks for files and a save is downloaded; forgetting the
+// settings forgets the folder. With a pictures folder it saves the bottom bar and the game in its
+// frame at two sizes, in English and French.
+// usage: node web/saves.cjs <built web dir> <game folder> [pictures folder]
 // Needs what web/smoke.cjs needs. Never run by CI: it needs game files.
 const fs = require('fs');
 const os = require('os');
@@ -8,89 +13,184 @@ const path = require('path');
 const { chromium } = require('playwright-core');
 const { serve, pick } = require('./smoke.cjs');
 
-const [dir, game] = process.argv.slice(2);
+const [dir, game, pictures] = process.argv.slice(2);
 if (!game) {
-  console.error('usage: node web/saves.cjs <built web dir> <game folder>');
+  console.error('usage: node web/saves.cjs <built web dir> <game folder> [pictures folder]');
   process.exit(2);
 }
-const SAVE = '/user/Saved Games/web.zoo';
-const kept = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'rustyzoo-export-')), 'web.zoo');
+const SAVED = '/user/Saved Games';
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'rustyzoo-saves-'));
+const kept = path.join(scratch, 'web.zoo');
+const run = '--headless --passes 120 --clock 20';
+let failed = false;
+const check = (what, ok, more = []) => {
+  console.log(`${ok ? 'ok' : 'FAIL'}: ${what}`);
+  if (!ok) [].concat(more).forEach((l) => console.log(`  ${l}`));
+  failed ||= !ok;
+};
 
-// One browser on `profile`: the page with `args` and `script`, until a line matches `until`.
-// `forget` presses the forget button before the game starts; the save, if any, is exported after
-// into `kept`, else `kept` is imported.
-async function visit(server, profile, args, script, until, forget = false) {
-  const context = await chromium.launchPersistentContext(profile, { executablePath: process.env.CHROME });
-  const lines = [];
+// The picker of folders gives `saves-test` of OPFS; `none` removes the API.
+const folderPicker = () => {
+  window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('saves-test', { create: true });
+};
+const noPicker = () => Object.defineProperty(window, 'showDirectoryPicker', { value: undefined });
+
+// One browser on `profile` with `init` in its pages, at `query`: `body(page, lines)` runs in it.
+async function visit(server, profile, init, query, body, viewport = { width: 1232, height: 953 }) {
+  const context = await chromium.launchPersistentContext(profile, { executablePath: process.env.CHROME, viewport, locale: 'en-US', acceptDownloads: true });
   try {
+    await context.addInitScript(init);
     const page = await context.newPage();
-    const query = `?args=${encodeURIComponent(args)}&script=${encodeURIComponent(script)}`;
+    const lines = [];
     page.on('console', (m) => lines.push(m.text()));
     page.on('pageerror', (e) => lines.push(`pageerror: ${e.message}`));
     await page.goto(`http://127.0.0.1:${server.address().port}/${query}`);
-    if (forget) {
-      await page.click('#forget');
-      await waitFor(page, lines, /forgotten/);
-    }
-    await pick(page, game);
-    await waitFor(page, lines, until);
-    await page.waitForTimeout(1000);
-    const saves = await page.evaluate(() => FS.readdir('/user/Saved Games'));
-    let exported = -1;
-    if (saves.includes('web.zoo')) {
-      await page.focus('#list');
-      await page.selectOption('#list', 'web.zoo');
-      const [download] = await Promise.all([page.waitForEvent('download'), page.click('#export')]);
-      await download.saveAs(kept);
-      exported = fs.statSync(kept).size;
-    } else if (fs.existsSync(kept)) {
-      await page.setInputFiles('#import', kept);
-      await waitFor(page, lines, /imported/);
-    }
-    const imported = await page.evaluate(() => FS.readdir('/user/Saved Games'));
-    return { lines, saves, exported, imported };
+    return await body(page, lines);
   } finally {
     await context.close();
   }
 }
+const game$ = (args, script = '') => `?args=${encodeURIComponent(args)}&script=${encodeURIComponent(script)}`;
 
 // Waits up to two minutes for a line of the page that matches `re`.
 async function waitFor(page, lines, re) {
   const deadline = Date.now() + 120000;
   while (!lines.some((l) => re.test(l)) && Date.now() < deadline) await page.waitForTimeout(200);
 }
+const has = (lines, re) => lines.some((l) => re.test(l));
+const at = (lines, re) => lines.findIndex((l) => re.test(l));
+// The file `name` of the test folder: its bytes as base64, or null.
+const inFolder = (page, name) => page.evaluate(async (n) => {
+  try {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('saves-test');
+    const bytes = new Uint8Array(await (await (await dir.getFileHandle(n)).getFile()).arrayBuffer());
+    return btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(''));
+  } catch {
+    return null;
+  }
+}, name);
+// The keys of the user folder's IndexedDB under the saved games.
+const idbSaves = (page) => page.evaluate((saved) => new Promise((ok) => {
+  const open = indexedDB.open('/user');
+  open.onsuccess = () => {
+    const keys = open.result.transaction('FILE_DATA').objectStore('FILE_DATA').getAllKeys(IDBKeyRange.bound(`${saved}/`, `${saved}/\uffff`));
+    keys.onsuccess = () => { ok(keys.result); open.result.close(); };
+  };
+}), SAVED);
+const shot = (locator, name) => pictures && locator.screenshot({ path: path.join(pictures, name) });
 
 (async () => {
   const server = await serve(dir);
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'rustyzoo-web-'));
-  const run = '--headless --passes 60 --clock 20';
-  let failed = false;
-  const check = (what, ok, lines) => {
-    console.log(`${ok ? 'ok' : 'FAIL'}: ${what}`);
-    if (!ok) lines.forEach((l) => console.log(`  ${l}`));
-    failed ||= !ok;
-  };
+  const profile = fs.mkdtempSync(path.join(scratch, 'profile-'));
   try {
-    // The first start plays the first tutorial (and writes that it did), which saves itself.
-    const a = await visit(server, profile, run, `40 save ${SAVE}\n`, /pass 59 /);
-    const saved = a.lines.findIndex((l) => l.endsWith(`menu game saved ${SAVE}`));
-    check('the first visit plays the tutorial', a.lines.some((l) => / menu game start scenario /.test(l)), a.lines);
-    check('the game is saved and stored', saved >= 0 && a.lines.slice(saved).includes('rustyzoo-web: user folder stored'), a.lines);
-    // The second, in a new browser on the same profile: the menu, then the save.
-    const b = await visit(server, profile, run, `40 load ${SAVE}\n`, /pass 59 /);
-    check('the save is listed', b.saves.includes('web.zoo'), b.saves);
-    check('the settings are kept: no tutorial again', !b.lines.some((l) => / menu game start scenario /.test(l)), b.lines);
-    check('the save loads', b.lines.some((l) => l.endsWith(`menu game start load ${SAVE}`)), b.lines);
-    check('the save exports', b.exported > 1000, [`${b.exported} bytes`]);
-    // The third forgets everything first: the tutorial again, no save.
-    const c = await visit(server, profile, run, '', /pass 59 /, true);
-    check('forget removes the save', !c.saves.includes('web.zoo'), c.saves);
-    check('forget removes the settings', c.lines.some((l) => / menu game start scenario /.test(l)), c.lines);
-    check('the exported save imports', c.imported.includes('web.zoo'), c.imported);
+    // A: the first start plays the tutorial; the folder is chosen in the bar; the script saves.
+    await visit(server, profile, folderPicker, game$(run, `40 save ${SAVED}/web.zoo\n`), async (page, lines) => {
+      await pick(page, game);
+      await page.click('#folder-pick');
+      await waitFor(page, lines, /pass 119 /);
+      check('the folder is chosen', has(lines, /saves folder saves-test$/) && (await page.textContent('#folder-text')).includes('saves-test'), lines);
+      const written = at(lines, /web\.zoo written to the saves folder$/);
+      const told = at(lines, /menu game saved \/user\/Saved Games\/web\.zoo$/);
+      check('the save reaches the folder before the game says it is saved', written >= 0 && told > written, lines);
+      const bytes = await inFolder(page, 'web.zoo');
+      check('the save is in the folder', bytes && bytes.length > 1000, [String(bytes?.length)]);
+      if (bytes) fs.writeFileSync(kept, Buffer.from(bytes, 'base64'));
+      check('the save is not in IndexedDB', (await idbSaves(page)).length === 0, await idbSaves(page));
+    });
+    // B: a new browser lists the save in Load Game (Ctrl+L in the menu) and loads it.
+    await visit(server, profile, folderPicker, game$(run, `60 key l ctrl\n80 load ${SAVED}/web.zoo\n`), async (page, lines) => {
+      await pick(page, game);
+      await waitFor(page, lines, /pass 119 /);
+      check('the settings are kept: no tutorial again', !has(lines, / menu game start scenario /), lines);
+      check('the folder is kept', (await page.textContent('#folder-text')).includes('saves-test'), [await page.textContent('#saves')]);
+      check('Load Game lists the save', has(lines, / menu game load list 1$/), lines);
+      check('the save loads', has(lines, / menu game start load \/user\/Saved Games\/web\.zoo$/), lines);
+      // A saved game as the older page kept it, in IDBFS.
+      await page.evaluate(([saved, b64]) => new Promise((ok) => {
+        const contents = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+        const open = indexedDB.open('/user');
+        open.onsuccess = () => {
+          const t = open.result.transaction('FILE_DATA', 'readwrite');
+          t.objectStore('FILE_DATA').put({ timestamp: new Date(), mode: 0o100644, contents }, `${saved}/old.zoo`);
+          t.oncomplete = () => { open.result.close(); ok(); };
+        };
+      }), [SAVED, fs.readFileSync(kept).toString('base64')]);
+    });
+    // C: the saved game of IndexedDB is offered, written into the folder and removed from there.
+    await visit(server, profile, folderPicker, game$('--headless --passes 30 --clock 20'), async (page, lines) => {
+      await pick(page, game);
+      await page.waitForSelector('#migrate:not([hidden])', { timeout: 30000 }).catch(() => {});
+      check('the old saved game is offered', await page.isVisible('#migrate'), [await page.textContent('#saves')]);
+      await shot(page.locator('#bar'), 'bar-old-saves-en.png');
+      await page.click('#migrate');
+      await waitFor(page, lines, /saved games of this browser written/);
+      const old = await inFolder(page, 'old.zoo');
+      check('it is written into the folder', old && Buffer.from(old, 'base64').equals(fs.readFileSync(kept)), lines);
+      check('it is removed from IndexedDB, once', (await idbSaves(page)).length === 0 && await page.isHidden('#migrate'), await idbSaves(page));
+    });
+    // D: without the API, Load Game asks for files (clicks keep the page activated) and a save
+    // is downloaded.
+    await visit(server, profile, noPicker, game$(run, `60 key l ctrl\n80 load ${SAVED}/web.zoo\n90 save ${SAVED}/down.zoo\n`), async (page, lines) => {
+      const chooser = page.waitForEvent('filechooser', { timeout: 120000 }).then((c) => c.setFiles(kept)).catch((e) => lines.push(`no file chooser: ${e.message}`));
+      const download = page.waitForEvent('download', { timeout: 120000 }).then(async (d) => { await d.saveAs(path.join(scratch, 'down.zoo')); return d.suggestedFilename(); }).catch(() => null);
+      await pick(page, game);
+      const clicking = setInterval(() => page.click('#game > header', { timeout: 1000 }).catch(() => {}), 300);
+      await waitFor(page, lines, /pass 119 /);
+      clearInterval(clicking);
+      await chooser;
+      check('the bar says that saves are downloaded', (await page.textContent('#folder-text')).includes('downloaded') && await page.isHidden('#folder-pick'), [await page.textContent('#saves')]);
+      check('Load Game asks for the file and lists it', has(lines, /1 saved games picked$/) && has(lines, / menu game load list 1$/), lines);
+      check('the picked save loads', has(lines, / menu game start load \/user\/Saved Games\/web\.zoo$/), lines);
+      const name = await download;
+      const file = path.join(scratch, 'down.zoo');
+      check('a save is downloaded', name === 'down.zoo' && fs.existsSync(file) && fs.statSync(file).size > 1000, lines);
+      await shot(page.locator('#bar'), 'bar-download-en.png');
+    });
+    // E: forgetting the settings forgets the folder: the tutorial again, no folder.
+    await visit(server, profile, folderPicker, '?setup', async (page, lines) => {
+      await page.waitForSelector('#forget');
+      await page.click('#forget');
+      await waitFor(page, lines, /settings forgotten$/);
+      await page.goto(page.url().replace('?setup', game$('--headless --passes 30 --clock 20')));
+      await pick(page, game);
+      await waitFor(page, lines, /pass 29 /);
+      check('forget forgets the settings', has(lines, /settings forgotten$/) && has(lines, / menu game start scenario /), lines);
+      check('forget forgets the folder', (await page.textContent('#folder-text')).includes('none'), [await page.textContent('#saves')]);
+    });
+    // The pictures: the bar and the game filling its frame, in a window.
+    if (pictures) {
+      for (const lang of ['en', 'fr']) {
+        await visit(server, profile, `localStorage.setItem('rustyzoo.lang', '${lang}'); (${folderPicker})()`, '', async (page, lines) => {
+          await pick(page, game);
+          await page.waitForSelector('#loading', { state: 'hidden', timeout: 120000 });
+          await page.waitForTimeout(1000);
+          if (await page.evaluate(() => !!document.fullscreenElement)) await page.keyboard.press('Alt+Enter');
+          await page.waitForFunction(() => !document.fullscreenElement);
+          await page.click('#folder-pick');
+          for (const [width, height] of [[1232, 953], [1920, 1080]]) {
+            await page.setViewportSize({ width, height });
+            await page.waitForTimeout(1500);
+            const fill = await page.evaluate(() => {
+              const [c, s] = [document.getElementById('canvas'), document.getElementById('stage')];
+              const r = c.getBoundingClientRect();
+              return { css: [Math.round(r.width), Math.round(r.height)], room: [s.clientWidth - 8, s.clientHeight - 8], size: [c.width, c.height], rendering: c.style.imageRendering };
+            });
+            const fills = (fill.css[0] >= fill.room[0] - 1 || fill.css[1] >= fill.room[1] - 1) && fill.css[0] > fill.size[0];
+            check(`${lang} ${width}x${height}: the game fills its frame, ratio kept`, fills && Math.abs(fill.css[0] / fill.css[1] - fill.size[0] / fill.size[1]) < 0.01, [JSON.stringify(fill)]);
+            await shot(page, `framed-${lang}-${width}x${height}.png`);
+          }
+          await shot(page.locator('#bar'), `bar-${lang}.png`);
+          // A click on the main menu's load button (399,370 of the 800x600 menu), scaled: the list is read.
+          const box = await page.locator('#canvas').boundingBox();
+          await page.mouse.click(box.x + (box.width * 399) / 800, box.y + (box.height * 370) / 600);
+          await waitFor(page, lines, /saves folder read$/);
+          check(`${lang}: a click on the scaled game lands where it is drawn`, has(lines, /saves folder read$/), lines.slice(-5));
+        });
+      }
+    }
   } finally {
     server.close();
-    fs.rmSync(profile, { recursive: true, force: true });
-    fs.rmSync(path.dirname(kept), { recursive: true, force: true });
+    fs.rmSync(scratch, { recursive: true, force: true });
   }
   process.exitCode = failed ? 1 : 0;
 })();
