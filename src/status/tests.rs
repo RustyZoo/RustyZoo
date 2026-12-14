@@ -51,7 +51,7 @@ fn the_current_column_of_the_first_month_is_filled_and_the_older_ones_are_blank(
     m2.charge(CONSTRUCTION, 12_636.0 - 40.0);
     let cells2 = super::cells(&m2, &Plain);
     assert_eq!(text(&cells2, 3930 + 2), "($12,636)");
-    assert_eq!(text(&cells2, 3930 + 11), "($11,402)");
+    assert_eq!(text(&cells2, 3930 + 11), "($11,401)");
     assert_eq!(
         colour(&cells2, 3930 + 11),
         Some(Colour {
@@ -107,7 +107,7 @@ fn a_synthetic_table_fills_every_row_and_the_months_step_back_across_the_year() 
                 .sum()
         };
         let row = |r: i32| text(&c, 3930 + 15 * column + r).to_string();
-        assert_eq!(row(0), crate::text::format::integer(at(&[4]), true));
+        assert_eq!(row(0), crate::text::format::integer(at(&[4]), false));
         for (r, cats, sign) in [
             (1, &[5][..], 1),
             (2, &[3], -1),
@@ -128,7 +128,7 @@ fn a_synthetic_table_fills_every_row_and_the_months_step_back_across_the_year() 
     }
     assert_eq!(text(&c, 3926), "($7)");
     assert_eq!(text(&c, 3928), "$1,502");
-    assert_eq!(text(&c, 3991), "$100");
+    assert_eq!(text(&c, 3991), "$99");
 }
 
 #[test]

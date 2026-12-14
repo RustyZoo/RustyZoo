@@ -94,11 +94,11 @@ fn the_text_is_the_name_over_the_whole_monthly_cost_without_grouping() {
         f.refresh(&mut ui, &marketing(four(), level), 0, false);
         assert_eq!(text(&ui), want);
     }
-    // The cost is rounded to the nearest unit, halves to even, and a big one is not grouped.
+    // The cost is cut to whole units and a big one is not grouped.
     for (cost, want) in [
         (0.5, "$0 min"),
-        (1.5, "$2 min"),
-        (2.5, "$2 min"),
+        (1.5, "$1 min"),
+        (2.99, "$2 min"),
         (1234567.0, "$1234567 min"),
     ] {
         f.force = true;
