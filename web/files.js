@@ -143,22 +143,36 @@ async function importedFiles() {
   return out;
 }
 
-// The files of the HTTP folder `url`, listed in its `files.txt` (`<size> <path>` lines, as
-// `find . -type f -printf '%s %P\n'` writes them), read with range requests.
-async function servedFiles(url) {
+// The game languages of the HTTP folder `url`: [{ code, name }] from its `langs.txt` (`<code> <name>`
+// lines), or null when it has none (the flat layout of `servedFiles`).
+async function servedLangs(url) {
+  const r = await fetch(`${url.endsWith('/') ? url : `${url}/`}langs.txt`);
+  if (!r.ok) return null;
+  const langs = (await r.text()).split('\n').filter((l) => l.includes(' ')).map((l) => ({ code: l.slice(0, l.indexOf(' ')), name: l.slice(l.indexOf(' ') + 1).trim() }));
+  return langs.length ? langs : null;
+}
+
+// The files of the HTTP folder `url`, read with range requests. Flat layout: `files.txt` lists
+// `<size> <path>` lines, as `find . -type f -printf '%s %P\n'` writes them, and a file is read at
+// `<url><path>`. With `lang` (see `servedLangs`): `<lang>/files.txt` lists `<size> <sha1> <path>`
+// lines and a file is read at `<url>blobs/<sha1>`. The page asks for listed files only.
+async function servedFiles(url, lang) {
   const base = url.endsWith('/') ? url : `${url}/`;
-  const list = await fetch(`${base}files.txt`);
-  if (!list.ok) throw new Error(`${base}files.txt: HTTP ${list.status}`);
+  const name = lang ? `${lang}/files.txt` : 'files.txt';
+  const list = await fetch(base + name);
+  if (!list.ok) throw new Error(`${base}${name}: HTTP ${list.status}`);
   return (await list.text()).split('\n').filter((l) => l.includes(' ')).map((line) => {
-    const path = line.slice(line.indexOf(' ') + 1).replace(/^\.\//, '');
-    const at = base + path.split('/').map(encodeURIComponent).join('/');
+    const [size, ...rest] = line.split(' ');
+    const sha = lang ? rest.shift() : null;
+    const path = rest.join(' ').replace(/^\.\//, '');
+    const at = sha ? `${base}blobs/${encodeURIComponent(sha)}` : base + path.split('/').map(encodeURIComponent).join('/');
     const read = async (a, b) => {
       const r = await fetch(at, { headers: { Range: `bytes=${a}-${b - 1}` } });
       if (!r.ok) throw new Error(`${path}: HTTP ${r.status}`);
       const bytes = await r.arrayBuffer();
       return r.status === 206 ? bytes : bytes.slice(a, b);
     };
-    return { path, size: Number(line.slice(0, line.indexOf(' '))), read };
+    return { path, size: Number(size), read };
   });
 }
 
