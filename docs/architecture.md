@@ -44,6 +44,7 @@ SDL3 is used only there, built from source and linked statically.
 - `panel`, `status`: the information panels; the zoo status window tabs.
 - `build`: the current tool and the construction and objects panels.
 - `input`: keyboard and mouse of the map view, turned into commands.
+- `touch`: fingers on a touch screen (tap, long press, drag, two-finger scroll) as mouse messages and scroll commands; no SDL.
 - `app`: the game state of the map view and its pass, driven by commands: log, undo, saves, interface actions.
 - `timing`: the three timers of the main loop and the calendar.
 - `framelog`, `probe`: the run log with frame hashes; what a windowed run reports.
@@ -72,6 +73,7 @@ SDL3 is used only there, built from source and linked statically.
 - `update`: the signed-feed check and the self-update of an official build; the launcher offers it.
 - `cli`, `findcmd`, `simcmd`, `layout`, `textcmd`: the commands (see docs/usage.md); they print text or PNG files.
 - `web/` (not a module): the page, build script and smoke tests of the web build (docs/web.md); `crash::post` and `update::http` have no network there.
+- `ios/` (not a module): the Info.plist, the folder picker (Objective-C) and the build script of the iOS app (docs/ios.md); `ios.rs` is its entry and its import of the game folder.
 - `mcp`: a Model Context Protocol server over stdio that drives a `sim::drive::Run`; a development aid.
 - `fixtures`: helpers shared by the unit tests.
 

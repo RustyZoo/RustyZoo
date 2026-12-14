@@ -182,9 +182,11 @@ fn options<'t>(
     app.set_display(screen::desktop(screen, video));
     // A resize of the window, a switch of full screen, another display or another density changes
     // the output: the game takes its size by the logged `size W H`.
+    // On a device with a safe area, the game takes the size of that part of the output.
     if let (Some(asked), Some(ui), Ok(out)) = (asked, screen.ui, screen.canvas.output_size()) {
-        commands.extend(follow(out, ui, asked));
+        commands.extend(follow(screen.area(out).size(), ui, asked));
     }
+    state.exposed |= screen.area_moved();
 }
 
 /// Writes the mode into the settings of the user folder (`[user] fullscreen`), which the next
@@ -511,14 +513,16 @@ fn take_events(
     (screen, sdl): (&Screen, &sdl3::Sdl),
     commands: &mut Vec<Command>,
 ) {
+    let (w, h) = screen.canvas.window().size();
+    state.points = (w as f32, h as f32);
     while let Some(event) = pump.poll_event() {
         state.note(event, commands);
     }
+    let now = sdl3::timer::ticks();
+    state.touch_tick(now, commands);
     let Some(pad) = state.pad.as_mut().filter(|_| state.interface) else {
         return;
     };
-    let (w, h) = screen.canvas.window().size();
-    let now = sdl3::timer::ticks();
     if let Some((x, y)) = pad.tick(now, (w as f32, h as f32), &mut state.mouse, commands) {
         sdl.mouse()
             .warp_mouse_in_window(screen.canvas.window(), x, y);
@@ -667,7 +671,9 @@ pub fn run(
     let (mut shown, mut pointer) = (false, None);
     // The dummy driver has no pointer and reports one in the corner, which would scroll the view;
     // a script moves its own pointer, and a real one at the edge would scroll the view under it.
-    let has_pointer = !scripted && video.current_video_driver() != "dummy";
+    // A touch screen has none either: the last touch would stay at an edge and scroll the view.
+    let has_pointer =
+        !scripted && video.current_video_driver() != "dummy" && !cfg!(target_os = "ios");
     let mut wait = Wait::default();
     let mut seen = false;
     loop {

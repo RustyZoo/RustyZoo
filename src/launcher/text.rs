@@ -61,6 +61,7 @@ table! {
     INSTALLING = "Downloading and installing, please wait...", "Téléchargement et installation, veuillez patienter...";
     UPDATE_HINT = "Nothing is downloaded until you choose Install.", "Rien n'est téléchargé avant que vous choisissiez Installer.";
     NOT_UPDATED = "Not updated: {}. Nothing was changed.", "Mise à jour impossible : {}. Rien n'a été modifié.";
+    NOT_IMPORTED = "The game folder was not imported: {}.", "Le dossier du jeu n'a pas été importé : {}.";
     NOT_STARTED = "Updated, but it did not start: {}. Start it again.", "Mise à jour faite, mais le jeu n'a pas démarré : {}. Relancez-le.";
     SKIP = "Skip this version", "Ignorer cette version";
     LATER = "Later", "Plus tard";

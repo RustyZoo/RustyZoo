@@ -44,9 +44,16 @@ pub(crate) fn start_text_input(window: &Window) {
 
 /// Whether the on-screen keyboard is kept out of the way until a field asks for it: a system that
 /// has one, a game with an interface, and the enhanced profile; the original profile has no
-/// gamepad to replace the typed keys of its map view.
-fn keyboard_on_demand(screen_keyboard: bool, interface: bool, profile: Profile) -> bool {
-    screen_keyboard && interface && profile == Profile::Enhanced
+/// gamepad to replace the typed keys of its map view. On a touch screen (`touch`: iOS) it is on
+/// demand in either profile: the map view is played with the fingers, and a keyboard that stays up
+/// covers it.
+fn keyboard_on_demand(
+    screen_keyboard: bool,
+    interface: bool,
+    profile: Profile,
+    touch: bool,
+) -> bool {
+    screen_keyboard && interface && (profile == Profile::Enhanced || touch)
 }
 
 /// Whether typing is on, and whether the system has an on-screen keyboard to keep out of the way.
@@ -61,7 +68,8 @@ impl Typing {
     pub(super) fn new(window: &Window, interface: bool, profile: Profile) -> Typing {
         // SAFETY: SDL is started (the window exists).
         let screen_keyboard = unsafe { SDL_HasScreenKeyboardSupport() };
-        let screen_keyboard = keyboard_on_demand(screen_keyboard, interface, profile);
+        let screen_keyboard =
+            keyboard_on_demand(screen_keyboard, interface, profile, cfg!(target_os = "ios"));
         let on = interface && !screen_keyboard;
         if on {
             start_text_input(window);
@@ -95,11 +103,21 @@ mod tests {
     #[test]
     fn the_original_profile_keeps_typing_on() {
         for (keyboard, interface) in [(false, false), (false, true), (true, false), (true, true)] {
-            assert!(!keyboard_on_demand(keyboard, interface, Profile::Faithful));
+            assert!(!keyboard_on_demand(
+                keyboard,
+                interface,
+                Profile::Faithful,
+                false
+            ));
         }
         // Only the enhanced profile with an interface on a system with a keyboard asks for it.
-        assert!(keyboard_on_demand(true, true, Profile::Enhanced));
-        assert!(!keyboard_on_demand(false, true, Profile::Enhanced));
-        assert!(!keyboard_on_demand(true, false, Profile::Enhanced));
+        assert!(keyboard_on_demand(true, true, Profile::Enhanced, false));
+        assert!(!keyboard_on_demand(false, true, Profile::Enhanced, false));
+        assert!(!keyboard_on_demand(true, false, Profile::Enhanced, false));
+        // A touch screen asks for it in the original profile too, but only with a keyboard and
+        // an interface.
+        assert!(keyboard_on_demand(true, true, Profile::Faithful, true));
+        assert!(!keyboard_on_demand(false, true, Profile::Faithful, true));
+        assert!(!keyboard_on_demand(true, false, Profile::Faithful, true));
     }
 }

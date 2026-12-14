@@ -31,6 +31,8 @@ pub struct Screen {
     no_smooth: bool,
     /// The display the settings hold for the next start.
     display: display::Saved,
+    /// The area of the output the picture had at the last [`Screen::area_moved`].
+    seen_area: Area,
 }
 
 /// When the window is fitted to the game size: at once in a window, and when a full screen is
@@ -61,10 +63,11 @@ impl Screen {
     pub fn copy(&mut self, texture: &Texture) -> Result<(), CliError> {
         let out = self.canvas.output_size()?;
         let (x, y, w, h) = self.rect(out);
+        let inner = self.area(out).size();
         // At the interface scale a fractional factor is enlarged to the next whole one first.
-        let k = match self.scale(out) {
+        let k = match self.scale(inner) {
             Some(s) => (s.ceil() as u32).max(1),
-            None => fullscreen::whole(out, self.size),
+            None => fullscreen::whole(inner, self.size),
         };
         self.canvas.set_draw_color(Color::RGB(0, 0, 0));
         self.canvas.clear();
@@ -100,13 +103,30 @@ impl Screen {
         (in_points(w, self.canvas.window().pixel_density()) * 100.0).round() / 100.0
     }
 
-    /// Where the picture goes on an output of `out` pixels.
+    /// Where the picture goes on an output of `out` pixels: in the safe area of the window.
     fn rect(&self, out: (u32, u32)) -> (f32, f32, f32, f32) {
-        match self.scale(out) {
-            Some(s) => fullscreen::scaled(out, self.size, s),
+        let area = self.area(out);
+        let inner = area.size();
+        let (x, y, w, h) = match self.scale(inner) {
+            Some(s) => fullscreen::scaled(inner, self.size, s),
             None => None,
         }
-        .unwrap_or_else(|| fullscreen::fit(out, self.size))
+        .unwrap_or_else(|| fullscreen::fit(inner, self.size));
+        (x + area.0 as f32, y + area.1 as f32, w, h)
+    }
+
+    /// The part of an output of `out` pixels that the picture may use (see [`area_of`]).
+    pub fn area(&self, out: (u32, u32)) -> Area {
+        area_of(self.canvas.window(), out)
+    }
+
+    /// Whether the safe area is not what it was at the last call (the device was turned over).
+    pub fn area_moved(&mut self) -> bool {
+        let Ok(out) = self.canvas.output_size() else {
+            return false;
+        };
+        let now = self.area(out);
+        std::mem::replace(&mut self.seen_area, now) != now
     }
 
     /// Enlarges the game picture `k` times with the nearest pixel into the kept texture (made
@@ -171,9 +191,10 @@ impl Screen {
         }
     }
 
-    /// Starts in full screen when the ini file says so; whether it did.
+    /// Starts in full screen when the ini file says so (always on iOS); whether it did.
     pub fn start(&mut self, ini: &Config) -> bool {
-        self.fullscreen = super::size::ini_fullscreen(ini) && self.request(true);
+        self.fullscreen =
+            (super::size::ini_fullscreen(ini) || cfg!(target_os = "ios")) && self.request(true);
         self.fullscreen
     }
 
@@ -254,6 +275,42 @@ impl Screen {
     }
 }
 
+/// A part of the output: left, top, width and height in pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Area(pub u32, pub u32, pub u32, pub u32);
+
+impl Area {
+    pub fn size(self) -> (u32, u32) {
+        (self.2, self.3)
+    }
+}
+
+/// The part of the output of `window` (`out` pixels) that the game uses: the safe area of the
+/// window on iOS, where a notch, rounded corners and the home bar hide a part of the screen, and
+/// the whole output elsewhere.
+fn area_of(window: &Window, out: (u32, u32)) -> Area {
+    let whole = Area(0, 0, out.0, out.1);
+    if !cfg!(target_os = "ios") {
+        return whole;
+    }
+    match window.safe_area() {
+        Ok(safe) => {
+            let (x, y, w, h) = fullscreen::safe_pixels(
+                (
+                    safe.x(),
+                    safe.y(),
+                    safe.width() as i32,
+                    safe.height() as i32,
+                ),
+                window.size(),
+                out,
+            );
+            Area(x, y, w, h)
+        }
+        Err(_) => whole,
+    }
+}
+
 /// The display the window is on, or the one from `primary` when it does not say (no window yet on
 /// the display, or a platform that does not tell): the window is sized for the screen it is on.
 fn on_display<T, E>(window: Result<T, E>, primary: impl FnOnce() -> Result<T, E>) -> Result<T, E> {
@@ -307,6 +364,10 @@ pub fn open(
     // Centred on that display where a window can be placed (not on Wayland, where the
     // compositor chooses).
     display::place(&mut builder, Some(&display));
+    // The window of an iPad is the whole screen.
+    if cfg!(target_os = "ios") {
+        builder.fullscreen();
+    }
     let mut window = builder
         .high_pixel_density()
         // The maximise button, which goes to full screen, needs a resizable window.
@@ -320,7 +381,8 @@ pub fn open(
     let canvas = sdl3::render::create_renderer(window, None)?;
     let output = canvas.output_size()?;
     // The game follows the window from the start: its size is in the log header.
-    let size = ui.map_or(size, |ui| game_size(output, ui));
+    let seen_area = area_of(canvas.window(), output);
+    let size = ui.map_or(size, |ui| game_size(seen_area.size(), ui));
     println!("game {}x{} factor {k}", size.0, size.1);
     println!(
         "window {}x{} pixels {}x{} output {}x{}",
@@ -344,6 +406,7 @@ pub fn open(
         fullscreen: false,
         fit: Fit::default(),
         no_smooth: false,
+        seen_area,
         display: saved,
     })
 }

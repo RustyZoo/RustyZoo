@@ -9,6 +9,9 @@ rustflags = ["-C", "target-feature=+crt-static"]
 CMAKE_TOOLCHAIN_FILE_x86_64_pc_windows_msvc = { value = ".cargo/static-crt.cmake", relative = true }
 CMAKE_TOOLCHAIN_FILE_i686_pc_windows_msvc = { value = ".cargo/static-crt.cmake", relative = true }
 CMAKE_TOOLCHAIN_FILE_aarch64_pc_windows_msvc = { value = ".cargo/static-crt.cmake", relative = true }
+# The iOS builds (docs/ios.md): CMake needs to be told the simulator or the device SDK.
+CMAKE_TOOLCHAIN_FILE_aarch64_apple_ios_sim = { value = ".cargo/ios-sim.cmake", relative = true }
+CMAKE_TOOLCHAIN_FILE_aarch64_apple_ios = { value = ".cargo/ios.cmake", relative = true }
 
 # The web build (docs/web.md): the window loop keeps blocking, JSPI gives the browser its turn at
 # each wait; the paint order recursion, which runs on a big thread elsewhere, needs a big stack;

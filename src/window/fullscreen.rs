@@ -52,6 +52,32 @@ pub fn scaled(out: (u32, u32), game: (u32, u32), scale: f32) -> Option<(f32, f32
     (fits(w, out.0) && fits(h, out.1)).then(|| (centre(w, out.0), centre(h, out.1), w, h))
 }
 
+/// The safe area of a window, in output pixels: `(x, y, width, height)`. The system gives `safe`
+/// in points of the window, which has `points` of them across and `out` pixels (a notch, rounded
+/// corners and the home bar are outside it). An area with no size, or one that does not touch the
+/// output, is no information: the whole output is used.
+pub fn safe_pixels(
+    safe: (i32, i32, i32, i32),
+    points: (u32, u32),
+    out: (u32, u32),
+) -> (u32, u32, u32, u32) {
+    let axis = |from: i32, len: i32, points: u32, out: u32| {
+        let k = f64::from(out) / f64::from(points.max(1));
+        let end = f64::from(out);
+        let a = (f64::from(from) * k).round().clamp(0.0, end);
+        let b = ((f64::from(from) + f64::from(len)) * k)
+            .round()
+            .clamp(a, end);
+        (a as u32, (b - a) as u32)
+    };
+    let (x, w) = axis(safe.0, safe.2, points.0, out.0);
+    let (y, h) = axis(safe.1, safe.3, points.1, out.1);
+    if w == 0 || h == 0 {
+        return (0, 0, out.0, out.1);
+    }
+    (x, y, w, h)
+}
+
 /// The pixel of the game under the cursor at `at` (points of the window, whose size is `points`)
 /// when the picture is placed by `rect` (from [`fit`] or [`scaled`]) on `out` pixels: always
 /// inside the game.
@@ -125,6 +151,49 @@ mod tests {
         assert_eq!(whole((0, 0), (800, 600)), 0);
         assert_eq!(whole((800, 600), (0, 0)), 600);
         assert_eq!(whole((u32::MAX, u32::MAX), (1, 1)), u32::MAX);
+    }
+
+    #[test]
+    fn the_safe_area_is_scaled_to_pixels_and_kept_inside_the_output() {
+        let out = (2360, 1640); // 1180x820 points at density 2
+        let points = (1180, 820);
+        assert_eq!(
+            safe_pixels((0, 0, 1180, 820), points, out),
+            (0, 0, 2360, 1640)
+        );
+        // A home bar below and a camera bar above: 24 points and 20 points.
+        assert_eq!(
+            safe_pixels((0, 24, 1180, 776), points, out),
+            (0, 48, 2360, 1552)
+        );
+        assert_eq!(
+            safe_pixels((60, 0, 1060, 820), (1180, 820), out),
+            (120, 0, 2120, 1640)
+        );
+        // No size, a negative size or an area outside the window: the whole output.
+        for bad in [
+            (0, 0, 0, 0),
+            (5, 5, -10, 20),
+            (2000, 0, 100, 100),
+            (0, 900, 100, 50),
+        ] {
+            assert_eq!(safe_pixels(bad, points, out), (0, 0, 2360, 1640), "{bad:?}");
+        }
+        // An area that sticks out is cut at the output; a window of no points or a huge area
+        // never panic or overflow.
+        assert_eq!(
+            safe_pixels((-100, -100, 1380, 1020), points, out),
+            (0, 0, 2360, 1640)
+        );
+        assert_eq!(safe_pixels((0, 0, 10, 10), (0, 0), (0, 0)), (0, 0, 0, 0));
+        assert_eq!(
+            safe_pixels((i32::MIN, 0, i32::MAX, 100), points, out).2,
+            2360
+        );
+        assert_eq!(
+            safe_pixels((10, 10, 100, 100), points, (0, 0)),
+            (0, 0, 0, 0)
+        );
     }
 
     #[test]
