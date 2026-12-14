@@ -1,0 +1,40 @@
+# iOS build (iPad)
+
+An early build of RustyZoo for the iPad, to try in the Xcode simulator. The app holds no game files: at the first start the player picks the folder of their own copy of the game (in the Files app) and the app copies the files the game reads into its own storage, once. Nothing is sent anywhere. It is not signed and not on the App Store or TestFlight.
+
+## Building for the simulator
+
+On a Mac with Xcode and the Rust toolchain of this repository:
+
+```sh
+rustup target add aarch64-apple-ios-sim
+ios/build.sh                  # writes target/ios/RustyZoo.app (unsigned, for the simulator)
+xcrun simctl boot "iPad Pro 11-inch (M4)"   # any iPad simulator; `xcrun simctl list devices`
+open -a Simulator
+xcrun simctl install booted target/ios/RustyZoo.app
+xcrun simctl launch --console booted com.rustyzoo.game
+```
+
+CI builds the same app (the job `ios`, a macOS runner, no game data) and keeps it as the artifact `rustyzoo-ios-simulator`: unzip it and `simctl install` it. SDL is built from source as on the other systems; the build needs only the Xcode command line tools, CMake and the target. `.cargo/config.toml` tells CMake which SDK (simulator or device) SDL is built for.
+
+## Giving it the game
+
+The launcher shows at the first start. Browse opens the system's document picker: choose the folder that holds `zoo.ini` (or `zoodemo.ini`), or the folder above it. To put the folder in the simulator, drag it onto the simulator window, or into Files > On My iPad (the app's own folder shows once it has run). A zip is not read: tap it in Files to unpack it first. The files the game reads are copied into the app's storage (`Library/Application Support/RustyZoo/Game`; the files that only the original installer uses, the documents and the videos of Windows Media are left out, as in the web build: `install::needed`), then the launcher's Play starts the game. The next starts find the copy by themselves. To start again, delete the app.
+
+Saved games and settings: `Documents/RustyZoo/Saved Games` is shown in the Files app (On My iPad > RustyZoo), so a save can be copied out or in.
+
+## Playing
+
+- Tap: left click. Long press (half a second, finger still): right click. A finger that moves first drags with the left button down (paths, fences). Two fingers scroll the map, a step for each 64 points moved; the view follows the fingers. Pinch zoom and rotation are not made yet: the zoom and rotation buttons of the game work.
+- The mouse and the trackpad of an iPad work as on a computer, except the scroll at the edge of the screen.
+- The keyboard shows only while a text field of the game has the focus.
+- Use the Enhanced game version (launcher): the game takes the size of the screen. It stays inside the safe area (rounded corners, the home bar); the rest of the screen is black.
+- The window is always the whole screen, landscape.
+
+## On a real iPad (not tried yet)
+
+`ios/build.sh device` builds for `aarch64-apple-ios`. The app must then be signed with a certificate and a provisioning profile of an Apple developer account (a free account lets one install on one's own devices for seven days): in Xcode, or `codesign -s <identity> --entitlements ... target/ios/RustyZoo.app` and `xcrun devicectl device install app --device <id> target/ios/RustyZoo.app`. Publishing needs a paid account and the store's rules for an app that needs the player's own copy of a commercial game, which are not settled (#253).
+
+## Known limits
+
+The launcher is drawn stretched over the whole screen and ignores the safe area. A double tap is two clicks, not a double click. The icon is the 256 and 1024 pixel files of the desktop icon, scaled by the system. Nothing here has been run on a device or in the simulator yet.
