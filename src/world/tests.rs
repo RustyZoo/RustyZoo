@@ -1225,6 +1225,7 @@ fn built(world: &World) -> (Scene, Vec<usize>) {
             Held::Unlisted => scene.unlist_unit(o),
             Held::Hidden => scene.hide_unit(o),
             Held::Lifted => scene.lift_unit(o),
+            Held::Boxed => assert!(scene.hold(o, world.scene.boxed(o).unwrap())),
         }
     }
     (scene, owner)
