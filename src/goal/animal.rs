@@ -1,7 +1,9 @@
 //! The goals of animals: the ladder's need rungs, the keeper food goal, the drink goal and the
 //! surface goal (goals 10.1, 11.8, 11.9; tank fauna 10.2).
 
-use super::{BUILDING, Cx, GO_BUILDING, NONE, RANDOM, SHOWTRICK};
+use super::{
+    BUILDING, Cx, ENTER_BUILDING, EXIT_BUILDING, GO_BUILDING, NONE, RANDOM, SHOWTRICK, USE,
+};
 use crate::animal::{NEED, food, tank};
 use crate::behaviour::Target;
 use crate::path;
@@ -17,10 +19,11 @@ pub(crate) const SURFACE: u8 = 124;
 impl Cx<'_, '_> {
     /// 10.1 points 2 and 3 come first: the hunt rungs (animals 20.1) and the show rung (shows
     /// 21.2). 10.1 point 4: a hungry animal that has found food sets the keeper food task, unless it
-    /// has it, is in the building chain or is drinking. Points 6 and 7 keep the building chain and
+    /// has it, is in tasks 0x68 to 0x6a or is drinking. Points 6 and 7 keep the building chain and
     /// send the animal to the shelter it aims at; they end the ladder, so the thirst of point 8 and
-    /// the breath of point 9 wait. Point 8 sets the drink task for a thirsty animal and point 9
-    /// comes last, whatever those do.
+    /// the breath of point 9 wait, except in tasks 0x66 and 0x67 (not done), which go on to the
+    /// thirst. Point 8 sets the drink task for a thirsty animal and point 9 comes last, whatever
+    /// those do.
     /// Whether the common part runs after it: the starts of the avoid and the chase end the goal
     /// update (animals 20.1 point 5).
     pub(super) fn animal_ladder(&mut self, task: u8) -> bool {
@@ -37,7 +40,8 @@ impl Cx<'_, '_> {
             return true;
         };
         let (drinking, hungry, thirsty, breath) = (a.drinking, a.wants_food, a.thirsty, a.breath);
-        let free = !(drinking || BUILDING.contains(&task));
+        // Keeper food and thirst skip tasks 0x68 to 0x6a only, not 0x66 and 0x67 (goals 10.1 point 4).
+        let free = !(drinking || (ENTER_BUILDING..=USE).contains(&task));
         let food = free && hungry && task != KEEPER_FOOD;
         if food {
             self.set_task(KEEPER_FOOD, 1, 0, None);
@@ -49,7 +53,7 @@ impl Cx<'_, '_> {
             self.set_task(DRINK, 1, 0, None);
         }
         // Point 9: an animal under water that has the breath of its threshold goes to the surface.
-        if self.unit.tank == 4 && self.record().task != SURFACE {
+        if self.unit.tank == 4 && self.record().task != SURFACE && !BUILDING.contains(&task) {
             let k = crate::animal::keys(self.world, self.ctx.cat, self.at);
             if tank::needs_air(breath, &k, self.unit.tank) {
                 self.set_task(SURFACE, 0, 0, None);
@@ -66,8 +70,14 @@ impl Cx<'_, '_> {
         let (task, done) = (self.record().task, self.record().done);
         let chain = BUILDING.contains(&task);
         let stalled = task == GO_BUILDING && self.unit.path.is_empty();
-        if chain && !done && !stalled {
+        if chain && (done || task == EXIT_BUILDING) {
+            // Busy (10.1 point 6): a done building task, or 0x69, ends the ladder.
             return true;
+        }
+        if chain && !stalled {
+            // 0x66 with a path and 0x67 go on to thirst, which only 0x68 to 0x6a block (10.1
+            // points 7 and 8); the others end the ladder, as thirst and air are blocked for them.
+            return task >= ENTER_BUILDING;
         }
         let Part::Animal(a) = &self.unit.part else {
             return false;

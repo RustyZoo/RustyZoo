@@ -154,7 +154,12 @@ fn a_refresh_writes_the_bars_the_time_the_items_and_the_thoughts() {
         "guest 2 \"\" happiness 75 drink 70 food 40 restroom 90 energy 20 time \"T0\" \
          favourite \"Lion\" thoughts [\"Th2 Zed\", \"Th1\"]"
     );
-    assert_eq!(ui.string(3404), "H 75", "the tooltip holds the value");
+    let el = &ui.tree.elements[ui.tree.find(3404).unwrap()];
+    assert_eq!(
+        ui.string(el.help_id[0]),
+        "H 75",
+        "the tooltip the pointer shows holds the value"
+    );
     assert_eq!(ui.text(3476).unwrap(), b"Lion");
     // The two items fill the first two pictures and the third is hidden.
     assert_eq!(state(&ui, 3481) & HIDDEN, 0);
@@ -208,4 +213,24 @@ fn the_follow_button_shows_the_types_picture_when_shown_and_when_forced_only() {
     assert!(panel.clock.due(PERIOD, true, PERIOD));
     panel.refresh(&mut ui, &world, &cat, &vfs, now);
     assert_eq!(shown(&ui), (false, None), "a periodic one does not");
+}
+
+#[test]
+fn a_bar_tooltip_shows_its_value() {
+    let (mut ui, vfs, mut world) = panel_in_game("guest-panel-bar-tip");
+    let Part::Guest(g) = &mut world.units.get_mut(2).unwrap().part else {
+        panic!("not a guest");
+    };
+    g.values = [50, 60, 30, 80, 10];
+    let mut panel = Panel::default();
+    panel.select(2);
+    let now = Calendar::new().date();
+    let told = panel.refresh(&mut ui, &world, &Catalogue::default(), &vfs, now);
+    let told = told.unwrap();
+    let shown = told.split(" happiness ").nth(1).unwrap();
+    let shown = shown.split(' ').next().unwrap();
+    let el = &ui.tree.elements[ui.tree.find(3404).unwrap()];
+    let tip = ui.string(el.help_id[0]);
+    assert_eq!(tip, format!("H {shown}"));
+    assert!(!tip.contains('%'), "the placeholder is filled");
 }

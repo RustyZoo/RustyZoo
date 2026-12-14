@@ -931,3 +931,22 @@ fn a_goal_reset_in_the_heal_job_leaves_the_animal_held() {
     reset_keeper(&mut g);
     assert!(g.w.units.get(ZEBRA_A).unwrap().held);
 }
+
+#[test]
+fn the_heal_decide_resets_the_goal_of_the_held_animal() {
+    // Staff 7.7 job 3 decide: `stopEverything(1, 0, 1)` resets the goal, not only the walk.
+    let mut g = stay_game("");
+    let mut first = true;
+    while g.lines(&["HealAnimal"]).is_empty() {
+        if let Some(u) = g.w.units.get_mut(ZEBRA_A).filter(|_| first) {
+            u.goal.record.task = crate::goal::KEEPER_FOOD;
+            u.goal.record.mode = 1;
+            first = false;
+        }
+        g.run(1);
+        assert!(g.log.len() < 1000, "the decide");
+    }
+    let u = g.w.units.get(ZEBRA_A).unwrap();
+    assert!(u.held);
+    assert_eq!(u.goal.record.task, crate::goal::NONE, "goal reset");
+}
