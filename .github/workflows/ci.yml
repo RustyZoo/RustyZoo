@@ -645,6 +645,50 @@ jobs:
         if: always()
         run: rm -rf "$RUNNER_TEMP/en" "$RUNNER_TEMP/fr"
 
+  # The web build (docs/web.md) still builds: Emscripten pinned by version and emsdk commit, both cached.
+  # It never reads game data: a GitHub-hosted runner, no trials.
+  web:
+    name: web
+    needs: scope
+    if: needs.scope.outputs.legs != 'none'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      EMSDK_VERSION: 7.0.5
+      EMSDK_COMMIT: 5ae2b4675db7bf3f066f9b2c74f6e45837e2c0dd
+      CARGO_INCREMENTAL: 0
+    steps:
+      - *checkout
+      - *toolchain
+      - run: rustup target add wasm32-unknown-emscripten
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/emsdk
+          key: emsdk-${{ env.EMSDK_VERSION }}-${{ env.EMSDK_COMMIT }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-web-${{ env.EMSDK_VERSION }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: cargo-web-${{ env.EMSDK_VERSION }}-
+      - name: Install Emscripten
+        run: |
+          if [ ! -x ~/emsdk/emsdk ]; then
+            git init -q ~/emsdk
+            git -C ~/emsdk fetch -q --depth 1 https://github.com/emscripten-core/emsdk "$EMSDK_COMMIT"
+            git -C ~/emsdk checkout -q FETCH_HEAD
+            ~/emsdk/emsdk install "$EMSDK_VERSION"
+          fi
+          ~/emsdk/emsdk activate "$EMSDK_VERSION"
+      - name: Build the web version
+        run: |
+          source ~/emsdk/emsdk_env.sh
+          web/build.sh
+          ls -l target/web
+
   # The simulation is deterministic: the state hash of every map of the trials after 1000 steps (short
   # and long) is the same on the three systems, on 32-bit Windows and on ARM Linux and Windows, and no map
   # fails to run; so are the last frame and state hashes of each played game. Only the hashes present are
@@ -702,7 +746,7 @@ jobs:
   # that one fails this check). A pull request is merged only after a run with the legs `all` (merge-queue).
   ci:
     name: ci
-    needs: [scope, build, build-full, play, play-full, trials, trials-full, full-game, hashes]
+    needs: [scope, build, build-full, play, play-full, trials, trials-full, full-game, web, hashes]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

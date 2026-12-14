@@ -139,6 +139,24 @@ mod tests {
     }
 
     #[test]
+    fn the_web_page_says_what_the_launcher_says() {
+        // Its table has lines `KEY: ["English", "French"],`.
+        let page = include_str!("../../web/index.html");
+        let mut shared = 0;
+        for line in page.lines() {
+            let Some((key, words)) = line.trim().split_once(": [\"") else {
+                continue;
+            };
+            let words: Vec<&str> = words.split('"').collect();
+            if let Some((_, tr)) = ALL.iter().find(|(name, _)| *name == key) {
+                assert_eq!((words[0], words[2]), (tr.get(false), tr.get(true)), "{key}");
+                shared += 1;
+            }
+        }
+        assert!(shared >= 10, "{shared}");
+    }
+
+    #[test]
     fn holes_are_filled_in_order_and_missing_ones_are_empty() {
         assert_eq!(
             FOUND.fill(false, &["English"]),
