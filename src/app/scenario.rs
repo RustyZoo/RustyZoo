@@ -1,8 +1,7 @@
 //! The end of a scenario (scenarios 5.4, 9) and the objectives panel (4.5).
 
 use super::*;
-use crate::scenario::{self, built_line};
-use crate::ui::widgets::Row;
+use crate::scenario::{self, objective_rows};
 
 /// The Scenario button and the panel it opens: the name, the story and the list of goals.
 pub(super) const BUTTON: i32 = 4107;
@@ -109,8 +108,8 @@ impl App<'_> {
         }
     }
 
-    /// The Scenario button was pressed: the panel gets the scenario's name and story and one line
-    /// per goal that shows one, with the icon of its state.
+    /// The Scenario button was pressed: the panel gets the scenario's name and story and its
+    /// objectives (5.3.1): the timer first, then each goal that shows a line.
     pub(super) fn objectives(&mut self) {
         let (Some(ui), Some(scenario)) = (&mut self.ui, self.sim.scenario()) else {
             return;
@@ -120,21 +119,7 @@ impl App<'_> {
         ui.set_text(NAME, &to_cp1252(&ui.string(name)));
         let story = ui.text_entry(story);
         ui.set_text(STORY, &story);
-        let icons = scenario.icons().clone().map(|n| ui.tree.picture(vfs, &n));
-        let rows = scenario.lines().into_iter().map(|l| {
-            let text = built_line(ui, l);
-            let icon = icons[match l.state {
-                0 => 0,
-                2 => 2,
-                _ => 1,
-            }];
-            Row {
-                text: to_cp1252(&text),
-                icon,
-                ..Row::default()
-            }
-        });
-        let rows: Vec<Row> = rows.collect();
+        let rows = objective_rows(ui, vfs, &scenario.rows());
         self.menu_events
             .push(format!("scenario list {}", rows.len()));
         ui.set_rows(LIST, rows);
