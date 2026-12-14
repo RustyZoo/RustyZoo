@@ -225,7 +225,7 @@ fn pending_of(
     let point = lifted.unwrap_or(ground);
     let (tile_x, tile_y) = (point.0.div_euclid(64), point.1.div_euclid(64));
     let tile = world.tile_index(tile_x, tile_y)?;
-    let (x, y) = snap(Class::Fixed, point, (1, 1), dir);
+    let (x, y) = snap(Class::Fixed, point, footprint(t, dir, form), dir);
     let (lx, ly) = (x - 64 * tile_x, y - 64 * tile_y);
     let level = lifted.and_then(|_| world.tank_at(tile).and_then(|id| world.tank(id)));
     let mut p = Pending {
