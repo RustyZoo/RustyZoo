@@ -16,4 +16,4 @@ jobs:
             echo "::error::secret WEBSITE_DISPATCH_TOKEN is empty or missing"
             exit 1
           fi
-          gh workflow run release-watch.yml -R RustyZoo/website
+          gh api -X POST repos/RustyZoo/website/actions/workflows/release-watch.yml/dispatches -f ref=main
