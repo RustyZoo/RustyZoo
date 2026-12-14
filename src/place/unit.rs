@@ -334,7 +334,7 @@ pub(crate) fn units_on(world: &World, tiles: &[usize]) -> Vec<(usize, i32, i32, 
             continue;
         };
         let on = world.tile_index(c.x.div_euclid(64), c.y.div_euclid(64));
-        if shape.kind != Kind::Unit || !on.is_some_and(|on| tiles.contains(&on)) {
+        if shape.kind != Kind::Unit || !on.is_some_and(|on| tiles.contains(&on)) || world.holds(i) {
             continue;
         }
         // The unit the player carries is off the map (8.2).

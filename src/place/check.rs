@@ -132,7 +132,8 @@ pub(super) fn check(
                 _ if c.rotation % 2 != 0 => (fx.max(fy), fx.max(fy)),
                 _ => (fy, fx),
             };
-            let unit = shape.kind == Kind::Unit && tiles.contains(&on);
+            // A crate that holds quadrants is in no unit list (unit placing 9.2.1).
+            let unit = shape.kind == Kind::Unit && tiles.contains(&on) && !world.holds(i);
             unit.then_some((i, c.x, c.y, rect))
         })
         .collect();

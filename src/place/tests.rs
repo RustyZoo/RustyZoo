@@ -2265,3 +2265,5 @@ fn an_undone_sale_of_the_base_brings_it_back_without_users_or_members() {
     let r = b.building.as_ref().unwrap();
     assert_eq!((&r.users, r.users_now, &r.members), (&vec![], 0, &vec![]));
 }
+
+mod crates;

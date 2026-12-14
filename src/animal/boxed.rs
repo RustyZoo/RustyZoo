@@ -134,7 +134,6 @@ pub(crate) fn fits(world: &World, at: usize, swims: bool) -> bool {
     };
     let meets = |&(i, x, y, (ox, oy)): &(usize, i32, i32, (i32, i32))| {
         i != at
-            && !world.holds(i)
             && i64::from((c.x - x).abs()) < i64::from(half.0) + i64::from(ox)
             && i64::from((c.y - y).abs()) < i64::from(half.1) + i64::from(oy)
     };
