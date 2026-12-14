@@ -67,6 +67,14 @@ pub(super) fn browse(
     window: &Window,
     slot: Arc<Mutex<Option<Option<PathBuf>>>>,
 ) {
+    // SDL has no dialog on iOS: the system's picker, which copies the files the game reads.
+    #[cfg(target_os = "ios")]
+    {
+        let _ = (from, window);
+        crate::ios::pick_folder(slot);
+        return;
+    }
+    #[cfg(not(target_os = "ios"))]
     show_open_folder_dialog(
         from,
         false,

@@ -1,0 +1,27 @@
+#!/bin/sh
+# Builds RustyZoo.app for the iOS simulator (default) or for a device (`device`), unsigned, into a
+# folder (default target/ios). Needs a Mac with Xcode, and `rustup target add aarch64-apple-ios-sim`
+# (or `aarch64-apple-ios`). The app holds no game files: the player picks their own folder.
+# Usage: ios/build.sh [sim|device] [out-dir]. See docs/ios.md.
+set -eu
+cd "$(dirname "$0")/.."
+kind=${1:-sim}
+out=${2:-target/ios}
+case $kind in
+  sim) target=aarch64-apple-ios-sim ;;
+  device) target=aarch64-apple-ios ;;
+  *) echo "usage: ios/build.sh [sim|device] [out-dir]" >&2; exit 2 ;;
+esac
+cargo build --release --target "$target" --bin rustyzoo
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+app=$out/RustyZoo.app
+rm -rf "$app"
+mkdir -p "$app"
+cp "target/$target/release/rustyzoo" "$app/rustyzoo"
+sed "s/@VERSION@/$version/g" ios/Info.plist > "$app/Info.plist"
+# The icon files are copied, never resampled (the system scales them).
+cp packaging/icon/png/rustyzoo-256.png "$app/icon-256.png"
+cp packaging/icon/png/rustyzoo-1024.png "$app/icon-1024.png"
+cp LICENSE LICENSE-EXCEPTION "$app/"
+plutil -lint "$app/Info.plist"
+echo "$app"
