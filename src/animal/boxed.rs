@@ -1,11 +1,11 @@
 //! The crate (animals 7, unit placing 9): an escaped animal the player picks up or a keeper
-//! retrieves is crated, and the crate's own check opens it in an exhibit or shakes it. The dart of
-//! the keeper's capture is here too. The crate's pictures are not drawn yet.
+//! retrieves is crated, and the crate's own check opens it in an exhibit, takes its quadrants where
+//! it fits or shakes it. The dart of the keeper's capture is here too.
 
 use super::{Animal, ENERGY, Keys, fire};
 use crate::behaviour::{Animation, Data, Runner};
 use crate::exhibit::{EXTERIOR, GROUNDS};
-use crate::place::{Class, snap as grid};
+use crate::place::{Class, fenced, snap as grid, uneven};
 use crate::unit::{Ctx, Part, Unit, movement, swim};
 use crate::world::World;
 
@@ -79,10 +79,113 @@ pub(crate) fn tranquilise(unit: &mut Unit, k: &Keys) {
     }
 }
 
+/// The quadrants of a footprint `(fx, fy)` around `(x, y)` (map drawing 9.3.1) as (tile, quadrant);
+/// `None` when one is off the map.
+fn quads(world: &World, (x, y): (i32, i32), (fx, fy): (i32, i32)) -> Option<Vec<(usize, usize)>> {
+    let mut found = Vec::new();
+    for j in 0..fy {
+        for i in 0..fx {
+            let qx = (x - 16 * (fx - 1) + 32 * i).div_euclid(32);
+            let qy = (y - 16 * (fy - 1) + 32 * j).div_euclid(32);
+            let t = world.tile_index(qx.div_euclid(2), qy.div_euclid(2))?;
+            found.push((t, (qy.rem_euclid(2) * 2 + qx.rem_euclid(2)) as usize));
+        }
+    }
+    Some(found)
+}
+
+/// The fit test of a crate that waits on the ground (unit placing 9.2.1 point 3) for the animal at
+/// `at`, `swims` its `cSwims`: its plain footprint's quadrants are on the map, in the zoo, free and
+/// on land (water only for a swimmer); no other unit's rectangle meets the crate's; the tiles of
+/// the box footprint are flat at one height; and no fence or cliff lies inside a plain footprint
+/// above 2.
+pub(crate) fn fits(world: &World, at: usize, swims: bool) -> bool {
+    let (Some(shape), Some(c)) = (world.shape(at), world.zoo.entities[at].common.as_ref()) else {
+        return false;
+    };
+    let turn = |(x, y): (i32, i32)| match c.rotation % 4 {
+        0 => (x, y),
+        _ => (y, x),
+    };
+    let ((px, py), (fx, fy)) = (
+        turn(shape.footprint),
+        turn(world.box_footprint(at).unwrap_or_default()),
+    );
+    let (Some(plain), Some(boxed)) = (
+        quads(world, (c.x, c.y), (px, py)),
+        quads(world, (c.x, c.y), (fx, fy)),
+    ) else {
+        return false;
+    };
+    let ground = |&(t, q): &(usize, usize)| {
+        world.in_zoo(t) && (swims || !world.is_water(t)) && world.quadrant(t, q).is_none()
+    };
+    if !plain.iter().all(ground) {
+        return false;
+    }
+    // Nobody else's blocking rectangle meets the crate's, whatever the unit lets through.
+    let mut tiles: Vec<usize> = plain.iter().map(|q| q.0).collect();
+    tiles.dedup();
+    let (bx, by) = world.box_footprint(at).unwrap_or_default();
+    let half = match c.rotation % 4 {
+        0 => (16 * bx, 16 * by),
+        _ if c.rotation % 2 != 0 => (16 * bx.max(by), 16 * bx.max(by)),
+        _ => (16 * by, 16 * bx),
+    };
+    let meets = |&(i, x, y, (ox, oy)): &(usize, i32, i32, (i32, i32))| {
+        i != at
+            && !world.holds(i)
+            && i64::from((c.x - x).abs()) < i64::from(half.0) + i64::from(ox)
+            && i64::from((c.y - y).abs()) < i64::from(half.1) + i64::from(oy)
+    };
+    if crate::place::unit::units_on(world, &tiles)
+        .iter()
+        .any(meets)
+    {
+        return false;
+    }
+    let flat: Vec<usize> = boxed.iter().map(|q| q.0).collect();
+    if (fx > 1 || fy > 1) && uneven(world, &flat) {
+        return false;
+    }
+    !((px > 2 || py > 2) && fenced(world, c.x - 16 * (px - 1), c.y - 16 * (py - 1), (px, py)))
+}
+
+/// The crate at `at` takes its quadrants when the fit test passes and the slots are free (unit
+/// placing 9.2.1 points 1 and 4.5): the flag is up, or down when it did not fit. Returns whether
+/// it holds them.
+fn take(world: &mut World, at: usize, swims: bool) -> bool {
+    let held = fits(world, at, swims) && world.hold_crate(at);
+    world.set_crate_flag(at, held);
+    if held && let Some(t) = tile_of(world, at) {
+        world.mark_rating(t);
+    }
+    held
+}
+
+fn tile_of(world: &World, at: usize) -> Option<usize> {
+    let c = world.zoo.entities[at].common.as_ref()?;
+    world.tile_index(c.x.div_euclid(64), c.y.div_euclid(64))
+}
+
+/// The drop or the cancel of a carried crate that held quadrants (unit placing 9.2.1 point 4.5): it
+/// takes them back at once where it fits, else it stays a unit and tries at its next check.
+pub(crate) fn retake(world: &mut World, id: u32) {
+    let Some(at) = world.find(id) else {
+        return;
+    };
+    let swims = world.units.get(id).is_some_and(|u| u.mover.swims);
+    let crated = matches!(world.units.get(id).map(|u| &u.part), Some(Part::Animal(a)) if a.crated);
+    if crated && world.crate_flag(at) {
+        take(world, at, swims);
+    }
+}
+
 /// The crate's own check (unit placing 9.2), first of the status checks and only for a crated
 /// animal: every `cBoxedCheck` ticks the crate opens where it stands in an exhibit (a tank holding
-/// water, else a land exhibit for a species that does not live only under water); otherwise one
-/// draw queues `bRattle` with the chance `cRattleChance`.
+/// water, else a land exhibit for a species that does not live only under water); otherwise it
+/// takes its quadrants if it holds none and fits, and one draw queues `bRattle` with the chance
+/// `cRattleChance`.
 pub(crate) fn check(unit: &mut Unit, world: &mut World, ctx: &mut Ctx, at: usize, data: &dyn Data) {
     let period = world.units.class.boxed;
     let Part::Animal(a) = &mut unit.part else {
@@ -101,6 +204,9 @@ pub(crate) fn check(unit: &mut Unit, world: &mut World, ctx: &mut Ctx, at: usize
         None => !unit.mover.only_underwater,
     });
     if !opens {
+        if !world.holds(at) {
+            take(world, at, unit.mover.swims);
+        }
         if ctx.rng.chance(world.units.class.rattle) {
             unit.runner.queue_if_new("bRattle", false, true);
         }
@@ -112,6 +218,9 @@ pub(crate) fn check(unit: &mut Unit, world: &mut World, ctx: &mut Ctx, at: usize
     unit.animation = Animation::default();
     (unit.moving, unit.destination) = (false, None);
     unit.path.clear();
+    // Opening frees the quadrants and lowers the flag (unit placing 9.2.1 point 4.1).
+    world.free_crate(at);
+    world.set_crate_flag(at, false);
     snap(world, at);
     swim::added(unit, world, data, at);
     swim::add_to_map(unit, world, at);

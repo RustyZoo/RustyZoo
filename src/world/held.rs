@@ -185,11 +185,18 @@ impl World {
 
     /// Sets the saved map flag of the unit at position `at`.
     pub(crate) fn set_crate_flag(&mut self, at: usize, on: bool) {
-        let Some(c) = self.zoo.entities.get_mut(at).and_then(|e| e.common.as_mut()) else {
+        let Some(c) = self
+            .zoo
+            .entities
+            .get_mut(at)
+            .and_then(|e| e.common.as_mut())
+        else {
             return;
         };
         if c.unit.is_some() || on {
-            let block = c.unit.get_or_insert_with(|| Box::new(crate::zoo::fresh::unit_new(None)));
+            let block = c
+                .unit
+                .get_or_insert_with(|| Box::new(crate::zoo::fresh::unit_new(None)));
             block.b11 = u8::from(on);
         }
     }

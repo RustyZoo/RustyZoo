@@ -390,9 +390,15 @@ impl Scene {
             return;
         }
         for slots in &mut self.quad {
-            slots.iter_mut().filter(|s| **s == Some(o)).for_each(|s| *s = None);
+            slots
+                .iter_mut()
+                .filter(|s| **s == Some(o))
+                .for_each(|s| *s = None);
         }
-        self.big.iter_mut().filter(|b| **b == Some(o)).for_each(|b| *b = None);
+        self.big
+            .iter_mut()
+            .filter(|b| **b == Some(o))
+            .for_each(|b| *b = None);
         self.covers[o] = 0;
         if let Some(t) = self.tile_at(self.objects[o].x, self.objects[o].y) {
             self.list[t].push(o);

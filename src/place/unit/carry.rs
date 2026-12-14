@@ -151,6 +151,7 @@ pub(crate) fn put_down(
     // The member lists of the return buildings let it go (guest buildings 12.2 point 3).
     crate::building::ret::forget(world, id);
     crate::unit::swim::put(world, id, data);
+    crate::animal::boxed::retake(world, id);
     world.mark_rating(tile);
     true
 }

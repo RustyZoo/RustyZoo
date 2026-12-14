@@ -180,13 +180,13 @@ pub(crate) fn area(
             let Some(t) = world.tile_index(tx, ty).filter(|&t| world.in_zoo(t)) else {
                 continue;
             };
-            let objects =
-                [world.path(t)]
-                    .into_iter()
-                    .chain((0..4).map(|q| {
-                        (world.quadrant(t, q)).filter(|&e| !hidden(&world.zoo.entities[e]))
-                    }))
-                    .chain([0, 2, 4, 6].map(|d| world.edge(t, d)));
+            let objects = [world.path(t)]
+                .into_iter()
+                .chain((0..4).map(|q| {
+                    (world.quadrant(t, q))
+                        .filter(|&e| !world.holds(e) && !hidden(&world.zoo.entities[e]))
+                }))
+                .chain([0, 2, 4, 6].map(|d| world.edge(t, d)));
             for e in objects.flatten() {
                 // The tied wall that has no wall height is collected before the piece.
                 let tied = tied(world, e).filter(|&q| !has_height(world, q));

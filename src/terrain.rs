@@ -827,7 +827,11 @@ pub(crate) fn accepts(world: &World, habits: Habits, types: &[Type], t: usize, k
         return false;
     }
     let water = |kind: u8| types.iter().any(|ty| ty.kind == kind && ty.water);
-    let habit = |e: usize| habits(&world.zoo.entities[e]);
+    // A crate that holds quadrants never lives in water alone (unit placing 9.2.1 point 7).
+    let habit = |e: usize| Habit {
+        only_swims: habits(&world.zoo.entities[e]).only_swims && !world.holds(e),
+        ..habits(&world.zoo.entities[e])
+    };
     let slots = || (0..4).filter_map(|q| world.quadrant(t, q)).map(habit);
     let sides = || {
         [0, 2, 4, 6]
