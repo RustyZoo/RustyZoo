@@ -17,7 +17,7 @@ use sdl3::event::{Event, WindowEvent};
 use sdl3::keyboard::Scancode;
 use sdl3::mouse::MouseButton;
 use sdl3::pixels::PixelFormat;
-use sdl3::render::ScaleMode;
+use sdl3::render::{Canvas, ScaleMode};
 use sdl3::video::Window;
 use sdl3::{EventPump, VideoSubsystem};
 
@@ -27,6 +27,7 @@ use crate::launcher::{
     bevel, button, checkbox, fit, icon, line, picture_size, write,
 };
 
+#[cfg(not(target_os = "emscripten"))]
 mod modal;
 
 const H: i32 = 414;
@@ -537,6 +538,7 @@ fn paint_sent(fb: &mut Framebuffer, fonts: &mut Fonts, form: &Form, id: &str) {
 /// that cannot open is a warning, and the game goes on. The form is a modal child of `parent`, the
 /// game's window, and `redraw` draws the game again about ten times a second and when its window is
 /// exposed. Gives whether the game must quit: a quit request came while the form was open.
+#[cfg(not(target_os = "emscripten"))]
 pub fn show(
     video: &VideoSubsystem,
     pump: &mut EventPump,
@@ -569,18 +571,18 @@ fn ends(event: &Event, id: u32, busy: bool) -> Option<bool> {
     }
 }
 
-/// The point `(x, y)` of the form's window in the form's own pixels.
-fn logical(canvas: &sdl3::render::Canvas<Window>, x: f32, y: f32) -> (i32, i32) {
-    let (w, h) = canvas.window().size();
+/// The point `(x, y)` of a window of size `(w, h)` in the form's own pixels.
+fn logical((w, h): (u32, u32), x: f32, y: f32) -> (i32, i32) {
     let at = |v: f32, size: u32, logical: i32| (v * logical as f32 / size.max(1) as f32) as i32;
     (at(x, w, W), at(y, h, H))
 }
 
+#[cfg(not(target_os = "emscripten"))]
 fn run(
     video: &VideoSubsystem,
     pump: &mut EventPump,
     (parent, redraw): (&Window, &mut dyn FnMut()),
-    mut save: Option<&mut dyn FnMut() -> Option<Vec<u8>>>,
+    save: Option<&mut dyn FnMut() -> Option<Vec<u8>>>,
     install: &Path,
 ) -> Result<bool, Box<dyn std::error::Error>> {
     // Sized for the display of the game window.
@@ -603,9 +605,49 @@ fn run(
         }
     };
     crate::window::set_icon(&mut window);
-    let id = window.id();
     crate::window::start_text_input(&window);
     let mut canvas = sdl3::render::create_renderer(window, None)?;
+    looped(video, pump, &mut canvas, redraw, save, (install, french))
+}
+
+/// Shows the form on the game's own canvas, which the web page shares between the game and its
+/// windows: another window and renderer there would take the game's context away. The game is not
+/// drawn again under it; it draws itself once the form is closed.
+#[cfg(target_os = "emscripten")]
+pub fn show_on(
+    video: &VideoSubsystem,
+    pump: &mut EventPump,
+    canvas: &mut Canvas<Window>,
+    save: &mut dyn FnMut() -> Option<Vec<u8>>,
+    install: &Path,
+) -> bool {
+    crate::window::start_text_input(canvas.window());
+    let quit = looped(
+        video,
+        pump,
+        canvas,
+        &mut || {},
+        Some(save),
+        (install, bugreport::french(install)),
+    );
+    // SAFETY: the window is open and outlives the call.
+    unsafe { sdl3::sys::keyboard::SDL_StopTextInput(canvas.window().raw()) };
+    quit.unwrap_or_else(|e| {
+        crash::log(format_args!("rustyzoo: warning: no bug report form: {e}"));
+        false
+    })
+}
+
+/// The form's loop on `canvas`, over the window that the canvas draws in.
+fn looped(
+    video: &VideoSubsystem,
+    pump: &mut EventPump,
+    canvas: &mut Canvas<Window>,
+    redraw: &mut dyn FnMut(),
+    mut save: Option<&mut dyn FnMut() -> Option<Vec<u8>>>,
+    (install, french): (&Path, bool),
+) -> Result<bool, Box<dyn std::error::Error>> {
+    let id = canvas.window().id();
     let textures = canvas.texture_creator();
     let mut texture = textures.create_texture_streaming(PixelFormat::RGBA32, 1, 1)?;
     let mut fonts = Fonts::new();
@@ -615,6 +657,8 @@ fn run(
     form.has_log = !crash::recent_log().is_empty();
     let sent: Arc<Mutex<Option<Result<String, String>>>> = Arc::new(Mutex::new(None));
     let install: PathBuf = install.to_path_buf();
+    #[cfg(target_os = "emscripten")]
+    let mut deferred: Option<bugreport::Report> = None;
     loop {
         if let Some(done) = sent.lock().ok().and_then(|mut slot| slot.take()) {
             if let Err(why) = &done {
@@ -634,6 +678,12 @@ fn run(
         texture.update(None, &picture.pixels, pw as usize * 4)?;
         canvas.copy(&texture, None, None)?;
         canvas.present();
+        #[cfg(target_os = "emscripten")]
+        if let Some(report) = deferred.take()
+            && let Ok(mut slot) = sent.lock()
+        {
+            *slot = Some(bugreport::send(&report, &install));
+        }
         let Some(event) = pump.wait_event_timeout_ms(100) else {
             redraw();
             continue;
@@ -673,7 +723,7 @@ fn run(
             },
             Event::MouseMotion {
                 window_id, x, y, ..
-            } if window_id == id => form.moved(Some(logical(&canvas, x, y))),
+            } if window_id == id => form.moved(Some(logical(canvas.window().size(), x, y))),
             Event::Window {
                 window_id,
                 win_event: WindowEvent::MouseLeave,
@@ -686,7 +736,7 @@ fn run(
                 y,
                 ..
             } if window_id == id => {
-                let (x, y) = logical(&canvas, x, y);
+                let (x, y) = logical(canvas.window().size(), x, y);
                 if form.press(x, y) == Some(Hit::Privacy)
                     && let Err(e) = sdl3::url::open_url(policy_url(form.french))
                 {
@@ -702,18 +752,27 @@ fn run(
                 y,
                 ..
             } if window_id == id => {
-                let (x, y) = logical(&canvas, x, y);
+                let (x, y) = logical(canvas.window().size(), x, y);
                 match form.release(x, y) {
                     Some(Hit::Cancel | Hit::Ok) if !form.busy() => return Ok(false),
                     Some(Hit::Send) => {
                         if let Some(report) = form.send(|| save.as_mut().and_then(|s| s())) {
-                            let (slot, install) = (Arc::clone(&sent), install.clone());
-                            std::thread::spawn(move || {
-                                let result = bugreport::send(&report, &install);
-                                if let Ok(mut slot) = slot.lock() {
-                                    *slot = Some(result);
-                                }
-                            });
+                            // The web build has no threads: the loop sends the report once it
+                            // has drawn "Sending", and waits for the answer there.
+                            #[cfg(target_os = "emscripten")]
+                            {
+                                deferred = Some(report);
+                            }
+                            #[cfg(not(target_os = "emscripten"))]
+                            {
+                                let (slot, install) = (Arc::clone(&sent), install.clone());
+                                std::thread::spawn(move || {
+                                    let result = bugreport::send(&report, &install);
+                                    if let Ok(mut slot) = slot.lock() {
+                                        *slot = Some(result);
+                                    }
+                                });
+                            }
                         }
                     }
                     _ => {}

@@ -66,6 +66,15 @@ fn the_wait_grows_with_the_body() {
 }
 
 #[test]
+fn an_envelope_goes_out_with_the_key_of_the_server_and_a_wait_for_its_size() {
+    let dsn = Dsn::parse("https://abc123@errors.example.com/7").unwrap();
+    let (headers, seconds) = envelope_request(&dsn, 5 << 20);
+    assert_eq!(headers[0], "Content-Type: application/x-sentry-envelope");
+    assert!(headers[1].starts_with("X-Sentry-Auth: Sentry sentry_version=7, sentry_key=abc123, "));
+    assert_eq!(seconds, timeout(5 << 20));
+}
+
+#[test]
 fn rev1708_the_words_after_a_path_stay() {
     let roots = vec!["/u/bob/My Games/Zoo".to_string()];
     for (text, kept, secrets) in [
