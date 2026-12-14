@@ -370,7 +370,7 @@ mod tests {
                             .unwrap()
                             .to_str()
                             .unwrap()
-                            .to_string(),
+                            .replace('\\', "/"),
                     );
                 }
             }
