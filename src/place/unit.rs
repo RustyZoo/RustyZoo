@@ -176,12 +176,12 @@ pub(crate) fn carried(
     view: u8,
     aim: Aim,
 ) -> Option<Pending> {
-    pending_of(
+    pending_snapped(
         world,
         cat,
         water,
         carry.ty,
-        turned(carry, view),
+        (turned(carry, view), carry.facing),
         view,
         aim,
         0.0,
@@ -212,6 +212,24 @@ fn pending_of(
     price: f32,
     form: Form,
 ) -> Option<Pending> {
+    pending_snapped(world, cat, water, ty, (dir, dir), view, aim, price, form)
+}
+
+/// `pending_of` with `dirs` = (facing, facing the snap uses): a carried unit snaps with its own
+/// pick-up rotation, whatever the view (unit placing 5.1.1 point 6).
+#[allow(clippy::too_many_arguments)]
+fn pending_snapped(
+    world: &World,
+    cat: &Catalogue,
+    water: &[bool],
+    ty: usize,
+    dirs: (u32, u32),
+    view: u8,
+    aim: Aim,
+    price: f32,
+    form: Form,
+) -> Option<Pending> {
+    let (dir, snap_dir) = dirs;
     let t = cat.types.get(ty)?;
     let ground = (
         i32::try_from(aim.point.0).ok()?,
@@ -225,7 +243,7 @@ fn pending_of(
     let point = lifted.unwrap_or(ground);
     let (tile_x, tile_y) = (point.0.div_euclid(64), point.1.div_euclid(64));
     let tile = world.tile_index(tile_x, tile_y)?;
-    let (x, y) = snap(Class::Fixed, point, (1, 1), dir);
+    let (x, y) = snap(Class::Fixed, point, footprint(t, snap_dir, form), snap_dir);
     let (lx, ly) = (x - 64 * tile_x, y - 64 * tile_y);
     let level = lifted.and_then(|_| world.tank_at(tile).and_then(|id| world.tank(id)));
     let mut p = Pending {
