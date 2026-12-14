@@ -7,7 +7,8 @@
 //! The saved games go in `Saved Games` in `$XDG_DATA_HOME/RustyZoo` (else
 //! `~/.local/share/RustyZoo`) on Linux, and in the folder of the settings elsewhere; the
 //! snapshots go in a folder next to it. The environment variable `RUSTYZOO_USER_DIR` replaces
-//! both folders, for tests and CI.
+//! both folders, for tests and CI. On iOS the settings go in the app's `Library/Application Support`
+//! and the saved games in its `Documents`, which the Files app shows.
 
 use std::ffi::OsString;
 use std::io;
@@ -70,6 +71,8 @@ fn folder(
     let base = match os {
         "windows" => var("APPDATA")?,
         "macos" => var("HOME")?.join("Library/Application Support"),
+        "ios" if xdg == "XDG_DATA_HOME" => var("HOME")?.join("Documents"),
+        "ios" => var("HOME")?.join("Library/Application Support"),
         // The base directory specification ignores a relative path.
         _ => var(xdg)
             .filter(|dir| dir.is_absolute())
@@ -150,6 +153,10 @@ mod tests {
             path("/h/Library/Application Support/RustyZoo")
         );
         assert_eq!(
+            paths("ios", &home),
+            path("/h/Library/Application Support/RustyZoo")
+        );
+        assert_eq!(
             paths("windows", &[("APPDATA", "C:/a")]),
             path("C:/a/RustyZoo")
         );
@@ -199,6 +206,11 @@ mod tests {
             saved("windows", &[("APPDATA", "C:/a")]),
             path("C:/a/RustyZoo/Saved Games")
         );
+        assert_eq!(
+            saved("ios", &home),
+            path("/h/Documents/RustyZoo/Saved Games")
+        );
+        assert_eq!(saved("ios", &[]), None);
         let both = [("HOME", "/h"), ("RUSTYZOO_USER_DIR", "/t")];
         assert_eq!(saved("linux", &both), path("/t/Saved Games"));
         assert_eq!(saved("linux", &[]), None);

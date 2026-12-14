@@ -11,6 +11,9 @@ use crate::bookmark;
 use crate::userdir;
 use crate::vfs::Vfs;
 
+/// The folder of the user folder where the iOS build keeps the files it imported.
+pub const IMPORTED: &str = "Game";
+
 /// Where the remembered folder is kept in the user's `zoo.ini`.
 pub(crate) const SECTION: &str = "RustyZoo";
 const KEY: &str = "data";
@@ -54,6 +57,74 @@ pub fn needed(path: &str) -> bool {
         "dll" => top && (name.starts_with("lang") || name.starts_with("res")),
         _ => !name.is_empty(),
     }
+}
+
+/// The folder at `dir` or one level below it that holds the game's `zoo.ini` or `zoodemo.ini`
+/// (the first by name): the player may pick the folder above the install.
+pub fn game_root(dir: &Path) -> Option<PathBuf> {
+    let has = |d: &Path| {
+        children(d).any(|f| {
+            f.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+                ["zoo.ini", "zoodemo.ini"].contains(&n.to_ascii_lowercase().as_str())
+            })
+        })
+    };
+    has(dir)
+        .then(|| dir.to_path_buf())
+        .or_else(|| children(dir).find(|d| d.is_dir() && has(d)))
+}
+
+/// Copies the files of the game folder `from` that the game reads ([`needed`]) to `to`, which is
+/// made again (the files are written beside it and put in place at the end): what the iOS build
+/// does with the folder the player picks, so that the game never depends on the access the
+/// picker gave. `from` may also be the folder above the install ([`game_root`]). Gives the
+/// number of bytes copied.
+pub fn import(from: &Path, to: &Path) -> Result<u64, String> {
+    let root = game_root(from).ok_or("the folder holds no zoo.ini or zoodemo.ini")?;
+    let part = to.with_extension("part");
+    let done = std::fs::remove_dir_all(&part)
+        .or_else(|e| {
+            (e.kind() == std::io::ErrorKind::NotFound)
+                .then_some(())
+                .ok_or(e)
+        })
+        .map_err(|e| e.to_string())
+        .and_then(|()| copy_needed(&root, &part))
+        .and_then(|bytes| {
+            let _ = std::fs::remove_dir_all(to);
+            std::fs::rename(&part, to).map_err(|e| e.to_string())?;
+            Ok(bytes)
+        });
+    if done.is_err() {
+        let _ = std::fs::remove_dir_all(&part);
+    }
+    done
+}
+
+fn copy_needed(root: &Path, to: &Path) -> Result<u64, String> {
+    std::fs::create_dir_all(to).map_err(|e| e.to_string())?;
+    let (mut bytes, mut todo) = (0, vec![(root.to_path_buf(), String::new())]);
+    while let Some((dir, relative)) = todo.pop() {
+        for entry in std::fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))? {
+            let entry = entry.map_err(|e| e.to_string())?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let relative = format!("{relative}{name}");
+            // A link is never followed: it could lead out of the folder the player picked.
+            match entry.file_type().map_err(|e| e.to_string())? {
+                t if t.is_dir() => todo.push((entry.path(), format!("{relative}/"))),
+                t if t.is_file() && needed(&relative) => {
+                    let target = to.join(&relative);
+                    if let Some(parent) = target.parent() {
+                        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                    }
+                    bytes += std::fs::copy(entry.path(), &target)
+                        .map_err(|e| format!("{relative}: {e}"))?;
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(bytes)
 }
 
 /// The game folder found on this system, if any.
@@ -116,8 +187,13 @@ fn search(
     let registry = std::iter::once(registry)
         .filter(|_| scan && os == "windows")
         .flat_map(|read| read());
+    // The iOS build never sees the folder the player picked again: it keeps a copy of its files.
+    let imported = userdir::dir_of(os, &env)
+        .map(|user| user.join(IMPORTED))
+        .filter(|_| os == "ios");
     remembered
         .into_iter()
+        .chain(imported)
         .chain(places(os, var).into_iter().filter(|_| scan))
         .chain(registry)
         .find(|dir| usable(dir))
@@ -259,6 +335,115 @@ mod tests {
             },
             registry,
         )
+    }
+
+    #[test]
+    fn an_import_copies_what_the_game_reads_and_nothing_else() {
+        let tree = TempDir::new("install-import");
+        let files = [
+            ("Zoo Tycoon/zoo.ini", "[resource]\npath=.\n"),
+            ("Zoo Tycoon/ZOO.EXE", "exe"),
+            ("Zoo Tycoon/lang0.dll", "dll"),
+            ("Zoo Tycoon/other.dll", "no"),
+            ("Zoo Tycoon/manual.pdf", "no"),
+            ("Zoo Tycoon/DirectX/setup.bin", "no"),
+            ("Zoo Tycoon/Saved Games/a.zoo", "no"),
+            ("Zoo Tycoon/Animals/Lion/lion.ztd", "ztd"),
+            ("Zoo Tycoon/dupes/a.wmv", "no"),
+        ];
+        for (name, text) in files {
+            tree.write(name, text.as_bytes());
+        }
+        // The player may pick the folder above the install.
+        let to = tree.0.join("out/Game");
+        let bytes = import(&tree.0.join("Zoo Tycoon"), &to).unwrap();
+        let mut copied: Vec<String> = Vec::new();
+        let mut todo = vec![to.clone()];
+        while let Some(dir) = todo.pop() {
+            for e in std::fs::read_dir(dir).unwrap() {
+                let path = e.unwrap().path();
+                if path.is_dir() {
+                    todo.push(path);
+                } else {
+                    copied.push(
+                        path.strip_prefix(&to)
+                            .unwrap()
+                            .to_str()
+                            .unwrap()
+                            .to_string(),
+                    );
+                }
+            }
+        }
+        copied.sort();
+        assert_eq!(
+            copied,
+            ["Animals/Lion/lion.ztd", "ZOO.EXE", "lang0.dll", "zoo.ini"]
+        );
+        assert_eq!(bytes, 3 + 3 + 3 + 18);
+        assert!(!tree.0.join("out/Game.part").exists());
+        assert!(usable(&to));
+        // Again over the copy: the old files go, the new ones come.
+        std::fs::remove_file(tree.0.join("Zoo Tycoon/Animals/Lion/lion.ztd")).unwrap();
+        assert!(import(&tree.0.join("Zoo Tycoon"), &to).is_ok());
+        assert!(!to.join("Animals").exists());
+        // Picked one level up: found below.
+        assert!(import(&tree.0, &tree.0.join("again")).is_ok());
+        assert!(tree.0.join("again/zoo.ini").is_file());
+    }
+
+    #[test]
+    fn an_import_of_a_folder_with_no_game_or_no_folder_fails_and_leaves_nothing() {
+        let tree = TempDir::new("install-import-fail");
+        tree.write("empty/readme.txt", b"x");
+        let to = tree.0.join("Game");
+        assert!(import(&tree.0.join("empty"), &to).is_err());
+        assert!(import(&tree.0.join("missing"), &to).is_err());
+        assert!(import(Path::new(""), &to).is_err());
+        assert!(!to.exists() && !tree.0.join("Game.part").exists());
+        // The old copy stays when the new import fails.
+        tree.write("Game/zoo.ini", b"old");
+        assert!(import(&tree.0.join("empty"), &to).is_err());
+        assert_eq!(std::fs::read(to.join("zoo.ini")).unwrap(), b"old");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_import_does_not_follow_a_link() {
+        let tree = TempDir::new("install-import-link");
+        tree.write("g/zoo.ini", b"[resource]\npath=.\n");
+        tree.write("secret/key.txt", b"s");
+        std::os::unix::fs::symlink(tree.0.join("secret"), tree.0.join("g/link")).unwrap();
+        std::os::unix::fs::symlink(tree.0.join("secret/key.txt"), tree.0.join("g/key.txt"))
+            .unwrap();
+        let to = tree.0.join("out");
+        import(&tree.0.join("g"), &to).unwrap();
+        assert!(!to.join("link").exists() && !to.join("key.txt").exists());
+    }
+
+    #[test]
+    fn the_ios_copy_is_found_after_the_remembered_folder() {
+        let tree = TempDir::new("install-ios");
+        let user = tree.0.join("user");
+        let home = tree.0.join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let find = || {
+            search(
+                "ios",
+                |name| match name {
+                    "HOME" => Some(home.clone().into()),
+                    "RUSTYZOO_USER_DIR" => Some(user.clone().into()),
+                    _ => None,
+                },
+                Vec::new,
+            )
+        };
+        assert_eq!(find(), None);
+        let copy = install(&tree, "user/Game");
+        assert_eq!(find(), Some(copy));
+        let other = install(&tree, "other");
+        userdir::save(&user, SECTION, KEY, other.to_str().unwrap()).unwrap();
+        assert_eq!(find(), Some(other));
     }
 
     #[cfg(not(feature = "store"))]
