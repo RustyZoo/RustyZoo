@@ -95,6 +95,11 @@ impl World {
                 Held::Unlisted => self.unlist_unit(at),
                 Held::Hidden => self.hide_unit(at),
                 Held::Lifted => self.lift_unit(at),
+                Held::Boxed => {
+                    if !self.hold_crate(at) {
+                        self.set_crate_flag(at, false);
+                    }
+                }
             }
         }
     }
@@ -125,6 +130,81 @@ impl World {
         if let Ok(o) = self.owner.binary_search(&at) {
             self.scene.unlist_unit(o);
             self.dirty = true;
+        }
+    }
+
+    /// The footprint in half tiles, along its own axes, of the crate of the animal at `at`
+    /// (`cBoxFootprintX/Y`; the plain one for an entity that has none).
+    pub(crate) fn box_footprint(&self, at: usize) -> Option<(i32, i32)> {
+        let shape = self.shape(at)?;
+        Some(shape.forms.map_or(shape.footprint, |forms| forms[1]))
+    }
+
+    /// Whether the unit at position `at` holds the quadrants of its crate (unit placing 9.2.1).
+    pub(crate) fn holds(&self, at: usize) -> bool {
+        self.owner
+            .binary_search(&at)
+            .is_ok_and(|o| self.scene.boxed(o).is_some())
+    }
+
+    /// The footprint of the crate whose quadrants the entity at `at` holds, if it holds any.
+    pub(super) fn held_footprint(&self, at: usize) -> Option<(i32, i32)> {
+        let o = self.owner.binary_search(&at).ok()?;
+        self.scene.boxed(o)
+    }
+
+    /// The crate at position `at` takes its box quadrants around where it stands and leaves its
+    /// tile's list, as the add of a unit with the map flag does (unit placing 9.2.1 point 2), all
+    /// or none; the flag is saved. Only the slot test is made: the fit test is the caller's.
+    pub(crate) fn hold_crate(&mut self, at: usize) -> bool {
+        let (Some(fp), Ok(o)) = (self.box_footprint(at), self.owner.binary_search(&at)) else {
+            return false;
+        };
+        let held = self.scene.hold(o, fp);
+        if held {
+            self.set_crate_flag(at, true);
+            self.dirty = true;
+        }
+        held
+    }
+
+    /// The crate at position `at` frees the quadrants it holds and stands on its tile's list again.
+    pub(crate) fn free_crate(&mut self, at: usize) {
+        if let Ok(o) = self.owner.binary_search(&at) {
+            self.scene.release(o);
+            self.dirty = true;
+        }
+    }
+
+    /// The map flag of the unit at position `at` (unit placing 9.2.1): the crate holds, or held
+    /// before it was picked up, the quadrants of its box.
+    pub(crate) fn crate_flag(&self, at: usize) -> bool {
+        let unit = (self.zoo.entities.get(at)).and_then(|e| e.common.as_ref()?.unit.as_deref());
+        unit.is_some_and(|u| u.b11 != 0)
+    }
+
+    /// Sets the saved map flag of the unit at position `at`.
+    pub(crate) fn set_crate_flag(&mut self, at: usize, on: bool) {
+        let Some(c) = self.zoo.entities.get_mut(at).and_then(|e| e.common.as_mut()) else {
+            return;
+        };
+        if c.unit.is_some() || on {
+            let block = c.unit.get_or_insert_with(|| Box::new(crate::zoo::fresh::unit_new(None)));
+            block.b11 = u8::from(on);
+        }
+    }
+
+    /// The crates a loaded zoo saved with the map flag take their quadrants at once, the slot test
+    /// only; one that finds a quadrant held stays a unit (unit placing 9.2.1 point 5).
+    pub(super) fn load_crates(&mut self) {
+        for at in 0..self.zoo.entities.len() {
+            let e = &self.zoo.entities[at];
+            let crated = e.common.as_ref().is_some_and(|c| {
+                e.class == "animals" && c.animal.as_ref().is_some_and(|a| a.crated)
+            });
+            if crated && self.crate_flag(at) && !self.hold_crate(at) {
+                self.set_crate_flag(at, false);
+            }
         }
     }
 

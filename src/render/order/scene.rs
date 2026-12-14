@@ -32,6 +32,7 @@ impl Scene {
             flights: Vec::new(),
             transient: vec![Vec::new(); n],
             covers: vec![0; objects.len()],
+            boxed: vec![None; objects.len()],
             path: vec![None; n],
             big: vec![None; n],
             placed: vec![false; objects.len()],
@@ -53,6 +54,7 @@ impl Scene {
     pub(crate) fn push(&mut self, object: Object) {
         self.objects.push(object);
         self.covers.push(0);
+        self.boxed.push(None);
         self.placed.push(false);
         self.place(self.objects.len() - 1);
     }
@@ -67,6 +69,8 @@ impl Scene {
         ) {
             return false;
         }
+        // A crate that holds quadrants frees them first (unit placing 9.2.1 point 4).
+        self.release(o);
         let shift = |i: &mut usize| *i -= usize::from(*i > o);
         let lists = (self.list.iter_mut())
             .chain(&mut self.overlay)
@@ -82,6 +86,7 @@ impl Scene {
         slots.flatten().for_each(shift);
         self.objects.remove(o);
         self.covers.remove(o);
+        self.boxed.remove(o);
         self.placed.remove(o);
         true
     }
@@ -191,9 +196,10 @@ impl Scene {
     /// The footprint of object `o` in half tiles after its turn.
     fn turned(&self, o: usize) -> (i32, i32) {
         let obj = &self.objects[o];
+        let fp = self.boxed[o].unwrap_or(obj.footprint);
         match obj.facing.is_multiple_of(4) {
-            true => obj.footprint,
-            false => (obj.footprint.1, obj.footprint.0),
+            true => fp,
+            false => (fp.1, fp.0),
         }
     }
 
@@ -232,6 +238,12 @@ impl Scene {
 
     /// Puts the unit object `o` at a new point and facing; its tile list follows.
     pub(crate) fn move_unit(&mut self, o: usize, (x, y, z): (i32, i32, i32), facing: u32) {
+        // A crate that holds quadrants and moves on the ground lets them go (a change of height
+        // alone does not move it).
+        let old = self.objects[o];
+        if (old.x, old.y, old.facing) != (x, y, facing) {
+            self.release(o);
+        }
         let (from, to) = (
             self.tile_at(self.objects[o].x, self.objects[o].y),
             self.tile_at(x, y),
@@ -260,6 +272,7 @@ impl Scene {
     /// Takes unit object `o` off the map: it is on no tile list and is not painted, until
     /// [`Scene::move_unit`] puts it down.
     pub(crate) fn lift_unit(&mut self, o: usize) {
+        self.release(o);
         if let Some(t) = self.tile_at(self.objects[o].x, self.objects[o].y) {
             self.list[t].retain(|&u| u != o);
         }
@@ -287,6 +300,9 @@ impl Scene {
             if obj.kind != Kind::Unit {
                 return None;
             }
+            if self.boxed[o].is_some() {
+                return Some((o, Held::Boxed));
+            }
             let listed = self
                 .tile_at(obj.x, obj.y)
                 .is_some_and(|t| self.list[t].contains(&o));
@@ -308,8 +324,13 @@ impl Scene {
     /// that contain the points `(x - 16 (fx - 1) + 32 i, y - 16 (fy - 1) + 32 j)`. Returns
     /// whether it got them.
     fn place_fixed(&mut self, o: usize) -> bool {
+        self.take(o, self.objects[o].footprint)
+    }
+
+    /// Takes the quadrants of the footprint `fp` of object `o`, along its own axes, all or none.
+    fn take(&mut self, o: usize, fp: (i32, i32)) -> bool {
         let obj = self.objects[o];
-        let (fx, fy) = obj.footprint;
+        let (fx, fy) = fp;
         // The footprint is given along the object's own axes; it turns with the facing.
         let (fx, fy) = if !obj.facing.is_multiple_of(4) {
             (fy, fx)
@@ -346,6 +367,41 @@ impl Scene {
         }
         self.covers[o] = (fx * fy) as u32;
         true
+    }
+
+    /// Unit object `o` takes the quadrants of its crate's footprint `fp` around its position and
+    /// leaves its tile's list, painted as an object that holds quadrants (unit placing 9.2.1 point
+    /// 2); all or none. Returns whether it got them.
+    pub(crate) fn hold(&mut self, o: usize, fp: (i32, i32)) -> bool {
+        if self.boxed[o].is_some() || !self.take(o, fp) {
+            return false;
+        }
+        if let Some(t) = self.tile_at(self.objects[o].x, self.objects[o].y) {
+            self.list[t].retain(|&u| u != o);
+        }
+        (self.boxed[o], self.placed[o]) = (Some(fp), true);
+        true
+    }
+
+    /// Unit object `o` frees the quadrants it holds and is on its tile's list again; nothing
+    /// changes for one that holds none.
+    pub(crate) fn release(&mut self, o: usize) {
+        if self.boxed[o].take().is_none() {
+            return;
+        }
+        for slots in &mut self.quad {
+            slots.iter_mut().filter(|s| **s == Some(o)).for_each(|s| *s = None);
+        }
+        self.big.iter_mut().filter(|b| **b == Some(o)).for_each(|b| *b = None);
+        self.covers[o] = 0;
+        if let Some(t) = self.tile_at(self.objects[o].x, self.objects[o].y) {
+            self.list[t].push(o);
+        }
+    }
+
+    /// The footprint of the crate whose quadrants unit object `o` holds.
+    pub(crate) fn boxed(&self, o: usize) -> Option<(i32, i32)> {
+        self.boxed[o]
     }
 
     /// The state of the edge of tile `t` in map direction `d` (even): 0 and 1 mean the ground
@@ -386,6 +442,7 @@ impl Scene {
     pub(crate) fn add_transient(&mut self, t: usize, obj: Object) -> usize {
         self.objects.push(obj);
         self.covers.push(0);
+        self.boxed.push(None);
         self.placed.push(true);
         self.transient[t].push(self.objects.len() - 1);
         self.objects.len() - 1
