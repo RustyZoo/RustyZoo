@@ -564,6 +564,7 @@
       files = lazyFs(FS, listed);
     } catch (e) {
       fail(tr('NOT_COPIED', e.message || e));
+      show();
       return;
     }
     FS.mkdir('/zt');
@@ -595,7 +596,8 @@
   // against what a start reads (measured at the first frame, the same over HTTP or from OPFS, and
   // taken by the size of the game files: the base trial, the expansion trial, the full game); more
   // than that, or an unknown game, it is indeterminate. It shows
-  // the engine's end before that first frame as an error, with a way back to the launcher.
+  // the engine's end or abort before that first frame as an error, with a way back to the launcher;
+  // a stray error of the page is not one.
   const EXPECTED = [[64e6, 4.7e6], [512e6, 5.9e6], [Infinity, 62e6]];
   const loading = (() => {
     const [bar, box] = [$('boot'), $('loading')];
@@ -642,8 +644,6 @@
         };
       }
     }
-    addEventListener('error', (e) => fail(e.message));
-    addEventListener('unhandledrejection', (e) => fail(e.reason?.message || e.reason));
     return {
       fail,
       start(show, bytes) {
