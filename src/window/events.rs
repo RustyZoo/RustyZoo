@@ -69,7 +69,8 @@ pub struct State {
     pub points: (f32, f32),
 }
 
-/// A finger event as a [`Finger`], its position in points of a window of size `points`.
+/// A finger event as a [`Finger`], its position in points of a window of size `points`. A finger
+/// with no window (a trackpad's) is no touch: it gives none.
 fn finger(event: &Event, points: (f32, f32)) -> Option<Finger> {
     let (phase, id, x, y, timestamp) = match *event {
         Event::FingerDown {
@@ -77,6 +78,7 @@ fn finger(event: &Event, points: (f32, f32)) -> Option<Finger> {
             x,
             y,
             timestamp,
+            window_id: 1..,
             ..
         } => (Phase::Down, finger_id, x, y, timestamp),
         Event::FingerMotion {
@@ -84,6 +86,7 @@ fn finger(event: &Event, points: (f32, f32)) -> Option<Finger> {
             x,
             y,
             timestamp,
+            window_id: 1..,
             ..
         } => (Phase::Move, finger_id, x, y, timestamp),
         Event::FingerUp {
@@ -91,6 +94,7 @@ fn finger(event: &Event, points: (f32, f32)) -> Option<Finger> {
             x,
             y,
             timestamp,
+            window_id: 1..,
             ..
         } => (Phase::Up, finger_id, x, y, timestamp),
         Event::FingerCanceled {
@@ -98,6 +102,7 @@ fn finger(event: &Event, points: (f32, f32)) -> Option<Finger> {
             x,
             y,
             timestamp,
+            window_id: 1..,
             ..
         } => (Phase::Cancel, finger_id, x, y, timestamp),
         _ => return None,
@@ -538,6 +543,60 @@ mod tests {
         idle.note(finger(true, 1, 0.5, 0.5, 0), &mut Vec::new());
         idle.touch_tick(10_000, &mut Vec::new());
         assert!(idle.mouse.is_empty());
+    }
+
+    #[test]
+    fn a_finger_with_no_window_makes_no_mouse_message_or_command() {
+        let mut state = State {
+            interface: true,
+            points: (200.0, 100.0),
+            ..State::default()
+        };
+        let mut commands = Vec::new();
+        for (phase, x, ms) in [(0, 0.1, 1u64), (1, 0.9, 20), (2, 0.9, 40)] {
+            let (timestamp, touch_id, finger_id, y, dx, dy, pressure, window_id) =
+                (ms * 1_000_000, 5, 1, 0.5, 0.0, 0.0, 1.0, 0);
+            state.note(
+                match phase {
+                    0 => Event::FingerDown {
+                        timestamp,
+                        touch_id,
+                        finger_id,
+                        x,
+                        y,
+                        dx,
+                        dy,
+                        pressure,
+                        window_id,
+                    },
+                    1 => Event::FingerMotion {
+                        timestamp,
+                        touch_id,
+                        finger_id,
+                        x,
+                        y,
+                        dx,
+                        dy,
+                        pressure,
+                        window_id,
+                    },
+                    _ => Event::FingerUp {
+                        timestamp,
+                        touch_id,
+                        finger_id,
+                        x,
+                        y,
+                        dx,
+                        dy,
+                        pressure,
+                        window_id,
+                    },
+                },
+                &mut commands,
+            );
+        }
+        state.touch_tick(10_000, &mut commands);
+        assert!(state.mouse.is_empty() && commands.is_empty());
     }
 
     #[test]

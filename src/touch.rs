@@ -123,6 +123,10 @@ impl Touch {
             }
             (Phase::Up | Phase::Cancel, Some(i)) => {
                 self.down.remove(i);
+                // The pair of the scroll changed: its middle is new, not a move.
+                if i < 2 && self.down.len() >= 2 {
+                    self.middle = self.middle_of();
+                }
                 self.lift(at, finger.phase == Phase::Up, out);
             }
             // A finger the touch does not know (a second Down, a Move or Up with no Down).
@@ -402,6 +406,25 @@ mod tests {
             out.contains(&Press(1.0, 1.0)),
             "all fingers up: taps work again"
         );
+    }
+
+    #[test]
+    fn lifting_one_of_three_fingers_gives_no_stray_scroll() {
+        let mut t = Touch::default();
+        run(
+            &mut t,
+            &[
+                at(DOWN, 1, 0.0, 0.0, 0),
+                at(DOWN, 2, 0.0, 0.0, 0),
+                at(DOWN, 3, 400.0, 0.0, 0),
+            ],
+        );
+        // Finger 1 goes, finger 3 takes its place in the pair: the middle jumps, no step.
+        run(&mut t, &[at(UP, 1, 0.0, 0.0, 5)]);
+        let out = run(&mut t, &[at(MOVE, 2, 0.0, 0.0, 10)]);
+        assert!(out.is_empty(), "{out:?}");
+        let out = run(&mut t, &[at(MOVE, 3, 528.0, 0.0, 15)]);
+        assert_eq!(out, [Scroll(-1, 0)], "64 points of the new pair's middle");
     }
 
     #[test]
