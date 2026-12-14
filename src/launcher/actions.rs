@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use rustyzoo::{crash, update};
-use sdl3::dialog::{DialogError, show_open_folder_dialog};
 use sdl3::video::Window;
 
 use super::State;
@@ -62,19 +61,13 @@ pub(super) fn open_policy() {
 
 /// Opens the folder picker over `window`, near `from`; the folder picked (none when the picker was
 /// closed) lands in `slot`.
+#[cfg(not(target_os = "ios"))]
 pub(super) fn browse(
     from: Option<&Path>,
     window: &Window,
     slot: Arc<Mutex<Option<Option<PathBuf>>>>,
 ) {
-    // SDL has no dialog on iOS: the system's picker, which copies the files the game reads.
-    #[cfg(target_os = "ios")]
-    {
-        let _ = (from, window);
-        crate::ios::pick_folder(slot);
-        return;
-    }
-    #[cfg(not(target_os = "ios"))]
+    use sdl3::dialog::{DialogError, show_open_folder_dialog};
     show_open_folder_dialog(
         from,
         false,
@@ -93,4 +86,15 @@ pub(super) fn browse(
             }
         }),
     );
+}
+
+/// SDL has no dialog on iOS: the system's picker, which also copies the files the game reads into
+/// the app's storage; the copy's folder lands in `slot`.
+#[cfg(target_os = "ios")]
+pub(super) fn browse(
+    _from: Option<&Path>,
+    _window: &Window,
+    slot: Arc<Mutex<Option<Option<PathBuf>>>>,
+) {
+    crate::ios::pick_folder(slot);
 }
