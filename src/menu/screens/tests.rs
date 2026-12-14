@@ -960,3 +960,36 @@ fn an_unlock_id_of_zero_or_less_is_not_listed() {
     other.scenario_ended(&ended("s/aa.scn", true, &[0, -1], Vec::new()));
     assert!(!written(&install).unwrap_or_default().contains("unlock"));
 }
+
+#[test]
+fn a_click_below_the_rows_shows_the_locked_pair_of_the_last_loaded_file() {
+    let (install, vfs, mut ui) = fixture("rv-below", true, false);
+    let mut menu = menu("", &install, &vfs);
+    ui.show(32);
+    menu.pressed(&vfs, &mut ui, 7111);
+    let actions = click_row(&mut ui, 50002, 3, false);
+    assert_eq!(actions.len(), 1);
+    menu.action(&vfs, &mut ui, actions[0]);
+    assert_eq!(text(&ui, 50004), "Locked story");
+    assert!(flag(&ui, 50008, DISABLED));
+    let n = match &ui.tree.elements[ui.tree.find(50006).unwrap()].kind {
+        crate::ui::layout::Kind::ListBox(l) => l.rows.rows.len(),
+        _ => 0,
+    };
+    assert_eq!(n, 3);
+}
+
+#[test]
+fn a_real_double_click_after_an_end_starts_the_row() {
+    let (install, vfs, mut ui) = fixture("rv-dbl", true, false);
+    let mut menu = menu("", &install, &vfs);
+    ui.show(32);
+    menu.pressed(&vfs, &mut ui, 7111);
+    menu.scenario_ended(&ended("s/aa.scn", false, &[], final_rows(2)));
+    menu.show_result(&vfs, &mut ui);
+    assert!(flag(&ui, 50008, DISABLED));
+    for a in click_row(&mut ui, 50002, 0, true) {
+        menu.action(&vfs, &mut ui, a);
+    }
+    assert!(menu.take_request().is_some());
+}

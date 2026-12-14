@@ -222,7 +222,8 @@ impl Menu {
     }
 
     /// Describing a row (5.3.1 point 5): a row loads its scenario afresh, which ends the state after
-    /// an end; with no row that state, if any, shows again. Play is off until the entry is known
+    /// an end; with no row that state, if any, shows again, else the locked pair of the entry last
+    /// loaded (nothing if none was). Play is off until the entry is known
     /// to be playable. Picture and story are those of its `[desc]` section (the locked ones if it is
     /// locked, the win or lose ones after an end); a missing picture or story hides its element.
     /// The objectives list is refilled, from the top.
@@ -238,10 +239,13 @@ impl Menu {
         if row.is_some() {
             self.ended = None;
             self.scenario = row;
+            self.loaded = row;
+        } else if self.ended.is_none() {
+            self.scenario = None;
         }
         let shown = match &self.ended {
             Some(e) => self.scenarios.iter().position(|s| s.file == e.file),
-            None => row,
+            None => row.or(self.loaded.filter(|&i| i < self.scenarios.len())),
         };
         let Some(s) = shown.map(|i| &self.scenarios[i]) else {
             self.scenario = None;
@@ -253,7 +257,7 @@ impl Menu {
             return;
         };
         let status = s.status(&self.ini);
-        let playable = status != Status::Locked && self.ended.is_none();
+        let playable = status != Status::Locked && self.ended.is_none() && row.is_some();
         let get = desc(vfs, &s.file, "desc");
         let (picture, story) = match (&self.ended, playable) {
             (Some(e), _) if e.won => ("winpicture", "winstory"),

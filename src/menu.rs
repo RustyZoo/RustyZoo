@@ -161,6 +161,9 @@ pub struct Menu {
     scenarios: Vec<Scenario>,
     freeforms: Vec<Freeform>,
     scenario: Option<usize>,
+    /// The entry last loaded by describing a row: a description with no row shows its goals (5.3.1
+    /// point 4.2).
+    loaded: Option<usize>,
     /// The scenario that just ended: the scenario screen shows its win or lose picture, story and
     /// final objectives, with Play off, until a row is described afresh (5.3.1 points 8 and 9).
     ended: Option<Ended>,
@@ -204,6 +207,7 @@ impl Menu {
             scenarios: Vec::new(),
             freeforms: Vec::new(),
             scenario: None,
+            loaded: None,
             ended: None,
             freeform: None,
             cash: Cash::from_settings(&Config::default()),
