@@ -900,8 +900,9 @@ fn the_objectives_list_holds_the_timer_and_the_goals_that_have_a_text_and_are_no
         values,
         state,
     };
+    let lines = |s: &Scenario| s.rows().into_iter().map(|o| o.line).collect::<Vec<_>>();
     assert_eq!(
-        s.lines(),
+        lines(&s),
         [
             line(100, [3, 0, 0], 0),
             line(11, [5, 6, 7], 0),
@@ -909,14 +910,34 @@ fn the_objectives_list_holds_the_timer_and_the_goals_that_have_a_text_and_are_no
             line(15, [0, 0, 0], 0),
         ]
     );
-    // No text for the timer: no line for it; a goal's line takes its state.
+    // No text for the timer: its row stays, first and empty; a goal's line takes its state.
     let mut s = build(
         "[goals]\ngoal=a\n[a]\ntext=11\nrulea=99\narga=1\nvalue=1\n",
         &[],
     );
-    assert_eq!(s.lines().len(), 1);
+    assert_eq!(lines(&s).len(), 2);
+    assert_eq!(lines(&s)[0].text, 0);
     pass(&mut s, &env(1, 0), &mut Vec::new());
-    assert_eq!(s.lines()[0].state, 1);
+    assert_eq!(lines(&s)[1].state, 1);
+}
+
+#[test]
+fn a_row_has_the_icon_of_its_stored_state_and_the_timer_keeps_its_own() {
+    let text = "[desc]\niconp=P\niconc=C\niconf=F\n[duration]\nnummonths=2\ntext=100\nicon=CLOCK\n\
+        [goals]\ngoal=a\ngoal=b\ngoal=c\ngoal=d\n\
+        [a]\ntext=11\n[b]\ntext=12\n[c]\ntext=13\n[d]\ntext=14\n";
+    let mut s = build(text, &[]);
+    let icons = |s: &Scenario| s.rows().into_iter().map(|o| o.icon).collect::<Vec<_>>();
+    assert_eq!(icons(&s), ["CLOCK", "P", "P", "P", "P"]);
+    // Stored states 1, 2 and 3 of the goals; the timer's state changes nothing.
+    for (g, state) in s.goals[1..].iter_mut().zip([1, 2, 3, 0]) {
+        g.state = state;
+    }
+    s.goals[0].state = 2;
+    assert_eq!(icons(&s), ["CLOCK", "C", "F", "C", "P"]);
+    // No `[duration] icon`: the timer row has no icon.
+    let s = build("[desc]\niconp=P\n[duration]\ntext=100\n", &[]);
+    assert_eq!(icons(&s), [""]);
 }
 
 #[test]
@@ -945,6 +966,15 @@ fn the_scenario_ends_once_and_a_win_brings_its_unlocks() {
         file: "s.scn".into(),
         won: true,
         unlocks: vec![7, -3],
+        // The timer has no limit and no text; the goal has no text either.
+        rows: vec![Objective {
+            line: Line {
+                text: 0,
+                values: [0; 3],
+                state: 1,
+            },
+            icon: String::new(),
+        }],
     };
     assert_eq!(won.ended(), Some(end));
     assert_eq!(won.ended(), None, "told once");

@@ -7,7 +7,7 @@ use crate::lists::Status;
 use crate::lists::{freeform_list, scenario_list};
 use crate::menu::{Request, Start};
 use crate::money::StartCash;
-use crate::scenario::Ended;
+use crate::scenario::{Ended, Line, Objective};
 use crate::ui::draw::Strings as UiStrings;
 use crate::ui::layout::{DISABLED, HIDDEN, Picture, Tree};
 
@@ -23,6 +23,9 @@ impl UiStrings for Texts {
             27001 => "Map One",
             27002 => "Map Two",
             22100 => "#",
+            9100 => "Timer",
+            9101 => "Goal One",
+            9102 => "Goal Two",
             11536 => "Easy",
             11537 => "Mid",
             11538 => "Hard",
@@ -36,6 +39,7 @@ impl UiStrings for Texts {
             b"STORY_A" => &b"Story A"[..],
             b"STORY_LOCK" => b"Locked story",
             b"STORY_WIN" => b"You won",
+            b"STORY_LOSE" => b"You lost",
             b"DESC_1" => b"About map one",
             _ => b"",
         }
@@ -68,6 +72,8 @@ fn fixture(name: &str, scn: bool, free: bool) -> (Install, Vfs, Interface) {
          [b]\ntype=UIListBox\nid=50002\nx=0\ny=20\ndx=60\ndy=64\nminiconwidth=8\nminiconheight=16\n\
          handledoubleclicks=1\nstate=131072\nborder=0\n\
          [c]\ntype=UIText\nid=50004\nx=0\ny=90\ndx=60\ndy=20\n\
+         [f]\ntype=UIListBox\nid=50006\nx=70\ny=60\ndx=40\ndy=64\nminiconwidth=8\nminiconheight=32\n\
+         state=262144\nborder=0\n\
          [d]\nid=50008\nx=70\ny=20\n{button}\
          [e]\nid=50009\nx=70\ny=40\naction=2\ntarget=-1\n{button}"
     );
@@ -91,6 +97,11 @@ fn fixture(name: &str, scn: bool, free: bool) -> (Install, Vfs, Interface) {
         ("ui/mapselec.lyt", freeform.into_bytes()),
         ("ui/pic1.tga", tga()),
         ("ui/lock.tga", tga()),
+        ("ui/lose.tga", tga()),
+        ("ui/p.tga", tga()),
+        ("ui/c.tga", tga()),
+        ("ui/f.tga", tga()),
+        ("ui/clock.tga", tga()),
     ];
     if scn {
         files.extend([
@@ -99,13 +110,18 @@ fn fixture(name: &str, scn: bool, free: bool) -> (Install, Vfs, Interface) {
                 "s/aa.scn",
                 b"[desc]\npicture=ui/pic1.tga\nstory=STORY_A\nlockedpicture=ui/lock.tga\n\
                   lockedstory=STORY_LOCK\nwinpicture=ui/pic1.tga\nwinstory=STORY_WIN\n\
-                  losepicture=ui/none.tga\nlosestory=\n[start]\nsavegame=maps/a.zoo\nsetcash=100000\naddcash=200.5\nreset=1\n"
+                  losepicture=ui/lose.tga\nlosestory=STORY_LOSE\niconp=ui/p.tga\niconc=ui/c.tga\niconf=ui/f.tga\n\
+                  [duration]\nnummonths=6\ntext=9100\nicon=ui/clock.tga\n\
+                  [goals]\ngoal=g1\ngoal=g2\n[g1]\ntext=9101\nrulea=99\narga=5\nvalue=10\n\
+                  [g2]\ntext=9102\nrulea=99\narga=5\nvalue=10\n\
+                  [start]\nsavegame=maps/a.zoo\nsetcash=100000\naddcash=200.5\nreset=1\n"
                     .to_vec(),
             ),
             (
                 "s/ab.scn",
                 b"[desc]\npicture=ui/none.tga\nstory=\nlockedpicture=ui/lock.tga\n\
-                  lockedstory=STORY_LOCK\n"
+                  lockedstory=STORY_LOCK\niconp=ui/p.tga\niconc=ui/c.tga\niconf=ui/f.tga\n\
+                  [duration]\nicon=ui/clock.tga\n[goals]\ngoal=g1\n[g1]\ntext=9101\nrulea=99\narga=5\nvalue=10\n"
                     .to_vec(),
             ),
         ]);
@@ -604,11 +620,12 @@ fn the_freeform_screen_can_list_saved_games_and_goes_back_to_the_maps() {
     assert_ne!(text(&ui, 11503), "Load");
 }
 
-fn ended(file: &str, won: bool, unlocks: &[i32]) -> Ended {
+fn ended(file: &str, won: bool, unlocks: &[i32], rows: Vec<Objective>) -> Ended {
     Ended {
         file: file.into(),
         won,
         unlocks: unlocks.to_vec(),
+        rows,
     }
 }
 
@@ -618,26 +635,29 @@ fn the_result_is_written_only_when_lower_than_the_stored_one_and_a_stranger_leav
     let mut menu = menu("", &install, &vfs);
     // Never played is 3: a loss writes 2, a win then 1, and neither is replaced by a worse one.
     assert_eq!(
-        menu.scenario_ended(&ended("s/aa.scn", false, &[])).0,
+        menu.scenario_ended(&ended("s/aa.scn", false, &[], Vec::new()))
+            .0,
         ["scenario result aa 2"]
     );
     assert_eq!(
-        menu.scenario_ended(&ended("s/aa.scn", false, &[])).0,
+        menu.scenario_ended(&ended("s/aa.scn", false, &[], Vec::new()))
+            .0,
         Vec::<String>::new()
     );
     assert_eq!(
-        menu.scenario_ended(&ended("s/aa.scn", true, &[])).0,
+        menu.scenario_ended(&ended("s/aa.scn", true, &[], Vec::new()))
+            .0,
         ["scenario result aa 1"]
     );
     assert!(
-        menu.scenario_ended(&ended("s/aa.scn", false, &[]))
+        menu.scenario_ended(&ended("s/aa.scn", false, &[], Vec::new()))
             .0
             .is_empty()
     );
     assert!(written(&install).unwrap().contains("aa=1"));
     // A scenario that is not in the list (a freeform map) stores nothing.
     assert!(
-        menu.scenario_ended(&ended("f/m1.scn", true, &[]))
+        menu.scenario_ended(&ended("f/m1.scn", true, &[], Vec::new()))
             .0
             .is_empty()
     );
@@ -650,7 +670,7 @@ fn the_result_is_written_only_when_lower_than_the_stored_one_and_a_stranger_leav
 fn the_unlock_cheat_sets_every_result_to_0_even_a_win_and_can_be_repeated() {
     let (install, vfs, _) = fixture("unlock-all", true, false);
     let mut menu = menu("", &install, &vfs);
-    menu.scenario_ended(&ended("s/aa.scn", true, &[]));
+    menu.scenario_ended(&ended("s/aa.scn", true, &[], Vec::new()));
     assert_eq!(menu.scenarios[1].status(&menu.ini), Status::Playable);
     let count = menu.scenarios.len();
     let lines = menu.unlock_all_scenarios();
@@ -674,7 +694,8 @@ fn a_recorded_id_with_no_type_is_listed_again_by_a_win_after_a_restart() {
     let mut menu = menu("", &install, &vfs);
     menu.look_up(|id| id != 99);
     assert_eq!(
-        menu.scenario_ended(&ended("s/aa.scn", true, &[99, 6])).1,
+        menu.scenario_ended(&ended("s/aa.scn", true, &[99, 6], Vec::new()))
+            .1,
         [99, 6]
     );
     // The restart reads the list again: the typed 6 is marked, the untyped 99 is not.
@@ -689,7 +710,7 @@ fn a_recorded_id_with_no_type_is_listed_again_by_a_win_after_a_restart() {
     restarted.look_up(|id| id != 99);
     assert_eq!(
         restarted
-            .scenario_ended(&ended("s/ab.scn", true, &[99, 6]))
+            .scenario_ended(&ended("s/ab.scn", true, &[99, 6], Vec::new()))
             .1,
         [99]
     );
@@ -733,7 +754,7 @@ fn a_win_appends_the_unlocked_types_once_whatever_the_stored_count() {
     for (n, (ini, types, want)) in table.into_iter().enumerate() {
         let (install, vfs, _) = fixture(&format!("unlock{n}"), true, false);
         let mut menu = menu(ini, &install, &vfs);
-        let (log, _) = menu.scenario_ended(&ended("s/aa.scn", true, types));
+        let (log, _) = menu.scenario_ended(&ended("s/aa.scn", true, types, Vec::new()));
         let log: Vec<_> = log.iter().filter(|l| l.contains("unlock ")).collect();
         let file = written(&install).unwrap();
         for line in want.lines() {
@@ -744,45 +765,190 @@ fn a_win_appends_the_unlocked_types_once_whatever_the_stored_count() {
     // A loss unlocks nothing, whatever the scenario file says.
     let (install, vfs, _) = fixture("unlock-lost", true, false);
     let mut menu = menu("", &install, &vfs);
-    menu.scenario_ended(&ended("s/aa.scn", false, &[]));
+    menu.scenario_ended(&ended("s/aa.scn", false, &[], Vec::new()));
     assert!(!written(&install).unwrap().contains("unlock"));
 }
 
+/// The rows of list 50006: the text and the icon of each.
+fn objectives(ui: &Interface) -> Vec<(String, Option<Picture>)> {
+    match &ui.tree.elements[ui.tree.find(50006).unwrap()].kind {
+        crate::ui::layout::Kind::ListBox(l) => l
+            .rows
+            .rows
+            .iter()
+            .map(|r| (String::from_utf8(r.text.clone()).unwrap(), r.icon))
+            .collect(),
+        _ => panic!("no list"),
+    }
+}
+
+/// The picture a row shows for `name`.
+fn icon(ui: &mut Interface, vfs: &Vfs, name: &str) -> Option<Picture> {
+    let picture = ui.tree.picture(vfs, name);
+    assert!(picture.is_some(), "{name}");
+    picture
+}
+
+/// The rows of the scenario `aa` as a game ended them: the timer, a goal met and a goal failed.
+fn final_rows(timer: u8) -> Vec<Objective> {
+    let row = |text, icon: &str, state| Objective {
+        line: Line {
+            text,
+            values: [0; 3],
+            state,
+        },
+        icon: icon.into(),
+    };
+    vec![
+        row(9100, "ui/clock.tga", timer),
+        row(9101, "ui/c.tga", 1),
+        row(9102, "ui/f.tga", 2),
+    ]
+}
+
 #[test]
-fn the_screen_after_the_end_selects_the_scenario_and_shows_the_story_of_its_result() {
+fn a_locked_row_lists_its_objectives_all_in_progress_and_play_stays_off() {
+    let (install, vfs, mut ui) = fixture("locked-goals", true, false);
+    let mut menu = menu("", &install, &vfs);
+    ui.show(32);
+    menu.pressed(&vfs, &mut ui, 7111);
+    let (clock, ball) = (
+        icon(&mut ui, &vfs, "ui/clock.tga"),
+        icon(&mut ui, &vfs, "ui/p.tga"),
+    );
+    assert_eq!(
+        objectives(&ui),
+        [
+            ("Timer".into(), clock),
+            ("Goal One".into(), ball),
+            ("Goal Two".into(), ball)
+        ],
+        "the first row"
+    );
+    let actions = click_row(&mut ui, 50002, 1, false);
+    menu.action(&vfs, &mut ui, actions[0]);
+    assert!(flag(&ui, 50008, DISABLED));
+    // The locked row has its goals too, a timer without text keeps its clock.
+    assert_eq!(
+        objectives(&ui),
+        [(String::new(), clock), ("Goal One".into(), ball)]
+    );
+}
+
+#[test]
+fn a_lost_end_then_no_shows_the_lose_pair_and_the_final_icons_and_play_stays_off() {
     let (install, vfs, mut ui) = fixture("after", true, false);
     let mut menu = menu("", &install, &vfs);
     ui.show(32);
     menu.pressed(&vfs, &mut ui, 7111);
-    ui.select_row(50002, Some(2));
-    menu.scenario_ended(&ended("s/aa.scn", true, &[]));
+    menu.scenario_ended(&ended("s/aa.scn", false, &[], final_rows(2)));
     let log = menu.show_result(&vfs, &mut ui);
-    assert_eq!(ui.selected_row(50002), Some(0));
     assert_eq!(
         log.last().unwrap(),
-        "scenario select aa won picture ui/pic1.tga story shown play enabled"
+        "scenario select aa playable picture ui/lose.tga story shown play disabled"
     );
+    assert_eq!(text(&ui, 50004), "You lost");
+    assert_eq!(
+        ui.selected_row(50002),
+        Some(0),
+        "the ended row is highlighted"
+    );
+    let (clock, met, failed) = (
+        icon(&mut ui, &vfs, "ui/clock.tga"),
+        icon(&mut ui, &vfs, "ui/c.tga"),
+        icon(&mut ui, &vfs, "ui/f.tga"),
+    );
+    assert_eq!(
+        objectives(&ui),
+        [
+            ("Timer".into(), clock),
+            ("Goal One".into(), met),
+            ("Goal Two".into(), failed)
+        ],
+        "the timer keeps its clock though it failed"
+    );
+    assert!(flag(&ui, 50008, DISABLED));
+    // Play and a double click do nothing, and a click below the rows shows the same screen.
+    assert!(menu.pressed(&vfs, &mut ui, 50008).is_empty());
+    assert!(
+        menu.action(&vfs, &mut ui, Action::Double(50002, 0))
+            .is_empty()
+    );
+    assert_eq!(menu.take_request(), None);
+    let log = menu.action(&vfs, &mut ui, Action::Row(50002, -1));
+    assert!(
+        log[0].contains("picture ui/lose.tga") && log[0].ends_with("play disabled"),
+        "{log:?}"
+    );
+    assert!(flag(&ui, 50008, DISABLED) && text(&ui, 50004) == "You lost");
+    assert_eq!(objectives(&ui).len(), 3);
+    // A win shows the win pair.
+    menu.scenario_ended(&ended("s/aa.scn", true, &[], final_rows(1)));
+    let log = menu.show_result(&vfs, &mut ui);
+    assert!(log.last().unwrap().contains("picture ui/pic1.tga"));
     assert_eq!(text(&ui, 50004), "You won");
-    // A loss shows the lose picture, which is missing here, and no story.
-    menu.scenario_ended(&ended("s/aa.scn", false, &[]));
-    let log = menu.show_result(&vfs, &mut ui);
-    assert_eq!(
-        log.last().unwrap(),
-        "scenario select aa won picture none story hidden play enabled"
-    );
-    // Another entry, or the screen opened again by its button, is described as ever.
+    // The screen opened by its button is a fresh one.
     menu.pressed(&vfs, &mut ui, 7111);
     assert_eq!(text(&ui, 50004), "Story A");
+    assert!(!flag(&ui, 50008, DISABLED));
     // A scenario that is not in the list leaves the screen alone.
-    menu.scenario_ended(&ended("f/m1.scn", true, &[]));
+    menu.scenario_ended(&ended("f/m1.scn", true, &[], Vec::new()));
     assert!(menu.show_result(&vfs, &mut ui).is_empty());
+}
+
+#[test]
+fn after_an_end_the_row_selected_before_stays_highlighted_whatever_the_game_played() {
+    let (install, vfs, mut ui) = fixture("after-other", true, false);
+    let mut menu = menu("", &install, &vfs);
+    ui.show(32);
+    menu.pressed(&vfs, &mut ui, 7111);
+    ui.select_row(50002, Some(2));
+    menu.action(&vfs, &mut ui, Action::Row(50002, 2));
+    menu.scenario_ended(&ended("s/aa.scn", false, &[], final_rows(2)));
+    menu.show_result(&vfs, &mut ui);
+    assert_eq!(ui.selected_row(50002), Some(2));
+    assert_eq!(text(&ui, 50004), "You lost");
+    assert_eq!(objectives(&ui).len(), 3);
+    assert!(flag(&ui, 50008, DISABLED));
+}
+
+#[test]
+fn clicking_a_row_after_an_end_loads_it_afresh_and_enables_play_each_time() {
+    let (install, vfs, mut ui) = fixture("after-click", true, false);
+    let mut menu = menu("", &install, &vfs);
+    ui.show(32);
+    menu.pressed(&vfs, &mut ui, 7111);
+    let ball = icon(&mut ui, &vfs, "ui/p.tga");
+    for round in 0..2 {
+        menu.scenario_ended(&ended("s/aa.scn", false, &[], final_rows(2)));
+        menu.show_result(&vfs, &mut ui);
+        assert!(flag(&ui, 50008, DISABLED), "{round}");
+        // The highlighted row is clicked: the normal pair, fresh goals, Play on.
+        let actions = click_row(&mut ui, 50002, 0, false);
+        assert_eq!(actions, [Action::Row(50002, 0)]);
+        let log = menu.action(&vfs, &mut ui, actions[0]);
+        assert_eq!(
+            log,
+            ["scenario select aa playable picture ui/pic1.tga story shown play enabled"]
+        );
+        assert_eq!(text(&ui, 50004), "Story A");
+        assert!(!flag(&ui, 50008, DISABLED));
+        let rows = objectives(&ui);
+        assert_eq!(rows.len(), 3);
+        assert!(rows[1..].iter().all(|r| r.1 == ball), "{round}");
+        // The same click again changes nothing.
+        let log = menu.action(&vfs, &mut ui, Action::Row(50002, 0));
+        assert!(log[0].ends_with("play enabled"));
+        assert_eq!(objectives(&ui), rows);
+    }
 }
 
 #[test]
 fn an_unlock_id_of_zero_or_less_is_not_listed() {
     let (install, vfs, _) = fixture("unlock-zero", true, false);
     let mut first = menu("", &install, &vfs);
-    let (log, _) = first.scenario_ended(&ended("s/aa.scn", true, &[0, -3, i32::MIN, 7]));
+    let (log, _) =
+        first.scenario_ended(&ended("s/aa.scn", true, &[0, -3, i32::MIN, 7], Vec::new()));
     let log: Vec<_> = log.iter().filter(|l| l.contains("unlock ")).collect();
     assert_eq!(log, ["scenario unlock 7"]);
     let file = written(&install).unwrap();
@@ -791,6 +957,6 @@ fn an_unlock_id_of_zero_or_less_is_not_listed() {
     // Only such ids: nothing is written at all.
     let (install, vfs, _) = fixture("unlock-none", true, false);
     let mut other = menu("", &install, &vfs);
-    other.scenario_ended(&ended("s/aa.scn", true, &[0, -1]));
+    other.scenario_ended(&ended("s/aa.scn", true, &[0, -1], Vec::new()));
     assert!(!written(&install).unwrap_or_default().contains("unlock"));
 }

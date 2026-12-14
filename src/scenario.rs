@@ -443,14 +443,16 @@ impl Goal {
     fn rows(&self, icons: &[String; 3], out: &mut Vec<Objective>) {
         match &self.body {
             Body::Timer(_) => {}
-            Body::Simple(_) => out.extend(self.text().map(|line| Objective {
-                line,
-                icon: icons[match self.state {
-                    0 => 0,
-                    2 => 2,
-                    _ => 1,
-                }]
-                .clone(),
+            Body::Simple(_) => out.extend(self.text().map(|line| {
+                Objective {
+                    line,
+                    icon: icons[match self.state {
+                        0 => 0,
+                        2 => 2,
+                        _ => 1,
+                    }]
+                    .clone(),
+                }
             })),
             Body::Complex(c) | Body::Chain(c) => c.iter().for_each(|c| c.rows(icons, out)),
         }
@@ -739,7 +741,9 @@ impl Scenario {
             _ => None,
         };
         let mut out: Vec<Objective> = timer.into_iter().collect();
-        self.goals.iter().for_each(|g| g.rows(&self.icons, &mut out));
+        self.goals
+            .iter()
+            .for_each(|g| g.rows(&self.icons, &mut out));
         out
     }
 
