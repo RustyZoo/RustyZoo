@@ -1,6 +1,6 @@
 # iOS build (iPad)
 
-An early build of RustyZoo for the iPad, to try in the Xcode simulator. The app holds no game files: at the first start the player picks the folder of their own copy of the game (in the Files app) and the app copies the files the game reads into its own storage, once. Nothing is sent anywhere. It is not signed and not on the App Store or TestFlight.
+An early build of RustyZoo for the iPad, to try in the Xcode simulator. The app holds no game files: at the first start the player picks the folder of their own copy of the game (in the Files app) and the app copies the files the game reads into its own storage, once. The game files never leave the iPad. It is not signed and not on the App Store or TestFlight.
 
 ## Building for the simulator
 
@@ -19,7 +19,7 @@ CI builds the same app (the job `ios`, a macOS runner, no game data) and keeps i
 
 ## Giving it the game
 
-The launcher shows at the first start. Browse opens the system's document picker: choose the folder that holds `zoo.ini` (or `zoodemo.ini`), or the folder above it. To put the folder in the simulator, drag it onto the simulator window, or into Files > On My iPad (the app's own folder shows once it has run). A zip is not read: tap it in Files to unpack it first. The files the game reads are copied into the app's storage (`Library/Application Support/RustyZoo/Game`; the files that only the original installer uses, the documents and the videos of Windows Media are left out, as in the web build: `install::needed`), then the launcher's Play starts the game. The next starts find the copy by themselves. To start again, delete the app.
+The launcher shows at the first start. Browse opens the system's document picker: choose the folder that holds `zoo.ini` (or `zoodemo.ini`), or the folder above it. To put the folder in the simulator, drag it onto the simulator window, or into Files > On My iPad. A zip is not read: tap it in Files to unpack it first. The files the game reads are copied into the app's storage (`Library/Application Support/RustyZoo/Game`; the files that only the original installer uses, the documents and the videos of Windows Media are left out, as in the web build: `install::needed`), then the launcher's Play starts the game. The next starts find the copy by themselves. To start again, delete the app.
 
 Saved games and settings: `Documents/RustyZoo/Saved Games` is shown in the Files app (On My iPad > RustyZoo), so a save can be copied out or in.
 
