@@ -42,6 +42,8 @@ CI builds the web version (the job `web`, Emscripten pinned) but never runs it.
 
 `node web/loading.cjs <built folder> <game folder> [pictures folder]` checks the loading screen and the game page: per language, with the game files imported and over HTTP (reads made slow so that the bar can be seen), the bar moves with the reads, reaches the end and the screen goes; the page fits the window without scrollbars at 1232x953, 1920x1080 and 1366x768, scales a larger game down, and goes to full screen and back; an engine that stops leaves the error and the link back. With a pictures folder it saves the screen half way, the page and the error.
 
+`node web/early.cjs` needs no build and no game files: a stub engine checks that a stray error or rejection before the first frame leaves the loading screen alone and that it still hides at the first frame, that the engine's end or abort shows the stop, and that a failed read of the imported files at Play shows the message and leaves Play usable.
+
 `node web/pointer.cjs <built folder> <game folder>` checks that the game sees the pointer where the cursor is: on the main menu it hovers around two entries, framed, in full screen and after the Full screen button, at two window sizes and at device pixel ratios 1 and 2, and fails when the entry lights up more than a few pixels from where it is drawn. It takes a few minutes.
 
 All five need `playwright-core` (found through `NODE_PATH`) and its Chromium, or another one named by `CHROME`. CI never runs them: they need game files.
