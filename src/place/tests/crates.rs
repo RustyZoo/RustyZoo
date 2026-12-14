@@ -14,7 +14,7 @@ const WIDTH: i32 = 24;
 /// The catalogue of these tests with a zebra and a swimming otter.
 fn cat() -> Catalogue {
     let mut cat = catalogue();
-    for name in ["zebra", "trex", "otter"] {
+    for name in ["zebra", "trex", "otter", "ox", "hare"] {
         cat.push(ty("animals", name, "", [1, 1, 1]));
     }
     cat
@@ -30,6 +30,12 @@ fn crate_shape(e: &Entity) -> Option<Shape> {
     Some(match e.type_name.as_str() {
         "zebra" | "otter" => own((1, 2), [(2, 2), (2, 2)]),
         "trex" => own((2, 4), [(2, 2), (4, 4)]),
+        "ox" => own((1, 4), [(2, 2), (2, 2)]),
+        // A species whose type says `walkable`: others walk through it, until it is crated.
+        "hare" => Shape {
+            walkable: (true, true),
+            ..own((1, 1), [(2, 2), (2, 2)])
+        },
         _ => base,
     })
 }
@@ -65,14 +71,20 @@ fn field(entities: Vec<Entity>, wet: &[(i32, i32)]) -> World {
     w
 }
 
-/// The crate `id` is crated, holds the flag and takes its quadrants where it fits, as a drop does.
-fn hold(w: &mut World, id: u32) -> usize {
+/// The animal `id` is crated where it stands (a swimmer when it is an otter).
+fn crate_up(w: &mut World, id: u32) -> usize {
     let at = w.find(id).unwrap();
     let unit = w.units.get_mut(id).unwrap();
     unit.mover.swims = w.zoo.entities[at].type_name == "otter";
     if let Part::Animal(a) = &mut unit.part {
         a.crated = true;
     }
+    at
+}
+
+/// The crate `id` is crated, holds the flag and takes its quadrants where it fits, as a drop does.
+fn hold(w: &mut World, id: u32) -> usize {
+    let at = crate_up(w, id);
     w.set_crate_flag(at, true);
     crate::animal::boxed::retake(w, id);
     at
@@ -269,8 +281,9 @@ fn the_tiles_of_a_held_crate_count_as_occupied_in_the_zoo_status() {
 
 #[test]
 fn the_smart_fence_rule_reads_the_plain_rectangle_of_a_held_crate() {
-    // A zebra (plain 1 x 2) in its 2 x 2 crate: the rule reads the quarter (32.., 32..) of its tile.
-    let mut w = field(vec![animal("zebra", 1, 672, 1312)], &[]);
+    // An ox (plain 1 x 4) in its 2 x 2 crate: the rule reads the quarter (32.., 32..) of its tile.
+    let mut w = field(vec![animal("ox", 1, 672, 1312)], &[]);
+    crate_up(&mut w, 1);
     let side = |w: &World, smart| fence_at(w, &cat(), smart, IRON, 10, 20, 0).verdict;
     assert_eq!(
         side(&w, true),
@@ -284,4 +297,17 @@ fn the_smart_fence_rule_reads_the_plain_rectangle_of_a_held_crate() {
         Verdict::Valid,
         "only the smart test reads it"
     );
+}
+
+#[test]
+fn a_held_crate_lets_nobody_through_whatever_its_type_says() {
+    let mut w = field(vec![animal("hare", 1, 672, 1312)], &[]);
+    let at = w.find(1).unwrap();
+    let walk = |w: &World| w.shape(at).unwrap().walkable;
+    assert_eq!(walk(&w), (true, true));
+    hold(&mut w, 1);
+    assert!(w.holds(at));
+    assert_eq!(walk(&w), (false, false));
+    w.free_crate(at);
+    assert_eq!(walk(&w), (true, true));
 }
