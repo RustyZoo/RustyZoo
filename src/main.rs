@@ -30,6 +30,16 @@ use sdl3::video::Window;
 
 use cli::{CliError, USAGE};
 
+/// For the web page (`web/index.html`): whether an import copies the file at the C string `path` of
+/// the game folder (see [`rustyzoo::install::needed`]).
+#[cfg(target_os = "emscripten")]
+#[unsafe(no_mangle)]
+pub extern "C" fn rustyzoo_needed(path: *const std::ffi::c_char) -> bool {
+    // SAFETY: the page passes a NUL-terminated string that it keeps for the call.
+    let path = unsafe { std::ffi::CStr::from_ptr(path) };
+    rustyzoo::install::needed(&path.to_string_lossy())
+}
+
 fn main() -> ExitCode {
     #[cfg(windows)]
     console::attach();
