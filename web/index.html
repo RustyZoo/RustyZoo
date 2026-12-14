@@ -3,18 +3,64 @@
 <title>RustyZoo</title>
 <style>
   body { margin: 0; background: #000; color: #ccc; font: 14px sans-serif; }
-  #pick { padding: 1em; }
+  #pick, #saves { padding: 1em; }
   canvas { display: block; }
   #log { white-space: pre-wrap; font: 12px monospace; max-height: 30vh; overflow: auto; margin: 0; }
 </style>
 <div id="pick">
-  <p>Pick the folder of your Zoo Tycoon game. Its files are read here, in your browser; nothing is sent anywhere.</p>
+  <p>Pick the folder of your Zoo Tycoon game. Its files are read here, in your browser; nothing is sent anywhere.
+    Your settings and saved games stay in this browser.</p>
   <input id="folder" type="file" webkitdirectory>
+  <p><button id="forget">Forget my settings and saved games</button></p>
 </div>
 <canvas id="canvas" oncontextmenu="event.preventDefault()"></canvas>
+<div id="saves" hidden>
+  <select id="list"></select> <button id="export">Export</button>
+  <label>Import a saved game <input id="import" type="file" accept=".zoo"></label>
+</div>
 <pre id="log"></pre>
 <script>
   const log = (line) => { document.getElementById('log').textContent += line + '\n'; console.log(line); };
+  // The user folder (settings, saved games) lives in IndexedDB: read before the game starts,
+  // written back after each file written there. `?args=` adds words after `run`, `?script=` a script.
+  const USER = '/user', SAVED = USER + '/Saved Games';
+  const query = new URLSearchParams(location.search);
+  const script = query.get('script');
+  const args = ['--data', '/zt', 'run', ...(query.get('args') || '').split(' ').filter(Boolean)];
+  if (script !== null) args.push('--script', '/script.txt');
+
+  document.getElementById('forget').addEventListener('click', () => {
+    const done = (what) => () => log(`rustyzoo-web: ${what}`);
+    const request = indexedDB.deleteDatabase(USER);
+    request.onsuccess = done('settings and saved games forgotten');
+    request.onerror = done('warning: cannot forget the settings and saved games');
+  });
+
+  // The saved games of the user folder, listed when the list is opened.
+  const list = document.getElementById('list');
+  const refresh = () => {
+    let names = [];
+    try { names = FS.readdir(SAVED).filter((n) => n.toLowerCase().endsWith('.zoo')); } catch {}
+    list.replaceChildren(...names.map((n) => new Option(n)));
+  };
+  list.addEventListener('focus', refresh);
+  document.getElementById('export').addEventListener('click', () => {
+    if (!list.value) return;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([FS.readFile(`${SAVED}/${list.value}`)]));
+    a.download = list.value;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
+  document.getElementById('import').addEventListener('change', async (e) => {
+    for (const f of e.target.files) {
+      FS.mkdirTree(SAVED);
+      FS.writeFile(`${SAVED}/${f.name}`, new Uint8Array(await f.arrayBuffer()));
+      log(`rustyzoo-web: imported ${f.name}`);
+    }
+    refresh();
+  });
+
   // The game folder: the files picked, copied into the in-memory file system under /zt.
   document.getElementById('folder').addEventListener('change', async (e) => {
     const files = [...e.target.files];
@@ -24,7 +70,7 @@
       return [path, new Uint8Array(await f.arrayBuffer())];
     }));
     window.Module = {
-      arguments: ['--data', '/zt', 'run'],
+      arguments: args,
       canvas: document.getElementById('canvas'),
       print: log,
       printErr: log,
@@ -35,12 +81,27 @@
           FS.writeFile('/zt/' + path, bytes);
         }
         log(`rustyzoo-web: ${data.length} files`);
+        if (script !== null) FS.writeFile('/script.txt', script);
+        ENV.RUSTYZOO_USER_DIR = USER;
+        // Every sync reports; autoPersist syncs after each file written, renamed or removed.
+        const syncfs = IDBFS.syncfs;
+        IDBFS.syncfs = (mount, populate, done) => syncfs(mount, populate, (err) => {
+          const what = populate ? 'read' : 'stored';
+          log(err ? `rustyzoo-web: warning: user folder not ${what}: ${err}` : `rustyzoo-web: user folder ${what}`);
+          done(err);
+        });
+        FS.mkdir(USER);
+        FS.mount(IDBFS, { autoPersist: true }, USER);
+        addRunDependency('user');
+        // The saved games folder is made at once, so that the first save can go there.
+        FS.syncfs(true, () => { FS.mkdirTree(SAVED); removeRunDependency('user'); });
       }],
+      onRuntimeInitialized: () => { document.getElementById('saves').hidden = false; },
       onExit: (code) => log(`rustyzoo-web: exit ${code}`),
       onAbort: (what) => log(`rustyzoo-web: abort ${what}`),
     };
-    const script = document.createElement('script');
-    script.src = 'rustyzoo.js';
-    document.body.appendChild(script);
+    const tag = document.createElement('script');
+    tag.src = 'rustyzoo.js';
+    document.body.appendChild(tag);
   });
 </script>
