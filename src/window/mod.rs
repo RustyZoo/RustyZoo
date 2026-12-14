@@ -182,9 +182,11 @@ fn options<'t>(
     app.set_display(screen::desktop(screen, video));
     // A resize of the window, a switch of full screen, another display or another density changes
     // the output: the game takes its size by the logged `size W H`.
+    // On a device with a safe area, the game takes the size of that part of the output.
     if let (Some(asked), Some(ui), Ok(out)) = (asked, screen.ui, screen.canvas.output_size()) {
-        commands.extend(follow(out, ui, asked));
+        commands.extend(follow(screen.area(out).size(), ui, asked));
     }
+    state.exposed |= screen.area_moved();
 }
 
 /// Writes the mode into the settings of the user folder (`[user] fullscreen`), which the next
