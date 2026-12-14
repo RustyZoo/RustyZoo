@@ -29,6 +29,7 @@ pub(super) fn start_install(
 /// Shows the bug report form over the launcher window, which is drawn again meanwhile (the
 /// picture it showed last), with no save to attach. Gives whether a quit request came while it was
 /// open.
+#[cfg(not(target_os = "emscripten"))]
 pub(super) fn report(
     (video, pump, folder): (&sdl3::VideoSubsystem, &mut sdl3::EventPump, Option<&Path>),
     (canvas, texture): (&mut sdl3::render::Canvas<Window>, &sdl3::render::Texture),
@@ -50,6 +51,15 @@ pub(super) fn report(
     );
     drop(parent);
     quit
+}
+
+/// The web page has no launcher window: the form opens from the game only.
+#[cfg(target_os = "emscripten")]
+pub(super) fn report(
+    _: (&sdl3::VideoSubsystem, &mut sdl3::EventPump, Option<&Path>),
+    _: (&mut sdl3::render::Canvas<Window>, &sdl3::render::Texture),
+) -> bool {
+    false
 }
 
 /// Opens the privacy policy in the browser; a failure is a warning.

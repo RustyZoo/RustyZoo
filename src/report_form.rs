@@ -582,7 +582,7 @@ fn run(
     video: &VideoSubsystem,
     pump: &mut EventPump,
     (parent, redraw): (&Window, &mut dyn FnMut()),
-    mut save: Option<&mut dyn FnMut() -> Option<Vec<u8>>>,
+    save: Option<&mut dyn FnMut() -> Option<Vec<u8>>>,
     install: &Path,
 ) -> Result<bool, Box<dyn std::error::Error>> {
     // Sized for the display of the game window.
@@ -628,7 +628,7 @@ pub fn show_on(
         canvas,
         &mut || {},
         Some(save),
-        (install, french(install)),
+        (install, bugreport::french(install)),
     );
     // SAFETY: the window is open and outlives the call.
     unsafe { sdl3::sys::keyboard::SDL_StopTextInput(canvas.window().raw()) };
