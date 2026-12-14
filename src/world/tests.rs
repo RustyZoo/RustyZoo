@@ -1259,6 +1259,8 @@ fn the_index_followed_through_adds_and_removals_is_the_one_a_build_gives() {
     world.hide_unit(at(&world, ids[1]));
     world.lift_unit(at(&world, ids[3]));
     world.unlist_unit(at(&world, ids[4]));
+    // A crate holds a quadrant, which the follow and the build keep alike (the checks below).
+    assert!(world.hold_crate(at(&world, ids[2])));
     for k in [5, 0, 2] {
         assert!(world.remove(ids.remove(k)));
         same(&world, "a unit removed");
@@ -1286,4 +1288,50 @@ fn the_height_count_moves_with_the_ground_height_and_its_undo_only() {
     assert_eq!(world.heights, at + 1);
     assert!(!world.undo().is_empty());
     assert_eq!(world.heights, at + 2);
+}
+
+#[test]
+fn a_crate_that_holds_quadrants_is_painted_once_and_is_big_over_a_tile() {
+    use crate::render::order::{Item, paint_order};
+    let crate_shape = |e: &Entity| {
+        shape(e).map(|s| match e.type_name.as_str() {
+            "crate" => Shape {
+                kind: Kind::Unit,
+                footprint: (2, 4),
+                forms: Some([(2, 2), (4, 4)]),
+                ..s
+            },
+            _ => s,
+        })
+    };
+    let mut world = World::new(zoo(8, 8, (7, 7)), crate_shape);
+    // A 4 x 4 crate at a tile corner holds the 16 quadrants of the 4 tiles around it.
+    let mut piece = entity("unit", 3 * 64, 3 * 64, 0);
+    piece.type_name = "crate".into();
+    let id = world.add(piece.clone(), crate_shape(&piece)).unwrap();
+    let at = world.find(id).unwrap();
+    let painted = |w: &World| {
+        let o = w.owner.binary_search(&at).unwrap();
+        paint_order(&w.scene)
+            .iter()
+            .filter(|i| **i == Item::Object(o))
+            .count()
+    };
+    let tiles = [2 * 8 + 2, 2 * 8 + 3, 3 * 8 + 2, 3 * 8 + 3];
+    assert_eq!((painted(&world), world.holds(at)), (1, false));
+    assert!(
+        tiles
+            .iter()
+            .all(|&t| world.units_on(t).count() <= 1 && !world.big(t))
+    );
+    assert!(world.hold_crate(at));
+    assert_eq!((painted(&world), world.held(at)), (1, 16));
+    assert!(tiles.iter().all(|&t| world.big(t) && world.sized(t)));
+    assert!(tiles.iter().all(|&t| world.units_on(t).next().is_none()));
+    assert_eq!(world.carried(tiles[0]), tiles, "its tiles move as one");
+    // Freed, it is a unit on its tile again and holds nothing.
+    world.free_crate(at);
+    assert_eq!((painted(&world), world.held(at)), (1, 0));
+    assert!(tiles.iter().all(|&t| !world.big(t) && !world.sized(t)));
+    assert!(world.units_on(3 * 8 + 3).any(|u| u == at));
 }
