@@ -350,6 +350,11 @@ fn opening_frees_the_quadrants_and_lowers_the_flag() {
     let (_, world) = crates(&Life::new(), |w| {
         // The crate of the pen, dropped there, holds its quadrants (unit placing 9.2.1 point 4.7).
         let at = w.find(500).unwrap();
+        // Already on the quarter centre the opening snaps to, so only the opening frees it.
+        let c = w.zoo.entities[at].common.as_mut().unwrap();
+        (c.x, c.y) = (c.x.div_euclid(64) * 64 + 48, c.y.div_euclid(64) * 64 + 16);
+        let (x, y) = (c.x, c.y);
+        w.place_unit(at, (x, y, 0), 0);
         assert!(w.hold_crate(at));
         assert!(w.holds(at) && w.crate_flag(at));
     });

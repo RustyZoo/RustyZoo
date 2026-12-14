@@ -29,7 +29,7 @@ fn crate_shape(e: &Entity) -> Option<Shape> {
     };
     Some(match e.type_name.as_str() {
         "zebra" | "otter" => own((1, 2), [(2, 2), (2, 2)]),
-        "trex" => own((2, 4), [(2, 2), (4, 4)]),
+        "trex" => own((1, 1), [(2, 2), (4, 4)]),
         "ox" => own((1, 4), [(2, 2), (2, 2)]),
         // A species whose type says `walkable`: others walk through it, until it is crated.
         "hare" => Shape {
