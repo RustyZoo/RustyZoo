@@ -1737,3 +1737,25 @@ fn a_pending_unit_snaps_each_axis_by_its_own_footprint() {
     assert_eq!(held(4, 0, Form::Egg, p), (672, 1376));
     assert_eq!(held(4, 0, Form::Crate, p), (640, 1344));
 }
+
+#[test]
+fn a_carried_unit_snaps_with_its_pick_up_rotation_whatever_the_view() {
+    let mut zebra = ty("m", "zebra", "");
+    zebra.footprint = [1, 2, 1];
+    let mut cat = Catalogue::default();
+    cat.push(zebra);
+    let w = world_with(Vec::new(), |z| {
+        (z.width, z.height) = (24, 24);
+        z.tiles = vec![z.tiles[0]; 24 * 24];
+    });
+    let carry = Carry {
+        id: 0,
+        ty: 0,
+        from: (0, 0, 0),
+        at: (0, 0, 0),
+        facing: 4,
+        view: 0,
+    };
+    let p = carried(&w, &cat, &[false, true], &carry, 1, aim(1, (650, 1300, 0))).unwrap();
+    assert_eq!((p.x, p.y), (656, 1312));
+}
