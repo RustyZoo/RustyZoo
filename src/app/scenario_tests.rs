@@ -179,6 +179,37 @@ fn the_o_key_and_the_button_fill_the_objectives_panel() {
     });
 }
 
+/// Sets the first shown row of the in-game objectives list (if given) and reads it back.
+fn objectives_top(app: &mut App, set: Option<usize>) -> usize {
+    let ui = app.interface().unwrap();
+    let i = ui.tree.find(4145).unwrap();
+    match &mut ui.tree.elements[i].kind {
+        crate::ui::layout::Kind::ListBox(l) => {
+            if let Some(top) = set {
+                l.rows.top = top;
+            }
+            l.rows.top
+        }
+        _ => panic!("no list"),
+    }
+}
+
+#[test]
+fn the_objectives_list_keeps_its_first_shown_row_when_refilled() {
+    with_menu("objectives-scroll", "", |app, _| {
+        let now = play(app, "s/win.scn");
+        app.pass(now + 66, &[Command::Char(b'o')]);
+        assert_eq!(objectives_top(app, Some(1)), 1);
+        // The same two rows again: the first shown row stays.
+        app.pass(now + 132, &[Command::Char(b'o')]);
+        assert_eq!(objectives_top(app, None), 1);
+        // Past the end (a shorter list): clamped to the last row.
+        assert_eq!(objectives_top(app, Some(9)), 9);
+        app.pass(now + 198, &[Command::Char(b'o')]);
+        assert_eq!(objectives_top(app, None), 1);
+    });
+}
+
 /// Whether the button of the end dialog is shown.
 fn button(app: &mut App, id: i32) -> bool {
     shown(app, id)
