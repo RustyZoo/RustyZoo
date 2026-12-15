@@ -12,7 +12,6 @@ CMAKE_TOOLCHAIN_FILE_aarch64_pc_windows_msvc = { value = ".cargo/static-crt.cmak
 # The iOS builds (docs/ios.md): CMake needs to be told the simulator or the device SDK.
 CMAKE_TOOLCHAIN_FILE_aarch64_apple_ios_sim = { value = ".cargo/ios-sim.cmake", relative = true }
 CMAKE_TOOLCHAIN_FILE_aarch64_apple_ios = { value = ".cargo/ios.cmake", relative = true }
-
 # The web build (docs/web.md): the window loop is a turn that the browser's timer calls; the paint
 # order recursion, which runs on a big thread elsewhere, needs a big stack;
 # IDBFS keeps the settings in the browser; the page starts `main` itself, after its own steps,
