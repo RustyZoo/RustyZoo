@@ -44,6 +44,13 @@ codesign --force --sign "<identity>" --entitlements entitlements.plist "$APP"   
 xcrun devicectl device install app --device <id> "$APP"                         # `xcrun devicectl list devices`
 ```
 
+Before the first install:
+
+- Turn on Developer Mode on the iPad (Settings > Privacy & Security > Developer Mode, then restart). The switch only appears after Xcode has seen the iPad: connect it to the Mac and trust the Mac first.
+- With a free account, trust the developer on the iPad (Settings > General > VPN & Device Management) before opening the app.
+- `devicectl` needs Xcode 15 or later on the Mac and iOS 17 or later on the iPad.
+- On a Mac reached over SSH, `codesign` may fail with `errSecInternalComponent`: the login keychain is locked to the SSH session. Run it from the logged-in session on the Mac.
+
 The bundle identifier `com.rustyzoo.game` must be one your profile allows: if it is not, change `CFBundleIdentifier` in the app's `Info.plist` to the one of the profile before signing. Publishing needs a paid account and the store's rules for an app that needs the player's own copy of a commercial game, which are not settled (#253).
 
 ## Known limits

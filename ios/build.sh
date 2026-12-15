@@ -8,8 +8,8 @@ cd "$(dirname "$0")/.."
 kind=${1:-sim}
 out=${2:-target/ios}
 case $kind in
-  sim) target=aarch64-apple-ios-sim ;;
-  device) target=aarch64-apple-ios ;;
+  sim) target=aarch64-apple-ios-sim; platform=iPhoneSimulator ;;
+  device) target=aarch64-apple-ios; platform=iPhoneOS ;;
   *) echo "usage: ios/build.sh [sim|device] [out-dir]" >&2; exit 2 ;;
 esac
 cargo build --release --target "$target" --bin rustyzoo
@@ -18,7 +18,7 @@ app=$out/RustyZoo.app
 rm -rf "$app"
 mkdir -p "$app"
 cp "target/$target/release/rustyzoo" "$app/rustyzoo"
-sed "s/@VERSION@/$version/g" ios/Info.plist > "$app/Info.plist"
+sed -e "s/@VERSION@/$version/g" -e "s/@PLATFORM@/$platform/" ios/Info.plist > "$app/Info.plist"
 # The icon files are copied, never resampled (the system scales them).
 cp packaging/icon/png/rustyzoo-256.png "$app/icon-256.png"
 cp packaging/icon/png/rustyzoo-1024.png "$app/icon-1024.png"
