@@ -55,12 +55,23 @@ pub fn scaled(out: (u32, u32), game: (u32, u32), scale: f32) -> Option<(f32, f32
 /// The safe area of a window, in output pixels: `(x, y, width, height)`. The system gives `safe`
 /// in points of the window, which has `points` of them across and `out` pixels (a notch, rounded
 /// corners and the home bar are outside it). An area with no size, or one that does not touch the
-/// output, is no information: the whole output is used.
+/// output, is no information: the whole output is used. So is a window whose shape is not the
+/// output's by more than a few pixels: the two were read at different moments of a turn or of a
+/// fold of the device, and the points no longer tell where the pixels are.
 pub fn safe_pixels(
     safe: (i32, i32, i32, i32),
     points: (u32, u32),
     out: (u32, u32),
 ) -> (u32, u32, u32, u32) {
+    // The same shape within 2% (the points are rounded); nothing to compare with a side of 0.
+    let same_shape = {
+        let (p0, p1) = (f64::from(points.0), f64::from(points.1));
+        let (o0, o1) = (f64::from(out.0), f64::from(out.1));
+        p0 * p1 * o0 * o1 == 0.0 || (p0 * o1 / (p1 * o0) - 1.0).abs() <= 0.02
+    };
+    if !same_shape {
+        return (0, 0, out.0, out.1);
+    }
     let axis = |from: i32, len: i32, points: u32, out: u32| {
         let k = f64::from(out) / f64::from(points.max(1));
         let end = f64::from(out);
@@ -193,6 +204,28 @@ mod tests {
         assert_eq!(
             safe_pixels((10, 10, 100, 100), points, (0, 0)),
             (0, 0, 0, 0)
+        );
+    }
+
+    #[test]
+    fn a_window_that_is_not_the_shape_of_the_output_has_no_safe_area() {
+        // Read in the middle of a turn: 402x874 points against a 2622x1206 output.
+        assert_eq!(
+            safe_pixels((0, 0, 402, 800), (402, 874), (2622, 1206)),
+            (0, 0, 2622, 1206)
+        );
+        // A fold: the window is the new size and the output still the old one, or the reverse.
+        assert_eq!(
+            safe_pixels((20, 0, 700, 300), (800, 400), (1200, 1200)),
+            (0, 0, 1200, 1200)
+        );
+        // A rounded point is the same shape: 874x402 points for 2622x1206 pixels, or 2621.
+        assert_eq!(
+            safe_pixels((62, 0, 750, 381), (874, 402), (2622, 1206)),
+            (186, 0, 2250, 1143)
+        );
+        assert!(
+            (2249..=2250).contains(&safe_pixels((62, 0, 750, 381), (874, 402), (2621, 1206)).2)
         );
     }
 

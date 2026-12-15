@@ -95,7 +95,8 @@ impl Screen {
     /// The interface scale for an area of `area` pixels: the setting, but the largest one on a phone
     /// (iOS), where the screen is under 600 points high ([`on_small_screen`]).
     pub fn ui_scale(&self, area: (u32, u32)) -> Option<UiScale> {
-        self.ui.map(|ui| ui_scale_of(ui, self.canvas.window(), area))
+        self.ui
+            .map(|ui| ui_scale_of(ui, self.canvas.window(), area))
     }
 
     /// The size of a pixel of the game on the screen, in points of the window (to a hundredth):
@@ -412,9 +413,13 @@ pub fn open(
     );
     println!("display scale {scale} pixel density {density}");
     if output != pixels {
-        return Err(
-            format!("the output is {output:?} but the window has {pixels:?} pixels").into(),
-        );
+        let mismatch = format!("the output is {output:?} but the window has {pixels:?} pixels");
+        // A phone is still turning to landscape when the window opens, and a foldable changes
+        // size: the two agree again at the next event, and the area is the whole output until then.
+        if !cfg!(target_os = "ios") {
+            return Err(mismatch.into());
+        }
+        rustyzoo::logln!("rustyzoo: warning: {mismatch}");
     }
     // At a fractional scale the window may have an odd pixel more, left as a border.
     if !follows && fullscreen::whole(pixels, size) != k {

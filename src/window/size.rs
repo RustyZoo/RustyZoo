@@ -453,4 +453,53 @@ mod tests {
         // A huge game does not overflow.
         assert_eq!(plan((u32::MAX, 1), 3.0, 1.0, (0, 0)).0, 3);
     }
+
+    /// A device in landscape: the window in points, the safe area in points, the pixel density.
+    type Device = ((u32, u32), (i32, i32, i32, i32), f32);
+
+    /// The scale, its factor and the game size of a device, as the window computes them.
+    fn on(device: Device, ui: UiScale) -> (UiScale, f32, (u32, u32)) {
+        let ((w, h), safe, density) = device;
+        let out = ((w as f32 * density) as u32, (h as f32 * density) as u32);
+        let (x, y, aw, ah) = super::super::fullscreen::safe_pixels(safe, (w, h), out);
+        assert!(x + aw <= out.0 && y + ah <= out.1, "{device:?}");
+        let ui = on_small_screen(ui, (aw, ah), density);
+        (ui, ui.factor((aw, ah)), game_size((aw, ah), ui))
+    }
+
+    const IPHONE_16E: Device = ((844, 390), (47, 0, 750, 369), 3.0);
+    const IPHONE_18_PRO: Device = ((874, 402), (62, 0, 750, 381), 3.0);
+    const IPAD_PRO_11: Device = ((1194, 834), (0, 0, 1194, 810), 2.0);
+
+    #[test]
+    fn a_phone_gets_the_largest_interface_and_a_tablet_keeps_auto() {
+        let auto = UiScale::Auto;
+        // 1107 pixels high of 1170: the game is at least 800x600, with 1.75 pixels per game pixel.
+        assert_eq!(on(IPHONE_16E, auto), (UiScale::Max, 1.75, (1285, 632)));
+        assert_eq!(on(IPHONE_18_PRO, auto), (UiScale::Max, 1.75, (1285, 653)));
+        // The iPad Pro 11 is over 600 points high: auto, as before (1.5 pixels per game pixel).
+        assert_eq!(on(IPAD_PRO_11, auto), (auto, 2.0, (1194, 810)));
+        // What the player chose stays, a number that does not fit still drops to what does.
+        assert_eq!(on(IPHONE_16E, UiScale::Max).0, UiScale::Max);
+        assert_eq!(on(IPHONE_16E, UiScale::Fixed(1.5)).0, UiScale::Fixed(1.5));
+        assert_eq!(on(IPHONE_16E, UiScale::Fixed(3.0)).1, 1.75);
+        // Whatever the screen, the game keeps its 800x600.
+        for device in [IPHONE_16E, IPHONE_18_PRO, IPAD_PRO_11] {
+            let (_, _, (w, h)) = on(device, auto);
+            assert!(w >= 800 && h >= 600, "{device:?}");
+        }
+    }
+
+    #[test]
+    fn the_height_in_points_decides_and_a_bad_density_counts_as_1() {
+        let at = |h, density| on_small_screen(UiScale::Auto, (3000, h), density);
+        assert_eq!(at(1199, 2.0), UiScale::Max, "599 points");
+        assert_eq!(at(1200, 2.0), UiScale::Auto, "600 points");
+        assert_eq!(at(0, 3.0), UiScale::Max, "no area");
+        assert_eq!(at(u32::MAX, 3.0), UiScale::Auto, "huge");
+        for bad in [0.0, -2.0, f32::NAN, f32::INFINITY] {
+            assert_eq!(at(599, bad), UiScale::Max, "{bad}");
+            assert_eq!(at(600, bad), UiScale::Auto, "{bad}");
+        }
+    }
 }
