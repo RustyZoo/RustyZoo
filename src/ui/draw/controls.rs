@@ -201,7 +201,8 @@ impl Painter {
     }
 
     /// The height of each row of a list: its wrapped text or its icon's slot, whichever is taller
-    /// (the slot being `miniconheight` or the icon's own height if that is more), with the space
+    /// (the slot being `miniconheight` or the icon's own height if that is more; a row with neither
+    /// text nor icon has no height), with the space
     /// between rows and the height inside the borders.
     pub(crate) fn row_heights(
         &mut self,
@@ -218,6 +219,10 @@ impl Painter {
         let rows = shown
             .iter()
             .map(|(_, row)| {
+                // No icon and no text: no entry at all, so no height (main menu 5.3.1 point 3.2).
+                if row.icon.is_none() && row.text.is_empty() {
+                    return 0;
+                }
                 let icon = row.icon.map_or(0, |p| pictures.size(p).1);
                 self.text_height(e, strings, &row.text, width)
                     .max(l.minicon_height.max(icon))

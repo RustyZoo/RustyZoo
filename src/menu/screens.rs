@@ -6,6 +6,7 @@ use super::{Menu, Request, Start, enable};
 use crate::config::{Config, to_int};
 use crate::lists::{Cash, Status};
 use crate::money::{SYMBOL, StartCash, Symbol};
+use crate::scenario::{Scenario as Prepared, objective_rows};
 use crate::text::to_cp1252;
 use crate::ui::interface::{Action, Interface};
 use crate::ui::widgets::Row;
@@ -19,6 +20,7 @@ const FREEFORM: i32 = 7110;
 const SCENARIO_LIST: i32 = 50002;
 const SCENARIO_PICTURE: i32 = 50001;
 const SCENARIO_STORY: i32 = 50004;
+const SCENARIO_OBJECTIVES: i32 = 50006;
 const SCENARIO_PLAY: i32 = 50008;
 
 /// The freeform screen: list, picture, description, cash field and its spinners, difficulty, Play.
@@ -174,12 +176,13 @@ impl Menu {
         self.open_from(vfs, &file, label.trim_end().to_string(), None);
     }
 
-    /// The screen after a scenario ended (5.3): the finished scenario is selected and shows its
-    /// win or lose picture and story. Nothing if it is not in the list (a freeform map).
+    /// The screen after a scenario ended and the player answered No (5.3.1 point 8): the row that
+    /// was selected stays, and the screen shows the win or lose picture and story and the final
+    /// objectives of the scenario just played, with Play off. Nothing if it is not in the list (a
+    /// freeform map).
     pub(crate) fn show_result(&mut self, vfs: &Vfs, ui: &mut Interface) -> Vec<String> {
         let mut log = Vec::new();
-        if let Some((i, _)) = self.ended {
-            self.scenario = Some(i);
+        if self.ended.is_some() {
             ui.show(super::SCENARIO_LAYOUT);
             self.open_scenarios(vfs, ui, &mut log);
         }
@@ -207,15 +210,23 @@ impl Menu {
             ));
         }
         ui.set_rows(SCENARIO_LIST, rows);
-        let first = self.scenario.filter(|&i| i < self.scenarios.len());
-        let first = first.or((!self.scenarios.is_empty()).then_some(0));
+        let kept = self.scenario.filter(|&i| i < self.scenarios.len());
+        // After an end the kept row is only highlighted: the screen is described with no row (7.4).
+        let first = match self.ended {
+            Some(_) => kept,
+            None => kept.or((!self.scenarios.is_empty()).then_some(0)),
+        };
         ui.select_row(SCENARIO_LIST, first);
-        self.describe_scenario(vfs, ui, first, log);
+        let described = first.filter(|_| self.ended.is_none());
+        self.describe_scenario(vfs, ui, described, log);
     }
 
-    /// Selecting a scenario: Play is off until the entry is known to be playable, and the picture
-    /// and story are those of its `[desc]` section (the locked ones if it is locked); a missing
-    /// picture or story hides its element.
+    /// Describing a row (5.3.1 point 5): a row loads its scenario afresh, which ends the state after
+    /// an end; with no row that state, if any, shows again, else the locked pair of the entry last
+    /// loaded (nothing if none was). Play is off until the entry is known
+    /// to be playable. Picture and story are those of its `[desc]` section (the locked ones if it is
+    /// locked, the win or lose ones after an end); a missing picture or story hides its element.
+    /// The objectives list is refilled, from the top.
     fn describe_scenario(
         &mut self,
         vfs: &Vfs,
@@ -224,20 +235,33 @@ impl Menu {
         log: &mut Vec<String>,
     ) {
         enable(ui, SCENARIO_PLAY, false);
-        self.scenario = selected.filter(|&i| i < self.scenarios.len());
-        let Some(s) = self.scenario.map(|i| &self.scenarios[i]) else {
+        let row = selected.filter(|&i| i < self.scenarios.len());
+        if row.is_some() {
+            self.ended = None;
+            self.scenario = row;
+            self.loaded = row;
+        } else if self.ended.is_none() {
+            self.scenario = None;
+        }
+        let shown = match &self.ended {
+            Some(e) => self.scenarios.iter().position(|s| s.file == e.file),
+            None => row.or(self.loaded.filter(|&i| i < self.scenarios.len())),
+        };
+        let Some(s) = shown.map(|i| &self.scenarios[i]) else {
+            self.scenario = None;
             ui.set_picture(SCENARIO_PICTURE, None);
             ui.set_text(SCENARIO_STORY, b"");
             ui.set_hidden(SCENARIO_STORY, true);
+            ui.set_rows(SCENARIO_OBJECTIVES, Vec::new());
             log.push("scenario none".to_string());
             return;
         };
         let status = s.status(&self.ini);
-        let playable = status != Status::Locked;
+        let playable = status != Status::Locked && self.ended.is_none() && row.is_some();
         let get = desc(vfs, &s.file, "desc");
-        let (picture, story) = match (self.ended.filter(|e| Some(e.0) == self.scenario), playable) {
-            (Some((_, true)), _) => ("winpicture", "winstory"),
-            (Some((_, false)), _) => ("losepicture", "losestory"),
+        let (picture, story) = match (&self.ended, playable) {
+            (Some(e), _) if e.won => ("winpicture", "winstory"),
+            (Some(_), _) => ("losepicture", "losestory"),
             (None, true) => ("picture", "story"),
             (None, false) => ("lockedpicture", "lockedstory"),
         };
@@ -249,6 +273,12 @@ impl Menu {
         let story = get(story).map(|name| ui.text_entry(&to_cp1252(&name)));
         self.set_story(ui, SCENARIO_STORY, story);
         enable(ui, SCENARIO_PLAY, playable);
+        let objectives = match &self.ended {
+            Some(e) => e.rows.clone(),
+            None => Prepared::prepare(vfs, &s.file).map_or_else(Vec::new, |s| s.rows()),
+        };
+        let rows = objective_rows(ui, vfs, &objectives);
+        ui.set_rows(SCENARIO_OBJECTIVES, rows);
         log.push(format!(
             "scenario select {} {} picture {} story {} play {}",
             s.section,

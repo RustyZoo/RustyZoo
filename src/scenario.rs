@@ -23,8 +23,9 @@
 use crate::config::{Config, Section, to_int};
 use crate::vfs::Vfs;
 
-pub(crate) use apply::{Marks, built_line};
+pub(crate) use apply::{Marks, built_line, objective_rows};
 pub(crate) use gui::{Act, Avail, Deed, Effect, Gui, Tell, Which};
+pub(crate) use lines::{Ended, Line, Objective};
 pub(crate) use popup::{Op, Popup};
 pub(crate) use rules::Game;
 
@@ -33,6 +34,7 @@ pub(crate) use deed::{boxed, cash, remove};
 
 mod apply;
 mod gui;
+mod lines;
 mod popup;
 mod rules;
 mod tutorial;
@@ -246,15 +248,6 @@ fn effect(cfg: &Config, [_, b, a, p]: [i32; 4]) -> Option<Effect> {
     })
 }
 
-/// A line of the objectives list (4.5): the string of its text, the values that go into it and
-/// the state of its goal.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Line {
-    pub text: i32,
-    pub values: [i32; 3],
-    pub state: u8,
-}
-
 /// A simple goal: one rule compared with `value` by `kind`.
 #[derive(Clone, Debug)]
 struct Simple {
@@ -430,12 +423,23 @@ impl Goal {
         }
     }
 
-    /// The lines this goal adds to the objectives list: its own, or its children's.
-    fn lines(&self, out: &mut Vec<Line>) {
+    /// The rows this goal adds to the objectives list: its own, or its children's. The icon follows
+    /// the stored state: 0 in progress, 1 and 3 completed, 2 failed (`icons` in that order).
+    fn rows(&self, icons: &[String; 3], out: &mut Vec<Objective>) {
         match &self.body {
             Body::Timer(_) => {}
-            Body::Simple(_) => out.extend(self.text()),
-            Body::Complex(c) | Body::Chain(c) => c.iter().for_each(|c| c.lines(out)),
+            Body::Simple(_) => out.extend(self.text().map(|line| {
+                Objective {
+                    line,
+                    icon: icons[match self.state {
+                        0 => 0,
+                        2 => 2,
+                        _ => 1,
+                    }]
+                    .clone(),
+                }
+            })),
+            Body::Complex(c) | Body::Chain(c) => c.iter().for_each(|c| c.rows(icons, out)),
         }
     }
 
@@ -503,14 +507,6 @@ fn node<'a>(goals: &'a mut [Goal], path: &[usize]) -> &'a mut Goal {
     goal
 }
 
-/// How a scenario ended (5.4): the file, the result and the types a win unlocks.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Ended {
-    pub file: String,
-    pub won: bool,
-    pub unlocks: Vec<i32>,
-}
-
 /// A scenario being played.
 #[derive(Debug)]
 pub(crate) struct Scenario {
@@ -520,8 +516,9 @@ pub(crate) struct Scenario {
     name: i32,
     story: Vec<u8>,
     icons: [String; 3],
-    /// `[duration] text`: the string of the timer's line.
+    /// `[duration] text`: the string of the timer's line, and `[duration] icon` its picture.
     timer_text: i32,
+    timer_icon: String,
     /// `[completion] unlock`: the types a win makes available.
     unlocks: Vec<i32>,
     /// Whether the end was told.
@@ -625,6 +622,11 @@ impl Scenario {
                 .to_vec(),
             icons: ["iconp", "iconc", "iconf"].map(icon),
             timer_text: int(main.section("duration"), "text"),
+            timer_icon: crate::vfs::name_from_bytes(
+                main.section("duration")
+                    .and_then(|d| d.get("icon"))
+                    .unwrap_or_default(),
+            ),
             unlocks: unlock.iter().filter_map(|v| to_int(v)).collect(),
             told: false,
             goals,
@@ -674,18 +676,19 @@ impl Scenario {
     }
 
     /// The picture names of a goal in progress, completed and failed.
+    #[cfg(test)]
     pub(crate) fn icons(&self) -> &[String; 3] {
         &self.icons
     }
 
-    /// The timer's line, when it has a text (3.3).
+    /// The timer's line (3.3): text 0 when the file gives it none.
     fn timer_line(&self) -> Option<Line> {
         match self.goals.first() {
             Some(Goal {
                 body: Body::Timer(months),
                 state,
                 ..
-            }) if self.timer_text != 0 => Some(Line {
+            }) => Some(Line {
                 text: self.timer_text,
                 values: [*months, 0, 0],
                 state: *state,
@@ -694,10 +697,15 @@ impl Scenario {
         }
     }
 
-    /// The lines of the objectives list (4.5): the timer's, when it has a text, then the goals'.
-    pub(crate) fn lines(&self) -> Vec<Line> {
-        let mut out: Vec<Line> = self.timer_line().into_iter().collect();
-        self.goals.iter().for_each(|g| g.lines(&mut out));
+    /// The rows of the objectives list (4.5, main menu 5.3.1): the timer's first, always, with its
+    /// own icon whatever its state, then the goals' with the icon of their stored state.
+    pub(crate) fn rows(&self) -> Vec<Objective> {
+        let icon = self.timer_icon.clone();
+        let timer = self.timer_line().map(|line| Objective { line, icon });
+        let mut out: Vec<Objective> = timer.into_iter().collect();
+        self.goals
+            .iter()
+            .for_each(|g| g.rows(&self.icons, &mut out));
         out
     }
 
@@ -705,7 +713,7 @@ impl Scenario {
     pub(crate) fn hint_line(&self) -> Option<Line> {
         self.goals.iter().find_map(|g| match g.body {
             _ if g.reported() != 0 => None,
-            Body::Timer(_) => self.timer_line(),
+            Body::Timer(_) => self.timer_line().filter(|l| l.text != 0),
             _ => g.text(),
         })
     }
@@ -719,6 +727,7 @@ impl Scenario {
         };
         let told = std::mem::replace(&mut self.told, true);
         (!told).then(|| Ended {
+            rows: self.rows(),
             file: self.file.clone(),
             won,
             unlocks: if won {

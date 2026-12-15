@@ -161,9 +161,12 @@ pub struct Menu {
     scenarios: Vec<Scenario>,
     freeforms: Vec<Freeform>,
     scenario: Option<usize>,
-    /// The scenario that just ended, as an index of the list, and whether it was won: the scenario
-    /// screen shows its win or lose picture and story (5.3).
-    ended: Option<(usize, bool)>,
+    /// The entry last loaded by describing a row: a description with no row shows its goals (5.3.1
+    /// point 4.2).
+    loaded: Option<usize>,
+    /// The scenario that just ended: the scenario screen shows its win or lose picture, story and
+    /// final objectives, with Play off, until a row is described afresh (5.3.1 points 8 and 9).
+    ended: Option<Ended>,
     freeform: Option<usize>,
     /// The starting cash of the freeform screen.
     cash: Cash,
@@ -204,6 +207,7 @@ impl Menu {
             scenarios: Vec::new(),
             freeforms: Vec::new(),
             scenario: None,
+            loaded: None,
             ended: None,
             freeform: None,
             cash: Cash::from_settings(&Config::default()),
@@ -233,7 +237,7 @@ impl Menu {
         // A tutorial goes back to the main menu, not to the scenario screen (9.1).
         self.ended = found
             .filter(|_| !crate::scenario::is_tutorial(&end.file))
-            .map(|i| (i, end.won));
+            .map(|_| end.clone());
         if let Some(i) = found {
             let key = self.scenarios[i].result_key.clone();
             let new = if end.won { 1 } else { 2 };

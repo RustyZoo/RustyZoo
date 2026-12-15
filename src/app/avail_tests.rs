@@ -54,6 +54,7 @@ fn flags_of(name: &str, text: &str, saved: Option<&[u32]>, won: &[i32]) -> [bool
                 file: "s/a.scn".into(),
                 won: true,
                 unlocks: won.to_vec(),
+                rows: Vec::new(),
             };
             menu.scenario_ended(&end);
             app.menu = Some(menu);

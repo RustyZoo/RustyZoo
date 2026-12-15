@@ -160,7 +160,7 @@ fn the_o_key_and_the_button_fill_the_objectives_panel() {
     with_menu("objectives", "", |app, _| {
         let now = play(app, "s/win.scn");
         app.pass(now + 66, &[Command::Char(b'o')]);
-        assert_eq!(said(app, 1, now + 66), ["menu scenario list 1"]);
+        assert_eq!(said(app, 1, now + 66), ["menu scenario list 2"]);
         assert!(shown(app, 803));
         let ui = app.interface().unwrap();
         assert_eq!(ui.text(4142).unwrap(), b"text-9001");
@@ -169,11 +169,13 @@ fn the_o_key_and_the_button_fill_the_objectives_panel() {
             crate::ui::layout::Kind::ListBox(l) => l.rows.rows.clone(),
             _ => panic!("no list"),
         };
-        assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].text, b"text-9101 1");
+        // The timer first, with no text here, then the goal.
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].text, b"");
+        assert_eq!(rows[1].text, b"text-9101 1");
         // Pressed again with the panel open, the lines come again (the game's state is the same).
         app.pass(now + 132, &[Command::Char(b'O')]);
-        assert_eq!(said(app, 2, now + 132), ["menu scenario list 1"]);
+        assert_eq!(said(app, 2, now + 132), ["menu scenario list 2"]);
     });
 }
 

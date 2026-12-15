@@ -1,10 +1,11 @@
 //! The interface side of the scenario: what the application does with an [`Effect`], and the
 //! clean-up (scenarios 7.1, 8.1, 8.3, 8.4).
 
-use super::{Effect, Line, Op, Popup};
+use super::{Effect, Line, Objective, Op, Popup};
 use crate::text::format::{self, Arg};
 use crate::text::to_cp1252;
 use crate::ui::interface::{Buttons, Interface};
+use crate::ui::widgets::Row;
 use crate::vfs::Vfs;
 
 /// The built text of a goal line (4.2, 4.5): the template of its string filled in with `value`,
@@ -25,6 +26,23 @@ pub(crate) fn built_line(ui: &Interface, line: Line) -> String {
     );
     let args = line.values.map(|v| Arg::Int(i64::from(v)));
     format::expand(&names, &ui.template(line.text), &args)
+}
+
+/// The rows of an objectives list (main menu 5.3.1): each one's built text (empty for the timer
+/// without a text) and its icon, none when the name is empty or the picture is missing.
+pub(crate) fn objective_rows(ui: &mut Interface, vfs: &Vfs, rows: &[Objective]) -> Vec<Row> {
+    rows.iter()
+        .map(|o| Row {
+            text: match o.line.text {
+                0 => Vec::new(),
+                _ => to_cp1252(&built_line(ui, o.line)),
+            },
+            icon: Some(&o.icon)
+                .filter(|n| !n.is_empty())
+                .and_then(|n| ui.tree.picture(vfs, n)),
+            ..Row::default()
+        })
+        .collect()
 }
 
 /// The text of a popup element: the named text when there is one, else the plain string of the id
