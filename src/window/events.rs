@@ -202,7 +202,7 @@ impl State {
             }
             commands.extend(input::interface_command(&event));
             let mut gestures = Vec::new();
-            if let Some(pen) = Some(&event).filter(|_| self.pen).and_then(pencil) {
+            if let Some(pen) = self.pen.then_some(&event).and_then(pencil) {
                 // The pencil lands: the palm that rests beside it is not a finger.
                 if pen.phase == Phase::Down {
                     self.touch.cancel(&mut gestures);
