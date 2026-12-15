@@ -58,8 +58,8 @@ macro_rules! stage {
 /// Plays the map `loaded` (its types and the zoo), or, without one, starts up to the main menu.
 /// The web build returns at once: the browser's timer runs the turns, and `vfs` must then be
 /// kept for the life of the page (the program leaks it).
-pub fn run<'v>(
-    vfs: &'v Vfs,
+pub fn run(
+    vfs: &Vfs,
     loaded: Option<(Catalogue, Zoo, Money)>,
     ini: &Config,
     flags: Flags,
@@ -87,9 +87,9 @@ pub struct Game<'v> {
 }
 
 enum Phase<'v> {
-    Intro(Movies),
+    Intro(Box<Movies>),
     /// The start-up; the map of the run, if it has one.
-    Setup(Option<(Catalogue, Zoo, Money)>),
+    Setup(Option<Box<(Catalogue, Zoo, Money)>>),
     Play(Box<Play<'v>>),
     /// The run ended in the intro.
     Over,
@@ -197,9 +197,9 @@ impl<'v> Game<'v> {
             sdl,
         };
         let phase = match loaded {
-            Some(_) => Phase::Setup(loaded),
+            Some(loaded) => Phase::Setup(Some(Box::new(loaded))),
             None => match Movies::new(&mut stage!(shell), vfs, ini)? {
-                Some(movies) => Phase::Intro(movies),
+                Some(movies) => Phase::Intro(Box::new(movies)),
                 None => Phase::Setup(None),
             },
         };
@@ -239,7 +239,7 @@ impl<'v> Game<'v> {
                 Ok(true)
             }
             Phase::Setup(loaded) => {
-                let play = shell.setup(loaded.take())?;
+                let play = shell.setup(loaded.take().map(|loaded| *loaded))?;
                 self.phase = Phase::Play(Box::new(play));
                 Ok(true)
             }

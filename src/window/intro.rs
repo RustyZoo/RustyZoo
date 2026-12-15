@@ -5,8 +5,6 @@
 //! screen the pointer is hidden meanwhile.
 
 use std::io::Write;
-use std::iter::Peekable;
-use std::vec::IntoIter;
 
 use rustyzoo::Framebuffer;
 use rustyzoo::app::{Command, Mouse, frame_hash};
@@ -209,10 +207,7 @@ impl Movies {
     pub fn step(
         &mut self,
         stage: &mut Stage,
-        (log, script): (
-            &mut Option<impl Write>,
-            &mut Peekable<IntoIter<(u64, Command)>>,
-        ),
+        (log, script): (&mut Option<impl Write>, &mut super::Script),
         (pass, limit): (&mut u64, Option<u64>),
         block: bool,
     ) -> Result<Step, CliError> {
