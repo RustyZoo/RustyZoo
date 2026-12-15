@@ -106,6 +106,26 @@ impl UiScale {
     }
 }
 
+/// The height in points below which a screen is a phone's: the game cannot have 1 point to a pixel
+/// there (it is at least 600 pixels high).
+const COMPACT_POINTS: f32 = 600.0;
+
+/// The scale to use on a screen of `area` pixels (the part the picture may use) at `density` pixels
+/// to the point. `auto` aims at a game of 1024x768, which on a phone in landscape (under 600 points
+/// high) makes the interface smaller than it has to be: there it is `max`, the largest interface
+/// the 800x600 minimum allows. A number the player chose stays.
+pub fn on_small_screen(ui: UiScale, area: (u32, u32), density: f32) -> UiScale {
+    let density = if density.is_finite() && density > 0.0 {
+        density
+    } else {
+        1.0
+    };
+    match ui {
+        UiScale::Auto if (area.1 as f32 / density) < COMPACT_POINTS => UiScale::Max,
+        other => other,
+    }
+}
+
 /// The game size for an output of `out` pixels at the scale `scale`: the output divided by the
 /// factor, from 800x600.
 pub fn game_size(out: (u32, u32), scale: UiScale) -> (u32, u32) {

@@ -7,7 +7,7 @@ use sdl3::render::{Canvas, FRect, ScaleMode, Texture};
 use sdl3::surface::Surface;
 use sdl3::video::{Window, WindowPos};
 
-use super::size::{UiScale, clamp, game_size, ini_size, plan};
+use super::size::{UiScale, clamp, game_size, ini_size, on_small_screen, plan};
 use super::{display, fullscreen};
 use crate::CliError;
 
@@ -88,8 +88,14 @@ impl Screen {
 
     /// The interface scale on an output of `out` pixels, when the picture is placed by it.
     fn scale(&self, out: (u32, u32)) -> Option<f32> {
-        let s = self.ui?.factor(out);
+        let s = self.ui_scale(out)?.factor(out);
         fullscreen::scaled(out, self.size, s).map(|_| s)
+    }
+
+    /// The interface scale for an area of `area` pixels: the setting, but the largest one on a phone
+    /// (iOS), where the screen is under 600 points high ([`on_small_screen`]).
+    pub fn ui_scale(&self, area: (u32, u32)) -> Option<UiScale> {
+        self.ui.map(|ui| ui_scale_of(ui, self.canvas.window(), area))
     }
 
     /// The size of a pixel of the game on the screen, in points of the window (to a hundredth):
@@ -120,13 +126,14 @@ impl Screen {
         area_of(self.canvas.window(), out)
     }
 
-    /// Whether the safe area is not what it was at the last call (the device was turned over).
+    /// Whether the safe area is not what it was at the last call (the device was turned over, a
+    /// foldable was folded or opened).
     pub fn area_moved(&mut self) -> bool {
         let Ok(out) = self.canvas.output_size() else {
             return false;
         };
         let now = self.area(out);
-        std::mem::replace(&mut self.seen_area, now) != now
+        moved(&mut self.seen_area, now)
     }
 
     /// Enlarges the game picture `k` times with the nearest pixel into the kept texture (made
@@ -285,6 +292,20 @@ impl Area {
     }
 }
 
+/// Notes `now` as the area last seen; whether it differs from the one before.
+fn moved(seen: &mut Area, now: Area) -> bool {
+    std::mem::replace(seen, now) != now
+}
+
+/// `ui` for the window `window` and the `area` of its output: on a phone, [`on_small_screen`].
+fn ui_scale_of(ui: UiScale, window: &Window, area: (u32, u32)) -> UiScale {
+    if cfg!(target_os = "ios") {
+        on_small_screen(ui, area, window.pixel_density())
+    } else {
+        ui
+    }
+}
+
 /// The part of the output of `window` (`out` pixels) that the game uses: the safe area of the
 /// window on iOS, where a notch, rounded corners and the home bar hide a part of the screen, and
 /// the whole output elsewhere.
@@ -382,7 +403,8 @@ pub fn open(
     let output = canvas.output_size()?;
     // The game follows the window from the start: its size is in the log header.
     let seen_area = area_of(canvas.window(), output);
-    let size = ui.map_or(size, |ui| game_size(seen_area.size(), ui));
+    let ui_now = ui.map(|ui| ui_scale_of(ui, canvas.window(), seen_area.size()));
+    let size = ui_now.map_or(size, |ui| game_size(seen_area.size(), ui));
     println!("game {}x{} factor {k}", size.0, size.1);
     println!(
         "window {}x{} pixels {}x{} output {}x{}",
