@@ -10,17 +10,17 @@ use super::{W, WOOD, draw::picture_size};
 
 /// The picture of the launcher and where it is drawn, in output pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Layout {
+pub(crate) struct Layout {
     /// The size of the picture drawn.
-    pub(super) picture: (u32, u32),
+    pub(crate) picture: (u32, u32),
     /// Where it goes: left, top, width and height. The same size as the picture, unless the safe
     /// area is narrower than the drawing.
-    pub(super) to: (u32, u32, u32, u32),
+    pub(crate) to: (u32, u32, u32, u32),
 }
 
 /// The layout of a drawing `h` launcher pixels high in `area` (left, top, width, height, in output
 /// pixels). The picture is the widest of the shape that fits, so it never needs more than the area.
-pub(super) fn layout(area: (u32, u32, u32, u32), h: i32) -> Layout {
+pub(crate) fn layout(area: (u32, u32, u32, u32), h: i32) -> Layout {
     let (x, y, aw, ah) = area;
     let h = h.max(1) as u64;
     // The widest picture whose height `ceil(h * w / W)` stays within `ah`.
@@ -43,7 +43,7 @@ pub(super) fn layout(area: (u32, u32, u32, u32), h: i32) -> Layout {
 
 /// Draws `texture` where `layout` puts it on a canvas that is cleared first, in the colour of the
 /// frame: every pixel of the window is painted each frame, the margins of the picture included.
-pub(super) fn present(
+pub(crate) fn present(
     canvas: &mut Canvas<Window>,
     texture: &Texture,
     layout: &Layout,
@@ -65,7 +65,7 @@ impl Layout {
     /// The launcher pixel under the point `(x, y)` of a window of `points` points (where the mouse
     /// and the fingers are told) whose output is `out` pixels, for a drawing `h` pixels high. A
     /// point in a margin is outside `0..W` or `0..h`.
-    pub(super) fn point(
+    pub(crate) fn point(
         &self,
         (x, y): (f32, f32),
         (points, out): ((u32, u32), (u32, u32)),

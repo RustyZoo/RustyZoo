@@ -28,7 +28,7 @@ use sdl3::video::{Window, WindowContext};
 use crate::launcher::text::{self, Tr};
 use crate::launcher::{
     CREAM, FIELD, Face, Fonts, GRAIN, GREY, INK, LEAF, LINK, Look, NOTE, RED, Rgb, SAND, W, WOOD,
-    bevel, button, checkbox, fit, icon, line, picture_size, write,
+    bevel, button, checkbox, fit, icon, layout, line, write,
 };
 
 #[cfg(not(target_os = "emscripten"))]
@@ -575,12 +575,6 @@ fn ends(event: &Event, id: u32, busy: bool) -> Option<bool> {
     }
 }
 
-/// The point `(x, y)` of a window of size `(w, h)` in the form's own pixels.
-fn logical((w, h): (u32, u32), x: f32, y: f32) -> (i32, i32) {
-    let at = |v: f32, size: u32, logical: i32| (v * logical as f32 / size.max(1) as f32) as i32;
-    (at(x, w, W), at(y, h, H))
-}
-
 #[cfg(not(target_os = "emscripten"))]
 fn run(
     video: &VideoSubsystem,
@@ -614,14 +608,18 @@ fn run(
     looped(video, pump, &mut canvas, redraw, save, (install, french))
 }
 
-/// Draws the form in `canvas`: the picture is made at the size of the output, in `texture`.
+/// Draws the form in `canvas`: the picture is made at the scale of the safe area of the window, in
+/// `texture`, and centred in it (see [`layout`]). Gives where the picture went.
 fn draw<'t>(
     canvas: &mut Canvas<Window>,
     textures: &'t TextureCreator<WindowContext>,
     (texture, picture): (&mut Texture<'t>, &mut Framebuffer),
     (fonts, form): (&mut Fonts, &Form),
-) -> Result<(), Box<dyn std::error::Error>> {
-    let (pw, ph) = picture_size(canvas.output_size()?.0, H);
+) -> Result<layout::Layout, Box<dyn std::error::Error>> {
+    let out = canvas.output_size()?;
+    let area = crate::window::area_of(canvas.window(), out);
+    let placed = layout::layout((area.0, area.1, area.2, area.3), H);
+    let (pw, ph) = placed.picture;
     if (picture.width, picture.height) != (pw, ph) {
         *picture = Framebuffer::new(pw, ph);
         *texture = textures.create_texture_streaming(PixelFormat::RGBA32, pw, ph)?;
@@ -629,9 +627,24 @@ fn draw<'t>(
     }
     paint(picture, fonts, form);
     texture.update(None, &picture.pixels, pw as usize * 4)?;
-    canvas.copy(texture, None, None)?;
-    canvas.present();
-    Ok(())
+    layout::present(canvas, texture, &placed)?;
+    Ok(placed)
+}
+
+/// Where the form's pixel under a point of the window is: the answer for `(x, y)` in points.
+type Locate<'a> = &'a dyn Fn(f32, f32) -> (i32, i32);
+
+/// The point `(x, y)` of the form's window (in points) in the form's own pixels, as it is drawn.
+fn locate(
+    canvas: &Canvas<Window>,
+    placed: &layout::Layout,
+) -> impl Fn(f32, f32) -> (i32, i32) + use<> {
+    let sizes = (
+        canvas.window().size(),
+        canvas.output_size().unwrap_or((1, 1)),
+    );
+    let placed = *placed;
+    move |x, y| placed.point((x, y), sizes, H)
 }
 
 /// The form's loop on `canvas`, over the window that the canvas draws in.
@@ -663,7 +676,7 @@ fn looped(
             }
             form.arrived(done);
         }
-        draw(
+        let placed = draw(
             canvas,
             &textures,
             (&mut texture, &mut picture),
@@ -680,7 +693,7 @@ fn looped(
         match react(
             event,
             &mut form,
-            (&paste(video), id, canvas.window().size()),
+            (&paste(video), id, &locate(canvas, &placed)),
             &mut save,
         ) {
             Reaction::Go => {}
@@ -712,11 +725,11 @@ enum Reaction {
     Send(Report),
 }
 
-/// The form's answer to `event`, in the form's window `id`, which is `window` pixels large.
+/// The form's answer to `event`, in the form's window `id`; `at` tells the form's pixel under a point of the window.
 fn react(
     event: Event,
     form: &mut Form,
-    (paste, id, window): (&dyn Fn() -> Option<String>, u32, (u32, u32)),
+    (paste, id, at): (&dyn Fn() -> Option<String>, u32, Locate),
     save: &mut Option<&mut dyn FnMut() -> Option<Vec<u8>>>,
 ) -> Reaction {
     if let Some(quit) = ends(&event, id, form.busy()) {
@@ -749,7 +762,7 @@ fn react(
         },
         Event::MouseMotion {
             window_id, x, y, ..
-        } if window_id == id => form.moved(Some(logical(window, x, y))),
+        } if window_id == id => form.moved(Some(at(x, y))),
         Event::Window {
             window_id,
             win_event: WindowEvent::MouseLeave,
@@ -762,7 +775,7 @@ fn react(
             y,
             ..
         } if window_id == id => {
-            let (x, y) = logical(window, x, y);
+            let (x, y) = at(x, y);
             if form.press(x, y) == Some(Hit::Privacy)
                 && let Err(e) = sdl3::url::open_url(policy_url(form.french))
             {
@@ -778,7 +791,7 @@ fn react(
             y,
             ..
         } if window_id == id => {
-            let (x, y) = logical(window, x, y);
+            let (x, y) = at(x, y);
             match form.release(x, y) {
                 Some(Hit::Cancel | Hit::Ok) if !form.busy() => return Reaction::End(false),
                 Some(Hit::Send) => {

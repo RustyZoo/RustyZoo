@@ -75,23 +75,26 @@ impl Open {
             self.posting = None;
             self.form.arrived(done);
         }
-        let drawn = draw(
+        let placed = draw(
             canvas,
             self.textures,
             (&mut self.texture, &mut self.picture),
             (&mut self.fonts, &self.form),
         );
-        if let Err(e) = drawn {
-            crash::log(format_args!("rustyzoo: warning: no bug report form: {e}"));
-            return Some(self.close(canvas, false));
-        }
+        let placed = match placed {
+            Ok(placed) => placed,
+            Err(e) => {
+                crash::log(format_args!("rustyzoo: warning: no bug report form: {e}"));
+                return Some(self.close(canvas, false));
+            }
+        };
         let mut save = Some(save);
         while let Some(event) = pump.poll_event() {
-            let window = canvas.window().size();
+            let at = locate(canvas, &placed);
             match react(
                 event,
                 &mut self.form,
-                (&paste(video), self.id, window),
+                (&paste(video), self.id, &at),
                 &mut save,
             ) {
                 Reaction::Go => {}

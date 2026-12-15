@@ -967,3 +967,79 @@ fn an_ios_app_shows_its_folder_as_one_short_line() {
 fn fonts_fit(s: &str) -> bool {
     fits(&Fonts::new().body, s, 330)
 }
+
+#[test]
+fn a_pencil_tap_is_one_click_and_the_touch_made_for_it_is_none() {
+    // SDL turns a pen tap into one mouse click and one touch (the pen's own touch device, which
+    // it never turns into a mouse click); the launcher reads the mouse and not the fingers.
+    const PEN_MOUSE: u32 = u32::MAX - 1; // SDL_PEN_MOUSEID
+    const PEN_TOUCH: u64 = u64::MAX - 1; // SDL_PEN_TOUCHID
+    let target = |_: &State, _: f32, _: f32| Some(Hit::Browse);
+    let finger = |down: bool| {
+        let (touch_id, finger_id, timestamp) = (PEN_TOUCH, 1, 0);
+        let (x, y, dx, dy, pressure, window_id) = (5.0, 5.0, 0.0, 0.0, 1.0, 1);
+        if down {
+            Event::FingerDown {
+                timestamp,
+                touch_id,
+                finger_id,
+                x,
+                y,
+                dx,
+                dy,
+                pressure,
+                window_id,
+            }
+        } else {
+            Event::FingerUp {
+                timestamp,
+                touch_id,
+                finger_id,
+                x,
+                y,
+                dx,
+                dy,
+                pressure,
+                window_id,
+            }
+        }
+    };
+    let button = |down: bool| {
+        let (timestamp, window_id, which) = (0, 1, PEN_MOUSE);
+        let (mouse_btn, clicks, x, y) = (MouseButton::Left, 1, 5.0, 5.0);
+        if down {
+            Event::MouseButtonDown {
+                timestamp,
+                window_id,
+                which,
+                mouse_btn,
+                clicks,
+                x,
+                y,
+            }
+        } else {
+            Event::MouseButtonUp {
+                timestamp,
+                window_id,
+                which,
+                mouse_btn,
+                clicks,
+                x,
+                y,
+            }
+        }
+    };
+    let mut state = tests_state(true, [false; 2]);
+    let start = Instant::now();
+    let later = start + press::HOLD * 3;
+    for e in [finger(true), finger(false)] {
+        assert_eq!(mouse(&mut state, Some(&e), start, target), None);
+    }
+    assert_eq!(state.pointer.take_due(later), None);
+    let mut clicks = Vec::new();
+    for e in [button(true), button(false)] {
+        clicks.extend(mouse(&mut state, Some(&e), start, target));
+        clicks.extend(state.pointer.take_due(later));
+    }
+    assert_eq!(clicks, [Hit::Browse]);
+}

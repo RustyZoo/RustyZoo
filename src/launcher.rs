@@ -44,7 +44,7 @@ use sdl3::render::ScaleMode;
 mod actions;
 mod draw;
 mod focus;
-mod layout;
+pub(crate) mod layout;
 mod notes;
 mod panels;
 mod places;
@@ -52,9 +52,9 @@ mod press;
 pub(crate) mod text;
 mod trial;
 use actions::{Picked, browse, open_policy, report, start_install};
-pub(crate) use draw::{
-    Face, Fonts, Look, bevel, button, checkbox, disc, fit, icon, line, picture_size, write,
-};
+#[cfg(test)]
+pub(crate) use draw::picture_size;
+pub(crate) use draw::{Face, Fonts, Look, bevel, button, checkbox, disc, fit, icon, line, write};
 use panels::{paint_edition, paint_log, paint_questions, paint_update};
 use places::{Shown, height, hit, log_hit, place, spots, update_hit, update_places};
 
