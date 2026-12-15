@@ -48,8 +48,10 @@ CI builds the web version (the job `web`, Emscripten pinned) but never runs it.
 
 `node web/pointer.cjs <built folder> <game folder>` checks that the game sees the pointer where the cursor is: on the main menu it hovers around two entries, framed, in full screen and after the Full screen button, at two window sizes and at device pixel ratios 1 and 2, and fails when the entry lights up more than a few pixels from where it is drawn. It takes a few minutes.
 
+`node web/canvas.cjs <built folder> <game folder>` checks the canvas and the window, on a game folder read over HTTP, at 1000x700 with device pixel ratio 2 and at 1366x768 with 1: the canvas (the trials start in full screen) has the size of the page in device pixels and keeps it when the window is resized, its screenshot has that size, the engine's `game WxH` line is the game's size, the cursor over the canvas is the game's own picture, the game stops drawing while the page is hidden and goes on when it is shown, and no request fails (the page has its own icon, the window icon of SDL is not used in the browser) but the listing of the languages that a plain folder lacks.
+
 `node web/report.cjs <built folder> <game folder> [pictures folder]` checks the F8 bug report against a stub of the report server on 127.0.0.1:18089 (build the page with `RUSTYZOO_CRASH_DSN=http://testkey@127.0.0.1:18089/1`): the form opens in the game's frame, Send makes the browser's preflight and then posts the envelope with the text, the email, the log and the save, the thank-you dialog shows and OK gives the game back; a server that answers 500 and one without CORS headers give the form's "not sent". Nothing is sent to the real server.
 
 `node web/langs.cjs <built folder> <packed folder> [code ...]` checks the language choice on a folder made by `web/pack-langs.sh`: the page lists the languages and remembers the choice, each language starts and draws its main menu, which differs from the first language's, and no request is a 404 or leaves the folder. It takes a few minutes.
 
-All seven need `playwright-core` (found through `NODE_PATH`) and its Chromium, or another one named by `CHROME`. CI never runs them: they need game files.
+All eight need `playwright-core` (found through `NODE_PATH`) and its Chromium, or another one named by `CHROME`. CI never runs them: they need game files.

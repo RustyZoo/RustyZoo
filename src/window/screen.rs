@@ -423,8 +423,13 @@ pub(crate) fn icon_pixels() -> Result<(u32, Vec<u8>), png::DecodingError> {
     Ok((info.width, pixels))
 }
 
-/// Gives the window the application icon; a failure only prints a warning.
+/// Gives the window the application icon; a failure only prints a warning. The web page has its
+/// own icon (`web/index.html`): SDL's, a blob link made at each call, is revoked before the browser
+/// has read it and the request fails.
 pub(crate) fn set_icon(window: &mut Window) {
+    if cfg!(target_os = "emscripten") {
+        return;
+    }
     let made = icon_pixels()
         .map_err(|e| e.to_string())
         .and_then(|(side, mut rgba)| {
