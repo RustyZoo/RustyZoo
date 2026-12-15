@@ -185,7 +185,7 @@ fn a_category_tab_shows_the_list_the_funding_and_the_current_program() {
     let mut panel = Panel::default();
     let told = panel.refresh(&mut ui, Some(&t), &vfs, (0, "")).unwrap();
     assert!(
-        told.contains("ticks 10 funding \"$67 top\" category \"name10\" program \"name11\""),
+        told.contains("ticks 10 funding \"$66 top\" category \"name10\" program \"name11\""),
         "{told}"
     );
     assert_eq!(ui.text(4001).unwrap(), b"Surveys");

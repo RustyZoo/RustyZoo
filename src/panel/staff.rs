@@ -16,7 +16,7 @@ use crate::panel::follow::set_follow_icon;
 use crate::show;
 use crate::staff;
 use crate::status::Words;
-use crate::text::format::{self, Arg};
+use crate::text::format::{self, Arg, whole_units};
 use crate::text::to_cp1252;
 use crate::ui::interface::Interface;
 use crate::ui::widgets::Row;
@@ -357,7 +357,7 @@ impl Panel {
         };
         let ty = type_at(world, cat, at);
         let money = Symbol::new(ui.string(SYMBOL));
-        let salary = money.text(ty.map_or(0.0, staff::monthly).round() as i64);
+        let salary = money.text(whole_units(f64::from(ty.map_or(0.0, staff::monthly))));
         ui.set_text(SALARY, &to_cp1252(&salary));
         let text = job_text(ui, world, cat, unit, ty.map_or(0, |t| t.name_id));
         ui.set_text(DUTY, &to_cp1252(&text));

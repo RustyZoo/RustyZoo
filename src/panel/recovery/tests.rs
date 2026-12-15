@@ -106,7 +106,7 @@ fn the_panel_shows_the_cost_the_job_and_the_recoveries_of_the_team() {
     panel.select(2);
     world.units.get_mut(1).unwrap().goal.record.task = goal::USE;
     let told = panel.refresh(&mut ui, &world, &cat, &vfs).unwrap();
-    // The monthly cost is rounded; the recoveries are the darts of the base.
+    // The monthly cost is cut to whole units; the recoveries are the darts of the base.
     assert_eq!(text(&ui, COST), "$2,000");
     assert_eq!(text(&ui, DUTY), "Waiting");
     assert_eq!(text(&ui, RECOVERIES), "7");

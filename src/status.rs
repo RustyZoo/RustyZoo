@@ -131,7 +131,7 @@ pub(crate) fn cells(accounts: &Money, words: &impl Strings) -> Vec<Cell> {
             cells.push(Cell {
                 id: CELLS + 15 * column + r as i32,
                 text: text(match r {
-                    ADMISSIONS => integer(units, true),
+                    ADMISSIONS => integer(units, false),
                     _ => write(units),
                 }),
                 colour: (r == TOTALS && shown).then_some(Colour {

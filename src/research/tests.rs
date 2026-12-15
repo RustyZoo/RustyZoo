@@ -921,7 +921,7 @@ fn the_panel_reads_the_days_the_percent_the_funding_and_the_next_levels() {
         (b.days_remaining(), b.percent_remaining()),
         (Some(60.0), Some(100))
     );
-    assert_eq!(b.funding_text(), Some((2, 67)));
+    assert_eq!(b.funding_text(), Some((2, 66)));
     assert_eq!((b.increase(), b.decrease()), (1, 0));
     t.branches[0].categories[0].programs[0].progress = 45.0;
     let b = &t.branches[0];
