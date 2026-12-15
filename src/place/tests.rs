@@ -297,6 +297,11 @@ fn a_quarter_tile_object_is_valid_on_free_ground_and_costs_what_the_type_says() 
     assert_eq!(p.facing, facing(0, 0));
     assert!(p.blocking.is_empty());
     assert_eq!(cost_text("$".into(), p.amount()), "($25)");
+    let cheap = Pending {
+        price: 99.99,
+        ..p.clone()
+    };
+    assert_eq!(cheap.amount(), -99, "the cents are cut");
     // Off the map and an unknown type give nothing.
     assert_eq!(at(&w, &cat, 0, 0, -1, 10), None);
     assert_eq!(at(&w, &cat, 0, 0, 8 * 64, 10), None);

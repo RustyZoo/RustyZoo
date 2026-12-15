@@ -51,7 +51,7 @@ fn the_current_column_of_the_first_month_is_filled_and_the_older_ones_are_blank(
     m2.charge(CONSTRUCTION, 12_636.0 - 40.0);
     let cells2 = super::cells(&m2, &Plain);
     assert_eq!(text(&cells2, 3930 + 2), "($12,636)");
-    assert_eq!(text(&cells2, 3930 + 11), "($11,402)");
+    assert_eq!(text(&cells2, 3930 + 11), "($11,401)");
     assert_eq!(
         colour(&cells2, 3930 + 11),
         Some(Colour {
@@ -71,7 +71,7 @@ fn the_current_column_of_the_first_month_is_filled_and_the_older_ones_are_blank(
     assert_eq!(text(&cells, 3926), "$5,000");
     assert_eq!(text(&cells, 3928), "$0");
     assert_eq!(text(&cells, 3991), "$1,194");
-    assert_eq!(text(&cells2, 3991), "($11,402)");
+    assert_eq!(text(&cells2, 3991), "($11,401)");
     assert_eq!(
         colour(&cells2, 3991),
         Some(Colour {
@@ -107,7 +107,7 @@ fn a_synthetic_table_fills_every_row_and_the_months_step_back_across_the_year() 
                 .sum()
         };
         let row = |r: i32| text(&c, 3930 + 15 * column + r).to_string();
-        assert_eq!(row(0), crate::text::format::integer(at(&[4]), true));
+        assert_eq!(row(0), crate::text::format::integer(at(&[4]), false));
         for (r, cats, sign) in [
             (1, &[5][..], 1),
             (2, &[3], -1),
@@ -128,7 +128,7 @@ fn a_synthetic_table_fills_every_row_and_the_months_step_back_across_the_year() 
     }
     assert_eq!(text(&c, 3926), "($7)");
     assert_eq!(text(&c, 3928), "$1,502");
-    assert_eq!(text(&c, 3991), "$100");
+    assert_eq!(text(&c, 3991), "$99");
 }
 
 #[test]
@@ -175,6 +175,27 @@ fn bad_accounts_do_not_panic() {
     assert_eq!(c.len(), 4 * 14 + 3);
     (m.month, m.year) = (u32::MAX, 0);
     cells(&m, &Plain);
+}
+
+#[test]
+fn the_cents_are_cut_and_the_admissions_row_has_no_grouping() {
+    let mut m = Money {
+        cash: 1234.99,
+        ..Money::default()
+    };
+    m.monthly[4][0] = 1_234_567.6; // admissions
+    m.monthly[3][0] = 57.6; // construction: the row is -57.6
+    let c = cells(&m, &Plain);
+    assert_eq!(text(&c, 3930), "1234567", "no grouping");
+    assert_eq!(text(&c, 3930 + 2), "($57)");
+    assert_eq!(text(&c, 3926), "$1,234");
+    let m = Money {
+        cash: -0.5,
+        ..Money::default()
+    };
+    let c = cells(&m, &Plain);
+    assert_eq!(text(&c, 3926), "$0");
+    assert_eq!(colour(&c, 3926).map(|c| c.negative), Some(true));
 }
 
 #[test]

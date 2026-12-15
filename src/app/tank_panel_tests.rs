@@ -197,7 +197,7 @@ fn the_tab_tells_the_walls_the_limits_and_the_prices() {
         let tab = lines.iter().find(|l| l.starts_with("tank 1")).unwrap();
         assert_eq!(
             tab,
-            "tank 1 walls 5 level 0 min 2 max 8 next $82 water salt fill $8 $5"
+            "tank 1 walls 5 level 0 min 2 max 8 next $81 water salt fill $7 $5"
         );
     });
 }

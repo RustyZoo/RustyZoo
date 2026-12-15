@@ -1826,7 +1826,7 @@ fn the_r_key_opens_the_research_panel_and_its_buttons_change_the_tree() {
         app.interface().unwrap().press_button(4004);
         let lines = told(app, &[]);
         assert_eq!(tree(app).level, 1);
-        assert!(lines[0].contains("funding \"$67 top\""), "{lines:?}");
+        assert!(lines[0].contains("funding \"$66 top\""), "{lines:?}");
         app.interface().unwrap().press_button(4004);
         told(app, &[]);
         assert_eq!(tree(app).level, 1, "held at the last level");
