@@ -387,17 +387,22 @@ pub fn post_envelope(dsn: &Dsn, body: impl AsRef<[u8]>) -> Result<(), String> {
     post(&dsn.url, &headers, seconds, body)
 }
 
-/// Posts the envelope of a report that the player asked to send. The web build has no sockets
-/// and posts nothing else: this one goes out through the browser.
+/// Posts the envelope of a report that the player asked to send.
+#[cfg(not(target_os = "emscripten"))]
 pub fn post_asked(dsn: &Dsn, body: impl AsRef<[u8]>) -> Result<(), String> {
-    #[cfg(target_os = "emscripten")]
-    {
-        let (headers, seconds) = envelope_request(dsn, body.as_ref().len());
-        browser::post(&dsn.url, &headers, seconds, body.as_ref())
-    }
-    #[cfg(not(target_os = "emscripten"))]
     post_envelope(dsn, body)
 }
+
+/// Starts to post the envelope of a report that the player asked to send. The web build has no
+/// sockets and posts nothing else: this one goes out through the browser, and is not waited for.
+#[cfg(target_os = "emscripten")]
+pub fn post_start(dsn: &Dsn, body: impl AsRef<[u8]>) -> Posting {
+    let (headers, seconds) = envelope_request(dsn, body.as_ref().len());
+    browser::start(&dsn.url, &headers, seconds, body.as_ref())
+}
+
+#[cfg(target_os = "emscripten")]
+pub use browser::Posting;
 
 /// What to do with a report: nothing without a server address, send when the setting `key` says so,
 /// else ask, keep an explicit answer and send on Yes. `ask` gives `None` when it could not ask;

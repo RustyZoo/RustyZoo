@@ -17,8 +17,8 @@ use sdl3::event::{Event, WindowEvent};
 use sdl3::keyboard::Scancode;
 use sdl3::mouse::MouseButton;
 use sdl3::pixels::PixelFormat;
-use sdl3::render::{Canvas, ScaleMode};
-use sdl3::video::Window;
+use sdl3::render::{Canvas, ScaleMode, Texture, TextureCreator};
+use sdl3::video::{Window, WindowContext};
 use sdl3::{EventPump, VideoSubsystem};
 
 use crate::launcher::text::{self, Tr};
@@ -610,35 +610,28 @@ fn run(
     looped(video, pump, &mut canvas, redraw, save, (install, french))
 }
 
-/// Shows the form on the game's own canvas, which the web page shares between the game and its
-/// windows: another window and renderer there would take the game's context away. The game is not
-/// drawn again under it; it draws itself once the form is closed.
-#[cfg(target_os = "emscripten")]
-pub fn show_on(
-    video: &VideoSubsystem,
-    pump: &mut EventPump,
+/// Draws the form in `canvas`: the picture is made at the size of the output, in `texture`.
+fn draw<'t>(
     canvas: &mut Canvas<Window>,
-    save: &mut dyn FnMut() -> Option<Vec<u8>>,
-    install: &Path,
-) -> bool {
-    crate::window::start_text_input(canvas.window());
-    let quit = looped(
-        video,
-        pump,
-        canvas,
-        &mut || {},
-        Some(save),
-        (install, bugreport::french(install)),
-    );
-    // SAFETY: the window is open and outlives the call.
-    unsafe { sdl3::sys::keyboard::SDL_StopTextInput(canvas.window().raw()) };
-    quit.unwrap_or_else(|e| {
-        crash::log(format_args!("rustyzoo: warning: no bug report form: {e}"));
-        false
-    })
+    textures: &'t TextureCreator<WindowContext>,
+    (texture, picture): (&mut Texture<'t>, &mut Framebuffer),
+    (fonts, form): (&mut Fonts, &Form),
+) -> Result<(), Box<dyn std::error::Error>> {
+    let (pw, ph) = picture_size(canvas.output_size()?.0, H);
+    if (picture.width, picture.height) != (pw, ph) {
+        *picture = Framebuffer::new(pw, ph);
+        *texture = textures.create_texture_streaming(PixelFormat::RGBA32, pw, ph)?;
+        texture.set_scale_mode(ScaleMode::Nearest);
+    }
+    paint(picture, fonts, form);
+    texture.update(None, &picture.pixels, pw as usize * 4)?;
+    canvas.copy(texture, None, None)?;
+    canvas.present();
+    Ok(())
 }
 
 /// The form's loop on `canvas`, over the window that the canvas draws in.
+#[cfg(not(target_os = "emscripten"))]
 fn looped(
     video: &VideoSubsystem,
     pump: &mut EventPump,
@@ -657,8 +650,6 @@ fn looped(
     form.has_log = !crash::recent_log().is_empty();
     let sent: Arc<Mutex<Option<Result<String, String>>>> = Arc::new(Mutex::new(None));
     let install: PathBuf = install.to_path_buf();
-    #[cfg(target_os = "emscripten")]
-    let mut deferred: Option<bugreport::Report> = None;
     loop {
         if let Some(done) = sent.lock().ok().and_then(|mut slot| slot.take()) {
             if let Err(why) = &done {
@@ -668,22 +659,12 @@ fn looped(
             }
             form.arrived(done);
         }
-        let (pw, ph) = picture_size(canvas.output_size()?.0, H);
-        if (picture.width, picture.height) != (pw, ph) {
-            picture = Framebuffer::new(pw, ph);
-            texture = textures.create_texture_streaming(PixelFormat::RGBA32, pw, ph)?;
-            texture.set_scale_mode(ScaleMode::Nearest);
-        }
-        paint(&mut picture, &mut fonts, &form);
-        texture.update(None, &picture.pixels, pw as usize * 4)?;
-        canvas.copy(&texture, None, None)?;
-        canvas.present();
-        #[cfg(target_os = "emscripten")]
-        if let Some(report) = deferred.take()
-            && let Ok(mut slot) = sent.lock()
-        {
-            *slot = Some(bugreport::send(&report, &install));
-        }
+        draw(
+            canvas,
+            &textures,
+            (&mut texture, &mut picture),
+            (&mut fonts, &form),
+        )?;
         let Some(event) = pump.wait_event_timeout_ms(100) else {
             redraw();
             continue;
@@ -692,96 +673,122 @@ fn looped(
         {
             redraw();
         }
-        if let Some(quit) = ends(&event, id, form.busy()) {
-            return Ok(quit);
-        }
-        match event {
-            Event::TextInput {
-                window_id, text, ..
-            } if window_id == id => form.type_text(&text),
-            Event::KeyDown {
-                window_id,
-                scancode: Some(key),
-                keymod,
-                ..
-            } if window_id == id => match key {
-                Scancode::Escape if !form.busy() => return Ok(false),
-                Scancode::Return | Scancode::KpEnter if form.done() => return Ok(false),
-                Scancode::Backspace => form.backspace(),
-                Scancode::Return | Scancode::KpEnter => form.enter(),
-                Scancode::Tab => form.tab(),
-                Scancode::V
-                    if keymod.intersects(
-                        sdl3::keyboard::Mod::LCTRLMOD | sdl3::keyboard::Mod::RCTRLMOD,
-                    ) =>
-                {
-                    if let Ok(pasted) = video.clipboard().clipboard_text() {
-                        form.type_text(&pasted);
+        match react(
+            event,
+            &mut form,
+            (video, id, canvas.window().size()),
+            &mut save,
+        ) {
+            Reaction::Go => {}
+            Reaction::End(quit) => return Ok(quit),
+            Reaction::Send(report) => {
+                let (slot, install) = (Arc::clone(&sent), install.clone());
+                std::thread::spawn(move || {
+                    let result = bugreport::send(&report, &install);
+                    if let Ok(mut slot) = slot.lock() {
+                        *slot = Some(result);
                     }
-                }
-                _ => {}
-            },
-            Event::MouseMotion {
-                window_id, x, y, ..
-            } if window_id == id => form.moved(Some(logical(canvas.window().size(), x, y))),
-            Event::Window {
-                window_id,
-                win_event: WindowEvent::MouseLeave,
-                ..
-            } if window_id == id => form.moved(None),
-            Event::MouseButtonDown {
-                window_id,
-                mouse_btn: MouseButton::Left,
-                x,
-                y,
-                ..
-            } if window_id == id => {
-                let (x, y) = logical(canvas.window().size(), x, y);
-                if form.press(x, y) == Some(Hit::Privacy)
-                    && let Err(e) = sdl3::url::open_url(policy_url(form.french))
-                {
-                    crash::log(format_args!(
-                        "rustyzoo: warning: the privacy policy does not open: {e}"
-                    ));
-                }
+                });
             }
-            Event::MouseButtonUp {
-                window_id,
-                mouse_btn: MouseButton::Left,
-                x,
-                y,
-                ..
-            } if window_id == id => {
-                let (x, y) = logical(canvas.window().size(), x, y);
-                match form.release(x, y) {
-                    Some(Hit::Cancel | Hit::Ok) if !form.busy() => return Ok(false),
-                    Some(Hit::Send) => {
-                        if let Some(report) = form.send(|| save.as_mut().and_then(|s| s())) {
-                            // The web build has no threads: the loop sends the report once it
-                            // has drawn "Sending", and waits for the answer there.
-                            #[cfg(target_os = "emscripten")]
-                            {
-                                deferred = Some(report);
-                            }
-                            #[cfg(not(target_os = "emscripten"))]
-                            {
-                                let (slot, install) = (Arc::clone(&sent), install.clone());
-                                std::thread::spawn(move || {
-                                    let result = bugreport::send(&report, &install);
-                                    if let Ok(mut slot) = slot.lock() {
-                                        *slot = Some(result);
-                                    }
-                                });
-                            }
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            _ => {}
         }
     }
 }
+
+/// What an event did to the form.
+enum Reaction {
+    Go,
+    /// The form is closed; whether the game must quit.
+    End(bool),
+    /// Send was pressed: the report to send.
+    Send(Report),
+}
+
+/// The form's answer to `event`, in the form's window `id`, which is `window` pixels large.
+fn react(
+    event: Event,
+    form: &mut Form,
+    (video, id, window): (&VideoSubsystem, u32, (u32, u32)),
+    save: &mut Option<&mut dyn FnMut() -> Option<Vec<u8>>>,
+) -> Reaction {
+    if let Some(quit) = ends(&event, id, form.busy()) {
+        return Reaction::End(quit);
+    }
+    match event {
+        Event::TextInput {
+            window_id, text, ..
+        } if window_id == id => form.type_text(&text),
+        Event::KeyDown {
+            window_id,
+            scancode: Some(key),
+            keymod,
+            ..
+        } if window_id == id => match key {
+            Scancode::Escape if !form.busy() => return Reaction::End(false),
+            Scancode::Return | Scancode::KpEnter if form.done() => return Reaction::End(false),
+            Scancode::Backspace => form.backspace(),
+            Scancode::Return | Scancode::KpEnter => form.enter(),
+            Scancode::Tab => form.tab(),
+            Scancode::V
+                if keymod
+                    .intersects(sdl3::keyboard::Mod::LCTRLMOD | sdl3::keyboard::Mod::RCTRLMOD) =>
+            {
+                if let Ok(pasted) = video.clipboard().clipboard_text() {
+                    form.type_text(&pasted);
+                }
+            }
+            _ => {}
+        },
+        Event::MouseMotion {
+            window_id, x, y, ..
+        } if window_id == id => form.moved(Some(logical(window, x, y))),
+        Event::Window {
+            window_id,
+            win_event: WindowEvent::MouseLeave,
+            ..
+        } if window_id == id => form.moved(None),
+        Event::MouseButtonDown {
+            window_id,
+            mouse_btn: MouseButton::Left,
+            x,
+            y,
+            ..
+        } if window_id == id => {
+            let (x, y) = logical(window, x, y);
+            if form.press(x, y) == Some(Hit::Privacy)
+                && let Err(e) = sdl3::url::open_url(policy_url(form.french))
+            {
+                crash::log(format_args!(
+                    "rustyzoo: warning: the privacy policy does not open: {e}"
+                ));
+            }
+        }
+        Event::MouseButtonUp {
+            window_id,
+            mouse_btn: MouseButton::Left,
+            x,
+            y,
+            ..
+        } if window_id == id => {
+            let (x, y) = logical(window, x, y);
+            match form.release(x, y) {
+                Some(Hit::Cancel | Hit::Ok) if !form.busy() => return Reaction::End(false),
+                Some(Hit::Send) => {
+                    if let Some(report) = form.send(|| save.as_mut().and_then(|s| s())) {
+                        return Reaction::Send(report);
+                    }
+                }
+                _ => {}
+            }
+        }
+        _ => {}
+    }
+    Reaction::Go
+}
+
+#[cfg(target_os = "emscripten")]
+mod web;
+#[cfg(target_os = "emscripten")]
+pub use web::Open;
 
 #[cfg(test)]
 mod tests;

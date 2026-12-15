@@ -117,9 +117,11 @@ pub fn run(args: Vec<OsString>) -> Result<(), CliError> {
         ["dump-layout", flags @ ..] => layout::dump_layout(data_dir, flags),
         ["render-ui", out, flags @ ..] => layout::render_ui(data_dir, out, flags),
         ["run", flags @ ..] if flags.first().is_none_or(|w| w.starts_with("--")) => {
-            run::run(&open_game(data_dir)?, None, None, flags)
+            run::run(&kept(open_game(data_dir)?), None, None, flags)
         }
-        ["run", member, flags @ ..] => run::run(&open_game(data_dir)?, Some(member), None, flags),
+        ["run", member, flags @ ..] => {
+            run::run(&kept(open_game(data_dir)?), Some(member), None, flags)
+        }
         ["find-path", member, flags @ ..] => {
             findcmd::find_path(&open_game(data_dir)?, member, flags)
         }
@@ -139,7 +141,7 @@ pub fn run(args: Vec<OsString>) -> Result<(), CliError> {
         ),
         // A saved game given alone is opened in place of the menu, as a file association passes it.
         [path, flags @ ..] if !COMMANDS.contains(path) && !path.starts_with('-') => {
-            run::run(&open_game(data_dir)?, None, Some(path), flags)
+            run::run(&kept(open_game(data_dir)?), None, Some(path), flags)
         }
         _ => Err(CliError::Usage),
     }
@@ -211,6 +213,18 @@ pub fn open_game(data_dir: Option<OsString>) -> Result<Vfs, CliError> {
         eprintln!("rustyzoo: warning: settings of the user folder not used: {e}");
     }
     Ok(vfs)
+}
+
+/// The game files for a run in a window. The web build returns from the run at once and plays on
+/// in the browser's turns, so the files are kept for the life of the page.
+#[cfg(target_os = "emscripten")]
+fn kept(vfs: Vfs) -> &'static Vfs {
+    Box::leak(Box::new(vfs))
+}
+
+#[cfg(not(target_os = "emscripten"))]
+fn kept(vfs: Vfs) -> Vfs {
+    vfs
 }
 
 /// A reader that stops early (`| head`) is not an error of ours.
