@@ -204,8 +204,10 @@ function lazyFs(FS, files, warn) {
   const [EINVAL, EIO, ENOENT, EPERM] = [28, 29, 44, 63];
   const cache = new Map();
   const stats = { cached: 0, read: 0, misses: 0 };
-  // The runs of blocks the engine read, [file, first block, blocks], until `endTrace`.
+  // The runs of blocks the engine read, hit or miss, [file, first block, blocks], until `endTrace`;
+  // `seen` holds their blocks, so that a block read twice counts once.
   let trace = [];
+  const seen = new Set();
   const nodes = [];
   const key = (node, block) => `${node.id}:${block}`;
   const refuse = () => { throw new FS.ErrnoError(EPERM); };
@@ -226,6 +228,7 @@ function lazyFs(FS, files, warn) {
       const end = Math.min(node.size, position + length);
       try {
         fill(node, position, length);
+        if (trace) note(node, position, end);
       } catch (e) {
         warn(`rustyzoo-web: warning: cannot read ${node.name}: ${e.message || e}`);
         throw new FS.ErrnoError(EIO);
@@ -268,8 +271,18 @@ function lazyFs(FS, files, warn) {
       if (bytes.length !== want) throw new Error(`${node.name}: ${bytes.length} bytes read, ${want} asked`);
       store(node, i, j, bytes);
       stats.misses++;
-      if (trace) trace.push([node.lazy.index, i, j - i + 1]);
       i = j;
+    }
+  };
+  // Adds the blocks of `node` from `position` to `end` to the trace, joined to the run before.
+  const note = (node, position, end) => {
+    const file = node.lazy.index;
+    for (let b = Math.floor(position / BLOCK); b * BLOCK < end; b++) {
+      if (seen.has(`${file}:${b}`)) continue;
+      seen.add(`${file}:${b}`);
+      const last = trace[trace.length - 1];
+      if (last && last[0] === file && last[1] + last[2] === b) last[2]++;
+      else trace.push([file, b, 1]);
     }
   };
   // Keeps the blocks i..j of `node`, which `bytes` holds.
@@ -316,6 +329,7 @@ function lazyFs(FS, files, warn) {
     endTrace() {
       const done = trace;
       trace = null;
+      seen.clear();
       return done;
     },
     mount() {

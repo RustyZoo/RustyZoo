@@ -10,6 +10,11 @@
 const path = require('path');
 const { chromium } = require('playwright-core');
 const { serve, load } = require('./smoke.cjs');
+// The blocks the page recorded for the next start, in all.
+const recorded = (page) => page.evaluate(() => {
+  const k = Object.keys(localStorage).find((n) => n.startsWith('rustyzoo.start.'));
+  return k ? JSON.parse(localStorage.getItem(k)).reduce((n, run) => n + run[2], 0) : 0;
+});
 
 const [dir, game, pictures] = process.argv.slice(2);
 if (!game) {
@@ -114,6 +119,7 @@ const fits = (page) => page.evaluate(() => {
         await page.click('#play');
         await page.waitForFunction(() => document.getElementById('loading').hidden, null, { timeout: 120000 });
         await page.waitForFunction(() => Object.keys(localStorage).some((k) => k.startsWith('rustyzoo.start.')), null, { timeout: 60000 });
+        const first = await recorded(page);
         await page.reload();
         if (mode === 'import') await load(page, game); else await page.waitForSelector('#play:not([disabled])');
         const start = Date.now();
@@ -151,6 +157,14 @@ const fits = (page) => page.evaluate(() => {
           await until(true);
           check(`${what}: the Full screen button shows only the game`, await full());
         }
+        // A start that read ahead keeps its record, so that the start after it reads ahead too.
+        const second = await recorded(page);
+        await page.reload();
+        if (mode === 'import') await load(page, game); else await page.waitForSelector('#play:not([disabled])');
+        await page.click('#play');
+        await page.waitForFunction(() => document.getElementById('loading').hidden, null, { timeout: 120000 });
+        const third = await recorded(page);
+        check(`${what}: a start that read ahead records what it read again`, first > 0 && second > 0 && third === second, [`${first},${second},${third}`]);
         await context.close();
       }
     }
