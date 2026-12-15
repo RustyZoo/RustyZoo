@@ -201,11 +201,8 @@ impl Screen {
 
     /// Starts in full screen when the ini file says so (always on iOS); whether it did.
     pub fn start(&mut self, ini: &Config) -> bool {
-        // An iOS window is the whole screen: SDL gives it the size of the view, which turns with
-        // the device, where a full screen request would hold the size of the screen as it was at
-        // the start (portrait on a phone).
-        self.fullscreen = cfg!(target_os = "ios")
-            || (super::size::ini_fullscreen(ini) && self.request(true));
+        self.fullscreen =
+            (super::size::ini_fullscreen(ini) || cfg!(target_os = "ios")) && self.request(true);
         self.fullscreen
     }
 
@@ -389,18 +386,23 @@ pub fn open(
     // Centred on that display where a window can be placed (not on Wayland, where the
     // compositor chooses).
     display::place(&mut builder, Some(&display));
+    // The window of an iPad is the whole screen.
+    if cfg!(target_os = "ios") {
+        builder.fullscreen();
+    }
     let mut window = builder
         .high_pixel_density()
         // The maximise button, which goes to full screen, needs a resizable window.
         .resizable()
         .build()?;
     set_icon(&mut window);
-    // The game keeps its size; the window may come out another size.
+    let canvas = sdl3::render::create_renderer(window, None)?;
+    // The game keeps its size; the window may come out another size. Read once the renderer is
+    // there: on a phone the window only turns to landscape when it has one.
+    let window = canvas.window();
     let points = window.size();
     let pixels = window.size_in_pixels();
     let (scale, density) = (window.display_scale(), window.pixel_density());
-    let mut canvas = sdl3::render::create_renderer(window, None)?;
-    turn_to_landscape(&mut canvas);
     let output = canvas.output_size()?;
     // The game follows the window from the start: its size is in the log header.
     let seen_area = area_of(canvas.window(), output);
@@ -436,36 +438,6 @@ pub fn open(
         seen_area,
         display: saved,
     })
-}
-
-/// How long a phone gets to turn the window to landscape, in milliseconds.
-const TURN_MS: u64 = 3000;
-
-/// On iOS the app is landscape only, but a phone opens the window before the interface has turned
-/// from portrait: serves the system's events until the window is wider than high (a warning if it
-/// is not within [`TURN_MS`]). The picture would otherwise be placed on a stale size.
-fn turn_to_landscape(canvas: &mut Canvas<Window>) {
-    if !cfg!(target_os = "ios") {
-        return;
-    }
-    let start = std::time::Instant::now();
-    let portrait = |canvas: &Canvas<Window>| {
-        let (w, h) = canvas.window().size_in_pixels();
-        w < h
-    };
-    while portrait(canvas) && start.elapsed().as_millis() < u128::from(TURN_MS) {
-        canvas.set_draw_color(Color::RGB(0, 0, 0));
-        canvas.clear();
-        canvas.present();
-        // SAFETY: called on the main thread, the one that made the window; the events stay queued.
-        unsafe { sdl3::sys::events::SDL_PumpEvents() };
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    if portrait(canvas) {
-        rustyzoo::logln!("rustyzoo: warning: the window did not turn to landscape");
-    } else {
-        println!("window turned after {} ms", start.elapsed().as_millis());
-    }
 }
 
 /// The application icon, the native 32 pixel drawing (packaging/icon).
