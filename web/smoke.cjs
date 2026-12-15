@@ -1,11 +1,12 @@
 // Boots the web build in headless Chromium on a game folder or a zip of it, imported through the
-// page, and saves what the page shows; fails when the canvas stays black.
+// page, and saves what the page shows; fails when the canvas stays black, when the AudioContext is
+// not running after the click, or when the AudioWorklet has played nothing but silence.
 // usage: node web/smoke.cjs <built web dir> <game folder or zip> <out.png> [seconds]
 // Needs `playwright-core` (NODE_PATH) and its Chromium, or another one named by $CHROME. Never run by CI: it needs game files.
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const { chromium } = require('playwright-core');
+const { chromium, firefox } = require('playwright-core');
 
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm' };
 
@@ -88,7 +89,8 @@ if (require.main === module) {
   }
   (async () => {
     const server = await serve(dir);
-    const browser = await chromium.launch({ executablePath: process.env.CHROME });
+    // BROWSER=firefox runs Firefox (headed: it needs a display, see docs/web.md).
+    const browser = process.env.BROWSER == 'firefox' ? await firefox.launch({ headless: false }) : await chromium.launch({ executablePath: process.env.CHROME });
     try {
       const page = await browser.newPage({ viewport: { width: 1024, height: 900 } });
       const lines = [];
@@ -99,9 +101,11 @@ if (require.main === module) {
       await page.waitForTimeout(Number(seconds) * 1000);
       const shot = await page.locator('#canvas').screenshot({ path: out });
       const [size, lit] = await litShare(page, shot);
+      const [state, peak] = await page.evaluate(() => [window.rustyzooAudio?.context?.state, window.rustyzooAudio?.peak ?? 0]);
       for (const l of lines) console.log(l);
       console.log(`canvas ${size} ${lit.toFixed(1)}% lit`);
-      if (lit < 1) process.exitCode = 1;
+      console.log(`audio ${state}, loudest sample ${peak.toFixed(3)}`);
+      if (lit < 1 || state != 'running' || !(peak > 0)) process.exitCode = 1;
     } finally {
       await browser.close();
       server.close();
