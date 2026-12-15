@@ -2,7 +2,7 @@
 // page's own storage (OPFS `saves-test`): a game saved in play reaches the folder (the engine's run is
 // headless here, so the page answers once it ends), and never IndexedDB; a new browser on the same
 // profile lists it in Load Game and loads it; saved games left in IndexedDB by an older page are written into the folder once;
-// without the folder API a save is downloaded and Load Game asks for the files, which the open list shows as they come; forgetting the
+// without the folder API a save is downloaded and Load Game asks for the files, which the open list shows as they come;
 // a folder that refuses a save gets a message in the bar and the file's download offered there, the save written once a folder takes it, and a warning when the page closes while one is kept; forgetting the
 // settings forgets the folder. With a pictures folder it saves the bottom bar and the game in its
 // frame at two sizes, in English and French.
@@ -41,7 +41,7 @@ const refusingPicker = () => {
     return {
       name: dir.name, kind: 'directory', entries: () => dir.entries(),
       queryPermission: async () => 'granted', requestPermission: async () => 'granted',
-      getFileHandle: async (n, o) => { if (o?.create && window.refusing !== false) throw new DOMException('read-only folder', 'NotAllowedError'); return dir.getFileHandle(n); },
+      getFileHandle: async (n, o) => { if (o?.create && window.refusing !== false) throw new DOMException('read-only folder', 'NotAllowedError'); return dir.getFileHandle(n, o); },
     };
   };
 };
