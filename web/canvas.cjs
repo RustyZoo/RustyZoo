@@ -3,7 +3,7 @@
 // page in device pixels (the trials start in full screen) and keeps it when the window is resized,
 // its screenshot has that size and the engine's `game WxH` line is the game's size; the game's own
 // cursor is the one over the canvas; the loop sleeps while the page is hidden and goes on when it is
-// shown; no request fails but the listing of the languages, which a plain folder does not have.
+// shown; no request fails and no console error shows but the listing of the languages, which a plain folder does not have.
 // usage: node web/canvas.cjs <built web dir> <game folder>
 // Needs what web/smoke.cjs needs. Never run by CI: it needs game files.
 const { chromium } = require('playwright-core');
@@ -27,7 +27,11 @@ const check = (ok, what) => { console.log(`${ok ? 'ok' : 'FAIL'}: ${what}`); fai
       const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: dpr });
       const page = await context.newPage();
       const [lines, bad] = [[], []];
-      page.on('console', (m) => lines.push(m.text()));
+      page.on('console', (m) => {
+        lines.push(m.text());
+        // A missing icon or file shows up only here ("Failed to load resource"), not as a request event.
+        if (m.type() === 'error' && !m.location().url.endsWith('/langs.txt')) bad.push(`console error: ${m.text()} ${m.location().url}`);
+      });
       page.on('pageerror', (e) => bad.push(`pageerror: ${e.message}`));
       page.on('requestfailed', (r) => { if (!r.url().endsWith('/langs.txt')) bad.push(`${r.failure().errorText} ${r.url()}`); });
       page.on('response', (r) => { if (r.status() >= 400 && !r.url().endsWith('/langs.txt')) bad.push(`${r.status()} ${r.url()}`); });
