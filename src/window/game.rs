@@ -96,6 +96,9 @@ pub fn run(
     }
 }
 
+/// The wait, in the browser, between two stretches of the start-up, in milliseconds.
+const START_PAUSE_MS: u64 = 8;
+
 /// The game of the window.
 pub struct Game<'v> {
     phase: Phase<'v>,
@@ -292,6 +295,8 @@ impl<'v> Game<'v> {
             Phase::Setup(loaded) => {
                 let play = shell.setup(loaded.take().map(|loaded| *loaded), None)?;
                 self.phase = Phase::Play(Box::new(play));
+                #[cfg(target_os = "emscripten")]
+                super::web::started();
                 Ok(true)
             }
             Phase::Start(starting) => {
@@ -305,7 +310,11 @@ impl<'v> Game<'v> {
                     let menu = menu.take();
                     let play = shell.setup(None, Some((made, menu)))?;
                     self.phase = Phase::Play(Box::new(play));
+                    #[cfg(target_os = "emscripten")]
+                    super::web::started();
                 }
+                // The page gets time between two stretches, to move its bar and answer.
+                self.next = START_PAUSE_MS;
                 Ok(true)
             }
             Phase::Play(play) => {

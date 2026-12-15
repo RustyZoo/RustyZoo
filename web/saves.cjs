@@ -2,7 +2,7 @@
 // page's own storage (OPFS `saves-test`): a game saved in play reaches the folder (the engine's run is
 // headless here, so the page answers once it ends), and never IndexedDB; a new browser on the same
 // profile lists it in Load Game and loads it; saved games left in IndexedDB by an older page are written into the folder once;
-// without the folder API a save is downloaded; forgetting the
+// without the folder API a save is downloaded and Load Game asks for the files, which the open list shows as they come; forgetting the
 // settings forgets the folder. With a pictures folder it saves the bottom bar and the game in its
 // frame at two sizes, in English and French.
 // usage: node web/saves.cjs <built web dir> <game folder> [pictures folder]
@@ -139,6 +139,24 @@ const shot = (locator, name) => pictures && locator.screenshot({ path: path.join
       const file = path.join(scratch, 'down.zoo');
       check('a save is downloaded', name === 'down.zoo' && fs.existsSync(file) && fs.statSync(file).size > 1000, lines);
       await shot(page.locator('#bar'), 'bar-download-en.png');
+    });
+    // D2: without the API, Load Game in the menu of a window asks for files, and the list that is
+    // open shows them as they come, with no second opening.
+    await visit(server, profile, noPicker, '', async (page, lines) => {
+      const chooser = page.waitForEvent('filechooser', { timeout: 120000 }).then((c) => c.setFiles(kept)).catch((e) => lines.push(`no file chooser: ${e.message}`));
+      await pick(page, game);
+      await page.waitForSelector('#loading', { state: 'hidden', timeout: 120000 });
+      await page.waitForTimeout(1000);
+      if (await page.evaluate(() => !!document.fullscreenElement)) await page.keyboard.press('Alt+Enter');
+      await page.waitForFunction(() => !document.fullscreenElement);
+      await page.waitForTimeout(1000);
+      // The button of the main menu that lists the saved games (399,370 of the 800x600 menu), scaled.
+      const box = await page.locator('#canvas').boundingBox();
+      await page.mouse.click(box.x + (box.width * 399) / 800, box.y + (box.height * 370) / 600);
+      await chooser;
+      await waitFor(page, lines, /saved games list refreshed 1$/);
+      check('Load Game asks for the file', has(lines, /1 saved games picked$/), lines.slice(-8));
+      check('the open list shows the picked save at once', has(lines, /saved games list refreshed 1$/), lines.slice(-8));
     });
     // E: forgetting the settings forgets the folder: the tutorial again, no folder.
     await visit(server, profile, folderPicker, '?setup', async (page, lines) => {

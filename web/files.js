@@ -152,7 +152,11 @@ async function importedFiles() {
       } else {
         const f = await handle.getFile();
         let url = null;
-        out.push({ path: path + name, size: f.size, read: (a, b) => readSync(url ??= URL.createObjectURL(f), a, b) });
+        out.push({
+          path: path + name, size: f.size,
+          read: (a, b) => readSync(url ??= URL.createObjectURL(f), a, b),
+          readAsync: async (a, b) => new Uint8Array(await f.slice(a, b).arrayBuffer()),
+        });
       }
     }
   };
@@ -183,7 +187,13 @@ async function servedFiles(url, lang) {
     const sha = lang ? rest.shift() : null;
     const path = rest.join(' ').replace(/^\.\//, '');
     const at = sha ? `${base}blobs/${encodeURIComponent(sha)}` : base + path.split('/').map(encodeURIComponent).join('/');
-    return { path, size: Number(size), read: (a, b) => readSync(at, a, b) };
+    const readAsync = async (a, b) => {
+      const r = await fetch(at, { headers: { Range: `bytes=${a}-${b - 1}` } });
+      if (!r.ok) throw new Error(`${path}: HTTP ${r.status}`);
+      const bytes = new Uint8Array(await r.arrayBuffer());
+      return r.status === 206 ? bytes : bytes.slice(a, b);
+    };
+    return { path, size: Number(size), read: (a, b) => readSync(at, a, b), readAsync };
   });
 }
 
@@ -194,6 +204,9 @@ function lazyFs(FS, files, warn) {
   const [EINVAL, EIO, ENOENT, EPERM] = [28, 29, 44, 63];
   const cache = new Map();
   const stats = { cached: 0, read: 0, misses: 0 };
+  // The runs of blocks the engine read, [file, first block, blocks], until `endTrace`.
+  let trace = [];
+  const nodes = [];
   const key = (node, block) => `${node.id}:${block}`;
   const refuse = () => { throw new FS.ErrnoError(EPERM); };
   const node_ops = {
@@ -253,14 +266,20 @@ function lazyFs(FS, files, warn) {
       const want = Math.min(node.size, (j + 1) * BLOCK) - i * BLOCK;
       const bytes = node.lazy.read(i * BLOCK, i * BLOCK + want);
       if (bytes.length !== want) throw new Error(`${node.name}: ${bytes.length} bytes read, ${want} asked`);
-      for (let b = i; b <= j; b++) {
-        const block = bytes.slice((b - i) * BLOCK, (b - i + 1) * BLOCK);
-        cache.set(key(node, b), block);
-        stats.cached += block.length;
-      }
-      stats.read += want;
+      store(node, i, j, bytes);
       stats.misses++;
+      if (trace) trace.push([node.lazy.index, i, j - i + 1]);
       i = j;
+    }
+  };
+  // Keeps the blocks i..j of `node`, which `bytes` holds.
+  const store = (node, i, j, bytes) => {
+    for (let b = i; b <= j; b++) {
+      if (cache.has(key(node, b))) continue;
+      const block = bytes.slice((b - i) * BLOCK, (b - i + 1) * BLOCK);
+      cache.set(key(node, b), block);
+      stats.cached += block.length;
+      stats.read += block.length;
     }
   };
   // Drops the blocks used least recently while the cache is too big.
@@ -271,8 +290,34 @@ function lazyFs(FS, files, warn) {
       stats.cached -= block.length;
     }
   };
+  // Reads the runs of blocks of an earlier start (`runs`) with a few requests at a time, as far as
+  // the cache has room; a run that cannot be read is left to the engine.
+  const prefetch = async (runs) => {
+    let next = 0;
+    const worker = async () => {
+      while (next < runs.length && stats.cached < CACHE * 0.75) {
+        const [file, first, count] = runs[next++];
+        const node = nodes[file];
+        const want = node ? Math.min(node.size, (first + count) * BLOCK) - first * BLOCK : 0;
+        if (want <= 0) continue;
+        try {
+          store(node, first, first + count - 1, await node.lazy.readAsync(first * BLOCK, first * BLOCK + want));
+        } catch {
+          return;
+        }
+      }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+  };
   return {
     stats,
+    prefetch,
+    // What the start read, to give to `prefetch` the next time; it stops the record.
+    endTrace() {
+      const done = trace;
+      trace = null;
+      return done;
+    },
     mount() {
       const root = make(null, '/', 0o40555);
       const dirs = new Map([['', root]]);
@@ -283,11 +328,28 @@ function lazyFs(FS, files, warn) {
         }
         return dirs.get(path);
       };
-      for (const f of files) {
+      files.forEach((f, index) => {
         const cut = f.path.lastIndexOf('/');
-        make(dirOf(cut < 0 ? '' : f.path.slice(0, cut)), f.path.slice(cut + 1), 0o100444, f);
-      }
+        f.index = index;
+        nodes[index] = make(dirOf(cut < 0 ? '' : f.path.slice(0, cut)), f.path.slice(cut + 1), 0o100444, f);
+      });
       return root;
     },
   };
+}
+
+// What a start of these `files` read, kept in the page's storage so that the next start can read it
+// in advance, a few requests at a time, while the loading screen moves: the engine's own reads are
+// synchronous, and the page cannot answer meanwhile.
+const startKey = (files) => `rustyzoo.start.${files.length}.${files.reduce((n, f) => n + f.size, 0)}`;
+function readStart(files) {
+  try {
+    const runs = JSON.parse(localStorage.getItem(startKey(files)));
+    return Array.isArray(runs) ? runs : null;
+  } catch {
+    return null;
+  }
+}
+function keepStart(files, runs) {
+  try { localStorage.setItem(startKey(files), JSON.stringify(runs)); } catch {}
 }

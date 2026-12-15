@@ -628,6 +628,10 @@
     const args = ['--data', '/zt', 'run', '--profile', document.querySelector('[name=profile]:checked').value];
     args.push(...(query.get('args') || '').split(' ').filter(Boolean));
     loading.start(!args.includes('--headless'), listed.reduce((n, f) => n + f.size, 0));
+    // What an earlier start read is read in advance, while the loading screen moves.
+    Module.onStarted = () => { const runs = files.endTrace(); if (runs) keepStart(listed, runs); };
+    const before = readStart(listed);
+    if (before) await files.prefetch(before);
     if (script !== null) {
       FS.writeFile('/script.txt', script);
       args.push('--script', '/script.txt');

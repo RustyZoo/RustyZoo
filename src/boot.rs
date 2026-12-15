@@ -5,7 +5,7 @@
 use rustyzoo::Framebuffer;
 use rustyzoo::config::Config;
 use rustyzoo::entity::{Catalogue, Loader};
-use rustyzoo::lists::{freeform_list, scenario_list};
+use rustyzoo::lists::{Freeforms, Scenarios};
 use rustyzoo::menu::{self, Menu};
 use rustyzoo::startup::{self, Startup};
 use rustyzoo::ui::interface::Interface;
@@ -39,14 +39,27 @@ fn tick(
     }
 }
 
+/// What the start-up has made before the menu.
+struct Made {
+    catalogue: Catalogue,
+    interface: Interface,
+    lines: Vec<String>,
+    scenarios: Scenarios,
+    freeforms: Freeforms,
+    /// The scenarios are read, the freeform maps are next.
+    scenarios_done: bool,
+}
+
 /// Where a start-up is.
 enum Stage {
     /// The directories of the resource search, then the menu music.
     Directories,
     /// The types, a definition file at a time.
     Catalogue(Box<Loader>),
-    /// The interface, the layouts and the menu.
+    /// The interface and its layouts.
     Interface(Box<Catalogue>),
+    /// The lists of scenarios and of freeform maps, then the menu.
+    Lists(Box<Made>),
     Done,
 }
 
@@ -115,20 +128,32 @@ impl<'v> Boot<'v> {
                     self.stage = Stage::Catalogue(loader);
                 }
             }
-            Stage::Interface(catalogue) => return self.finish(*catalogue, present).map(Some),
+            Stage::Interface(catalogue) => {
+                let made = self.interface(*catalogue, present)?;
+                self.stage = Stage::Lists(Box::new(made));
+            }
+            Stage::Lists(mut made) => {
+                // A description file a turn: the maps of every one are read.
+                if !made.scenarios_done {
+                    made.scenarios_done = made.scenarios.step(vfs, self.expansions);
+                } else if made.freeforms.step(vfs) {
+                    return Ok(Some(self.menu(*made)));
+                }
+                self.stage = Stage::Lists(made);
+            }
             Stage::Done => {}
         }
         Ok(None)
     }
 
-    fn finish(
+    /// The interface, counted by its layouts.
+    fn interface(
         &mut self,
         catalogue: Catalogue,
         present: &mut dyn FnMut(&Framebuffer) -> Result<(), CliError>,
-    ) -> Result<Booted, CliError> {
-        let (vfs, expansions) = (self.vfs, self.expansions);
-        let interface =
-            load_interface(vfs, self.size, &self.show, &Fill::default())?.ok_or("no interface")?;
+    ) -> Result<Made, CliError> {
+        let interface = load_interface(self.vfs, self.size, &self.show, &Fill::default())?
+            .ok_or("no interface")?;
         let layouts = interface
             .tree
             .elements
@@ -160,6 +185,27 @@ impl<'v> Boot<'v> {
                 )
             }
         }
+        Ok(Made {
+            catalogue,
+            interface,
+            lines,
+            scenarios: Scenarios::new(self.vfs),
+            freeforms: Freeforms::new(self.vfs),
+            scenarios_done: false,
+        })
+    }
+
+    /// The main menu, with the lists.
+    fn menu(&self, made: Made) -> Booted {
+        let (vfs, expansions) = (self.vfs, self.expansions);
+        let Made {
+            catalogue,
+            interface,
+            lines,
+            scenarios,
+            freeforms,
+            ..
+        } = made;
         let mut menu = Menu::new(
             self.ini.clone(),
             vfs.root(),
@@ -170,13 +216,13 @@ impl<'v> Boot<'v> {
         let (pages, delay) = menu::credit_pages(vfs);
         menu.set_credits(pages, delay);
         menu.set_user_types(rustyzoo::usertext::user_made(&catalogue, &interface));
-        menu.set_lists(scenario_list(vfs, expansions), freeform_list(vfs));
-        Ok(Booted {
+        menu.set_lists(scenarios.finish(), freeforms.finish());
+        Booted {
             catalogue,
             interface,
             menu,
             lines,
-        })
+        }
     }
 }
 

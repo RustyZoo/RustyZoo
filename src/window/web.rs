@@ -19,8 +19,16 @@ unsafe extern "C-unwind" {
     fn emscripten_set_main_loop_timing(mode: i32, value: i32) -> i32;
     fn emscripten_cancel_main_loop();
     fn emscripten_force_exit(status: i32) -> !;
-    /// A number that the page changes when the saved games changed (`web/saves.js`).
+    /// A number that the page changes when the saved games changed (`web/page.js`).
     fn rustyzoo_saves_generation() -> i32;
+    /// Tells the page that the start-up is over (`web/page.js`).
+    fn rustyzoo_started();
+}
+
+/// Tells the page that the start-up is over.
+pub fn started() {
+    // SAFETY: a call to the page, which takes no argument.
+    unsafe { rustyzoo_started() }
 }
 
 /// The page's number of changes of the saved games.
