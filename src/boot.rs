@@ -4,7 +4,7 @@
 
 use rustyzoo::Framebuffer;
 use rustyzoo::config::Config;
-use rustyzoo::entity::Catalogue;
+use rustyzoo::entity::{Catalogue, Loader};
 use rustyzoo::lists::{freeform_list, scenario_list};
 use rustyzoo::menu::{self, Menu};
 use rustyzoo::startup::{self, Startup};
@@ -25,6 +25,161 @@ pub struct Booted {
     pub lines: Vec<String>,
 }
 
+/// Counts a step of the start-up; the picture is shown when the bar moved. A picture that cannot
+/// be shown is the first failure, which ends the start-up at its end.
+fn tick(
+    screen: &mut Startup,
+    failure: &mut Option<CliError>,
+    present: &mut dyn FnMut(&Framebuffer) -> Result<(), CliError>,
+) {
+    if screen.step()
+        && let Err(e) = present(screen.frame())
+    {
+        failure.get_or_insert(e);
+    }
+}
+
+/// Where a start-up is.
+enum Stage {
+    /// The directories of the resource search, then the menu music.
+    Directories,
+    /// The types, a definition file at a time.
+    Catalogue(Box<Loader>),
+    /// The interface, the layouts and the menu.
+    Interface(Catalogue),
+    Done,
+}
+
+/// The start-up of a window, a stretch of work at a time: `Boot::step` loads a definition file or
+/// a stage and gives the browser's page its turn between two (see [`boot`] for what it does).
+pub struct Boot<'v> {
+    vfs: &'v Vfs,
+    ini: Config,
+    size: (u32, u32),
+    show: Vec<i32>,
+    expansions: i32,
+    screen: Startup,
+    lines: Vec<String>,
+    failure: Option<CliError>,
+    stage: Stage,
+}
+
+impl<'v> Boot<'v> {
+    /// Opens the start-up of a window of `size` pixels, and shows the first picture.
+    pub fn new(
+        vfs: &'v Vfs,
+        ini: &Config,
+        size: (u32, u32),
+        show: &[i32],
+        present: &mut dyn FnMut(&Framebuffer) -> Result<(), CliError>,
+    ) -> Result<Boot<'v>, CliError> {
+        let expansions = installed_expansions(vfs);
+        let screen = Startup::new(vfs.root(), ini, expansions, size);
+        let lines = vec![screen.log_line()];
+        present(screen.frame())?;
+        Ok(Boot {
+            vfs,
+            ini: ini.clone(),
+            size,
+            show: show.to_vec(),
+            expansions,
+            screen,
+            lines,
+            failure: None,
+            stage: Stage::Directories,
+        })
+    }
+
+    /// The next stretch of work; the start-up when it is over.
+    pub fn step(
+        &mut self,
+        present: &mut dyn FnMut(&Framebuffer) -> Result<(), CliError>,
+        music: &mut dyn FnMut(),
+    ) -> Result<Option<Booted>, CliError> {
+        let vfs = self.vfs;
+        match std::mem::replace(&mut self.stage, Stage::Done) {
+            Stage::Directories => {
+                for _ in 0..vfs.directory_count() {
+                    tick(&mut self.screen, &mut self.failure, present);
+                }
+                music();
+                tick(&mut self.screen, &mut self.failure, present);
+                self.stage = Stage::Catalogue(Box::new(Loader::new(vfs)));
+            }
+            Stage::Catalogue(mut loader) => {
+                let (screen, failure) = (&mut self.screen, &mut self.failure);
+                if loader.step(vfs, &mut || tick(screen, failure, present))? {
+                    self.stage = Stage::Interface(loader.finish(vfs));
+                    tick(&mut self.screen, &mut self.failure, present);
+                } else {
+                    self.stage = Stage::Catalogue(loader);
+                }
+            }
+            Stage::Interface(catalogue) => return self.finish(catalogue, present).map(Some),
+            Stage::Done => {}
+        }
+        Ok(None)
+    }
+
+    fn finish(
+        &mut self,
+        catalogue: Catalogue,
+        present: &mut dyn FnMut(&Framebuffer) -> Result<(), CliError>,
+    ) -> Result<Booted, CliError> {
+        let (vfs, expansions) = (self.vfs, self.expansions);
+        let interface =
+            load_interface(vfs, self.size, &self.show, &Fill::default())?.ok_or("no interface")?;
+        let layouts = interface
+            .tree
+            .elements
+            .iter()
+            .filter(|e| matches!(e.kind, Kind::Layout))
+            .count();
+        for _ in 0..=layouts {
+            tick(&mut self.screen, &mut self.failure, present);
+        }
+        if let Some(e) = self.failure.take() {
+            return Err(e);
+        }
+        let mut lines = std::mem::take(&mut self.lines);
+        lines.push(format!("steps {}", self.screen.steps()));
+        match userdir::dir() {
+            Some(dir) => {
+                if let Err(e) = userdir::save(
+                    &dir,
+                    "UI",
+                    "progresscalls",
+                    &self.screen.steps().to_string(),
+                ) {
+                    rustyzoo::logln!("rustyzoo: warning: {e}");
+                }
+            }
+            None => {
+                rustyzoo::logln!(
+                    "rustyzoo: warning: no user folder, the progress count is not kept"
+                )
+            }
+        }
+        let mut menu = Menu::new(
+            self.ini.clone(),
+            vfs.root(),
+            userdir::dir(),
+            startup::product_version(vfs.root()),
+            expansions,
+        );
+        let (pages, delay) = menu::credit_pages(vfs);
+        menu.set_credits(pages, delay);
+        menu.set_user_types(rustyzoo::usertext::user_made(&catalogue, &interface));
+        menu.set_lists(scenario_list(vfs, expansions), freeform_list(vfs));
+        Ok(Booted {
+            catalogue,
+            interface,
+            menu,
+            lines,
+        })
+    }
+}
+
 /// Loads the game for a window of `size` pixels. `present` shows the start-up picture when the
 /// bar moves; `music` is called where the menu music starts. The steps are counted as the original
 /// counts its own (main menu 3.3 and M2): one per directory of the resource search, one per entity
@@ -38,65 +193,10 @@ pub fn boot(
     present: &mut dyn FnMut(&Framebuffer) -> Result<(), CliError>,
     music: &mut dyn FnMut(),
 ) -> Result<Booted, CliError> {
-    let expansions = installed_expansions(vfs);
-    let mut screen = Startup::new(vfs.root(), ini, expansions, size);
-    let mut lines = vec![screen.log_line()];
-    present(screen.frame())?;
-    let mut failure = None;
-    let mut step = |screen: &mut Startup| {
-        if screen.step()
-            && let Err(e) = present(screen.frame())
-        {
-            failure.get_or_insert(e);
-        }
-    };
-    for _ in 0..vfs.directory_count() {
-        step(&mut screen);
-    }
-    music();
-    step(&mut screen);
-    let catalogue = Catalogue::load_with(vfs, &mut || step(&mut screen))?;
-    step(&mut screen);
-    let interface = load_interface(vfs, size, show, &Fill::default())?.ok_or("no interface")?;
-    let layouts = interface
-        .tree
-        .elements
-        .iter()
-        .filter(|e| matches!(e.kind, Kind::Layout))
-        .count();
-    for _ in 0..=layouts {
-        step(&mut screen);
-    }
-    if let Some(e) = failure {
-        return Err(e);
-    }
-    lines.push(format!("steps {}", screen.steps()));
-    match userdir::dir() {
-        Some(dir) => {
-            if let Err(e) = userdir::save(&dir, "UI", "progresscalls", &screen.steps().to_string())
-            {
-                rustyzoo::logln!("rustyzoo: warning: {e}");
-            }
-        }
-        None => {
-            rustyzoo::logln!("rustyzoo: warning: no user folder, the progress count is not kept")
+    let mut boot = Boot::new(vfs, ini, size, show, present)?;
+    loop {
+        if let Some(made) = boot.step(present, music)? {
+            return Ok(made);
         }
     }
-    let mut menu = Menu::new(
-        ini.clone(),
-        vfs.root(),
-        userdir::dir(),
-        startup::product_version(vfs.root()),
-        expansions,
-    );
-    let (pages, delay) = menu::credit_pages(vfs);
-    menu.set_credits(pages, delay);
-    menu.set_user_types(rustyzoo::usertext::user_made(&catalogue, &interface));
-    menu.set_lists(scenario_list(vfs, expansions), freeform_list(vfs));
-    Ok(Booted {
-        catalogue,
-        interface,
-        menu,
-        lines,
-    })
 }

@@ -331,11 +331,9 @@ impl App<'_> {
         shown && self.listing.is_some()
     }
 
-    /// Shows the `.zoo` files of the folder of the last file, or of the saved games folder, by
-    /// name.
-    pub(super) fn open_list(&mut self) {
-        let (dir, _) = self.dialog_start();
-        let mut files: Vec<String> = std::fs::read_dir(&dir)
+    /// The `.zoo` files of `dir`, by name.
+    fn zoo_files(dir: &std::path::Path) -> Vec<String> {
+        let mut files: Vec<String> = std::fs::read_dir(dir)
             .into_iter()
             .flatten()
             .flatten()
@@ -344,6 +342,14 @@ impl App<'_> {
             .filter(|n| n.to_ascii_lowercase().ends_with(EXTENSION))
             .collect();
         files.sort_by_key(|n| n.to_lowercase());
+        files
+    }
+
+    /// Shows the `.zoo` files of the folder of the last file, or of the saved games folder, by
+    /// name.
+    pub(super) fn open_list(&mut self) {
+        let (dir, _) = self.dialog_start();
+        let files = Self::zoo_files(&dir);
         let Some(ui) = &mut self.ui else { return };
         let title = to_cp1252(&ui.string(LOAD_TITLE));
         let names = files.iter().map(|n| to_cp1252(n)).collect();
@@ -357,6 +363,27 @@ impl App<'_> {
             files,
             selected: None,
         });
+    }
+
+    /// The folder of the list changed under it (the web page read the player's folder, or took
+    /// the files the player picked): the list that is on the screen shows the files again, with
+    /// no row selected. Gives how many files it shows, or none when no list is open or nothing
+    /// changed.
+    pub fn refresh_list(&mut self) -> Option<usize> {
+        let list = self.listing.as_ref().filter(|_| self.listing_open())?;
+        let files = Self::zoo_files(&list.dir);
+        if files == list.files {
+            return None;
+        }
+        let ui = self.ui.as_mut()?;
+        let title = to_cp1252(&ui.string(LOAD_TITLE));
+        let names = files.iter().map(|n| to_cp1252(n)).collect();
+        menu::show_saved(ui, names, &title);
+        let count = files.len();
+        let list = self.listing.as_mut()?;
+        (list.files, list.selected) = (files, None);
+        self.menu_events.push(format!("game load relist {count}"));
+        Some(count)
     }
 
     /// The list is closed without loading.

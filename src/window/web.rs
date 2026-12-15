@@ -19,6 +19,14 @@ unsafe extern "C-unwind" {
     fn emscripten_set_main_loop_timing(mode: i32, value: i32) -> i32;
     fn emscripten_cancel_main_loop();
     fn emscripten_force_exit(status: i32) -> !;
+    /// A number that the page changes when the saved games changed (`web/saves.js`).
+    fn rustyzoo_saves_generation() -> i32;
+}
+
+/// The page's number of changes of the saved games.
+pub fn saves_generation() -> i32 {
+    // SAFETY: a call to the page, which reads a number.
+    unsafe { rustyzoo_saves_generation() }
 }
 
 /// The timing mode of a call after a number of milliseconds (`EM_TIMING_SETTIMEOUT`).

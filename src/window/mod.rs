@@ -35,7 +35,7 @@ use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::mem::take;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use rustyzoo::app::{App, Command};
 use rustyzoo::camera::Settings;
@@ -54,7 +54,7 @@ use sdl3::render::{ScaleMode, Texture, TextureCreator};
 use sdl3::video::{WindowContext, WindowFlags};
 
 use crate::CliError;
-use crate::boot::{Booted, boot};
+use crate::boot::Booted;
 use crate::probe;
 use cursor::Cursors;
 pub(crate) use display::{Saved, pick as pick_display, place};
@@ -209,32 +209,6 @@ const LOADING_FRAME: Duration = Duration::from_millis(16);
 
 /// The commands of a script, in the order of their pass.
 type Script = std::iter::Peekable<std::vec::IntoIter<(u64, Command)>>;
-
-/// The game data loaded behind the start-up picture, which is presented each time the bar moves;
-/// the menu music starts in the middle of it. Gives what the start-up made and the menu music.
-fn start_up(
-    stage: &mut intro::Stage,
-    vfs: &Vfs,
-    ini: &Config,
-    flags: &Flags,
-) -> Result<(Booted, Option<Music>), CliError> {
-    let size = stage.screen.size;
-    let (screen, texture, sound) = (&mut *stage.screen, &mut *stage.texture, &mut *stage.sound);
-    let mut menu = None;
-    // The bar moves at nearly every one of the 1,000 steps, and a present waits for the display:
-    // the picture is shown at most once per `LOADING_FRAME`, and the first one always.
-    let mut last: Option<Instant> = None;
-    let mut present = |frame: &rustyzoo::Framebuffer| {
-        if last.is_some_and(|at| at.elapsed() < LOADING_FRAME) {
-            return Ok(());
-        }
-        last = Some(Instant::now());
-        intro::show(screen, texture, frame)
-    };
-    let mut music = || menu = sound.start_music(vfs, ini);
-    let made = boot(vfs, ini, size, &flags.show, &mut present, &mut music)?;
-    Ok((made, menu))
-}
 
 /// [`build_app`], then the start of the game is counted (if `flags.stats`): its first screen has
 /// loaded.

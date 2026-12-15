@@ -10,11 +10,14 @@ use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::mem::take;
 use std::rc::Rc;
+use std::time::Instant;
 
+use rustyzoo::Framebuffer;
 use rustyzoo::app::{App, Command};
 use rustyzoo::config::Config;
 use rustyzoo::entity::Catalogue;
 use rustyzoo::money::Money;
+use rustyzoo::music::Music;
 use rustyzoo::vfs::Vfs;
 use rustyzoo::zoo::Zoo;
 use sdl3::EventPump;
@@ -32,14 +35,29 @@ use super::sound::Sound;
 use super::typing::Typing;
 use super::wait::Wait;
 use super::{
-    Flags, Script, busy_number, drop_start_input, follow_mode, follow_pointer, follows, make_app,
-    open_log, open_pad, options, present, run_script, shot, show_busy, sound_and_log, start_up,
-    take_events,
+    Flags, LOADING_FRAME, Script, busy_number, drop_start_input, follow_mode, follow_pointer,
+    follows, make_app, open_log, open_pad, options, present, run_script, shot, show_busy,
+    sound_and_log, take_events,
 };
 use crate::CliError;
+use crate::boot::{Boot, Booted};
 
 /// Whether a turn may block, for the next event or timer. The browser's turns may not.
 const BLOCKS: bool = !cfg!(target_os = "emscripten");
+
+/// Shows the start-up picture, at most once per `LOADING_FRAME` since `last`.
+fn present_start(
+    screen: &mut Screen,
+    texture: &mut Texture,
+    last: &mut Option<Instant>,
+    frame: &Framebuffer,
+) -> Result<(), CliError> {
+    if last.is_some_and(|at| at.elapsed() < LOADING_FRAME) {
+        return Ok(());
+    }
+    *last = Some(Instant::now());
+    intro::show(screen, texture, frame)
+}
 
 /// What the intro and the start-up need of the window, by field so that the others stay free.
 macro_rules! stage {
@@ -88,11 +106,23 @@ pub struct Game<'v> {
 
 enum Phase<'v> {
     Intro(Box<Movies>),
-    /// The start-up; the map of the run, if it has one.
+    /// The start-up is next; the map of the run, if it has one.
     Setup(Option<Box<(Catalogue, Zoo, Money)>>),
+    /// The game data is loaded, a stretch at a time, behind the start-up picture.
+    Start(Box<Starting<'v>>),
     Play(Box<Play<'v>>),
     /// The run ended in the intro.
     Over,
+}
+
+/// The start-up that goes on.
+struct Starting<'v> {
+    boot: Boot<'v>,
+    /// When the picture was last shown: the bar moves at nearly every one of the 1,000 steps, and a
+    /// present waits for the display, so the picture is shown at most once per `LOADING_FRAME`.
+    last: Option<Instant>,
+    /// The menu music, started in the middle of the start-up.
+    menu: Option<Music>,
 }
 
 /// What the parts of the run share. The window and what it draws are the last to go.
@@ -135,6 +165,9 @@ struct Play<'v> {
     seen: bool,
     #[cfg(target_os = "emscripten")]
     form: Option<(crate::report_form::Open, u64)>,
+    /// The page's number of changes of the saved games, as last seen.
+    #[cfg(target_os = "emscripten")]
+    saves: i32,
 }
 
 impl<'v> Game<'v> {
@@ -238,9 +271,41 @@ impl<'v> Game<'v> {
                 }
                 Ok(true)
             }
+            Phase::Setup(None) => {
+                let mut last = None;
+                let boot = Boot::new(
+                    shell.vfs,
+                    &shell.ini,
+                    shell.size,
+                    &shell.flags.show,
+                    &mut |frame| {
+                        present_start(&mut shell.screen, &mut shell.texture, &mut last, frame)
+                    },
+                )?;
+                self.phase = Phase::Start(Box::new(Starting {
+                    boot,
+                    last,
+                    menu: None,
+                }));
+                Ok(true)
+            }
             Phase::Setup(loaded) => {
-                let play = shell.setup(loaded.take().map(|loaded| *loaded))?;
+                let play = shell.setup(loaded.take().map(|loaded| *loaded), None)?;
                 self.phase = Phase::Play(Box::new(play));
+                Ok(true)
+            }
+            Phase::Start(starting) => {
+                let Starting { boot, last, menu } = &mut **starting;
+                let (vfs, ini) = (shell.vfs, &shell.ini);
+                let (screen, texture, sound) =
+                    (&mut shell.screen, &mut shell.texture, &mut shell.sound);
+                let mut present = |frame: &Framebuffer| present_start(screen, texture, last, frame);
+                let mut music = || *menu = sound.start_music(vfs, ini);
+                if let Some(made) = boot.step(&mut present, &mut music)? {
+                    let menu = menu.take();
+                    let play = shell.setup(None, Some((made, menu)))?;
+                    self.phase = Phase::Play(Box::new(play));
+                }
                 Ok(true)
             }
             Phase::Play(play) => {
@@ -271,19 +336,19 @@ impl<'v> Game<'v> {
 }
 
 impl<'v> Shell<'v> {
-    /// The start-up of the game, and the game that follows: the map `loaded`, or the main menu.
-    fn setup(&mut self, loaded: Option<(Catalogue, Zoo, Money)>) -> Result<Play<'v>, CliError> {
+    /// The game that follows the start-up: the map `loaded`, or the main menu that the start-up
+    /// `booted` made, with the menu music.
+    fn setup(
+        &mut self,
+        loaded: Option<(Catalogue, Zoo, Money)>,
+        started: Option<(Booted, Option<Music>)>,
+    ) -> Result<Play<'v>, CliError> {
         let (vfs, size) = (self.vfs, self.size);
-        let (menu, booted, start_lines);
-        if loaded.is_some() {
-            menu = self.sound.start_music(vfs, &self.ini);
-            (booted, start_lines) = (None, Vec::new());
-        } else {
-            let (made, music) = start_up(&mut stage!(self), vfs, &self.ini, &self.flags)?;
-            start_lines = made.lines.clone();
-            booted = Some(made);
-            menu = music;
-        }
+        let (menu, booted) = match started {
+            Some((made, music)) => (music, Some(made)),
+            None => (self.sound.start_music(vfs, &self.ini), None),
+        };
+        let start_lines = booted.as_ref().map_or(vec![], |made| made.lines.clone());
         // The types of the game live as long as the game does.
         let catalogue: &'v mut Option<Catalogue> = Box::leak(Box::new(None));
         let mut app = make_app(
@@ -332,6 +397,8 @@ impl<'v> Shell<'v> {
             seen: false,
             #[cfg(target_os = "emscripten")]
             form: None,
+            #[cfg(target_os = "emscripten")]
+            saves: super::web::saves_generation(),
         };
         drop_start_input(&mut self.pump, &mut play.state, &mut self.commands);
         play.start = sdl3::timer::ticks();
@@ -391,6 +458,14 @@ impl Play<'_> {
                 state.note(event, commands);
             }
             return Ok((true, 100));
+        }
+        #[cfg(target_os = "emscripten")]
+        if self.saves != super::web::saves_generation() {
+            // The page changed the saved games: the list on the screen shows them again.
+            self.saves = super::web::saves_generation();
+            if let Some(n) = self.app.refresh_list() {
+                println!("saved games list refreshed {n}");
+            }
         }
         follow_mode(screen, state, commands, &mut self.seen);
         options(

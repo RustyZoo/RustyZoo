@@ -418,9 +418,14 @@
       return null;
     }
   }
-  // Makes /user/Saved Games hold the .zoo files of the folder `handle`.
+  // The engine asks for this number at each turn: a change tells it that the files of /user/Saved Games
+  // changed, so that the list it shows is made again.
+  const savesChange = { generation: 0 };
+  const changed = () => { savesChange.generation++; };
+  // Makes /user/Saved Games hold the .zoo files of the folder `handle`; says when that changed them.
   async function mirror(handle) {
     const found = new Set();
+    let altered = false;
     for await (const [name, entry] of handle.entries()) {
       if (entry.kind !== 'file' || !zoo(name)) continue;
       found.add(name);
@@ -430,8 +435,12 @@
       if (was && was.size === f.size && was.mtime.getTime() === f.lastModified) continue;
       FS.writeFile(path, new Uint8Array(await f.arrayBuffer()));
       FS.utime(path, f.lastModified, f.lastModified);
+      altered = true;
     }
-    for (const name of FS.readdir(SAVED)) if (zoo(name) && !found.has(name)) FS.unlink(`${SAVED}/${name}`);
+    for (const name of FS.readdir(SAVED)) {
+      if (zoo(name) && !found.has(name)) { FS.unlink(`${SAVED}/${name}`); altered = true; }
+    }
+    if (altered) changed();
   }
   async function write(handle, name, bytes) {
     const out = await (await handle.getFileHandle(name, { create: true })).createWritable();
@@ -463,7 +472,7 @@
     }
   }
   // The engine lists /user/Saved Games: the folder is read again, or the player picks files. The
-  // game lists the folder at once, so the answer is for its next listing.
+  // game lists the folder at once; the answer, when it comes, makes the engine show the list again.
   let listingNow = false;
   async function listing() {
     if (listingNow) return;
@@ -485,6 +494,7 @@
       });
       for (const f of picked.filter((f) => zoo(f.name))) FS.writeFile(`${SAVED}/${f.name}`, new Uint8Array(await f.arrayBuffer()));
       log(`rustyzoo-web: ${picked.length} saved games picked`);
+      if (picked.some((f) => zoo(f.name))) changed();
     } catch (e) {
       warn('saved games not listed')(e);
     } finally {
@@ -710,6 +720,7 @@
   let exited = false;
   window.Module = {
     canvas: $('canvas'),
+    get savesGeneration() { return savesChange.generation; },
     print: log,
     printErr: log,
     instantiateWasm(imports, done) {

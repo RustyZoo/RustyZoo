@@ -567,3 +567,35 @@ fn f8_asks_for_the_bug_report_form_once_and_only_in_a_game() {
         let _ = now;
     });
 }
+
+#[test]
+fn the_open_list_shows_the_files_again_when_the_folder_changes() {
+    with_menu("menu-relist", INI, |app, files| {
+        app.pass(0, &[]);
+        assert_eq!(app.refresh_list(), None, "no list is open");
+        let now = pass(app, 0, &click(LOAD_SAVED.0, LOAD_SAVED.1));
+        assert_eq!(said(app), ["game load list 2"]);
+        assert_eq!(app.refresh_list(), None, "the folder is as it was");
+        std::fs::write(files.0.join("new.zoo"), super::start_tests::map()).unwrap();
+        assert_eq!(app.refresh_list(), Some(3));
+        let now = pass(app, now, &[]);
+        assert_eq!(said(app), ["game load relist 3"]);
+        let ui = app.interface().unwrap();
+        let list = ui.tree.find(11504).unwrap();
+        let rows = match &ui.tree.elements[list].kind {
+            crate::ui::layout::Kind::ListBox(l) => l.rows.rows.len(),
+            _ => panic!("no list"),
+        };
+        assert_eq!(rows, 3);
+        assert_eq!(app.refresh_list(), None, "shown already");
+        // The list works as before: the first row selects, Load starts it.
+        let now = pass(app, now, &click(ROW_1.0, ROW_1.1));
+        pass(app, now, &click(PLAY.0, PLAY.1));
+        assert_eq!(said(app).len(), 1);
+        assert_eq!(
+            app.refresh_list(),
+            None,
+            "a list that is closed is left alone"
+        );
+    });
+}

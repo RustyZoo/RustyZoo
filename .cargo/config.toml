@@ -31,4 +31,5 @@ rustflags = [
     "-C", "link-arg=-sINVOKE_RUN=0",
     "-C", "link-arg=-lidbfs.js",
     "-C", "link-arg=--js-library=web/report.js",
+    "-C", "link-arg=--js-library=web/saves.js",
 ]
