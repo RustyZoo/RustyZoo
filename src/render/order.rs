@@ -157,6 +157,8 @@ pub(crate) struct Scene {
     transient: Vec<Vec<usize>>,
     /// Per object, the number of quadrants it holds.
     covers: Vec<u32>,
+    /// Per unit object, the footprint of the crate whose quadrants it holds (unit placing 9.2.1).
+    boxed: Vec<Option<(i32, i32)>>,
     /// Per tile, its path piece.
     path: Vec<Option<usize>>,
     /// Per tile, the object that holds the quadrant at local (32.., 32..) and is bigger than
@@ -182,6 +184,8 @@ pub(crate) enum Held {
     Unlisted,
     /// On its tile's list, not painted (see [`Scene::hide_unit`]).
     Hidden,
+    /// On no tile list, painted as the holder of its crate's quadrants (see [`Scene::hold`]).
+    Boxed,
     /// On no tile list and not painted (see [`Scene::lift_unit`]).
     Lifted,
 }

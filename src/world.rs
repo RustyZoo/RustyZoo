@@ -315,6 +315,7 @@ impl World {
             reach_all: false,
             portal_players: Default::default(),
         };
+        world.load_crates();
         world.mark_exterior();
         world.exhibits = Exhibits::new(&world);
         world.replay_areas();
@@ -485,23 +486,6 @@ impl World {
     pub(crate) fn gate(&self, t: usize) -> bool {
         self.quadrant(t, 3)
             .is_some_and(|e| self.shapes[e].is_some_and(|s| s.gate))
-    }
-
-    /// Whether an object holding a quarter of tile `t` has a footprint other than exactly 1 by 1
-    /// half tiles: the tile then keeps its shape when the ground is shaped.
-    pub(crate) fn sized(&self, t: usize) -> bool {
-        (0..4)
-            .filter_map(|q| self.quadrant(t, q))
-            .filter_map(|e| self.shapes[e])
-            .any(|s| s.footprint != (1, 1))
-    }
-
-    /// Whether the object holding the quarter of tile `t` at local (32..64, 32..64) has a footprint
-    /// above 2 half tiles in x or in y.
-    pub(crate) fn big(&self, t: usize) -> bool {
-        self.quadrant(t, 3)
-            .and_then(|e| self.shapes[e])
-            .is_some_and(|s| s.footprint.0 > 2 || s.footprint.1 > 2)
     }
 
     /// The tiles that a non-contiguous step on tile `t` takes along (terrain editing 5.5): the
@@ -686,12 +670,11 @@ impl World {
     /// Whether an animal, guest or staff member stands on tile `t`.
     pub(crate) fn unit_on(&self, t: usize) -> bool {
         let width = self.zoo.width as usize;
-        self.zoo
-            .entities
-            .iter()
-            .zip(&self.shapes)
-            .filter(|(_, s)| s.is_some_and(|s| s.kind == Kind::Unit))
-            .filter_map(|(e, _)| e.common.as_ref())
+        let entities = self.zoo.entities.iter().zip(&self.shapes).enumerate();
+        // A crate that holds quadrants is in no unit list (unit placing 9.2.1).
+        entities
+            .filter(|(at, (_, s))| s.is_some_and(|s| s.kind == Kind::Unit) && !self.holds(*at))
+            .filter_map(|(_, (e, _))| e.common.as_ref())
             .filter(|c| !self.is_carried(c.id))
             .any(|c| {
                 let (x, y) = (c.x.div_euclid(64), c.y.div_euclid(64));
@@ -704,7 +687,16 @@ impl World {
 
     /// How the entity at position `e` of `zoo.entities` takes its place.
     pub(crate) fn shape(&self, e: usize) -> Option<Shape> {
-        self.shapes.get(e).copied().flatten()
+        let shape = self.shapes.get(e).copied().flatten()?;
+        // A crate that holds quadrants is not walkable and lets nobody through (unit placing 9.2.1).
+        let open = shape.walkable != (false, false) && shape.kind == Kind::Unit;
+        Some(match open && self.holds(e) {
+            true => Shape {
+                walkable: (false, false),
+                ..shape
+            },
+            false => shape,
+        })
     }
 
     /// The edge slot a fence or tank wall holds: its tile and the map direction (0, 2, 4 or 6).

@@ -132,7 +132,8 @@ pub(super) fn check(
                 _ if c.rotation % 2 != 0 => (fx.max(fy), fx.max(fy)),
                 _ => (fy, fx),
             };
-            let unit = shape.kind == Kind::Unit && tiles.contains(&on);
+            // A crate that holds quadrants is in no unit list (unit placing 9.2.1).
+            let unit = shape.kind == Kind::Unit && tiles.contains(&on) && !world.holds(i);
             unit.then_some((i, c.x, c.y, rect))
         })
         .collect();
@@ -262,7 +263,7 @@ fn check_fence(
 /// Whether the smart fences test refuses the piece (placing 6.3 rule 5): within four tiles of its
 /// tile, a unit with a body over two half tiles that covers it, or the object holding the last
 /// quarter of a tile whose placement footprint differs from its footprint and whose rectangle
-/// holds the piece.
+/// holds the piece. A held crate is in no unit list: it takes part by the second part only.
 fn smarter(p: &Pending, world: &World, cat: &Catalogue) -> bool {
     let (tx, ty) = p.tile;
     let near = |x: i32, y: i32| (x - tx).abs() <= 4 && (y - ty).abs() <= 4;
@@ -274,7 +275,7 @@ fn smarter(p: &Pending, world: &World, cat: &Catalogue) -> bool {
         let Some(c) = e
             .common
             .as_ref()
-            .filter(|_| Kind::of_class(&e.class) == Kind::Unit)
+            .filter(|_| Kind::of_class(&e.class) == Kind::Unit && !world.holds(i))
         else {
             return false;
         };
@@ -295,19 +296,29 @@ fn smarter(p: &Pending, world: &World, cat: &Catalogue) -> bool {
                 let Some(u) = world.tile_index(ux, uy).filter(|_| counted(ux, uy)) else {
                     return false;
                 };
-                let Some(e) = world.quadrant(u, 3).and_then(|o| world.zoo.entities.get(o)) else {
+                let Some((o, e)) =
+                    (world.quadrant(u, 3)).and_then(|o| Some((o, world.zoo.entities.get(o)?)))
+                else {
                     return false;
                 };
                 let (Some(c), Some(t)) = (e.common.as_ref(), of(e)) else {
                     return false;
                 };
-                let own = (t.footprint[0], t.footprint[1]);
-                let mut at = placement_footprint(t);
+                // A held crate's own footprint is its box's, its placement footprint the plain one.
+                let (own, placed) = match world.holds(o) {
+                    true => (
+                        world.box_footprint(o).unwrap_or_default(),
+                        world.shape(o).map(|s| s.footprint),
+                    ),
+                    false => ((t.footprint[0], t.footprint[1]), None),
+                };
+                let placed = placed.unwrap_or_else(|| placement_footprint(t));
+                let mut at = placed;
                 if c.rotation % 4 != 0 {
                     at = (at.1, at.0);
                 }
                 (c.x.div_euclid(64), c.y.div_euclid(64)) == (ux, uy)
-                    && placement_footprint(t) != own
+                    && placed != own
                     && i64::from((p.x - c.x).abs()) < 16 * i64::from(at.0)
                     && i64::from((p.y - c.y).abs()) < 16 * i64::from(at.1)
             })

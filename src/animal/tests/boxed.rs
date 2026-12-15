@@ -2,6 +2,7 @@
 
 use super::life::Life;
 use super::*;
+use crate::behaviour::NoData;
 use crate::exhibit::Tank;
 
 /// Zebra 500 crated in the first pen and zebra 700 crated on the grounds after the first step,
@@ -254,4 +255,205 @@ fn a_darted_animal_chooses_no_ambient_set() {
     });
     assert!(!log.iter().any(|l| l == "set 700 bIdle"));
     assert!(log.iter().any(|l| l == "set 500 bIdle"));
+}
+
+/// A flat 24 by 24 field of zebras (plain footprint 1 x 2, crate 2 x 2) with the entities `at`
+/// gives, the crate 500 (`crated`) waiting where the worked cases of unit placing 9.2.1 put it.
+fn field(entities: Vec<Entity>) -> World {
+    let flat = Tile {
+        elevation: 0,
+        shape: 0,
+        terrain: 0,
+        edges: 0,
+    };
+    let zoo = Zoo {
+        width: 24,
+        height: 24,
+        id_counter: 10_000,
+        tiles: vec![flat; 24 * 24],
+        entities,
+        ..Default::default()
+    };
+    World::new(zoo, field_shape)
+}
+
+fn field_shape(e: &Entity) -> Option<Shape> {
+    shape(e).map(|s| Shape {
+        footprint: (1, 2),
+        forms: (e.class == "animals").then_some([(2, 2), (2, 2)]),
+        ..s
+    })
+}
+
+/// A zebra crate at the point `(x, y)` that checks at its second status tick.
+fn crate_at(x: i32, y: i32, id: u32) -> Entity {
+    let mut e = entity("animals", "f", (0, 0), 0, id);
+    let c = e.common.as_mut().unwrap();
+    (c.x, c.y) = (x, y);
+    c.animal = Some(Box::new(AnimalRecord {
+        crated: true,
+        boxed: Class::default().boxed - 1,
+        ..record()
+    }));
+    e
+}
+
+/// Steps the world by 67 ms until `ticks` status lines of the animal 500 were told; whether the
+/// crate holds quadrants after each of them.
+fn holds_after(world: &mut World, ticks: usize) -> Vec<bool> {
+    let (cat, mut sim) = (zebras(), Sim::new(b""));
+    sim.set_seed(1);
+    sim.start_game(64, Clocks::default());
+    sim.load(world, &cat);
+    let at = world.find(500).unwrap();
+    let mut seen = Vec::new();
+    for _ in 0..500 {
+        sim.step_with(&Life::new(), &cat, world, 67, |_, _, _| {});
+        for l in world.units.take_animal_lines() {
+            if l.starts_with("status 500 ") {
+                seen.push(world.holds(at));
+            }
+        }
+        if seen.len() >= ticks {
+            break;
+        }
+    }
+    seen
+}
+
+#[test]
+fn a_crate_takes_its_tile_at_its_second_status_tick_unless_a_unit_stands_in_its_way() {
+    let tile = world_tile(10, 20);
+    let free = |world: &World| (0..4).all(|q| world.quadrant(tile, q).is_none());
+    let mut world = field(vec![crate_at(672, 1312, 500)]);
+    assert!(free(&world));
+    assert_eq!(holds_after(&mut world, 3), [false, true, true]);
+    let at = world.find(500).unwrap();
+    assert!((0..4).all(|q| world.quadrant(tile, q) == Some(at)));
+    assert!(world.units_on(tile).next().is_none());
+    assert!(world.crate_flag(at), "the flag is saved with the unit");
+    // Another unit whose rectangle meets the crate's keeps it a unit, and it tries again.
+    let mut other = entity("animals", "f", (0, 0), 0, 501);
+    let c = other.common.as_mut().unwrap();
+    (c.x, c.y) = (680, 1320);
+    let mut world = field(vec![crate_at(672, 1312, 500), other]);
+    assert_eq!(holds_after(&mut world, 4), [false; 4]);
+    assert!(free(&world) && world.units_on(tile).count() == 2);
+}
+
+fn world_tile(tx: i32, ty: i32) -> usize {
+    (ty * 24 + tx) as usize
+}
+
+#[test]
+fn opening_frees_the_quadrants_and_lowers_the_flag() {
+    let (_, world) = crates(&Life::new(), |w| {
+        // The crate of the pen, dropped there, holds its quadrants (unit placing 9.2.1 point 4.7).
+        let at = w.find(500).unwrap();
+        // Already on the quarter centre the opening snaps to, so only the opening frees it.
+        let c = w.zoo.entities[at].common.as_mut().unwrap();
+        (c.x, c.y) = (c.x.div_euclid(64) * 64 + 48, c.y.div_euclid(64) * 64 + 16);
+        let (x, y) = (c.x, c.y);
+        w.place_unit(at, (x, y, 0), 0);
+        assert!(w.hold_crate(at));
+        assert!(w.holds(at) && w.crate_flag(at));
+    });
+    let at = world.find(500).unwrap();
+    assert!(!crated(&world, 500));
+    assert!(!world.holds(at) && !world.crate_flag(at));
+    let c = world.zoo.entities[at].common.as_ref().unwrap();
+    let t = world
+        .tile_index(c.x.div_euclid(64), c.y.div_euclid(64))
+        .unwrap();
+    assert!(world.units_on(t).any(|u| u == at));
+    assert!((0..4).all(|q| world.quadrant(t, q).is_none()));
+}
+
+#[test]
+fn a_crate_picked_up_frees_its_tile_and_takes_the_one_it_is_dropped_on_at_once() {
+    let cat = zebras();
+    let mut world = field(vec![crate_at(672, 1312, 500)]);
+    holds_after(&mut world, 2);
+    let at = world.find(500).unwrap();
+    let (old, new) = (world_tile(10, 20), world_tile(12, 20));
+    assert!(world.holds(at));
+    let carry = crate::place::unit::pick_up(&mut world, &cat, 500, 0).unwrap();
+    assert!(
+        !world.holds(at) && world.crate_flag(at),
+        "the flag stays while carried"
+    );
+    assert!(world.is_empty(old) && world.units_on(old).next().is_none());
+    // The drop takes the new tile before any tick; a drop where it does not fit leaves it a unit.
+    let put = |world: &mut World, x| {
+        crate::place::unit::put_down(world, 500, (x, 1312, 0), carry.facing, &NoData)
+    };
+    assert!(put(&mut world, 800));
+    assert!(world.holds(at) && !world.is_empty(new) && world.is_empty(old));
+    assert!((0..4).all(|q| world.quadrant(new, q) == Some(at)));
+    // It is saved with the flag and takes its tile again when the zoo is loaded.
+    let mut zoo = world.saved(|_| true);
+    world.finish_save(&mut zoo, &cat);
+    let back = World::new(zoo, field_shape);
+    let at = back.find(500).unwrap();
+    assert!(back.holds(at) && !back.is_empty(new));
+    // Picked up again and dropped on another unit's place, it stays a unit and the flag falls.
+    crate::place::unit::pick_up(&mut world, &cat, 500, 0).unwrap();
+    let mut other = entity("animals", "f", (0, 0), 0, 501);
+    let c = other.common.as_mut().unwrap();
+    (c.x, c.y) = (1000, 1312);
+    world.add(other, world.shape(at)).unwrap();
+    assert!(put(&mut world, 1000));
+    let at = world.find(500).unwrap();
+    assert!(!world.holds(at) && !world.crate_flag(at));
+}
+
+fn sloped_field(entities: Vec<Entity>, uneven_tile: usize) -> World {
+    let mut tiles = vec![
+        Tile {
+            elevation: 0,
+            shape: 0,
+            terrain: 0,
+            edges: 0
+        };
+        24 * 24
+    ];
+    tiles[uneven_tile].shape = 1;
+    let zoo = Zoo {
+        width: 24,
+        height: 24,
+        id_counter: 10_000,
+        tiles,
+        entities,
+        ..Default::default()
+    };
+    World::new(zoo, |e: &Entity| {
+        shape(e).map(|s| Shape {
+            footprint: (1, 2),
+            forms: (e.class == "animals").then_some([(2, 2), (2, 2)]),
+            ..s
+        })
+    })
+}
+
+#[test]
+fn flatness_is_read_on_the_tiles_of_the_plain_footprint() {
+    // Plain 1 x 2 on tile (10, 20) only; the 2 x 2 box also spans the sloped tile (11, 20).
+    let mut e = entity("animals", "f", (0, 0), 0, 500);
+    let c = e.common.as_mut().unwrap();
+    (c.x, c.y) = (700, 1312);
+    c.animal = Some(Box::new(AnimalRecord {
+        crated: true,
+        boxed: Class::default().boxed - 1,
+        ..record()
+    }));
+    let mut world = sloped_field(vec![e], 20 * 24 + 11);
+    let (cat, mut sim) = (zebras(), Sim::new(b""));
+    sim.set_seed(1);
+    sim.start_game(64, Clocks::default());
+    sim.load(&mut world, &cat);
+    for _ in 0..300 {
+        sim.step_with(&Life::new(), &cat, &mut world, 67, |_, _, _| {});
+    }
+    let at = world.find(500).unwrap();
+    assert!((0..4).any(|q| world.quadrant(20 * 24 + 10, q) == Some(at)));
 }
