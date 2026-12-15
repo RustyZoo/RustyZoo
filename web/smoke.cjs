@@ -5,6 +5,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
 const { chromium } = require('playwright-core');
 
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm' };
@@ -78,6 +79,33 @@ async function litShare(page, shot) {
   }, shot.toString('base64'));
 }
 
+// The passes a second of a headless run of the biggest map of the game folder `game`: the wall time
+// between its first and its last pass, as the page hears them. Null where there is no map.
+const PASSES = 300;
+async function speed(browser, server, game) {
+  const maps = path.join(game, 'maps');
+  const big = fs.existsSync(maps) ? fs.readdirSync(maps).filter((f) => /\.zoo$/i.test(f))
+    .sort((a, b) => fs.statSync(path.join(maps, b)).size - fs.statSync(path.join(maps, a)).size)[0] : null;
+  if (!big) return null;
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const page = await browser.newPage({ viewport: { width: 1024, height: 900 } });
+  const seen = [];
+  page.on('console', (m) => {
+    const hit = /^pass (\d+) t=/.exec(m.text());
+    if (hit) seen.push([Number(hit[1]), Date.now()]);
+  });
+  const args = `maps/${big} --headless --passes ${PASSES} --clock 20`;
+  await page.goto(`${base}/?files=${encodeURIComponent(`${base}/game/`)}&args=${encodeURIComponent(args)}`);
+  await page.waitForSelector('#play:not([disabled])', { timeout: 600000 });
+  await page.click('#play');
+  const end = Date.now() + 300000;
+  while (!seen.some(([n]) => n >= PASSES - 1) && Date.now() < end) await page.waitForTimeout(250);
+  await page.close();
+  const [first, last] = [seen.find(([n]) => n >= 1), seen[seen.length - 1]];
+  if (!first || last[0] === first[0]) return null;
+  return { map: big, rate: (1000 * (last[0] - first[0])) / (last[1] - first[1]) };
+}
+
 module.exports = { serve, load, pick, litShare };
 
 if (require.main === module) {
@@ -87,7 +115,8 @@ if (require.main === module) {
     process.exit(2);
   }
   (async () => {
-    const server = await serve(dir);
+    const folder = fs.statSync(game).isDirectory() ? game : null;
+    const server = await serve(dir, folder);
     const browser = await chromium.launch({ executablePath: process.env.CHROME });
     try {
       const page = await browser.newPage({ viewport: { width: 1024, height: 900 } });
@@ -102,6 +131,11 @@ if (require.main === module) {
       for (const l of lines) console.log(l);
       console.log(`canvas ${size} ${lit.toFixed(1)}% lit`);
       if (lit < 1) process.exitCode = 1;
+      const wasm = fs.readFileSync(path.join(dir, 'rustyzoo.wasm'));
+      console.log(`wasm ${wasm.length} bytes, ${zlib.gzipSync(wasm, { level: 9 }).length} gzipped`);
+      const fast = folder && (await speed(browser, server, folder));
+      console.log(fast ? `passes per second ${fast.rate.toFixed(1)} (${PASSES} passes of ${fast.map}, headless)` : 'passes per second not measured (needs a game folder with maps)');
+      if (folder && !fast) process.exitCode = 1;
     } finally {
       await browser.close();
       server.close();
