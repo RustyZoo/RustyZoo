@@ -8,7 +8,9 @@ use rustyzoo::{crash, update};
 use sdl3::video::Window;
 
 use super::State;
-use super::layout::{self, Layout};
+#[cfg(not(target_os = "emscripten"))]
+use super::layout;
+use super::layout::Layout;
 
 /// Installs the offered version in a thread, which leaves its result in `slot`.
 pub(super) fn start_install(

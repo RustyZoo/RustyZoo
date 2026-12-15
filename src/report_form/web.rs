@@ -13,7 +13,7 @@ use sdl3::render::{Canvas, Texture, TextureCreator};
 use sdl3::video::{Window, WindowContext};
 use sdl3::{EventPump, VideoSubsystem};
 
-use super::{Form, Reaction, draw, paste, react};
+use super::{Form, Reaction, draw, locate, paste, react};
 use crate::launcher::Fonts;
 use rustyzoo::Framebuffer;
 
