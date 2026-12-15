@@ -11,6 +11,10 @@
 //!   the middle point's movement on an axis. The fingers that remain after it do nothing until all
 //!   are up.
 //!
+//! The Apple Pencil is one more finger of its own [`Touch`] (tap, long press, drag), so that it
+//! never makes a scroll with a palm; a palm that rests while it is down does nothing (the window
+//! cancels the fingers when the pencil lands and drops the ones that come after).
+//!
 //! A touch screen also makes mouse events (`which` is [`MOUSE_ID`]) for the same fingers: the
 //! window drops them ([`is_touch_mouse`]), so that nothing counts twice.
 
@@ -131,6 +135,26 @@ impl Touch {
             }
             // A finger the touch does not know (a second Down, a Move or Up with no Down).
             _ => {}
+        }
+    }
+
+    /// Whether a finger is down.
+    pub fn busy(&self) -> bool {
+        !self.down.is_empty()
+    }
+
+    /// Every finger down is cancelled: a drag lets go of the left button, nothing else clicks.
+    pub fn cancel(&mut self, out: &mut Vec<Gesture>) {
+        for (id, at) in self.down.clone() {
+            self.note(
+                Finger {
+                    phase: Phase::Cancel,
+                    id,
+                    at,
+                    ms: 0,
+                },
+                out,
+            );
         }
     }
 
@@ -492,6 +516,34 @@ mod tests {
         let mut out = run(&mut t, &[at(DOWN, 1, 0.0, 0.0, 1000)]);
         t.tick(0, &mut out);
         assert_eq!(out.len(), 1);
+    }
+
+    #[test]
+    fn cancel_lets_go_of_a_drag_and_clicks_nothing() {
+        let mut t = Touch::default();
+        let mut out = run(
+            &mut t,
+            &[at(DOWN, 1, 0.0, 0.0, 0), at(DOWN, 2, 5.0, 5.0, 1)],
+        );
+        t.cancel(&mut out);
+        assert!(!t.busy());
+        let mut t = Touch::default();
+        let mut out = run(
+            &mut t,
+            &[at(DOWN, 1, 0.0, 0.0, 0), at(MOVE, 1, 50.0, 0.0, 5)],
+        );
+        out.clear();
+        t.cancel(&mut out);
+        assert_eq!(out, [Release(50.0, 0.0)]);
+        let mut t = Touch::default();
+        let out = run(&mut t, &[at(DOWN, 1, 0.0, 0.0, 0)]);
+        let mut out = out;
+        out.clear();
+        t.cancel(&mut out);
+        assert!(
+            out.is_empty() && !t.busy(),
+            "a waiting finger does not click"
+        );
     }
 
     #[test]

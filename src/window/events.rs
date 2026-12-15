@@ -65,6 +65,10 @@ pub struct State {
     pub pad: Option<super::pad::Pad>,
     /// The fingers on a touch screen.
     pub touch: Touch,
+    /// The Apple Pencil, as one finger of its own. It reads the pen events when `pen` is set.
+    pub pencil: Touch,
+    /// The pen events are the pencil: SDL makes no mouse or touch events for it ([`own_pen`]).
+    pub pen: bool,
     /// The size of the window in points, which the finger positions (0 to 1) are scaled by.
     pub points: (f32, f32),
 }
@@ -116,6 +120,59 @@ fn finger(event: &Event, points: (f32, f32)) -> Option<Finger> {
     })
 }
 
+/// On iOS the Apple Pencil is read from the pen events alone: SDL's mouse and touch events for the
+/// pen (one click each, the touch one beside the fingers) are turned off. Elsewhere a pen tablet
+/// stays a mouse. Tells whether the pen events are the pencil.
+pub fn own_pen() -> bool {
+    use sdl3::hint::{Hint, set_with_priority};
+    cfg!(target_os = "ios")
+        && ["SDL_PEN_MOUSE_EVENTS", "SDL_PEN_TOUCH_EVENTS"]
+            .iter()
+            .all(|name| set_with_priority(name, "0", &Hint::Override))
+}
+
+/// A pen event as a [`Finger`] (its position is in points already): the tip down, moving, up, or
+/// out of range (a cancel). The eraser end and a pen with no window give none.
+fn pencil(event: &Event) -> Option<Finger> {
+    let (phase, which, x, y, timestamp) = match *event {
+        Event::PenDown {
+            which,
+            x,
+            y,
+            timestamp,
+            window: 1..,
+            eraser: false,
+        } => (Phase::Down, which, x, y, timestamp),
+        Event::PenMotion {
+            which,
+            x,
+            y,
+            timestamp,
+            window: 1..,
+        } => (Phase::Move, which, x, y, timestamp),
+        Event::PenUp {
+            which,
+            x,
+            y,
+            timestamp,
+            window: 1..,
+            eraser: false,
+        } => (Phase::Up, which, x, y, timestamp),
+        Event::PenProximityOut {
+            which,
+            timestamp,
+            window: 1..,
+        } => (Phase::Cancel, which, 0.0, 0.0, timestamp),
+        _ => return None,
+    };
+    Some(Finger {
+        phase,
+        id: u64::from(which),
+        at: (x, y),
+        ms: timestamp / 1_000_000,
+    })
+}
+
 /// Whether the event is a mouse event that a touch screen makes for a finger, which the finger
 /// events already told.
 fn from_touch(event: &Event) -> bool {
@@ -144,11 +201,21 @@ impl State {
                 pad.note(&event, sdl3::timer::ticks(), &mut self.mouse, commands);
             }
             commands.extend(input::interface_command(&event));
-            if let Some(finger) = finger(&event, self.points) {
-                let mut gestures = Vec::new();
-                self.touch.note(finger, &mut gestures);
-                self.gestures(gestures, commands);
+            let mut gestures = Vec::new();
+            if let Some(pen) = Some(&event).filter(|_| self.pen).and_then(pencil) {
+                // The pencil lands: the palm that rests beside it is not a finger.
+                if pen.phase == Phase::Down {
+                    self.touch.cancel(&mut gestures);
+                }
+                self.pencil.note(pen, &mut gestures);
             }
+            if let Some(finger) = finger(&event, self.points) {
+                // A finger that comes down while the pencil is down is a palm.
+                if finger.phase != Phase::Down || !self.pencil.busy() {
+                    self.touch.note(finger, &mut gestures);
+                }
+            }
+            self.gestures(gestures, commands);
             match event {
                 _ if from_touch(&event) => {}
                 Event::MouseMotion { x, y, .. } => self.mouse.push(Raw::Move(x, y)),
@@ -211,11 +278,12 @@ impl State {
 }
 
 impl State {
-    /// Time `ms` has come: a finger held still makes its long press.
+    /// Time `ms` has come: a finger or the pencil held still makes its long press.
     pub fn touch_tick(&mut self, ms: u64, commands: &mut Vec<Command>) {
         if self.interface {
             let mut gestures = Vec::new();
             self.touch.tick(ms, &mut gestures);
+            self.pencil.tick(ms, &mut gestures);
             self.gestures(gestures, commands);
         }
     }
@@ -597,6 +665,193 @@ mod tests {
         }
         state.touch_tick(10_000, &mut commands);
         assert!(state.mouse.is_empty() && commands.is_empty());
+    }
+
+    /// The pencil and the fingers of a window of 200 by 100 points, as SDL tells them.
+    fn pen_state() -> State {
+        State {
+            interface: true,
+            pen: true,
+            points: (200.0, 100.0),
+            ..State::default()
+        }
+    }
+
+    fn pen(kind: u8, x: f32, y: f32, ms: u64) -> Event {
+        let (timestamp, which, window) = (ms * 1_000_000, 1, 1);
+        match kind {
+            0 => Event::PenDown {
+                timestamp,
+                which,
+                window,
+                x,
+                y,
+                eraser: false,
+            },
+            1 => Event::PenMotion {
+                timestamp,
+                which,
+                window,
+                x,
+                y,
+            },
+            _ => Event::PenUp {
+                timestamp,
+                which,
+                window,
+                x,
+                y,
+                eraser: false,
+            },
+        }
+    }
+
+    fn palm(kind: u8, id: u64, x: f32, ms: u64) -> Event {
+        let (timestamp, touch_id, y, dx, dy, pressure, window_id) =
+            (ms * 1_000_000, 1, 0.5, 0.0, 0.0, 1.0, 1);
+        match kind {
+            0 => Event::FingerDown {
+                timestamp,
+                touch_id,
+                finger_id: id,
+                x,
+                y,
+                dx,
+                dy,
+                pressure,
+                window_id,
+            },
+            1 => Event::FingerMotion {
+                timestamp,
+                touch_id,
+                finger_id: id,
+                x,
+                y,
+                dx,
+                dy,
+                pressure,
+                window_id,
+            },
+            _ => Event::FingerUp {
+                timestamp,
+                touch_id,
+                finger_id: id,
+                x,
+                y,
+                dx,
+                dy,
+                pressure,
+                window_id,
+            },
+        }
+    }
+
+    #[test]
+    fn the_pencil_taps_holds_and_drags_at_its_point() {
+        let mut state = pen_state();
+        let mut commands = Vec::new();
+        // A tap: the left button, once, at the tip.
+        state.note(pen(0, 30.0, 40.0, 10), &mut commands);
+        state.note(pen(2, 30.0, 40.0, 60), &mut commands);
+        assert_eq!(
+            state.mouse,
+            [
+                Raw::Move(30.0, 40.0),
+                Raw::Move(30.0, 40.0),
+                Raw::Down(30.0, 40.0),
+                Raw::Up(30.0, 40.0)
+            ]
+        );
+        // Held still: the right click, once, and the lift clicks nothing.
+        state.mouse.clear();
+        state.note(pen(0, 50.0, 20.0, 1_000), &mut commands);
+        state.touch_tick(1_499, &mut commands);
+        assert_eq!(state.mouse.len(), 1, "not yet");
+        state.touch_tick(1_500, &mut commands);
+        state.touch_tick(1_600, &mut commands);
+        assert_eq!(
+            state.mouse[1..],
+            [Raw::Move(50.0, 20.0), Raw::Right(50.0, 20.0)]
+        );
+        state.note(pen(2, 50.0, 20.0, 1_700), &mut commands);
+        assert_eq!(state.mouse.len(), 3);
+        // Moving: the left button goes down where it began and up where it lifts.
+        state.mouse.clear();
+        state.note(pen(0, 10.0, 10.0, 2_000), &mut commands);
+        state.note(pen(1, 80.0, 10.0, 2_050), &mut commands);
+        state.note(pen(2, 90.0, 10.0, 2_100), &mut commands);
+        assert_eq!(
+            state.mouse[1..4],
+            [
+                Raw::Move(10.0, 10.0),
+                Raw::Down(10.0, 10.0),
+                Raw::Move(80.0, 10.0)
+            ]
+        );
+        assert_eq!(state.mouse.last(), Some(&Raw::Up(90.0, 10.0)));
+        // A hovering pencil, or its eraser, clicks nothing.
+        state.mouse.clear();
+        state.note(pen(1, 5.0, 5.0, 3_000), &mut commands);
+        state.note(
+            Event::PenDown {
+                timestamp: 3_100_000_000,
+                which: 1,
+                window: 1,
+                x: 5.0,
+                y: 5.0,
+                eraser: true,
+            },
+            &mut commands,
+        );
+        assert!(state.mouse.is_empty() && commands.is_empty());
+        // Without the pen path (a pen tablet on a computer) the pen events do nothing here.
+        let mut mouse = State {
+            pen: false,
+            ..pen_state()
+        };
+        mouse.note(pen(0, 30.0, 40.0, 10), &mut commands);
+        mouse.note(pen(2, 30.0, 40.0, 60), &mut commands);
+        assert!(mouse.mouse.is_empty());
+    }
+
+    #[test]
+    fn a_palm_beside_the_pencil_is_not_a_finger_or_a_scroll() {
+        let mut state = pen_state();
+        let mut commands = Vec::new();
+        // A palm rests, then the pencil lands: the palm is cancelled, a second palm is dropped.
+        state.note(palm(0, 7, 0.1, 0), &mut commands);
+        state.mouse.clear();
+        state.note(pen(0, 100.0, 50.0, 10), &mut commands);
+        state.note(palm(0, 8, 0.1, 11), &mut commands);
+        state.note(palm(1, 8, 0.9, 12), &mut commands);
+        state.note(palm(1, 7, 0.9, 13), &mut commands);
+        state.note(pen(2, 100.0, 50.0, 60), &mut commands);
+        assert!(commands.is_empty(), "no scroll: {commands:?}");
+        assert_eq!(
+            state.mouse,
+            [
+                Raw::Move(100.0, 50.0),
+                Raw::Move(100.0, 50.0),
+                Raw::Down(100.0, 50.0),
+                Raw::Up(100.0, 50.0)
+            ],
+            "one click, at the pencil"
+        );
+        // The palm lifts: the next finger touch is a tap again.
+        state.mouse.clear();
+        state.note(palm(2, 7, 0.9, 100), &mut commands);
+        state.note(palm(2, 8, 0.9, 100), &mut commands);
+        state.note(palm(0, 9, 0.5, 200), &mut commands);
+        state.note(palm(2, 9, 0.5, 250), &mut commands);
+        assert_eq!(state.mouse.len(), 4);
+        // Fingers alone still scroll, and a pencil never joins them.
+        state.mouse.clear();
+        state.note(palm(0, 1, 0.0, 300), &mut commands);
+        state.note(pen(0, 100.0, 50.0, 310), &mut commands);
+        state.note(palm(0, 2, 0.0, 320), &mut commands);
+        state.note(palm(1, 2, 0.64, 330), &mut commands);
+        state.note(palm(1, 1, 0.64, 340), &mut commands);
+        assert!(commands.is_empty(), "{commands:?}");
     }
 
     #[test]
