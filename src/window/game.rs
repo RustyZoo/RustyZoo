@@ -26,7 +26,7 @@ use sdl3::render::{ScaleMode, Texture, TextureCreator};
 use sdl3::video::WindowContext;
 
 use super::cursor::Cursors;
-use super::events::{State, asleep, focused};
+use super::events::{State, asleep, focused, own_pen};
 use super::intro::{self, Movies, Step};
 use super::pad::Pad;
 use super::screen::{self, Screen};
@@ -373,6 +373,7 @@ impl<'v> Shell<'v> {
             alternate: self.alternate,
             scripted: self.scripted,
             pad: self.pad.take(),
+            pen: own_pen(),
             ..State::default()
         };
         let seen_alternate = show_busy(&mut app, &self.cursors, self.alternate);

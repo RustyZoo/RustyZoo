@@ -26,12 +26,15 @@ Saved games and settings: `Documents/RustyZoo/Saved Games` is shown in the Files
 ## Playing
 
 - Tap: left click. Long press (half a second, finger still): right click. A finger that moves first drags with the left button down (paths, fences). Two fingers scroll the map, a step for each 64 points moved; the view follows the fingers. Pinch zoom and rotation are not made yet: the zoom and rotation buttons of the game work.
+- The Apple Pencil acts at its tip: tap is a left click, held still half a second is a right click, moving drags with the left button down. SDL's own mouse and touch events for the pen are turned off (`SDL_PEN_MOUSE_EVENTS`, `SDL_PEN_TOUCH_EVENTS`) so that it gives one click and never counts as a finger; a palm that rests while the Pencil is down does nothing. On a computer a pen tablet stays a mouse.
 - The mouse and the trackpad of an iPad work as on a computer, except the scroll at the edge of the screen.
 - The keyboard shows only while a text field of the game has the focus.
 - Use the Enhanced game version (launcher): the game takes the size of the screen. It stays inside the safe area (rounded corners, the home bar); the rest of the screen is black.
 - The window is always the whole screen, landscape.
 
 ## On a real iPad (not tried yet)
+
+To check with a Pencil: tap, hold still (right click), drag a path, rest the palm while drawing, two fingers still scroll.
 
 CI also builds the device app (`aarch64-apple-ios`, `ios/build.sh device`) and keeps it as the artifact `rustyzoo-ios-device` of the `ios` job: unsigned, with no game files. It is not installable as it is: sign it with your own Apple developer account (a free account installs on one's own devices for seven days). Download and unzip the artifact (or build it yourself: `rustup target add aarch64-apple-ios`, `ios/build.sh device`), then on a Mac with Xcode:
 
