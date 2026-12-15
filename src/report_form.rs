@@ -680,7 +680,7 @@ fn looped(
         match react(
             event,
             &mut form,
-            (video, id, canvas.window().size()),
+            (&paste(video), id, canvas.window().size()),
             &mut save,
         ) {
             Reaction::Go => {}
@@ -698,6 +698,11 @@ fn looped(
     }
 }
 
+/// The text of the clipboard, as `react` asks for it.
+fn paste(video: &VideoSubsystem) -> impl Fn() -> Option<String> + '_ {
+    || video.clipboard().clipboard_text().ok()
+}
+
 /// What an event did to the form.
 enum Reaction {
     Go,
@@ -711,7 +716,7 @@ enum Reaction {
 fn react(
     event: Event,
     form: &mut Form,
-    (video, id, window): (&VideoSubsystem, u32, (u32, u32)),
+    (paste, id, window): (&dyn Fn() -> Option<String>, u32, (u32, u32)),
     save: &mut Option<&mut dyn FnMut() -> Option<Vec<u8>>>,
 ) -> Reaction {
     if let Some(quit) = ends(&event, id, form.busy()) {
@@ -736,7 +741,7 @@ fn react(
                 if keymod
                     .intersects(sdl3::keyboard::Mod::LCTRLMOD | sdl3::keyboard::Mod::RCTRLMOD) =>
             {
-                if let Ok(pasted) = video.clipboard().clipboard_text() {
+                if let Some(pasted) = paste() {
                     form.type_text(&pasted);
                 }
             }

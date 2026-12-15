@@ -435,3 +435,69 @@ fn the_form_text_is_smoothed_at_every_display_scale_and_readable() {
     }
     assert!(contrast(NOTE, SAND[0]) >= 7.0 && contrast(LINK, SAND[0]) >= 4.5);
 }
+
+fn key(scancode: Scancode, window_id: u32) -> Event {
+    Event::KeyDown {
+        timestamp: 0,
+        window_id,
+        keycode: None,
+        scancode: Some(scancode),
+        keymod: sdl3::keyboard::Mod::NOMOD,
+        repeat: false,
+        which: 0,
+        raw: 0,
+    }
+}
+
+#[test]
+fn an_event_that_ends_the_form_or_types_into_it_is_told_apart() {
+    let mut form = Form::new(false);
+    let mut save = None;
+    let mut react =
+        |form: &mut Form, event| react(event, form, (&|| None, 7, (W as u32, H as u32)), &mut save);
+    // A key of another window is not the form's.
+    assert!(matches!(
+        react(&mut form, key(Scancode::Escape, 8)),
+        Reaction::Go
+    ));
+    assert!(matches!(
+        react(&mut form, key(Scancode::Escape, 7)),
+        Reaction::End(false)
+    ));
+    let text = Event::TextInput {
+        timestamp: 0,
+        window_id: 7,
+        text: "hi".into(),
+    };
+    assert!(matches!(react(&mut form, text), Reaction::Go));
+    assert_eq!(form.text, "hi");
+    let close = Event::Quit { timestamp: 0 };
+    assert!(matches!(react(&mut form, close), Reaction::End(true)));
+    // Sending needs the text, and then gives the report.
+    let (x, y) = center(Hit::Send);
+    let mouse = |up: bool| {
+        let (window_id, mouse_btn, x, y) = (7, MouseButton::Left, x as f32, y as f32);
+        match up {
+            true => Event::MouseButtonUp {
+                timestamp: 0,
+                window_id,
+                which: 0,
+                mouse_btn,
+                clicks: 1,
+                x,
+                y,
+            },
+            false => Event::MouseButtonDown {
+                timestamp: 0,
+                window_id,
+                which: 0,
+                mouse_btn,
+                clicks: 1,
+                x,
+                y,
+            },
+        }
+    };
+    assert!(matches!(react(&mut form, mouse(false)), Reaction::Go));
+    assert!(matches!(react(&mut form, mouse(true)), Reaction::Send(_)));
+}

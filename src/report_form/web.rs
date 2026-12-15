@@ -13,7 +13,7 @@ use sdl3::render::{Canvas, Texture, TextureCreator};
 use sdl3::video::{Window, WindowContext};
 use sdl3::{EventPump, VideoSubsystem};
 
-use super::{Form, Reaction, draw, react};
+use super::{Form, Reaction, draw, paste, react};
 use crate::launcher::Fonts;
 use rustyzoo::Framebuffer;
 
@@ -88,7 +88,12 @@ impl Open {
         let mut save = Some(save);
         while let Some(event) = pump.poll_event() {
             let window = canvas.window().size();
-            match react(event, &mut self.form, (video, self.id, window), &mut save) {
+            match react(
+                event,
+                &mut self.form,
+                (&paste(video), self.id, window),
+                &mut save,
+            ) {
                 Reaction::Go => {}
                 Reaction::End(quit) => return Some(self.close(canvas, quit)),
                 Reaction::Send(report) => self.send(&report),

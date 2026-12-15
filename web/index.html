@@ -706,6 +706,7 @@
   // The engine, loaded at once: the import asks it which files to copy. The user folder (settings)
   // lives in IndexedDB: read before the game starts, written back after each file written there.
   // Its Saved Games folder is the mirror of the saves folder, and IDBFS leaves it out both ways.
+  let exited = false;
   window.Module = {
     canvas: $('canvas'),
     print: log,
@@ -753,7 +754,12 @@
       show();
       if (state.kept && $('at-start').checked === false && !query.has('setup')) play();
     },
-    onExit: (code) => { log(`rustyzoo-web: exit ${code}`); loading.fail(`exit ${code}`); },
+    onExit: (code) => {
+      if (exited) return; // the runtime reports it more than once
+      exited = true;
+      log(`rustyzoo-web: exit ${code}`);
+      loading.fail(`exit ${code}`);
+    },
     onAbort: (what) => { log(`rustyzoo-web: abort ${what}`); loading.fail(what); },
   };
 
