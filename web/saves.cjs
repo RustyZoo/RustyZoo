@@ -2,8 +2,8 @@
 // page's own storage (OPFS `saves-test`): a game saved in play reaches the folder (the engine's run is
 // headless here, so the page answers once it ends), and never IndexedDB; a new browser on the same
 // profile lists it in Load Game and loads it; saved games left in IndexedDB by an older page are written into the folder once;
-// without the folder API a save is downloaded and Load Game asks for the files, which the open list shows as they come; forgetting the
-// a folder that refuses a save gets a message in the bar and the file's download offered there; forgetting the
+// without the folder API a save is downloaded and Load Game asks for the files, which the open list shows as they come;
+// a folder that refuses a save gets a message in the bar and the file's download offered there, the save written once a folder takes it, and a warning when the page closes while one is kept; forgetting the
 // settings forgets the folder. With a pictures folder it saves the bottom bar and the game in its
 // frame at two sizes, in English and French.
 // usage: node web/saves.cjs <built web dir> <game folder> [pictures folder]
@@ -34,14 +34,14 @@ const check = (what, ok, more = []) => {
 const folderPicker = () => {
   window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('saves-test', { create: true });
 };
-// A folder that lists and reads but refuses to create a file (a read-only folder).
+// A folder that lists and reads but refuses to create a file (a read-only folder), until `window.refusing` is false.
 const refusingPicker = () => {
   window.showDirectoryPicker = async () => {
     const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('saves-test', { create: true });
     return {
       name: dir.name, kind: 'directory', entries: () => dir.entries(),
       queryPermission: async () => 'granted', requestPermission: async () => 'granted',
-      getFileHandle: async (n, o) => { if (o?.create) throw new DOMException('read-only folder', 'NotAllowedError'); return dir.getFileHandle(n); },
+      getFileHandle: async (n, o) => { if (o?.create && window.refusing !== false) throw new DOMException('read-only folder', 'NotAllowedError'); return dir.getFileHandle(n, o); },
     };
   };
 };
@@ -164,6 +164,13 @@ const shot = (locator, name) => pictures && locator.screenshot({ path: path.join
       await page.waitForSelector('#unsaved:not([hidden])', { timeout: 10000 }).catch(() => {});
       const note = await page.textContent('#unsaved');
       check('the bar says which save was not written', note.includes('refused.zoo') && await page.isVisible('#unsaved-download'), [note]);
+      const gap = await page.evaluate(() => {
+        const [d, t] = ['#unsaved .dot', '#unsaved-text'].map((q) => document.querySelector(q).getBoundingClientRect());
+        return t.left - d.right;
+      });
+      check('the refused-save message has a gap after its dot', gap >= 6, [String(gap)]);
+      const closing = () => page.evaluate(() => { const e = new Event('beforeunload', { cancelable: true }); dispatchEvent(e); return e.defaultPrevented; });
+      check('closing the page is warned of while a save is kept', await closing());
       await shot(page.locator('#bar'), 'bar-refused-en.png');
       await page.waitForTimeout(1000);
       check('no download starts by itself', !early && !has(lines, /refused\.zoo downloaded$/), lines);
@@ -172,6 +179,20 @@ const shot = (locator, name) => pictures && locator.screenshot({ path: path.join
       const file = path.join(scratch, 'refused.zoo');
       check('a click on the bar downloads the save', (await download) === 'refused.zoo' && fs.existsSync(file) && fs.statSync(file).size > 1000, lines);
       check('the message goes once downloaded', await page.isHidden('#unsaved'), [await page.textContent('#saves')]);
+    });
+    // D1b: the folder takes writes again (Change gives it): the kept save is written, the message
+    // goes, and closing the page is no longer warned of.
+    await visit(server, fs.mkdtempSync(path.join(scratch, 'profile-')), refusingPicker, game$(run, `40 save ${SAVED}/later.zoo\n`), async (page, lines) => {
+      await pick(page, game);
+      await page.click('#folder-pick');
+      await waitFor(page, lines, /later\.zoo not written to the saves folder/);
+      await page.waitForSelector('#unsaved:not([hidden])', { timeout: 10000 }).catch(() => {});
+      await page.evaluate(() => { window.refusing = false; });
+      await page.click('#folder-pick');
+      await page.waitForSelector('#unsaved', { state: 'hidden', timeout: 10000 }).catch(() => {});
+      const bytes = await inFolder(page, 'later.zoo');
+      check('a kept save is written once the folder is allowed', bytes && bytes.length > 1000 && await page.isHidden('#unsaved'), lines);
+      check('closing the page is not warned of once nothing is kept', !(await page.evaluate(() => { const e = new Event('beforeunload', { cancelable: true }); dispatchEvent(e); return e.defaultPrevented; })));
     });
     // D2: without the API, Load Game in the menu of a window asks for files, and the list that is
     // open shows them as they come, with no second opening.

@@ -85,6 +85,7 @@
   #saves { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
   #saves button { font: inherit; }
   #saves .dot:has(+ [hidden]) { display: none; }
+  #unsaved { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
   #log { display: none; }
   /* The loading screen over the canvas, in the launcher's frame, until the game draws its first frame. */
   #loading { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 16px; transition: opacity .4s;
@@ -458,10 +459,13 @@
   // The save `name` the engine just wrote: to the folder; without the folder API, downloaded. A
   // folder that refuses it (or that is not allowed) keeps the file in the page, and the bar says so
   // and offers its download, a click of the player (a download that starts by itself may be blocked).
+  // `unsaved.seq` counts the saves of each name: a flush finding its name saved again meanwhile writes the newest.
   const unsaved = new Map();
   async function saved(name) {
     const path = `${SAVED}/${name}`;
     const bytes = FS.readFile(path);
+    const seq = (unsaved.seq ??= new Map());
+    seq.set(name, (seq.get(name) || 0) + 1);
     const handle = await folder(true);
     if (!handle && !PICKER) {
       download(name, bytes);
@@ -473,12 +477,36 @@
       FS.utime(path, Date.now(), (await (await handle.getFileHandle(name)).getFile()).lastModified);
       unsaved.delete(name);
       log(`rustyzoo-web: ${name} written to the saves folder`);
+      if (unsaved.size) await flush(handle);
     } catch (e) {
       warn(`${name} not written to the saves folder`)(e);
       unsaved.set(name, bytes);
     }
     showSaves();
   }
+  // The kept saves into the folder, once it takes writes; what it still refuses stays kept.
+  async function flush(handle) {
+    const seq = (unsaved.seq ??= new Map());
+    for (let [name, bytes] of [...unsaved]) {
+      try {
+        const path = `${SAVED}/${name}`;
+        let n;
+        do {
+          n = seq.get(name);
+          await write(handle, name, bytes);
+          if (n !== seq.get(name)) bytes = FS.readFile(path);
+        } while (n !== seq.get(name));
+        if (FS.analyzePath(path).exists) FS.utime(path, Date.now(), (await (await handle.getFileHandle(name)).getFile()).lastModified);
+        unsaved.delete(name);
+        log(`rustyzoo-web: ${name} written to the saves folder`);
+      } catch (e) {
+        warn(`${name} not written to the saves folder`)(e);
+      }
+    }
+    showSaves();
+  }
+  // Closing the page loses the kept saves: the browser asks first.
+  addEventListener('beforeunload', (e) => { if (unsaved.size) e.preventDefault(); });
   $('unsaved-download').onclick = (e) => {
     e.target.blur();
     for (const [name, bytes] of unsaved) download(name, bytes);
@@ -555,6 +583,7 @@
     e.target.blur();
     saves.refused = false;
     const handle = saves.handle && !saves.granted ? await folder(true) : await choose();
+    if (handle) await flush(handle);
     if (handle) await mirror(handle).catch(warn('saves folder not read'));
     showSaves();
   };
