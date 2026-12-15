@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the web version into a folder (default target/web): the page, files.js, its logo, rustyzoo.js and
+# Builds the web version into a folder (default target/web): the page, files.js, audio.js, its logo, rustyzoo.js and
 # rustyzoo.wasm.
 # Needs Emscripten on the PATH (`source <emsdk>/emsdk_env.sh`) and
 # `rustup target add wasm32-unknown-emscripten`. See docs/web.md.
@@ -15,4 +15,4 @@ opt="$(dirname "$(command -v emcc)")/../bin/wasm-opt"
     --enable-nontrapping-float-to-int --enable-sign-ext "$built/rustyzoo.wasm" -o "$built/rustyzoo.opt.wasm"
 mkdir -p "$out"
 cp "$built/rustyzoo.opt.wasm" "$out/rustyzoo.wasm"
-cp web/index.html web/files.js packaging/icon/png/rustyzoo-64.png "$built/rustyzoo.js" "$out/"
+cp web/index.html web/files.js web/audio.js packaging/icon/png/rustyzoo-64.png "$built/rustyzoo.js" "$out/"
