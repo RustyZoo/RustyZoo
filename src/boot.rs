@@ -46,7 +46,7 @@ enum Stage {
     /// The types, a definition file at a time.
     Catalogue(Box<Loader>),
     /// The interface, the layouts and the menu.
-    Interface(Catalogue),
+    Interface(Box<Catalogue>),
     Done,
 }
 
@@ -109,13 +109,13 @@ impl<'v> Boot<'v> {
             Stage::Catalogue(mut loader) => {
                 let (screen, failure) = (&mut self.screen, &mut self.failure);
                 if loader.step(vfs, &mut || tick(screen, failure, present))? {
-                    self.stage = Stage::Interface(loader.finish(vfs));
+                    self.stage = Stage::Interface(Box::new(loader.finish(vfs)));
                     tick(&mut self.screen, &mut self.failure, present);
                 } else {
                     self.stage = Stage::Catalogue(loader);
                 }
             }
-            Stage::Interface(catalogue) => return self.finish(catalogue, present).map(Some),
+            Stage::Interface(catalogue) => return self.finish(*catalogue, present).map(Some),
             Stage::Done => {}
         }
         Ok(None)
