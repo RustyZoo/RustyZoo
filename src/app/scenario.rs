@@ -110,6 +110,7 @@ impl App<'_> {
 
     /// The Scenario button was pressed: the panel gets the scenario's name and story and its
     /// objectives (5.3.1): the timer first, then each goal that shows a line.
+    /// The list keeps its first shown row (4.5), as far as the rows allow.
     pub(super) fn objectives(&mut self) {
         let (Some(ui), Some(scenario)) = (&mut self.ui, self.sim.scenario()) else {
             return;
@@ -122,7 +123,7 @@ impl App<'_> {
         let rows = objective_rows(ui, vfs, &scenario.rows());
         self.menu_events
             .push(format!("scenario list {}", rows.len()));
-        ui.set_rows(LIST, rows);
+        ui.refill_rows(LIST, rows);
     }
 }
 
