@@ -621,8 +621,14 @@
       FS.writeFile('/script.txt', script);
       args.push('--script', '/script.txt');
     }
-    // The engine's end, before its first frame, is an error (`onExit`).
-    try { Module.callMain(args); } catch (e) { loading.fail(e.message || e); }
+    // The engine's end, before its first frame, is an error: `callMain` gives the exit code of a
+    // program that did not start its loop, `onExit` the end of one that did.
+    try {
+      const code = Module.callMain(args);
+      if (code) loading.fail(`exit ${code}`);
+    } catch (e) {
+      loading.fail(e.message || e);
+    }
   }
   $('play').onclick = play;
   // Full screen is the game's own switch, Alt+Enter, sent to it as keys: the engine then fills the
