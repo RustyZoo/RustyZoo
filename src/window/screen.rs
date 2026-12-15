@@ -396,6 +396,7 @@ pub fn open(
         .resizable()
         .build()?;
     set_icon(&mut window);
+    turn_to_landscape(&window);
     // The game keeps its size; the window may come out another size.
     let points = window.size();
     let pixels = window.size_in_pixels();
@@ -436,6 +437,33 @@ pub fn open(
         seen_area,
         display: saved,
     })
+}
+
+/// How long a phone gets to turn the window to landscape, in milliseconds.
+const TURN_MS: u64 = 3000;
+
+/// On iOS the app is landscape only, but a phone opens the window before the interface has turned
+/// from portrait: serves the system's events until the window is wider than high (a warning if it
+/// is not within [`TURN_MS`]). The picture would otherwise be placed on a stale size.
+fn turn_to_landscape(window: &Window) {
+    if !cfg!(target_os = "ios") {
+        return;
+    }
+    let start = std::time::Instant::now();
+    let portrait = || {
+        let (w, h) = window.size_in_pixels();
+        w < h
+    };
+    while portrait() && start.elapsed().as_millis() < u128::from(TURN_MS) {
+        // SAFETY: called on the main thread, the one that made the window; the events stay queued.
+        unsafe { sdl3::sys::events::SDL_PumpEvents() };
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    if portrait() {
+        rustyzoo::logln!("rustyzoo: warning: the window did not turn to landscape");
+    } else {
+        println!("window turned after {} ms", start.elapsed().as_millis());
+    }
 }
 
 /// The application icon, the native 32 pixel drawing (packaging/icon).
