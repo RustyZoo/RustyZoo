@@ -74,7 +74,7 @@ const check = (ok, what) => { console.log(`${ok ? 'ok' : 'FAIL'}: ${what}`); fai
       }, hidden);
       const drawn = async () => {
         const before = (await state()).draws;
-        for (let i = 0; i < 40; i++) { await page.mouse.move(60 + i * 8, 200 + (i % 5) * 40); await page.waitForTimeout(25); }
+        for (let i = 0; i < 80; i++) { await page.mouse.move(60 + i * 4, 200 + (i % 5) * 40); await page.waitForTimeout(25); }
         return (await state()).draws - before;
       };
       const seen = await drawn();
