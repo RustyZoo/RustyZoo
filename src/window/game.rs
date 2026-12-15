@@ -521,6 +521,7 @@ impl Play<'_> {
         let state = &mut self.state;
         // A button of the options window may have switched them too.
         state.alternate = self.app.alternate_cursors();
+        state.touch.target = self.app.finger_target();
         self.shown |= painted;
         if painted || (self.shown && take(&mut state.exposed)) {
             present(screen, texture)?;

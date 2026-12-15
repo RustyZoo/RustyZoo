@@ -205,6 +205,7 @@ impl State {
             if let Some(pen) = self.pen.then_some(&event).and_then(pencil) {
                 // The pencil lands: the palm that rests beside it is not a finger.
                 if pen.phase == Phase::Down {
+                    self.touch.pencil_used = true;
                     self.touch.cancel(&mut gestures);
                 }
                 self.pencil.note(pen, &mut gestures);
@@ -296,6 +297,9 @@ impl State {
                 Gesture::Press(x, y) => self.mouse.push(Raw::Down(x, y)),
                 Gesture::Release(x, y) => self.mouse.push(Raw::Up(x, y)),
                 Gesture::Right(x, y) => self.mouse.push(Raw::Right(x, y)),
+                Gesture::Double(x, y) => self.mouse.push(Raw::Double(x, y)),
+                Gesture::Zoom(zoom_in) => commands.push(Command::Zoom(zoom_in)),
+                Gesture::Rotate(clockwise) => commands.push(Command::Rotate(clockwise)),
                 Gesture::Scroll(x, y) => commands.push(Command::Scroll(x, y)),
             }
         }
@@ -852,6 +856,58 @@ mod tests {
         state.note(palm(1, 2, 0.64, 330), &mut commands);
         state.note(palm(1, 1, 0.64, 340), &mut commands);
         assert!(commands.is_empty(), "{commands:?}");
+    }
+
+    #[test]
+    fn the_gestures_of_a_tablet_become_the_games_commands() {
+        let mut state = State::default();
+        let mut commands = Vec::new();
+        state.gestures(
+            vec![
+                Gesture::Zoom(true),
+                Gesture::Rotate(false),
+                Gesture::Double(3.0, 4.0),
+                Gesture::Scroll(1, 0),
+            ],
+            &mut commands,
+        );
+        assert_eq!(
+            commands,
+            [
+                Command::Zoom(true),
+                Command::Rotate(false),
+                Command::Scroll(1, 0)
+            ]
+        );
+        assert_eq!(state.mouse, [Raw::Double(3.0, 4.0)]);
+    }
+
+    #[test]
+    fn once_the_pencil_has_been_used_a_finger_on_a_tool_pans_and_the_pencil_drags() {
+        let mut state = pen_state();
+        state.touch.target = touch::Target::Tool;
+        let mut commands = Vec::new();
+        let drag = |state: &mut State, commands: &mut Vec<Command>, id| {
+            state.note(palm(0, id, 0.0, 0), commands);
+            state.note(palm(1, id, 0.4, 10), commands);
+            state.note(palm(2, id, 0.4, 20), commands);
+        };
+        // Before: the finger drags the tool with the left button.
+        drag(&mut state, &mut commands, 1);
+        assert!(state.mouse.contains(&Raw::Down(0.0, 50.0)) && commands.is_empty());
+        // The Pencil taps once: from now on the finger pans.
+        state.mouse.clear();
+        state.note(pen(0, 5.0, 5.0, 100), &mut commands);
+        state.note(pen(2, 5.0, 5.0, 120), &mut commands);
+        state.mouse.clear();
+        drag(&mut state, &mut commands, 2);
+        assert!(!state.mouse.contains(&Raw::Down(0.0, 50.0)));
+        assert_eq!(commands, [Command::Scroll(-1, 0)]);
+        // And the Pencil still drags.
+        state.mouse.clear();
+        state.note(pen(0, 10.0, 10.0, 300), &mut commands);
+        state.note(pen(1, 80.0, 10.0, 310), &mut commands);
+        assert!(state.mouse.contains(&Raw::Down(10.0, 10.0)));
     }
 
     #[test]

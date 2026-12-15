@@ -477,6 +477,21 @@ fn the_delete_key_and_the_button_make_the_bulldozer_the_tool_and_escape_drops_it
 }
 
 #[test]
+fn a_finger_drag_is_the_views_on_the_bare_map_the_tools_with_one_and_the_interfaces_off_it() {
+    use crate::touch::Target;
+    with_game("tool", "", |s| {
+        s.pass(&[s.at(20, 20, 32, 32)]);
+        assert_eq!(s.app.finger_target(), Target::Map);
+        s.pass(&[DELETE]);
+        assert_eq!(s.app.finger_target(), Target::Tool, "the bulldozer");
+        s.pass(&[Command::Mouse(Mouse::Move(302, 222))]);
+        assert_eq!(s.app.finger_target(), Target::Panel, "off the map");
+        s.pass(&[s.at(20, 20, 32, 32), DELETE]);
+        assert_eq!(s.app.finger_target(), Target::Map, "the tool is dropped");
+    });
+}
+
+#[test]
 fn a_click_removes_the_hovered_object_and_refunds_it_and_the_zoo_wall_stays() {
     with_game("click", "", |s| {
         let fence = s.fence(1, 20, 20, 0);
