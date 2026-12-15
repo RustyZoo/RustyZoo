@@ -672,8 +672,10 @@
     $('launcher').hidden = true;
     document.documentElement.classList.add('playing');
     $('game').hidden = false;
-    const args = ['--data', '/zt', 'run', '--profile', document.querySelector('[name=profile]:checked').value];
-    args.push(...(query.get('args') || '').split(' ').filter(Boolean));
+    // A map or saved game of `?args=` comes first, right after `run`.
+    const words = (query.get('args') || '').split(' ').filter(Boolean);
+    const member = words.length && !words[0].startsWith('--') ? [words.shift()] : [];
+    const args = ['--data', '/zt', 'run', ...member, '--profile', document.querySelector('[name=profile]:checked').value, ...words];
     loading.start(!args.includes('--headless'), listed.reduce((n, f) => n + f.size, 0));
     // What an earlier start read is read in advance, while the loading screen moves.
     Module.onStarted = () => { const runs = files.endTrace(); if (runs) keepStart(listed, runs); };
