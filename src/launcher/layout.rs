@@ -90,7 +90,8 @@ mod tests {
 
     /// The outputs of iPads, landscape, with a safe area (the home bar at the bottom, the rounded
     /// corners): the 11 and 13 inch, the 4:3 ones, and a wide one.
-    const IPADS: [((u32, u32), (u32, u32, u32, u32)); 4] = [
+    type Ipad = ((u32, u32), (u32, u32, u32, u32));
+    const IPADS: [Ipad; 4] = [
         ((2388, 1668), (0, 48, 2388, 1572)),
         ((2732, 2048), (0, 48, 2732, 1952)),
         ((2048, 1536), (0, 40, 2048, 1456)),

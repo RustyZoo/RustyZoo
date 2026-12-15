@@ -5,7 +5,8 @@
 //! with reports turned off); Play keeps the folder and the answers in the user settings and starts
 //! the game, Quit or closing the window ends the run. A "Game version" choice, Original or
 //! Enhanced (the rules profile, `[RustyZoo] profile`), sits above the questions. It draws with the embedded fonts and loads
-//! nothing from the game.
+//! nothing from the game. The picture keeps its proportions in any window, inside the safe area (see
+//! [`layout`]); on iOS there is no Quit and the folder is a short line.
 //!
 //! `rustyzoo --setup`, or Shift held at the start, shows it again whatever the answers, with the
 //! kept answers, the box and the folder in place; Play keeps the changes, closing it keeps nothing.
