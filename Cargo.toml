@@ -49,7 +49,7 @@ split-debuginfo = "unpacked"
 
 # The web build only (web/build.sh): smaller code for the download; the native builds keep the
 # release profile.
-[profile.web]
+[profile.web-release]
 inherits = "release"
 opt-level = "s"
 strip = true

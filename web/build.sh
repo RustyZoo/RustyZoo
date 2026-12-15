@@ -6,8 +6,8 @@
 set -eu
 cd "$(dirname "$0")/.."
 out=${1:-target/web}
-cargo build --profile web --target wasm32-unknown-emscripten --bin rustyzoo
-built=target/wasm32-unknown-emscripten/web
+cargo build --profile web-release --target wasm32-unknown-emscripten --bin rustyzoo
+built=target/wasm32-unknown-emscripten/web-release
 # Binaryen's size pass over the linked module, with the features the build uses (the stripped module
 # does not say which).
 opt="$(dirname "$(command -v emcc)")/../bin/wasm-opt"
