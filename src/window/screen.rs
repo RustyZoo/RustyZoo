@@ -204,8 +204,8 @@ impl Screen {
     pub fn start(&mut self, ini: &Config) -> bool {
         // An iOS window is the whole screen as it is. A full screen request would size it by the
         // display mode, which holds the screen as it was at the start (portrait on a phone).
-        self.fullscreen = cfg!(target_os = "ios")
-            || (super::size::ini_fullscreen(ini) && self.request(true));
+        self.fullscreen =
+            cfg!(target_os = "ios") || (super::size::ini_fullscreen(ini) && self.request(true));
         self.fullscreen
     }
 
@@ -582,6 +582,21 @@ mod tests {
     }
 
     use super::*;
+
+    /// A turn or a fold changes the area once: the frame is drawn again once, not at each call.
+    #[test]
+    fn a_change_of_area_is_told_once() {
+        let a = Area(0, 0, 2034, 1398);
+        let b = Area(186, 0, 2250, 1143);
+        let mut seen = a;
+        assert!(!moved(&mut seen, a), "nothing moved");
+        assert!(moved(&mut seen, b), "unfolded");
+        assert!(!moved(&mut seen, b), "told once");
+        assert!(moved(&mut seen, a), "folded again");
+        assert_eq!(seen, a);
+        // An area of no size is a change like another, and never a panic.
+        assert!(moved(&mut seen, Area(0, 0, 0, 0)));
+    }
 
     /// The window's display wins; the primary one stands in when the window has none.
     #[test]

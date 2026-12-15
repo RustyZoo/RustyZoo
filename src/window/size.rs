@@ -502,4 +502,46 @@ mod tests {
             assert_eq!(at(600, bad), UiScale::Auto, "{bad}");
         }
     }
+
+    /// The iPhone Duo in landscape: one screen folded, both unfolded.
+    const DUO_FOLDED: Device = ((678, 466), (0, 0, 678, 445), 3.0);
+    const DUO_UNFOLDED: Device = ((951, 669), (0, 0, 951, 648), 3.0);
+
+    #[test]
+    fn a_foldable_gets_the_scale_of_each_of_its_shapes() {
+        let auto = UiScale::Auto;
+        // Folded it is a phone (under 600 points high), unfolded it is not.
+        assert_eq!(on(DUO_FOLDED, auto), (UiScale::Max, 2.0, (1017, 667)));
+        assert_eq!(on(DUO_UNFOLDED, auto), (auto, 2.5, (1141, 777)));
+    }
+
+    #[test]
+    fn folding_and_unfolding_ask_for_the_new_game_size_each_time() {
+        let area = |device: Device| {
+            let ((w, h), safe, density) = device;
+            let out = ((w as f32 * density) as u32, (h as f32 * density) as u32);
+            let (_, _, aw, ah) = super::super::fullscreen::safe_pixels(safe, (w, h), out);
+            ((aw, ah), on(device, UiScale::Auto).0)
+        };
+        let ((open, open_ui), (shut, shut_ui)) = (area(DUO_UNFOLDED), area(DUO_FOLDED));
+        let mut asked = (1024, 768);
+        let size = |c: Option<Command>| match c {
+            Some(Command::Size(w, h)) => Some((w as u32, h as u32)),
+            other => {
+                assert_eq!(other, None);
+                None
+            }
+        };
+        // Opened at the start, then no new question while nothing moves.
+        assert_eq!(size(follow(open, open_ui, &mut asked)), Some((1141, 777)));
+        assert_eq!(size(follow(open, open_ui, &mut asked)), None);
+        // Folded: another size, once; unfolded again: back to the first, once.
+        assert_eq!(size(follow(shut, shut_ui, &mut asked)), Some((1017, 667)));
+        assert_eq!(size(follow(shut, shut_ui, &mut asked)), None);
+        assert_eq!(size(follow(open, open_ui, &mut asked)), Some((1141, 777)));
+        assert_eq!(size(follow(open, open_ui, &mut asked)), None);
+        // A fold that leaves no area (the system had nothing to say yet) keeps the game.
+        assert_eq!(size(follow((0, 0), shut_ui, &mut asked)), Some((800, 600)));
+        assert_eq!(size(follow(open, open_ui, &mut asked)), Some((1141, 777)));
+    }
 }
