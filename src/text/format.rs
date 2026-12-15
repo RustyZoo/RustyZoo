@@ -227,9 +227,9 @@ pub(crate) fn money_decimal() -> &'static str {
     &profile().money.decimal
 }
 
-/// An amount held as a decimal number, rounded to whole units: to the nearest, halves to even.
+/// An amount held as a decimal number, cut toward zero to whole units (text 8.3.1); saturates.
 pub(crate) fn whole_units(amount: f64) -> i64 {
-    amount.round_ties_even() as i64
+    amount.trunc() as i64
 }
 
 const MONTHS: [&str; 12] = [

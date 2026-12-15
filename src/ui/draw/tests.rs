@@ -903,7 +903,11 @@ fn the_selected_row_of_a_transparent_list_is_filled_even_in_the_colour_of_the_ba
     let Kind::ListBox(list) = &mut tree.elements[1].kind else {
         panic!("not a list");
     };
-    list.rows.rows = vec![Row::default(), Row::default()];
+    let row = Row {
+        text: b"H".to_vec(),
+        ..Row::default()
+    };
+    list.rows.rows = vec![row.clone(), row];
     list.rows.selected = Some(0);
     let frame = paint(&mut tree, &mut Painter::default(), &Texts::default());
     // Under the list there is the black of the frame: the background is skipped, the fill not.
@@ -975,7 +979,32 @@ fn a_row_is_as_tall_as_its_wrapped_text_or_its_icon_and_spacing_goes_between_row
         h.rows[1] >= 2 * line && h.rows[1] % line == 0,
         "wraps: {h:?}"
     );
-    assert_eq!((h.rows[2], h.spacing, h.inner), (line, 3, 60));
+    // No text and no icon: no entry, no height.
+    assert_eq!((h.rows[2], h.spacing, h.inner), (0, 3, 60));
+}
+
+#[test]
+fn a_row_with_no_text_and_no_icon_has_no_height_even_in_a_list_with_a_slot() {
+    let root = format!(
+        "[LayoutInfo]\nid=1\n{FULL}\
+         [a]\ntype=UIListBox\nid=2\nx=0\ny=0\ndx=30\ndy=60\nborder=0\nminiconwidth=4\nminiconheight=16\n"
+    );
+    let mut tree = tree("empty-row", &root, &[]);
+    show_all(&mut tree);
+    let row = |text: &str| Row {
+        text: text.as_bytes().to_vec(),
+        ..Row::default()
+    };
+    let Kind::ListBox(list) = &mut tree.elements[1].kind else {
+        panic!("not a list");
+    };
+    list.rows.rows = vec![row(""), row("a")];
+    let Kind::ListBox(list) = &tree.elements[1].kind else {
+        unreachable!();
+    };
+    let h =
+        Painter::default().row_heights(&tree.pictures, &tree.elements[1], list, &Texts::default());
+    assert_eq!(h.rows, [0, 16]);
 }
 
 /// A graph of the whole window (64 x 48) with small paddings, a range of 0 to 10 and bright colours.
