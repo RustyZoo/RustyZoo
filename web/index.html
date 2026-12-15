@@ -158,6 +158,7 @@
     <div id="saves">
       <span id="folder-text"></span><span class="dot" aria-hidden="true">·</span><button class="plain" id="folder-pick"></button>
       <span class="dot" aria-hidden="true">·</span><button class="plain" id="migrate"></button>
+      <span id="unsaved" role="alert" hidden><span class="dot" aria-hidden="true">·</span><span class="error" id="unsaved-text"></span> <button class="plain" id="unsaved-download"></button></span>
       <input id="load-files" type="file" accept=".zoo" multiple hidden>
     </div>
     <button class="act" id="fullscreen" data-t="FULLSCREEN"></button>
@@ -213,6 +214,8 @@
     CHANGE: ["Change", "Changer"],
     ALLOW: ["Allow", "Autoriser"],
     DOWNLOADS: ["Saved games are downloaded, and Load Game asks for the file", "Les parties sont téléchargées, et Charger une partie demande le fichier"],
+    UNSAVED: ["Not written to the saves folder: {}.", "Pas écrit dans le dossier des parties : {}."],
+    UNSAVED_DOWNLOAD: ["Download", "Télécharger"],
     MIGRATE: ["Write this browser's saved games ({}) into the folder", "Écrire dans le dossier les parties de ce navigateur ({})"],
     MIGRATE_DOWNLOAD: ["Download this browser's saved games ({})", "Télécharger les parties de ce navigateur ({})"],
     GAME_LANGUAGE: ["Game language", "Langue du jeu"],
@@ -452,25 +455,37 @@
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   }
-  // The save `name` the engine just wrote: to the folder, else downloaded; a folder that refuses
-  // it gets the file as a download too, so the save is not lost.
+  // The save `name` the engine just wrote: to the folder; without the folder API, downloaded. A
+  // folder that refuses it (or that is not allowed) keeps the file in the page, and the bar says so
+  // and offers its download, a click of the player (a download that starts by itself may be blocked).
+  const unsaved = new Map();
   async function saved(name) {
     const path = `${SAVED}/${name}`;
     const bytes = FS.readFile(path);
     const handle = await folder(true);
-    if (!handle) {
+    if (!handle && !PICKER) {
       download(name, bytes);
       return log(`rustyzoo-web: ${name} downloaded`);
     }
     try {
+      if (!handle) throw new Error('no saves folder');
       await write(handle, name, bytes);
       FS.utime(path, Date.now(), (await (await handle.getFileHandle(name)).getFile()).lastModified);
+      unsaved.delete(name);
       log(`rustyzoo-web: ${name} written to the saves folder`);
     } catch (e) {
       warn(`${name} not written to the saves folder`)(e);
-      download(name, bytes);
+      unsaved.set(name, bytes);
     }
+    showSaves();
   }
+  $('unsaved-download').onclick = (e) => {
+    e.target.blur();
+    for (const [name, bytes] of unsaved) download(name, bytes);
+    log(`rustyzoo-web: ${[...unsaved.keys()].join(', ')} downloaded`);
+    unsaved.clear();
+    showSaves();
+  };
   // The engine lists /user/Saved Games: the folder is read again, or the player picks files. The
   // game lists the folder at once; the answer, when it comes, makes the engine show the list again.
   let listingNow = false;
@@ -530,6 +545,9 @@
     $('folder-text').textContent = PICKER ? tr('SAVES_FOLDER', saves.handle?.name || tr('NO_FOLDER')) : tr('DOWNLOADS');
     $('folder-pick').hidden = !PICKER;
     $('folder-pick').textContent = tr(!saves.handle ? 'CHOOSE' : saves.granted ? 'CHANGE' : 'ALLOW');
+    $('unsaved').hidden = !unsaved.size;
+    $('unsaved-text').textContent = tr('UNSAVED', [...unsaved.keys()].join(', '));
+    $('unsaved-download').textContent = tr('UNSAVED_DOWNLOAD');
     $('migrate').hidden = !saves.old.length;
     $('migrate').textContent = tr(PICKER ? 'MIGRATE' : 'MIGRATE_DOWNLOAD', saves.old.length);
   }
