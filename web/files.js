@@ -138,7 +138,7 @@ async function importFiles(files, needed, progress) {
   const out = await (await root.getFileHandle(READY, { create: true })).createWritable();
   await out.write(JSON.stringify(kept));
   await out.close();
-  await navigator.storage.persist?.();
+  navigator.storage.persist?.().catch(() => {}); // not awaited: Firefox waits for the player's answer
   return kept;
 }
 
