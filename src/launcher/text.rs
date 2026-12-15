@@ -38,6 +38,7 @@ table! {
     CHANGELOG = "Changelog", "Nouveautés";
     SCROLL = "Scroll with the mouse wheel", "Défilez avec la molette de la souris";
     GAME_FOLDER = "Game folder", "Dossier du jeu";
+    IN_APP = "Zoo Tycoon, its files are in this app", "Zoo Tycoon, ses fichiers sont dans cette app";
     BROWSE = "Browse...", "Parcourir";
     FOUND = "Zoo Tycoon found ({})", "Zoo Tycoon trouvé ({})";
     NOT_AN_INSTALL = "This folder holds no Zoo Tycoon install", "Ce dossier ne contient pas d'installation de Zoo Tycoon";

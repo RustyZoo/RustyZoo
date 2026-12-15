@@ -288,7 +288,7 @@ impl Area {
 /// The part of the output of `window` (`out` pixels) that the game uses: the safe area of the
 /// window on iOS, where a notch, rounded corners and the home bar hide a part of the screen, and
 /// the whole output elsewhere.
-fn area_of(window: &Window, out: (u32, u32)) -> Area {
+pub(crate) fn area_of(window: &Window, out: (u32, u32)) -> Area {
     let whole = Area(0, 0, out.0, out.1);
     if !cfg!(target_os = "ios") {
         return whole;
