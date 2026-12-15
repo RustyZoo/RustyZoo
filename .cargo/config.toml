@@ -13,13 +13,14 @@ CMAKE_TOOLCHAIN_FILE_aarch64_pc_windows_msvc = { value = ".cargo/static-crt.cmak
 CMAKE_TOOLCHAIN_FILE_aarch64_apple_ios_sim = { value = ".cargo/ios-sim.cmake", relative = true }
 CMAKE_TOOLCHAIN_FILE_aarch64_apple_ios = { value = ".cargo/ios.cmake", relative = true }
 
-# The web build (docs/web.md): the window loop keeps blocking, JSPI gives the browser its turn at
-# each wait; the paint order recursion, which runs on a big thread elsewhere, needs a big stack;
+# The web build (docs/web.md): the window loop is a turn that the browser's timer calls; the paint
+# order recursion, which runs on a big thread elsewhere, needs a big stack;
 # IDBFS keeps the settings in the browser; the page starts `main` itself, after its own steps,
-# and asks the engine which files an import copies; the bug reports go through `fetch`.
+# and asks the engine which files an import copies; the imports keep their names, which the page
+# wraps for the saved games; the bug reports go through `fetch`.
 [target.wasm32-unknown-emscripten]
 rustflags = [
-    "-C", "link-arg=-sJSPI",
+    "-C", "link-arg=-sDECLARE_ASM_MODULE_EXPORTS=0",
     "-C", "link-arg=-sSTACK_SIZE=33554432",
     "-C", "link-arg=-sINITIAL_MEMORY=67108864",
     "-C", "link-arg=-sALLOW_MEMORY_GROWTH",

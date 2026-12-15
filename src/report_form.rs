@@ -7,19 +7,23 @@
 //! French as the launcher picks. The form is a modal child of the game's window ([`modal`]); the
 //! game waits while it is open, and is drawn again from time to time so that it does not look frozen.
 
+#[cfg(not(target_os = "emscripten"))]
 use std::path::{Path, PathBuf};
+#[cfg(not(target_os = "emscripten"))]
 use std::sync::{Arc, Mutex};
 
 use rustyzoo::bugreport::{self, EMAIL_MAX, Report, SAVE_MAX, TEXT_MAX};
 use rustyzoo::text::{Font, Justify, to_cp1252};
 use rustyzoo::{Framebuffer, crash};
+#[cfg(not(target_os = "emscripten"))]
+use sdl3::EventPump;
+use sdl3::VideoSubsystem;
 use sdl3::event::{Event, WindowEvent};
 use sdl3::keyboard::Scancode;
 use sdl3::mouse::MouseButton;
 use sdl3::pixels::PixelFormat;
 use sdl3::render::{Canvas, ScaleMode, Texture, TextureCreator};
 use sdl3::video::{Window, WindowContext};
-use sdl3::{EventPump, VideoSubsystem};
 
 use crate::launcher::text::{self, Tr};
 use crate::launcher::{
