@@ -47,11 +47,11 @@ sdl3 = { version = "0.20", features = ["test-mode"] }
 debug = "line-tables-only"
 split-debuginfo = "unpacked"
 
-# The web build only (web/build.sh): smaller code for the download; the native builds keep the
-# release profile.
+# The web build only (web/build.sh): whole-program optimisation and no symbols, for speed (slow
+# devices) and a smaller download; the native builds keep the release profile.
 [profile.web-release]
 inherits = "release"
-opt-level = "s"
+opt-level = 3
 strip = true
 lto = true
 codegen-units = 1
