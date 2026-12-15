@@ -8,6 +8,7 @@ use rustyzoo::{crash, update};
 use sdl3::video::Window;
 
 use super::State;
+use super::layout::{self, Layout};
 
 /// Installs the offered version in a thread, which leaves its result in `slot`.
 pub(super) fn start_install(
@@ -32,14 +33,17 @@ pub(super) fn start_install(
 #[cfg(not(target_os = "emscripten"))]
 pub(super) fn report(
     (video, pump, folder): (&sdl3::VideoSubsystem, &mut sdl3::EventPump, Option<&Path>),
-    (canvas, texture): (&mut sdl3::render::Canvas<Window>, &sdl3::render::Texture),
+    (canvas, texture, layout): (
+        &mut sdl3::render::Canvas<Window>,
+        &sdl3::render::Texture,
+        &Layout,
+    ),
 ) -> bool {
     // SAFETY: the clone shares the window's context and is dropped before the canvas.
     let parent = unsafe { Window::from_ref(canvas.window().context()) };
     let mut redraw = || {
-        if canvas.copy(texture, None, None).is_ok() {
-            canvas.present();
-        }
+        // A failed draw is the next frame's to show.
+        let _ = layout::present(canvas, texture, layout);
     };
     let quit = crate::report_form::show(
         video,
@@ -57,7 +61,11 @@ pub(super) fn report(
 #[cfg(target_os = "emscripten")]
 pub(super) fn report(
     _: (&sdl3::VideoSubsystem, &mut sdl3::EventPump, Option<&Path>),
-    _: (&mut sdl3::render::Canvas<Window>, &sdl3::render::Texture),
+    _: (
+        &mut sdl3::render::Canvas<Window>,
+        &sdl3::render::Texture,
+        &Layout,
+    ),
 ) -> bool {
     false
 }

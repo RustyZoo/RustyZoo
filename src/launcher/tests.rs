@@ -930,3 +930,40 @@ fn a_place_not_shown_is_neither_clicked_nor_focused() {
         assert_eq!(asked.shows(Hit::Trial(0), extra), !playable);
     }
 }
+
+#[test]
+fn quit_is_not_on_the_page_of_an_ios_app() {
+    let [l, t, ..] = place(Hit::Quit, 0, 0);
+    let state = tests_state(true, [false; 2]);
+    let (desktop, ios) = (Shown::of([]), Shown::of([]).on_ios());
+    assert_eq!(hit(l + 5, t + 5, &desktop, 0), Some(Hit::Quit));
+    assert_eq!(hit(l + 5, t + 5, &ios, 0), None);
+    assert!(spots(&state, &desktop, 0).iter().any(|p| p.0 == Hit::Quit));
+    assert!(spots(&state, &ios, 0).iter().all(|p| p.0 != Hit::Quit));
+    // Play is still there, and so are the pages that use the place of Quit for their Back.
+    assert!(spots(&state, &ios, 0).iter().any(|p| p.0 == Hit::Play));
+    assert_eq!(log_hit(l + 5, t + 5, 0, 0), Some(Hit::Back));
+}
+
+#[test]
+fn an_ios_app_shows_its_folder_as_one_short_line() {
+    let long = Path::new(
+        "/private/var/mobile/Containers/Data/Application/0D1F2A3B/Library/Application Support/RustyZoo/Game",
+    );
+    for french in [false, true] {
+        let line = folder_line(Some(long), french, true);
+        assert!(!line.contains('/') && !line.is_empty());
+        assert!(fonts_fit(&line));
+        assert_eq!(folder_line(None, french, true), "");
+    }
+    assert_eq!(
+        folder_line(Some(long), false, false),
+        long.display().to_string()
+    );
+    assert_eq!(folder_line(None, false, false), "");
+}
+
+/// Whether `s` fits the folder field in one line.
+fn fonts_fit(s: &str) -> bool {
+    fits(&Fonts::new().body, s, 330)
+}

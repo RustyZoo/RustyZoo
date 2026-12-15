@@ -60,7 +60,7 @@ use cursor::Cursors;
 pub(crate) use display::{Saved, pick as pick_display, place};
 use events::{State, focused, maximised};
 use screen::Screen;
-pub(crate) use screen::{icon_pixels, set_icon};
+pub(crate) use screen::{area_of, icon_pixels, set_icon};
 use size::follow;
 pub(crate) use size::follows;
 pub(crate) use size::{UI_SCALE_KEY, UiScale, dialog_size_on, resolve as resolve_ui_scale};

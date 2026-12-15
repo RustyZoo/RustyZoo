@@ -12,6 +12,8 @@ pub(super) struct Shown {
     updates: bool,
     trials: bool,
     report: bool,
+    /// Quit is there: not on iOS, where an app has no way to quit.
+    quit: bool,
 }
 
 impl std::ops::Deref for Shown {
@@ -28,6 +30,16 @@ impl Shown {
             updates,
             trials,
             report,
+            quit: !cfg!(target_os = "ios"),
+        }
+    }
+
+    /// The page as an iOS app shows it.
+    #[cfg(test)]
+    pub(super) fn on_ios(self) -> Self {
+        Self {
+            quit: false,
+            ..self
         }
     }
 
@@ -45,6 +57,7 @@ impl Shown {
             Hit::Trial(_) => self.trials && extra != 0,
             Hit::Updates => self.updates,
             Hit::Report => self.report,
+            Hit::Quit => self.quit,
             _ => true,
         }
     }
