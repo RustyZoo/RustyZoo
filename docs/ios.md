@@ -25,8 +25,10 @@ Saved games and settings: `Documents/RustyZoo/Saved Games` is shown in the Files
 
 ## Playing
 
-- Tap: left click. Long press (half a second, finger still): right click. A finger that moves first drags with the left button down (paths, fences). Two fingers scroll the map, a step for each 64 points moved; the view follows the fingers. Pinch zoom and rotation are not made yet: the zoom and rotation buttons of the game work.
-- The Apple Pencil acts at its tip: tap is a left click, held still half a second is a right click, moving drags with the left button down. SDL's own mouse and touch events for the pen are turned off (`SDL_PEN_MOUSE_EVENTS`, `SDL_PEN_TOUCH_EVENTS`) so that it gives one click and never counts as a finger; a palm that rests while the Pencil is down does nothing. On a computer a pen tablet stays a mouse.
+- These gestures are the touch screen's, on a computer too. Tap: left click. Two taps close together (400 ms, 24 points) are a double click. Long press (half a second, finger still): right click.
+- One finger that moves pans the map (a step of the view for each 64 points, as a scroll key does). It drags with the left button down instead, like a mouse, in two places: off the map (panels, menus, dialogs, scroll bars), and on the map while a tool is held (a path, a fence, the terrain, the bulldozer, an object to place) as long as the Pencil has not been used since the app started. Two fingers that move together pan too, so the map can be moved while a tool is held.
+- Pinch zooms by one of the game's zoom steps when the fingers have come to two thirds of their distance, or spread to one and a half times it; a smaller pinch does nothing. Twisting two fingers by 45 degrees turns the view a quarter turn, the way the fingers turn.
+- The Apple Pencil acts at its tip: tap is a left click, held still half a second is a right click, moving drags with the left button down. SDL's own mouse and touch events for the pen are turned off (`SDL_PEN_MOUSE_EVENTS`, `SDL_PEN_TOUCH_EVENTS`) so that it gives one click and never counts as a finger; a palm that rests while the Pencil is down does nothing. The Pencil never pans. Once it has been used, the fingers only navigate (pan, pinch, twist, tap): the Pencil draws. On a computer a pen tablet stays a mouse.
 - The mouse and the trackpad of an iPad work as on a computer, except the scroll at the edge of the screen.
 - The keyboard shows only while a text field of the game has the focus.
 - Use the Enhanced game version (launcher): the game takes the size of the screen. It stays inside the safe area (rounded corners, the home bar); the rest of the screen is black.
@@ -34,7 +36,7 @@ Saved games and settings: `Documents/RustyZoo/Saved Games` is shown in the Files
 
 ## On a real iPad (not tried yet)
 
-To check with a Pencil: tap, hold still (right click), drag a path, rest the palm while drawing, two fingers still scroll.
+To check with a Pencil: tap, hold still (right click), drag a path, rest the palm while drawing. With the fingers: pan, pinch, twist, double tap, drag a path with a finger before the Pencil is used, then pan with a finger after it.
 
 CI also builds the device app (`aarch64-apple-ios`, `ios/build.sh device`) and keeps it as the artifact `rustyzoo-ios-device` of the `ios` job: unsigned, with no game files. It is not installable as it is: sign it with your own Apple developer account (a free account installs on one's own devices for seven days). Download and unzip the artifact (or build it yourself: `rustup target add aarch64-apple-ios`, `ios/build.sh device`), then on a Mac with Xcode:
 
@@ -58,4 +60,4 @@ The bundle identifier `com.rustyzoo.game` must be one your profile allows: if it
 
 ## Known limits
 
-A double tap is two clicks, not a double click. The icon is the 256 and 1024 pixel files of the desktop icon, scaled by the system. Nothing here has been run on a device or in the simulator yet.
+A pan moves the view by steps of 64 points, not smoothly. The icon is the 256 and 1024 pixel files of the desktop icon, scaled by the system.

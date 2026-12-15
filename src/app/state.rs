@@ -1,6 +1,7 @@
 //! What the app tells its shell: the music, the sounds, the cursor, the flags of the last pass.
 
 use super::*;
+use crate::touch::Target;
 
 impl<'a> App<'a> {
     /// The game starts with this menu music playing: it fades out from the first interface update
@@ -109,6 +110,27 @@ impl<'a> App<'a> {
             _ if game.placing.pending.is_some() => c::PLACING,
             _ if over => c::HOVER,
             _ => c::NORMAL,
+        }
+    }
+
+    /// What a finger drag at the pointer is for ([`crate::touch::Target`]): off the map the
+    /// interface's, on the map the held tool's (a build, terrain, bulldozer, gate, carry or assign
+    /// tool, or an object to place), else the view's.
+    pub fn finger_target(&self) -> Target {
+        let Some(game) = &self.game else {
+            return Target::Panel;
+        };
+        let held = game.build.tool().is_some()
+            || game.build.gating()
+            || game.build.bulldozing()
+            || game.terrain.mode().is_some()
+            || game.placing.pending.is_some()
+            || game.carry.is_some()
+            || self.assigning().is_some();
+        match () {
+            _ if !self.on_map => Target::Panel,
+            _ if held => Target::Tool,
+            _ => Target::Map,
         }
     }
 
