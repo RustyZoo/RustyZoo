@@ -199,10 +199,13 @@ impl Screen {
         }
     }
 
-    /// Starts in full screen when the ini file says so (always on iOS); whether it did.
+    /// Starts in full screen when the ini file says so (always on iOS, where the window is the whole
+    /// screen); whether it did.
     pub fn start(&mut self, ini: &Config) -> bool {
-        self.fullscreen =
-            (super::size::ini_fullscreen(ini) || cfg!(target_os = "ios")) && self.request(true);
+        // An iOS window is the whole screen as it is. A full screen request would size it by the
+        // display mode, which holds the screen as it was at the start (portrait on a phone).
+        self.fullscreen = cfg!(target_os = "ios")
+            || (super::size::ini_fullscreen(ini) && self.request(true));
         self.fullscreen
     }
 
@@ -386,10 +389,6 @@ pub fn open(
     // Centred on that display where a window can be placed (not on Wayland, where the
     // compositor chooses).
     display::place(&mut builder, Some(&display));
-    // The window of an iPad is the whole screen.
-    if cfg!(target_os = "ios") {
-        builder.fullscreen();
-    }
     let mut window = builder
         .high_pixel_density()
         // The maximise button, which goes to full screen, needs a resizable window.
