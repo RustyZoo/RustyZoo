@@ -3,7 +3,7 @@
 // hides at the first frame; only the engine's end or abort stops it; and a failed read of the
 // imported files at Play shows the message and leaves Play usable; and the page's sound node (what
 // SDL's script processor becomes, web/audio.js) plays what its callback gives, in an AudioWorklet,
-// once the page has had a click.
+// once the page has had a click (the context is suspended first, as a browser that needs a gesture leaves it).
 // usage: node web/early.cjs
 // Needs what web/smoke.cjs needs.
 const fs = require('fs');
@@ -78,7 +78,7 @@ const shown = (page, id) => page.waitForSelector(id, { state: 'visible', timeout
     await page.context().close();
 
     page = await ready();
-    await page.evaluate(() => {
+    await page.evaluate(async () => {
       const context = new AudioContext();
       const node = context.createScriptProcessor(1024, 0, 2);
       window.audio = { context, node, blocks: 0 };
@@ -87,7 +87,11 @@ const shown = (page, id) => page.waitForSelector(id, { state: 'visible', timeout
         e.outputBuffer.getChannelData(1).fill(0.25);
       };
       node.connect(context.destination);
+      // Headless Chromium starts a context running; a page's own is suspended until a gesture.
+      await context.suspend();
     });
+    await page.waitForTimeout(300);
+    check('the sound context is suspended before the click', await page.evaluate(() => audio.context.state) == 'suspended');
     await page.mouse.click(5, 5);
     const played = await page.waitForFunction(() => window.audio.context.state == 'running' && window.audio.blocks > 3 && rustyzooAudio.peak > 0.2, null, { timeout: 5000 }).then(() => true, () => false);
     check('the sound node plays through an AudioWorklet after a click', played && await page.evaluate(() => !(audio.node instanceof ScriptProcessorNode) && rustyzooAudio.peak <= 0.25));
