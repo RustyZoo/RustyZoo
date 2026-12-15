@@ -1,6 +1,6 @@
 # iOS build (iPad)
 
-An early build of RustyZoo for the iPad, to try in the Xcode simulator. The app holds no game files: at the first start the player picks the folder of their own copy of the game (in the Files app) and the app copies the files the game reads into its own storage, once. The game files never leave the iPad. It is not signed and not on the App Store or TestFlight.
+An early build of RustyZoo for the iPad, to try in the Xcode simulator, or on a device once signed with one's own developer account. The app holds no game files: at the first start the player picks the folder of their own copy of the game (in the Files app) and the app copies the files the game reads into its own storage, once. The game files never leave the iPad. It is not signed and not on the App Store or TestFlight.
 
 ## Building for the simulator
 
@@ -33,7 +33,18 @@ Saved games and settings: `Documents/RustyZoo/Saved Games` is shown in the Files
 
 ## On a real iPad (not tried yet)
 
-`ios/build.sh device` builds for `aarch64-apple-ios`. The app must then be signed with a certificate and a provisioning profile of an Apple developer account (a free account lets one install on one's own devices for seven days): in Xcode, or `codesign -s <identity> --entitlements ... target/ios/RustyZoo.app` and `xcrun devicectl device install app --device <id> target/ios/RustyZoo.app`. Publishing needs a paid account and the store's rules for an app that needs the player's own copy of a commercial game, which are not settled (#253).
+CI also builds the device app (`aarch64-apple-ios`, `ios/build.sh device`) and keeps it as the artifact `rustyzoo-ios-device` of the `ios` job: unsigned, with no game files. It is not installable as it is: sign it with your own Apple developer account (a free account installs on one's own devices for seven days). Download and unzip the artifact (or build it yourself: `rustup target add aarch64-apple-ios`, `ios/build.sh device`), then on a Mac with Xcode:
+
+```sh
+APP=RustyZoo.app                                   # the unzipped artifact
+cp MyProfile.mobileprovision "$APP/embedded.mobileprovision"   # a profile of your account for com.rustyzoo.game and your iPad
+security cms -D -i "$APP/embedded.mobileprovision" > profile.plist
+/usr/libexec/PlistBuddy -x -c 'Print :Entitlements' profile.plist > entitlements.plist
+codesign --force --sign "<identity>" --entitlements entitlements.plist "$APP"   # `security find-identity -v -p codesigning`
+xcrun devicectl device install app --device <id> "$APP"                         # `xcrun devicectl list devices`
+```
+
+The bundle identifier `com.rustyzoo.game` must be one your profile allows: if it is not, change `CFBundleIdentifier` in the app's `Info.plist` to the one of the profile before signing. Publishing needs a paid account and the store's rules for an app that needs the player's own copy of a commercial game, which are not settled (#253).
 
 ## Known limits
 
