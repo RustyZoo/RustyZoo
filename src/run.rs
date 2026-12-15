@@ -409,24 +409,24 @@ fn load_game(
 
 /// What a windowed run takes of the flags, with the commands of the script. The interface scale is
 /// the flag, else the setting of the user folder (the tests' machine's is not read), else `auto`.
-fn window_flags<'a>(
-    flags: &'a Flags,
+fn window_flags(
+    flags: &mut Flags,
     profile: Profile,
-    open: Option<&'a str>,
+    open: Option<&str>,
     script: Vec<(u64, Command)>,
-) -> crate::window::Flags<'a> {
+) -> crate::window::Flags {
     let setting = userdir::dir()
         .filter(|_| !cfg!(test))
         .and_then(|d| userdir::setting(&d, profile::SECTION, crate::window::UI_SCALE_KEY));
     crate::window::Flags {
-        open,
+        open: open.map(str::to_string),
         size: flags.size,
-        log: flags.log.as_deref(),
+        log: flags.log.clone(),
         passes: flags.passes,
         script,
-        shot: flags.shot.as_deref(),
-        show: &flags.show,
-        fill: &flags.fill,
+        shot: flags.shot.clone(),
+        show: flags.show.clone(),
+        fill: std::mem::take(&mut flags.fill),
         bare: flags.bare,
         map: flags.map,
         seed: flags.seed,
@@ -533,7 +533,7 @@ pub fn run(
     open: Option<&str>,
     words: &[&str],
 ) -> Result<(), CliError> {
-    let flags = parse_flags(words, open.is_some())?;
+    let mut flags = parse_flags(words, open.is_some())?;
     if flags.interactive() && !cfg!(test) {
         offer_crash_reports(vfs);
     }
@@ -569,7 +569,7 @@ pub fn run(
     };
     rustyzoo::text::use_system_fonts(flags.interactive());
     if !flags.headless {
-        let flags = window_flags(&flags, profile, open, commands.collect());
+        let flags = window_flags(&mut flags, profile, open, commands.collect());
         return rustyzoo::crash::guard(|| {
             #[cfg(feature = "crash-test")]
             crash_test();

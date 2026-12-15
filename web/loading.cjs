@@ -1,6 +1,6 @@
 // Checks the loading screen and the framed game page in headless Chromium. For each language, once
 // with the game files imported through the page and once read over HTTP (`?files=`, a local
-// server), it follows the bar from Play until the loading screen is gone, then checks that the page
+// server), it starts once (which records what the start reads), then follows the bar of a second start from Play until the loading screen is gone, then checks that the page
 // fits the window without scrollbars at three sizes, the game filling its frame, and that the Full
 // screen button works. An engine that stops before its first frame must leave the error and the
 // way back to the launcher.
@@ -10,6 +10,11 @@
 const path = require('path');
 const { chromium } = require('playwright-core');
 const { serve, load } = require('./smoke.cjs');
+// The blocks the page recorded for the next start, in all.
+const recorded = (page) => page.evaluate(() => {
+  const k = Object.keys(localStorage).find((n) => n.startsWith('rustyzoo.start.'));
+  return k ? JSON.parse(localStorage.getItem(k)).reduce((n, run) => n + run[2], 0) : 0;
+});
 
 const [dir, game, pictures] = process.argv.slice(2);
 if (!game) {
@@ -24,15 +29,22 @@ const check = (what, ok, more = []) => {
 };
 const shot = (page, name) => pictures && page.screenshot({ path: path.join(pictures, name) });
 // How long a read of the game files waits, to give the bar time to move.
-const SLOW = 250;
+const SLOW = 60;
 const SIZES = [[1232, 953], [1920, 1080], [1366, 768]];
 
 // A page of `browser` in `lang` at `query`, with the reads of the game files made slow once
-// `window.slow` is set (a Blob slice or an HTTP body).
+// `window.slow` is set.
 async function open(browser, base, lang, query) {
   const context = await browser.newContext({ viewport: { width: SIZES[0][0], height: SIZES[0][1] } });
   await context.addInitScript((l) => localStorage.setItem('rustyzoo.lang', l), lang);
   await context.addInitScript((ms) => {
+    // The engine's reads are synchronous requests, the reads in advance are Blob and Response
+    // reads: each waits `ms` while `window.slow` is set.
+    const send = XMLHttpRequest.prototype.send;
+    XMLHttpRequest.prototype.send = function (...args) {
+      if (window.slow) for (const end = performance.now() + ms; performance.now() < end;);
+      return send.apply(this, args);
+    };
     for (const C of [Blob, Response]) {
       const read = C.prototype.arrayBuffer;
       C.prototype.arrayBuffer = async function () {
@@ -103,6 +115,13 @@ const fits = (page) => page.evaluate(() => {
         const what = `${mode} ${lang}`;
         const { context, page, lines } = await open(browser, base, lang, mode === 'served' ? `?files=${encodeURIComponent(`${base}/game/`)}` : '');
         if (mode === 'import') await load(page, game); else await page.waitForSelector('#play:not([disabled])');
+        // A first start records what it reads; the second reads that in advance, while the screen moves.
+        await page.click('#play');
+        await page.waitForFunction(() => document.getElementById('loading').hidden, null, { timeout: 120000 });
+        await page.waitForFunction(() => Object.keys(localStorage).some((k) => k.startsWith('rustyzoo.start.')), null, { timeout: 60000 });
+        const first = await recorded(page);
+        await page.reload();
+        if (mode === 'import') await load(page, game); else await page.waitForSelector('#play:not([disabled])');
         const start = Date.now();
         const seen = await follow(page, `${mode}-${lang}`);
         console.log(`${what}: loading screen for ${((Date.now() - start) / 1000).toFixed(1)} s, ${lines.filter((l) => /first frame/.test(l)).join()}`);
@@ -138,6 +157,14 @@ const fits = (page) => page.evaluate(() => {
           await until(true);
           check(`${what}: the Full screen button shows only the game`, await full());
         }
+        // A start that read ahead keeps its record, so that the start after it reads ahead too.
+        const second = await recorded(page);
+        await page.reload();
+        if (mode === 'import') await load(page, game); else await page.waitForSelector('#play:not([disabled])');
+        await page.click('#play');
+        await page.waitForFunction(() => document.getElementById('loading').hidden, null, { timeout: 120000 });
+        const third = await recorded(page);
+        check(`${what}: a start that read ahead records what it read again`, first > 0 && second > 0 && third === second, [`${first},${second},${third}`]);
         await context.close();
       }
     }

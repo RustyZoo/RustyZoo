@@ -117,9 +117,11 @@ pub fn run(args: Vec<OsString>) -> Result<(), CliError> {
         ["dump-layout", flags @ ..] => layout::dump_layout(data_dir, flags),
         ["render-ui", out, flags @ ..] => layout::render_ui(data_dir, out, flags),
         ["run", flags @ ..] if flags.first().is_none_or(|w| w.starts_with("--")) => {
-            run::run(&open_game(data_dir)?, None, None, flags)
+            in_window(data_dir, |vfs| run::run(vfs, None, None, flags))
         }
-        ["run", member, flags @ ..] => run::run(&open_game(data_dir)?, Some(member), None, flags),
+        ["run", member, flags @ ..] => {
+            in_window(data_dir, |vfs| run::run(vfs, Some(member), None, flags))
+        }
         ["find-path", member, flags @ ..] => {
             findcmd::find_path(&open_game(data_dir)?, member, flags)
         }
@@ -139,7 +141,7 @@ pub fn run(args: Vec<OsString>) -> Result<(), CliError> {
         ),
         // A saved game given alone is opened in place of the menu, as a file association passes it.
         [path, flags @ ..] if !COMMANDS.contains(path) && !path.starts_with('-') => {
-            run::run(&open_game(data_dir)?, None, Some(path), flags)
+            in_window(data_dir, |vfs| run::run(vfs, None, Some(path), flags))
         }
         _ => Err(CliError::Usage),
     }
@@ -211,6 +213,20 @@ pub fn open_game(data_dir: Option<OsString>) -> Result<Vfs, CliError> {
         eprintln!("rustyzoo: warning: settings of the user folder not used: {e}");
     }
     Ok(vfs)
+}
+
+/// Runs `play` on the game files, for a run in a window. The web build returns from the run at
+/// once and plays on in the browser's turns, so the files are kept for the life of the page.
+fn in_window(
+    data_dir: Option<OsString>,
+    play: impl FnOnce(&Vfs) -> Result<(), CliError>,
+) -> Result<(), CliError> {
+    let vfs = open_game(data_dir)?;
+    #[cfg(target_os = "emscripten")]
+    let vfs = &*Box::leak(Box::new(vfs));
+    #[cfg(not(target_os = "emscripten"))]
+    let vfs = &vfs;
+    play(vfs)
 }
 
 /// A reader that stops early (`| head`) is not an error of ours.

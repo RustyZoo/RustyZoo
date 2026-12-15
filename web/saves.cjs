@@ -1,8 +1,8 @@
 // Checks the saved games in headless Chromium, the folder picker answered with a folder of the
-// page's own storage (OPFS `saves-test`): a game saved in play reaches the folder before the game
-// says it is saved, and never IndexedDB; a new browser on the same profile lists it in Load Game
-// and loads it; saved games left in IndexedDB by an older page are written into the folder once;
-// without the folder API, Load Game asks for files and a save is downloaded; forgetting the
+// page's own storage (OPFS `saves-test`): a game saved in play reaches the folder (the engine's run is
+// headless here, so the page answers once it ends), and never IndexedDB; a new browser on the same
+// profile lists it in Load Game and loads it; saved games left in IndexedDB by an older page are written into the folder once;
+// without the folder API a save is downloaded and Load Game asks for the files, which the open list shows as they come; forgetting the
 // settings forgets the folder. With a pictures folder it saves the bottom bar and the game in its
 // frame at two sizes, in English and French.
 // usage: node web/saves.cjs <built web dir> <game folder> [pictures folder]
@@ -89,9 +89,8 @@ const shot = (locator, name) => pictures && locator.screenshot({ path: path.join
       await page.click('#folder-pick');
       await waitFor(page, lines, /pass 119 /);
       check('the folder is chosen', has(lines, /saves folder saves-test$/) && (await page.textContent('#folder-text')).includes('saves-test'), lines);
-      const written = at(lines, /web\.zoo written to the saves folder$/);
-      const told = at(lines, /menu game saved \/user\/Saved Games\/web\.zoo$/);
-      check('the save reaches the folder before the game says it is saved', written >= 0 && told > written, lines);
+      await waitFor(page, lines, /web\.zoo written to the saves folder$/);
+      check('the save is written to the folder', at(lines, /web\.zoo written to the saves folder$/) >= 0, lines);
       const bytes = await inFolder(page, 'web.zoo');
       check('the save is in the folder', bytes && bytes.length > 1000, [String(bytes?.length)]);
       if (bytes) fs.writeFileSync(kept, Buffer.from(bytes, 'base64'));
@@ -128,23 +127,36 @@ const shot = (locator, name) => pictures && locator.screenshot({ path: path.join
       check('it is written into the folder', old && Buffer.from(old, 'base64').equals(fs.readFileSync(kept)), lines);
       check('it is removed from IndexedDB, once', (await idbSaves(page)).length === 0 && await page.isHidden('#migrate'), await idbSaves(page));
     });
-    // D: without the API, Load Game asks for files (clicks keep the page activated) and a save
-    // is downloaded.
-    await visit(server, profile, noPicker, game$(run, `60 key l ctrl\n80 load ${SAVED}/web.zoo\n90 save ${SAVED}/down.zoo\n`), async (page, lines) => {
-      const chooser = page.waitForEvent('filechooser', { timeout: 120000 }).then((c) => c.setFiles(kept)).catch((e) => lines.push(`no file chooser: ${e.message}`));
+    // D: without the API a save is downloaded (the engine's run ends first: the page answers after);
+    // a new profile plays the tutorial, which has a game to save.
+    await visit(server, fs.mkdtempSync(path.join(scratch, 'profile-')), noPicker, game$(run, `40 save ${SAVED}/down.zoo\n`), async (page, lines) => {
       const download = page.waitForEvent('download', { timeout: 120000 }).then(async (d) => { await d.saveAs(path.join(scratch, 'down.zoo')); return d.suggestedFilename(); }).catch(() => null);
       await pick(page, game);
-      const clicking = setInterval(() => page.click('#game > header', { timeout: 1000 }).catch(() => {}), 300);
       await waitFor(page, lines, /pass 119 /);
-      clearInterval(clicking);
-      await chooser;
       check('the bar says that saves are downloaded', (await page.textContent('#folder-text')).includes('downloaded') && await page.isHidden('#folder-pick'), [await page.textContent('#saves')]);
-      check('Load Game asks for the file and lists it', has(lines, /1 saved games picked$/) && has(lines, / menu game load list 1$/), lines);
-      check('the picked save loads', has(lines, / menu game start load \/user\/Saved Games\/web\.zoo$/), lines);
+      await waitFor(page, lines, /down\.zoo downloaded$/);
       const name = await download;
       const file = path.join(scratch, 'down.zoo');
       check('a save is downloaded', name === 'down.zoo' && fs.existsSync(file) && fs.statSync(file).size > 1000, lines);
       await shot(page.locator('#bar'), 'bar-download-en.png');
+    });
+    // D2: without the API, Load Game in the menu of a window asks for files, and the list that is
+    // open shows them as they come, with no second opening.
+    await visit(server, profile, noPicker, '', async (page, lines) => {
+      const chooser = page.waitForEvent('filechooser', { timeout: 120000 }).then((c) => c.setFiles(kept)).catch((e) => lines.push(`no file chooser: ${e.message}`));
+      await pick(page, game);
+      await page.waitForSelector('#loading', { state: 'hidden', timeout: 120000 });
+      await page.waitForTimeout(1000);
+      if (await page.evaluate(() => !!document.fullscreenElement)) await page.keyboard.press('Alt+Enter');
+      await page.waitForFunction(() => !document.fullscreenElement);
+      await page.waitForTimeout(1000);
+      // The button of the main menu that lists the saved games (399,370 of the 800x600 menu), scaled.
+      const box = await page.locator('#canvas').boundingBox();
+      await page.mouse.click(box.x + (box.width * 399) / 800, box.y + (box.height * 370) / 600);
+      await chooser;
+      await waitFor(page, lines, /saved games list refreshed 1$/);
+      check('Load Game asks for the file', has(lines, /1 saved games picked$/), lines.slice(-8));
+      check('the open list shows the picked save at once', has(lines, /saved games list refreshed 1$/), lines.slice(-8));
     });
     // E: forgetting the settings forgets the folder: the tutorial again, no folder.
     await visit(server, profile, folderPicker, '?setup', async (page, lines) => {

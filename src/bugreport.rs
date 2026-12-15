@@ -157,17 +157,32 @@ pub fn envelope(report: &Report, roots: &[String], event_id: &str, now: f64) -> 
     out
 }
 
-/// Sends `report` to the server of this build and gives the event id. `install` is the game folder,
-/// one of the folders left out of the texts. Nothing is sent when [`unavailable`] says so.
-pub fn send(report: &Report, install: &Path) -> Result<String, String> {
+/// The server of this build, the event id and the envelope of `report`; nothing when
+/// [`unavailable`] says so.
+fn prepare(report: &Report, install: &Path) -> Result<(crash::Dsn, String, Vec<u8>), String> {
     if let Some(why) = unavailable() {
         return Err(why.into());
     }
     let dsn = server().ok_or("Reports are off in this build.")?;
     let id = crash::event_id();
     let body = envelope(report, &crash::private_roots(install), &id, crash::now());
+    Ok((dsn, id, body))
+}
+
+/// Sends `report` to the server of this build and gives the event id. `install` is the game folder,
+/// one of the folders left out of the texts. Nothing is sent when [`unavailable`] says so.
+#[cfg(not(target_os = "emscripten"))]
+pub fn send(report: &Report, install: &Path) -> Result<String, String> {
+    let (dsn, id, body) = prepare(report, install)?;
     crash::post_asked(&dsn, body)?;
     Ok(id)
+}
+
+/// Starts to send `report` through the browser: the event id, and what to ask for the answer.
+#[cfg(target_os = "emscripten")]
+pub fn start(report: &Report, install: &Path) -> Result<(String, crash::Posting), String> {
+    let (dsn, id, body) = prepare(report, install)?;
+    Ok((id, crash::post_start(&dsn, body)))
 }
 
 #[cfg(test)]

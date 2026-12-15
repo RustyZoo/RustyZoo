@@ -278,88 +278,145 @@ fn entries<'a>(class: &Class, registry: &'a Config) -> Box<dyn Iterator<Item = E
     }
 }
 
-impl Catalogue {
-    /// Builds the catalogue of the installation behind `vfs` the way the original does.
-    ///
-    /// Fails only if the operating system fails to read a file. Everything else that would stop
-    /// the original from loading something (a registry or a definition file that is missing,
-    /// empty, damaged, without a section or too large) skips the registry or leaves the type
-    /// without a configuration, with a warning.
-    pub fn load(vfs: &Vfs) -> Result<Catalogue, EntityError> {
-        Catalogue::load_with(vfs, &mut || {})
+/// A load of the catalogue that goes one definition file at a time, so that a caller can do
+/// something else between two (the web build's start-up gives the browser its turn).
+pub struct Loader {
+    catalogue: Catalogue,
+    trial: bool,
+    /// The class that is loaded, an index of `CLASSES`.
+    class: usize,
+    /// The user files of the class are next, after its definition files.
+    user: bool,
+    /// The files of the class (of this kind) and the next one.
+    names: Option<(Vec<String>, usize)>,
+    /// A definition file of the class made types.
+    loaded_any: bool,
+}
+
+impl Loader {
+    pub fn new(vfs: &Vfs) -> Loader {
+        Loader {
+            catalogue: Catalogue::default(),
+            trial: vfs.is_base_trial(),
+            class: 0,
+            user: false,
+            names: None,
+            loaded_any: false,
+        }
     }
 
-    /// [`Catalogue::load`], calling `step` once for every type the files name (the progress of
-    /// the start-up).
-    pub fn load_with(vfs: &Vfs, step: &mut dyn FnMut()) -> Result<Catalogue, EntityError> {
-        let mut catalogue = Catalogue::default();
-        let trial = vfs.is_base_trial();
-        for class in &CLASSES {
-            let mut loaded_any = false;
-            // `*` also matches `/`: the test is on the whole name, so `items/x.cfg` matches `items`.
-            for name in vfs.list(Some(&format!("{}*.cfg", class.prefix))) {
-                if catalogue.truncated {
-                    break;
-                }
-                let Some(registry) = catalogue.registry(vfs, &name)? else {
-                    continue;
+    /// Loads the next file, calling `step` once for every type it names. Gives true when
+    /// every file is loaded.
+    pub fn step(&mut self, vfs: &Vfs, step: &mut dyn FnMut()) -> Result<bool, EntityError> {
+        loop {
+            let Some(class) = CLASSES.get(self.class) else {
+                return Ok(true);
+            };
+            let (names, at) = self.names.get_or_insert_with(|| {
+                let list = match (self.user, class.user_extension) {
+                    (true, Some(extension)) => vfs.list(Some(&format!("*{extension}"))),
+                    // `*` also matches `/`: the test is on the whole name, so `items/x.cfg` matches `items`.
+                    _ => vfs.list(Some(&format!("{}*.cfg", class.prefix))),
                 };
-                loaded_any = true;
-                if let (Shape::Staff, Some(section)) =
-                    (&class.shape, registry.section(class.section))
-                {
-                    // ponytail: the original ignores them; the specification (O4) recommends to
-                    // ignore and log.
-                    for key in section.keys().filter(|key| staff_class(key).is_none()) {
-                        catalogue.warn(|| format!("staff entry of unknown kind: {}", show(key)));
+                (list, 0)
+            });
+            if *at >= names.len() || self.catalogue.truncated {
+                match (self.user, self.loaded_any && class.user_extension.is_some()) {
+                    (false, true) => self.user = true,
+                    _ => {
+                        (self.class, self.user, self.loaded_any) = (self.class + 1, false, false);
                     }
                 }
-                let mut listed = entries(class, &registry);
-                if trial && class.name == "fences" {
-                    // The trial makes its fence types in code, in a fixed order (base trial 1.1).
-                    let mut all: Vec<_> = listed.take(MAX_ENTRIES + 1).collect();
-                    all.sort_by_key(|e| TRIAL_FENCES.iter().position(|n| *n == e.type_name));
-                    listed = Box::new(all.into_iter());
-                }
-                catalogue.add_all(vfs, listed, step)?;
+                self.names = None;
+                continue;
             }
-            if let (true, Some(extension)) = (loaded_any, class.user_extension) {
-                for name in vfs.list(Some(&format!("*{extension}"))) {
-                    if catalogue.truncated {
-                        break;
-                    }
-                    // The stem: the name without its extension and without the directories.
-                    let stem = &name[..name.len() - extension.len()];
-                    let stem = stem.rsplit('/').next().unwrap_or_default();
-                    if stem.is_empty() {
-                        // The original makes a type with an empty name (O14).
-                        catalogue.warn(|| {
-                            format!(
-                                "user file {} has an empty name, skipped",
-                                show(name.as_bytes())
-                            )
-                        });
-                        continue;
-                    }
-                    // Names of the types a user file creates: (type name, subtype name).
-                    let names: Vec<(&[u8], &[u8])> = match class.name {
-                        "animals" => [&b"m"[..], b"f", b"y"]
-                            .iter()
-                            .map(|&subtype| (stem.as_bytes(), subtype))
-                            .collect(),
-                        "building" => vec![(b"building", stem.as_bytes())],
-                        _ => vec![(b"other", stem.as_bytes())],
-                    };
-                    let entries = names.into_iter().map(|(type_name, subtype)| Entry {
-                        class: class.name,
-                        type_name,
-                        subtype,
-                        file: Some(name.as_bytes()),
-                    });
-                    catalogue.add_all(vfs, entries, step)?;
-                }
+            let name = names[*at].clone();
+            *at += 1;
+            if self.user {
+                self.user_file(vfs, class, &name, step)?;
+            } else {
+                self.definition_file(vfs, class, &name, step)?;
+            }
+            return Ok(false);
+        }
+    }
+
+    fn definition_file(
+        &mut self,
+        vfs: &Vfs,
+        class: &Class,
+        name: &str,
+        step: &mut dyn FnMut(),
+    ) -> Result<(), EntityError> {
+        let trial = self.trial;
+        let Some(registry) = self.catalogue.registry(vfs, name)? else {
+            return Ok(());
+        };
+        self.loaded_any = true;
+        if let (Shape::Staff, Some(section)) = (&class.shape, registry.section(class.section)) {
+            // ponytail: the original ignores them; the specification (O4) recommends to
+            // ignore and log.
+            for key in section.keys().filter(|key| staff_class(key).is_none()) {
+                self.catalogue
+                    .warn(|| format!("staff entry of unknown kind: {}", show(key)));
             }
         }
+        let mut listed = entries(class, &registry);
+        if trial && class.name == "fences" {
+            // The trial makes its fence types in code, in a fixed order (base trial 1.1).
+            let mut all: Vec<_> = listed.take(MAX_ENTRIES + 1).collect();
+            all.sort_by_key(|e| TRIAL_FENCES.iter().position(|n| *n == e.type_name));
+            listed = Box::new(all.into_iter());
+        }
+        self.catalogue.add_all(vfs, listed, step)?;
+        Ok(())
+    }
+
+    fn user_file(
+        &mut self,
+        vfs: &Vfs,
+        class: &Class,
+        name: &str,
+        step: &mut dyn FnMut(),
+    ) -> Result<(), EntityError> {
+        let Some(extension) = class.user_extension else {
+            return Ok(());
+        };
+        // The stem: the name without its extension and without the directories.
+        let stem = &name[..name.len() - extension.len()];
+        let stem = stem.rsplit('/').next().unwrap_or_default();
+        if stem.is_empty() {
+            // The original makes a type with an empty name (O14).
+            self.catalogue.warn(|| {
+                format!(
+                    "user file {} has an empty name, skipped",
+                    show(name.as_bytes())
+                )
+            });
+            return Ok(());
+        }
+        // Names of the types a user file creates: (type name, subtype name).
+        let names: Vec<(&[u8], &[u8])> = match class.name {
+            "animals" => [&b"m"[..], b"f", b"y"]
+                .iter()
+                .map(|&subtype| (stem.as_bytes(), subtype))
+                .collect(),
+            "building" => vec![(b"building", stem.as_bytes())],
+            _ => vec![(b"other", stem.as_bytes())],
+        };
+        let entries = names.into_iter().map(|(type_name, subtype)| Entry {
+            class: class.name,
+            type_name,
+            subtype,
+            file: Some(name.as_bytes()),
+        });
+        self.catalogue.add_all(vfs, entries, step)?;
+        Ok(())
+    }
+
+    /// The catalogue, once every file is loaded.
+    pub fn finish(self, vfs: &Vfs) -> Catalogue {
+        let (mut catalogue, trial) = (self.catalogue, self.trial);
         let refused = number_user_names(&mut catalogue.types, usertext::NAMES);
         if refused > 0 {
             catalogue.warn(|| format!("{refused} user names without an id: the ids are used up"));
@@ -389,7 +446,27 @@ impl Catalogue {
                 .warnings
                 .push(format!("{more} more warnings not shown"));
         }
-        Ok(catalogue)
+        catalogue
+    }
+}
+
+impl Catalogue {
+    /// Builds the catalogue of the installation behind `vfs` the way the original does.
+    ///
+    /// Fails only if the operating system fails to read a file. Everything else that would stop
+    /// the original from loading something (a registry or a definition file that is missing,
+    /// empty, damaged, without a section or too large) skips the registry or leaves the type
+    /// without a configuration, with a warning.
+    pub fn load(vfs: &Vfs) -> Result<Catalogue, EntityError> {
+        Catalogue::load_with(vfs, &mut || {})
+    }
+
+    /// [`Catalogue::load`], calling `step` once for every type the files name (the progress of
+    /// the start-up).
+    pub fn load_with(vfs: &Vfs, step: &mut dyn FnMut()) -> Result<Catalogue, EntityError> {
+        let mut loader = Loader::new(vfs);
+        while !loader.step(vfs, step)? {}
+        Ok(loader.finish(vfs))
     }
 
     /// The base trial's staff prices (base trial 2.2, 2.4): the hire fee and the monthly wage of a

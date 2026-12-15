@@ -5,8 +5,6 @@
 //! screen the pointer is hidden meanwhile.
 
 use std::io::Write;
-use std::iter::Peekable;
-use std::vec::IntoIter;
 
 use rustyzoo::Framebuffer;
 use rustyzoo::app::{Command, Mouse, frame_hash};
@@ -24,6 +22,7 @@ use super::events::focused;
 use super::screen::Screen;
 use super::sound::Sound;
 use crate::CliError;
+use crate::audio::Voice;
 
 /// What an event does to a movie that plays.
 #[derive(Debug, PartialEq)]
@@ -87,145 +86,222 @@ pub fn show(
     }
 }
 
-/// Plays the movies the settings ask for. Writes to the log the lines a headless run prints
-/// (`startup movie ...`, then `pass N t=T ...` for what happens), and counts `pass` up for each
-/// pass of the loop. Returns whether the run is over: the window was closed or the passes ran out (`limit`).
-pub fn play(
-    stage: &mut Stage,
-    vfs: &Vfs,
-    ini: &Config,
-    log: &mut Option<impl Write>,
-    script: &mut Peekable<IntoIter<(u64, Command)>>,
-    pass: &mut u64,
-    limit: Option<u64>,
-) -> Result<bool, CliError> {
-    let (intros, skipped) = intro::list(vfs, ini);
-    for why in skipped {
-        rustyzoo::logln!("rustyzoo: warning: {why}");
-    }
-    if intros.is_empty() {
-        return Ok(false);
-    }
-    let size = stage.screen.size;
-    let mut window = Framebuffer::new(size.0, size.1);
-    window.fill([0, 0, 0, 255]);
-    show(stage.screen, stage.texture, &window)?;
-    let hide = stage.screen.fullscreen;
-    if hide {
-        stage.sdl.mouse().show_cursor(false);
-    }
-    let result = movies(stage, &intros, &mut window, log, script, pass, limit);
-    if hide {
-        stage.sdl.mouse().show_cursor(true);
-    }
-    result
+/// The movies the settings ask for, played one turn of the loop at a time. Writes to the log the
+/// lines a headless run prints (`startup movie ...`, then `pass N t=T ...` for what happens), and
+/// counts `pass` up for each pass of the loop.
+pub struct Movies {
+    // The player reads the movie of `intros`: it goes first, so that it is dropped first.
+    current: Option<Current>,
+    intros: Box<[intro::Intro]>,
+    /// The next of `intros` to play.
+    next: usize,
+    window: Framebuffer,
+    origin: u64,
+    /// The pointer was hidden for a full screen game.
+    hide: bool,
 }
 
-fn movies(
-    stage: &mut Stage,
-    intros: &[intro::Intro],
-    window: &mut Framebuffer,
-    log: &mut Option<impl Write>,
-    script: &mut Peekable<IntoIter<(u64, Command)>>,
-    pass: &mut u64,
-    limit: Option<u64>,
-) -> Result<bool, CliError> {
-    let mut say = |line: String| -> Result<(), CliError> {
-        if let Some(log) = log {
-            writeln!(log, "{line}")?;
+/// The movie that plays.
+struct Current {
+    player: Player<'static>,
+    /// Its sound, until it is dropped.
+    _voice: Option<Voice>,
+    index: usize,
+    start: u64,
+    redraw: bool,
+    /// The event that the wait ended with, taken first by the next turn.
+    waited: Option<Event>,
+}
+
+/// What a turn of the movies leaves to do.
+#[derive(Debug, PartialEq)]
+pub enum Step {
+    /// Another turn, now.
+    Again,
+    /// Another turn, in this many milliseconds or when an event comes.
+    Wait(u64),
+    /// The movies are over; whether the run is (the window was closed or the passes ran out).
+    Over(bool),
+}
+
+fn say(log: &mut Option<impl Write>, line: String) -> Result<(), CliError> {
+    if let Some(log) = log {
+        writeln!(log, "{line}")?;
+    }
+    Ok(())
+}
+
+impl Movies {
+    /// Shows the black window and hides the pointer of a full screen game; none when the settings
+    /// ask for no movie.
+    pub fn new(stage: &mut Stage, vfs: &Vfs, ini: &Config) -> Result<Option<Movies>, CliError> {
+        let (intros, skipped) = intro::list(vfs, ini);
+        for why in skipped {
+            rustyzoo::logln!("rustyzoo: warning: {why}");
         }
-        Ok(())
-    };
-    let origin = sdl3::timer::ticks();
-    for intro in intros {
+        if intros.is_empty() {
+            return Ok(None);
+        }
+        let size = stage.screen.size;
+        let mut window = Framebuffer::new(size.0, size.1);
+        window.fill([0, 0, 0, 255]);
+        show(stage.screen, stage.texture, &window)?;
+        let hide = stage.screen.fullscreen;
+        if hide {
+            stage.sdl.mouse().show_cursor(false);
+        }
+        Ok(Some(Movies {
+            current: None,
+            intros: intros.into_boxed_slice(),
+            next: 0,
+            window,
+            origin: sdl3::timer::ticks(),
+            hide,
+        }))
+    }
+
+    /// Ends the movies: the sound stops and the pointer comes back.
+    pub fn end(&mut self, stage: &mut Stage) {
+        self.current = None;
+        if self.hide {
+            stage.sdl.mouse().show_cursor(true);
+        }
+    }
+
+    /// Starts the next movie: false when there is none.
+    fn begin(&mut self, stage: &mut Stage, log: &mut Option<impl Write>) -> Result<bool, CliError> {
+        let Some(intro) = self.intros.get(self.next) else {
+            return Ok(false);
+        };
         let movie = &intro.movie;
         let (w, h) = movie.size();
-        say(format!(
-            "startup movie {} {} frames {} ms {w}x{h}",
-            intro.file,
-            movie.frame_count(),
-            movie.duration_ms()
-        ))?;
-        let _voice = stage.sound.movie(intro);
-        let mut player = Player::new(movie);
-        let start = sdl3::timer::ticks();
-        let mut redraw = false;
-        let mut waited = None;
-        loop {
-            if limit.is_some_and(|n| *pass >= n) {
-                return Ok(true);
-            }
-            let (ms, now) = (sdl3::timer::ticks() - start, sdl3::timer::ticks() - origin);
-            let lead = format!("pass {pass} t={now}");
-            *pass += 1;
-            let flags: WindowFlags = stage.screen.canvas.window().window_flags().into();
-            stage.sound.focus(focused(flags));
-            let this = *pass - 1;
-            let mut reaction = Reaction::Nothing;
-            // The commands of a script come as the keys and buttons would: any key or button
-            // skips, the others are dropped (the game is not there yet).
-            while let Some((_, command)) = script.next_if(|&(at, _)| at <= this) {
-                say(format!("{lead} {command}"))?;
-                match command {
-                    Command::Quit | Command::Close => reaction = Reaction::Quit,
-                    Command::Skip | Command::Key(..) | Command::Mouse(Mouse::Down)
-                        if reaction == Reaction::Nothing =>
-                    {
-                        reaction = Reaction::Skip
-                    }
-                    _ => {}
-                }
-            }
-            let scripted = reaction != Reaction::Nothing;
-            while let Some(event) = waited.take().or_else(|| stage.pump.poll_event()) {
-                if let Some(pad) = &mut stage.pad {
-                    pad.watch(&event);
-                }
-                match react(&event) {
-                    Reaction::Nothing => {}
-                    Reaction::Redraw => redraw = true,
-                    first if reaction == Reaction::Nothing => reaction = first,
-                    _ => {}
-                }
-            }
-            match reaction {
-                Reaction::Quit => {
-                    if !scripted {
-                        say(format!("{lead} quit"))?;
-                    }
-                    return Ok(true);
-                }
-                Reaction::Skip => {
-                    if !scripted {
-                        say(format!("{lead} skip"))?;
-                    }
-                    say(format!("{lead} movie {} skipped", intro.file))?;
-                    break;
+        say(
+            log,
+            format!(
+                "startup movie {} {} frames {} ms {w}x{h}",
+                intro.file,
+                movie.frame_count(),
+                movie.duration_ms()
+            ),
+        )?;
+        let voice = stage.sound.movie(intro);
+        // SAFETY: the movie is in `intros`, which is not changed while the player lives, and the
+        // heap of the box does not move with `Movies`; `current` is dropped before `intros`.
+        let player =
+            unsafe { std::mem::transmute::<Player<'_>, Player<'static>>(Player::new(movie)) };
+        self.current = Some(Current {
+            player,
+            _voice: voice,
+            index: self.next,
+            start: sdl3::timer::ticks(),
+            redraw: false,
+            waited: None,
+        });
+        self.next += 1;
+        Ok(true)
+    }
+
+    /// One turn: the commands of the script and the events, the picture that is due, then the
+    /// wait for the next frame, or for something that happens to the window, which `block` makes
+    /// here (else it is the step's to say).
+    pub fn step(
+        &mut self,
+        stage: &mut Stage,
+        (log, script): (&mut Option<impl Write>, &mut super::Script),
+        (pass, limit): (&mut u64, Option<u64>),
+        block: bool,
+    ) -> Result<Step, CliError> {
+        if self.current.is_none() && !self.begin(stage, log)? {
+            return Ok(Step::Over(false));
+        }
+        if limit.is_some_and(|n| *pass >= n) {
+            return Ok(Step::Over(true));
+        }
+        let Some(cur) = &mut self.current else {
+            return Ok(Step::Again);
+        };
+        let intro = &self.intros[cur.index];
+        let (ms, now) = (
+            sdl3::timer::ticks() - cur.start,
+            sdl3::timer::ticks() - self.origin,
+        );
+        let lead = format!("pass {pass} t={now}");
+        *pass += 1;
+        let flags: WindowFlags = stage.screen.canvas.window().window_flags().into();
+        stage.sound.focus(focused(flags));
+        let this = *pass - 1;
+        let mut reaction = Reaction::Nothing;
+        // The commands of a script come as the keys and buttons would: any key or button
+        // skips, the others are dropped (the game is not there yet).
+        while let Some((_, command)) = script.next_if(|&(at, _)| at <= this) {
+            say(log, format!("{lead} {command}"))?;
+            match command {
+                Command::Quit | Command::Close => reaction = Reaction::Quit,
+                Command::Skip | Command::Key(..) | Command::Mouse(Mouse::Down)
+                    if reaction == Reaction::Nothing =>
+                {
+                    reaction = Reaction::Skip
                 }
                 _ => {}
             }
-            if let Some((n, picture)) = player.at(ms) {
-                intro::compose(window, &picture);
-                show(stage.screen, stage.texture, window)?;
-                redraw = false;
-                say(format!(
+        }
+        let scripted = reaction != Reaction::Nothing;
+        while let Some(event) = cur.waited.take().or_else(|| stage.pump.poll_event()) {
+            if let Some(pad) = &mut stage.pad {
+                pad.watch(&event);
+            }
+            match react(&event) {
+                Reaction::Nothing => {}
+                Reaction::Redraw => cur.redraw = true,
+                first if reaction == Reaction::Nothing => reaction = first,
+                _ => {}
+            }
+        }
+        match reaction {
+            Reaction::Quit => {
+                if !scripted {
+                    say(log, format!("{lead} quit"))?;
+                }
+                return Ok(Step::Over(true));
+            }
+            Reaction::Skip => {
+                if !scripted {
+                    say(log, format!("{lead} skip"))?;
+                }
+                say(log, format!("{lead} movie {} skipped", intro.file))?;
+                self.current = None;
+                return Ok(Step::Again);
+            }
+            _ => {}
+        }
+        if let Some((n, picture)) = cur.player.at(ms) {
+            intro::compose(&mut self.window, &picture);
+            show(stage.screen, stage.texture, &self.window)?;
+            cur.redraw = false;
+            say(
+                log,
+                format!(
                     "{lead} movie {} frame {n} {:016x}",
                     intro.file,
-                    frame_hash(window)
-                ))?;
-            } else if std::mem::take(&mut redraw) {
-                show(stage.screen, stage.texture, window)?;
-            }
-            if player.done(ms) {
-                say(format!("{lead} movie {} end", intro.file))?;
-                break;
-            }
-            // Sleep until the next frame, or until something happens to the window.
-            let wait = player.wait(ms).min(u64::from(u32::MAX));
-            waited = stage.pump.wait_event_timeout_ms(wait as u32);
+                    frame_hash(&self.window)
+                ),
+            )?;
+        } else if std::mem::take(&mut cur.redraw) {
+            show(stage.screen, stage.texture, &self.window)?;
         }
+        if cur.player.done(ms) {
+            say(log, format!("{lead} movie {} end", intro.file))?;
+            self.current = None;
+            return Ok(Step::Again);
+        }
+        // Wait until the next frame, or until something happens to the window.
+        let wait = cur.player.wait(ms).min(u64::from(u32::MAX));
+        if block {
+            cur.waited = stage.pump.wait_event_timeout_ms(wait as u32);
+            return Ok(Step::Again);
+        }
+        Ok(Step::Wait(wait))
     }
-    Ok(false)
 }
 
 #[cfg(test)]

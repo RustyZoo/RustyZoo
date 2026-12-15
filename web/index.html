@@ -239,7 +239,7 @@
   const state = { module: false, kept: null, busy: false };
   let loaded;
   const engine = new Promise((ok) => { loaded = ok; });
-  const usable = typeof WebAssembly.Suspending === 'function' && !!navigator.storage?.getDirectory;
+  const usable = !!navigator.storage?.getDirectory;
 
   function show() {
     document.documentElement.lang = french ? 'fr' : 'en';
@@ -418,9 +418,14 @@
       return null;
     }
   }
-  // Makes /user/Saved Games hold the .zoo files of the folder `handle`.
+  // The engine asks for this number at each turn: a change tells it that the files of /user/Saved Games
+  // changed, so that the list it shows is made again.
+  const savesChange = { generation: 0 };
+  const changed = () => { savesChange.generation++; };
+  // Makes /user/Saved Games hold the .zoo files of the folder `handle`; says when that changed them.
   async function mirror(handle) {
     const found = new Set();
+    let altered = false;
     for await (const [name, entry] of handle.entries()) {
       if (entry.kind !== 'file' || !zoo(name)) continue;
       found.add(name);
@@ -430,8 +435,12 @@
       if (was && was.size === f.size && was.mtime.getTime() === f.lastModified) continue;
       FS.writeFile(path, new Uint8Array(await f.arrayBuffer()));
       FS.utime(path, f.lastModified, f.lastModified);
+      altered = true;
     }
-    for (const name of FS.readdir(SAVED)) if (zoo(name) && !found.has(name)) FS.unlink(`${SAVED}/${name}`);
+    for (const name of FS.readdir(SAVED)) {
+      if (zoo(name) && !found.has(name)) { FS.unlink(`${SAVED}/${name}`); altered = true; }
+    }
+    if (altered) changed();
   }
   async function write(handle, name, bytes) {
     const out = await (await handle.getFileHandle(name, { create: true })).createWritable();
@@ -443,37 +452,39 @@
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   }
-  // The save `name` the engine just wrote: to the folder, else downloaded. False when the folder
-  // refuses it: the engine then says the save failed.
+  // The save `name` the engine just wrote: to the folder, else downloaded; a folder that refuses
+  // it gets the file as a download too, so the save is not lost.
   async function saved(name) {
     const path = `${SAVED}/${name}`;
     const bytes = FS.readFile(path);
     const handle = await folder(true);
     if (!handle) {
       download(name, bytes);
-      log(`rustyzoo-web: ${name} downloaded`);
-      return true;
+      return log(`rustyzoo-web: ${name} downloaded`);
     }
     try {
       await write(handle, name, bytes);
       FS.utime(path, Date.now(), (await (await handle.getFileHandle(name)).getFile()).lastModified);
       log(`rustyzoo-web: ${name} written to the saves folder`);
-      return true;
     } catch (e) {
       warn(`${name} not written to the saves folder`)(e);
-      FS.unlink(path);
-      return false;
+      download(name, bytes);
     }
   }
-  // The engine lists /user/Saved Games: the folder is read again, or the player picks files.
+  // The engine lists /user/Saved Games: the folder is read again, or the player picks files. The
+  // game lists the folder at once; the answer, when it comes, makes the engine show the list again.
+  let listingNow = false;
   async function listing() {
+    if (listingNow) return;
+    listingNow = true;
     try {
       const handle = await folder(true);
       if (handle) {
         await mirror(handle);
         return log('rustyzoo-web: saves folder read');
       }
-      if (!navigator.userActivation?.isActive) return;
+      // Without a folder the player picks the files, unless the game has some already.
+      if (!navigator.userActivation?.isActive || FS.readdir(SAVED).some(zoo)) return;
       const input = $('load-files');
       input.value = '';
       const picked = await new Promise((ok) => {
@@ -483,12 +494,16 @@
       });
       for (const f of picked.filter((f) => zoo(f.name))) FS.writeFile(`${SAVED}/${f.name}`, new Uint8Array(await f.arrayBuffer()));
       log(`rustyzoo-web: ${picked.length} saved games picked`);
+      if (picked.some((f) => zoo(f.name))) changed();
     } catch (e) {
       warn('saved games not listed')(e);
+    } finally {
+      listingNow = false;
     }
   }
   // The engine's imports `env` with the renames into /user/Saved Games and the openings of that
-  // folder made to wait for `saved` and `listing`. A rename the folder refuses is an EIO.
+  // folder made to start `saved` and `listing`. The engine does not wait for them (it cannot): a
+  // rename always succeeds for it.
   function savesHooks(env) {
     const out = { ...env };
     const text = (at) => {
@@ -497,19 +512,18 @@
       while (bytes[end]) end++;
       return new TextDecoder().decode(bytes.subarray(at >>> 0, end));
     };
-    out.__syscall_renameat = new WebAssembly.Suspending((...args) => {
+    out.__syscall_renameat = (...args) => {
       const done = env.__syscall_renameat(...args);
       let path = '';
       try { path = FS.lookupPath(text(args[3])).path; } catch {}
-      if (done !== 0 || path.slice(0, path.lastIndexOf('/')) !== SAVED || !zoo(path)) return done;
-      return saved(path.slice(SAVED.length + 1)).then((ok) => (ok ? 0 : -29), (e) => (warn('save')(e), -29));
-    });
-    out.__syscall_openat = new WebAssembly.Suspending((...args) => {
+      if (done === 0 && path.slice(0, path.lastIndexOf('/')) === SAVED && zoo(path)) saved(path.slice(SAVED.length + 1)).catch(warn('save'));
+      return done;
+    };
+    out.__syscall_openat = (...args) => {
       const fd = env.__syscall_openat(...args);
-      const stream = fd >= 0 ? FS.getStream(fd) : null;
-      if (stream?.path !== SAVED) return fd;
-      return listing().then(() => fd);
-    });
+      if (fd >= 0 && FS.getStream(fd)?.path === SAVED) listing();
+      return fd;
+    };
     return out;
   }
   function showSaves() {
@@ -600,7 +614,7 @@
     }
     try {
       listed = served ? served.filter((f) => needed(f.path)) : await importedFiles();
-      files = lazyFs(FS, listed);
+      files = lazyFs(FS, listed, log);
     } catch (e) {
       fail(tr('NOT_COPIED', e.message || e));
       show();
@@ -614,12 +628,22 @@
     const args = ['--data', '/zt', 'run', '--profile', document.querySelector('[name=profile]:checked').value];
     args.push(...(query.get('args') || '').split(' ').filter(Boolean));
     loading.start(!args.includes('--headless'), listed.reduce((n, f) => n + f.size, 0));
+    // What an earlier start read is read in advance, while the loading screen moves.
+    Module.onStarted = () => { const runs = files.endTrace(); if (runs) keepStart(listed, runs); };
+    const before = readStart(listed);
+    if (before) await files.prefetch(before);
     if (script !== null) {
       FS.writeFile('/script.txt', script);
       args.push('--script', '/script.txt');
     }
-    // The engine's end, before its first frame, is an error (callMain is async: its answer is the exit code).
-    Module.callMain(args).then((code) => loading.fail(`exit ${code ?? 0}`), (e) => loading.fail(e.message || e));
+    // The engine's end, before its first frame, is an error: `callMain` gives the exit code of a
+    // program that did not start its loop, `onExit` the end of one that did.
+    try {
+      const code = Module.callMain(args);
+      if (code) loading.fail(`exit ${code}`);
+    } catch (e) {
+      loading.fail(e.message || e);
+    }
   }
   $('play').onclick = play;
   // Full screen is the game's own switch, Alt+Enter, sent to it as keys: the engine then fills the
@@ -697,12 +721,14 @@
   // The engine, loaded at once: the import asks it which files to copy. The user folder (settings)
   // lives in IndexedDB: read before the game starts, written back after each file written there.
   // Its Saved Games folder is the mirror of the saves folder, and IDBFS leaves it out both ways.
+  let exited = false;
   window.Module = {
     canvas: $('canvas'),
+    get savesGeneration() { return savesChange.generation; },
     print: log,
     printErr: log,
     instantiateWasm(imports, done) {
-      const env = savesHooks(waitingReads(FS, imports.env, () => memory, { fill: (...a) => files.fill(...a), trim: () => files.trim() }, log));
+      const env = savesHooks(imports.env);
       WebAssembly.instantiateStreaming(fetch('rustyzoo.wasm'), { env, wasi_snapshot_preview1: env }).then(({ instance, module }) => {
         memory = instance.exports.memory;
         done(instance, module);
@@ -744,7 +770,12 @@
       show();
       if (state.kept && $('at-start').checked === false && !query.has('setup')) play();
     },
-    onExit: (code) => log(`rustyzoo-web: exit ${code}`),
+    onExit: (code) => {
+      if (exited) return; // the runtime reports it more than once
+      exited = true;
+      log(`rustyzoo-web: exit ${code}`);
+      loading.fail(`exit ${code}`);
+    },
     onAbort: (what) => { log(`rustyzoo-web: abort ${what}`); loading.fail(what); },
   };
 

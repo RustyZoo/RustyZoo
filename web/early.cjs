@@ -13,7 +13,7 @@ const { serve, load } = require('./smoke.cjs');
 const STUB = `
 window.FS = { mkdir() {}, mount() {}, writeFile() {} };
 Module.ccall = () => true;
-Module.callMain = () => new Promise((ok, no) => { window.ending = { ok, no }; });
+Module.callMain = () => { window.ending = true; };
 Module.onRuntimeInitialized();
 `;
 let failed = false;
@@ -36,7 +36,6 @@ const shown = (page, id) => page.waitForSelector(id, { state: 'visible', timeout
   // A page of the stub engine with the game files imported, at the point of pressing Play.
   const ready = async () => {
     const page = await (await browser.newContext()).newPage();
-    await page.addInitScript(() => { WebAssembly.Suspending ??= function () {}; });
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     await load(page, game);
     return page;
@@ -61,7 +60,7 @@ const shown = (page, id) => page.waitForSelector(id, { state: 'visible', timeout
     check('the loading screen hides at the first frame', await gone(page, '#loading'));
     await page.context().close();
 
-    for (const [what, stop] of [['the engine ends', () => window.ending.ok(3)], ['the engine aborts', () => Module.onAbort('boom')]]) {
+    for (const [what, stop] of [['the engine ends', () => Module.onExit(3)], ['the engine aborts', () => Module.onAbort('boom')]]) {
       page = await ready();
       await play(page);
       await page.evaluate(stop);

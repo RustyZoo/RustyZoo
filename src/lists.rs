@@ -73,13 +73,35 @@ fn text(bytes: &[u8]) -> String {
 /// characters, by ascending byte order of the section names (a name met again replaces the
 /// earlier one), those marked `expansion=` only when all those flags are in `expansions`.
 pub fn scenario_list(vfs: &Vfs, expansions: i32) -> Vec<Scenario> {
-    let mut found: BTreeMap<Vec<u8>, Scenario> = BTreeMap::new();
-    for file in vfs.list(Some("scenar*.cfg")) {
+    let mut list = Scenarios::new(vfs);
+    while !list.step(vfs, expansions) {}
+    list.finish()
+}
+
+/// [`scenario_list`] a file at a time, for a caller that does something else between two.
+pub struct Scenarios {
+    files: std::vec::IntoIter<String>,
+    found: BTreeMap<Vec<u8>, Scenario>,
+}
+
+impl Scenarios {
+    pub fn new(vfs: &Vfs) -> Scenarios {
+        Scenarios {
+            files: vfs.list(Some("scenar*.cfg")).into_iter(),
+            found: BTreeMap::new(),
+        }
+    }
+
+    /// Reads the next file; true when there is none left.
+    pub fn step(&mut self, vfs: &Vfs, expansions: i32) -> bool {
+        let Some(file) = self.files.next() else {
+            return true;
+        };
         if file.len() > MAX_FILE_NAME {
-            continue;
+            return false;
         }
         let Some(config) = vfs.read(&file).ok().and_then(|b| Config::parse(&b).ok()) else {
-            continue;
+            return false;
         };
         for (name, section) in config.sections() {
             let wanted = section.get("expansion").and_then(to_int).unwrap_or(0);
@@ -91,7 +113,7 @@ pub fn scenario_list(vfs: &Vfs, expansions: i32) -> Vec<Scenario> {
                 key if key.is_empty() => text(name),
                 key => key,
             };
-            found.insert(
+            self.found.insert(
                 name.to_vec(),
                 Scenario {
                     section: text(name),
@@ -102,8 +124,12 @@ pub fn scenario_list(vfs: &Vfs, expansions: i32) -> Vec<Scenario> {
                 },
             );
         }
+        false
     }
-    found.into_values().collect()
+
+    pub fn finish(self) -> Vec<Scenario> {
+        self.found.into_values().collect()
+    }
 }
 
 /// One map of the freeform list.
@@ -123,19 +149,42 @@ pub struct Freeform {
 /// `free` and ends with `.cfg` (none with `cvs` in it), the files in ascending order of their
 /// names, the keys in file order; a description file that cannot be read is left out.
 pub fn freeform_list(vfs: &Vfs) -> Vec<Freeform> {
-    let mut files: Vec<String> = vfs
-        .list(Some("free*.cfg"))
-        .into_iter()
-        .filter(|f| {
-            let lower = f.to_ascii_lowercase();
-            lower.starts_with("free") && lower.ends_with(".cfg") && !lower.contains("cvs")
-        })
-        .collect();
-    files.sort_by_key(|f| f.to_ascii_lowercase());
-    let mut maps = Vec::new();
-    for file in files {
+    let mut list = Freeforms::new(vfs);
+    while !list.step(vfs) {}
+    list.finish()
+}
+
+/// [`freeform_list`] a description file at a time, for a caller that does something else between
+/// two.
+pub struct Freeforms {
+    files: std::vec::IntoIter<String>,
+    maps: Vec<Freeform>,
+}
+
+impl Freeforms {
+    pub fn new(vfs: &Vfs) -> Freeforms {
+        let mut files: Vec<String> = vfs
+            .list(Some("free*.cfg"))
+            .into_iter()
+            .filter(|f| {
+                let lower = f.to_ascii_lowercase();
+                lower.starts_with("free") && lower.ends_with(".cfg") && !lower.contains("cvs")
+            })
+            .collect();
+        files.sort_by_key(|f| f.to_ascii_lowercase());
+        Freeforms {
+            files: files.into_iter(),
+            maps: Vec::new(),
+        }
+    }
+
+    /// Reads the maps of the next description file; true when there is none left.
+    pub fn step(&mut self, vfs: &Vfs) -> bool {
+        let Some(file) = self.files.next() else {
+            return true;
+        };
         let Some(config) = vfs.read(&file).ok().and_then(|b| Config::parse(&b).ok()) else {
-            continue;
+            return false;
         };
         for path in config
             .section("freeform")
@@ -148,7 +197,7 @@ pub fn freeform_list(vfs: &Vfs) -> Vec<Freeform> {
             };
             let head = map.section("freeform");
             let get = |key: &str| head.and_then(|s| s.get(key)).map(text).unwrap_or_default();
-            maps.push(Freeform {
+            self.maps.push(Freeform {
                 name: head
                     .and_then(|s| s.get("name"))
                     .and_then(to_int)
@@ -158,8 +207,12 @@ pub fn freeform_list(vfs: &Vfs) -> Vec<Freeform> {
                 file: path,
             });
         }
+        false
     }
-    maps
+
+    pub fn finish(self) -> Vec<Freeform> {
+        self.maps
+    }
 }
 
 /// How hard a game with this much starting cash is, as the number of the string that says it.

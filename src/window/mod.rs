@@ -17,6 +17,7 @@ mod cursor;
 mod display;
 mod events;
 mod fullscreen;
+mod game;
 mod intro;
 pub(crate) mod pad;
 mod screen;
@@ -24,13 +25,17 @@ mod size;
 mod sound;
 mod typing;
 mod wait;
+#[cfg(target_os = "emscripten")]
+mod web;
+
+pub use game::run;
 
 use std::cell::{Cell, RefCell};
 use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::mem::take;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use rustyzoo::app::{App, Command};
 use rustyzoo::camera::Settings;
@@ -49,39 +54,37 @@ use sdl3::render::{ScaleMode, Texture, TextureCreator};
 use sdl3::video::{WindowContext, WindowFlags};
 
 use crate::CliError;
-use crate::boot::{Booted, boot};
+use crate::boot::Booted;
 use crate::probe;
 use cursor::Cursors;
 pub(crate) use display::{Saved, pick as pick_display, place};
-use events::{State, asleep, focused, maximised};
+use events::{State, focused, maximised};
 use screen::Screen;
 pub(crate) use screen::{icon_pixels, set_icon};
 use size::follow;
 pub(crate) use size::follows;
 pub(crate) use size::{UI_SCALE_KEY, UiScale, dialog_size_on, resolve as resolve_ui_scale};
 use sound::Sound;
-use typing::Typing;
 pub(crate) use typing::start_text_input;
-use wait::Wait;
 
 /// What the command line asks of a windowed run.
-pub struct Flags<'a> {
+pub struct Flags {
     /// The saved game of the command line, opened in place of the main menu.
-    pub open: Option<&'a str>,
+    pub open: Option<String>,
     /// `--size`: the game size, instead of the ini file's, and not clamped.
     pub size: Option<(u32, u32)>,
     /// `--log`: where to write the lines a headless run prints.
-    pub log: Option<&'a str>,
+    pub log: Option<String>,
     /// `--passes`: stop after this many passes; else the player closes the window.
     pub passes: Option<u64>,
     /// `--script`: the commands to apply before the pass of their index.
     pub script: Vec<(u64, Command)>,
     /// `--shot`: write the pixels of the last frame, as the renderer has them, to this PNG.
-    pub shot: Option<&'a str>,
+    pub shot: Option<String>,
     /// `--show`: layouts of the interface to show at the start.
-    pub show: &'a [i32],
+    pub show: Vec<i32>,
     /// `--rows` and `--text`: what to put into the interface at the start.
-    pub fill: &'a crate::layout::Fill,
+    pub fill: crate::layout::Fill,
     /// `--bare`: the game shows the map view alone.
     pub bare: bool,
     /// `--map`: the file opens as a bare map, with no research and no scenario resume.
@@ -207,39 +210,6 @@ const LOADING_FRAME: Duration = Duration::from_millis(16);
 /// The commands of a script, in the order of their pass.
 type Script = std::iter::Peekable<std::vec::IntoIter<(u64, Command)>>;
 
-/// The intro movies, then the game data loaded behind the start-up picture, which is presented
-/// each time the bar moves; the menu music starts in the middle of it. Gives what the start-up
-/// made and the menu music, or none when the intro ended the run.
-fn start_up(
-    stage: &mut intro::Stage,
-    vfs: &Vfs,
-    ini: &Config,
-    log: &mut Option<BufWriter<File>>,
-    script: &mut Script,
-    pass: &mut u64,
-    flags: &Flags,
-) -> Result<Option<(Booted, Option<Music>)>, CliError> {
-    if intro::play(stage, vfs, ini, log, script, pass, flags.passes)? {
-        return Ok(None);
-    }
-    let size = stage.screen.size;
-    let (screen, texture, sound) = (&mut *stage.screen, &mut *stage.texture, &mut *stage.sound);
-    let mut menu = None;
-    // The bar moves at nearly every one of the 1,000 steps, and a present waits for the display:
-    // the picture is shown at most once per `LOADING_FRAME`, and the first one always.
-    let mut last: Option<Instant> = None;
-    let mut present = |frame: &rustyzoo::Framebuffer| {
-        if last.is_some_and(|at| at.elapsed() < LOADING_FRAME) {
-            return Ok(());
-        }
-        last = Some(Instant::now());
-        intro::show(screen, texture, frame)
-    };
-    let mut music = || menu = sound.start_music(vfs, ini);
-    let made = boot(vfs, ini, size, flags.show, &mut present, &mut music)?;
-    Ok(Some((made, menu)))
-}
-
 /// [`build_app`], then the start of the game is counted (if `flags.stats`): its first screen has
 /// loaded.
 fn make_app<'c>(
@@ -289,7 +259,7 @@ fn build_app<'c>(
                 size,
             )?;
             app.set_user_folder(userdir::dir());
-            if let Some(ui) = crate::layout::load_interface(vfs, size, flags.show, flags.fill)? {
+            if let Some(ui) = crate::layout::load_interface(vfs, size, &flags.show, &flags.fill)? {
                 app.set_interface(ui);
             }
             // The game starts with the run: the menu music fades out.
@@ -305,7 +275,7 @@ fn build_app<'c>(
         (None, Some(booted)) => {
             let catalogue = catalogue.insert(booted.catalogue);
             // A saved game on the command line opens before the menu is shown.
-            let menu_app = match flags.open.is_some_and(|p| !p.is_empty()) {
+            let menu_app = match flags.open.as_deref().is_some_and(|p| !p.is_empty()) {
                 true => App::held_menu,
                 false => App::menu,
             };
@@ -321,7 +291,7 @@ fn build_app<'c>(
             if let Some(seed) = flags.seed {
                 app.set_seed(seed);
             }
-            app.start_up(flags.open);
+            app.start_up(flags.open.as_deref());
             app
         }
         (None, None) => unreachable!("a run without a map boots"),
@@ -441,7 +411,9 @@ fn open_log(
 /// the game's clock must not count, and quits the game when a quit request came while the form was open.
 /// A full screen game is a window while the form is open (a full screen window can cover its
 /// child, the way each system treats it), and is full screen again after it. The game is drawn
-/// again meanwhile, and its events are pumped by the form's loop.
+/// again meanwhile, and its events are pumped by the form's loop. The web page has one canvas, which
+/// the form draws on in the turns of the game (see `game`).
+#[cfg(not(target_os = "emscripten"))]
 fn bug_form(
     app: &mut App,
     (video, pump): (&sdl3::VideoSubsystem, &mut EventPump),
@@ -457,41 +429,31 @@ fn bug_form(
             .ok()
     };
     let from = sdl3::timer::ticks();
-    // The web page has one canvas, which the form draws on: no full screen change, no redraw.
-    #[cfg(target_os = "emscripten")]
-    let quit = {
-        let _ = texture;
-        crate::report_form::show_on(video, pump, &mut screen.canvas, &mut save, vfs.root())
-    };
-    #[cfg(not(target_os = "emscripten"))]
-    let quit = {
-        let full = screen.fullscreen && screen.request(false);
-        if full {
-            screen.canvas.window().sync();
+    let full = screen.fullscreen && screen.request(false);
+    if full {
+        screen.canvas.window().sync();
+    }
+    // SAFETY: the clone shares the window's context and is dropped before the screen.
+    let parent = unsafe { sdl3::video::Window::from_ref(screen.canvas.window().context()) };
+    let mut warned = false;
+    let mut redraw = || {
+        if present(screen, texture).is_err() && !std::mem::replace(&mut warned, true) {
+            rustyzoo::logln!("rustyzoo: warning: the game is not drawn under the form");
         }
-        // SAFETY: the clone shares the window's context and is dropped before the screen.
-        let parent = unsafe { sdl3::video::Window::from_ref(screen.canvas.window().context()) };
-        let mut warned = false;
-        let mut redraw = || {
-            if present(screen, texture).is_err() && !std::mem::replace(&mut warned, true) {
-                rustyzoo::logln!("rustyzoo: warning: the game is not drawn under the form");
-            }
-        };
-        let quit = crate::report_form::show(
-            video,
-            pump,
-            &parent,
-            &mut redraw,
-            Some(&mut save),
-            vfs.root(),
-        );
-        drop(parent);
-        if full {
-            screen.request(true);
-            screen.canvas.window().sync();
-        }
-        quit
     };
+    let quit = crate::report_form::show(
+        video,
+        pump,
+        &parent,
+        &mut redraw,
+        Some(&mut save),
+        vfs.root(),
+    );
+    drop(parent);
+    if full {
+        screen.request(true);
+        screen.canvas.window().sync();
+    }
     if quit {
         app.quit_now();
     }
@@ -583,180 +545,5 @@ fn shot(screen: &mut Screen, texture: &Texture, file: &str) -> Result<(), CliErr
     screen.copy(texture)?;
     probe::shot(&screen.canvas, file)?;
     screen.canvas.present();
-    Ok(())
-}
-
-/// Plays the map `loaded` (its types and the zoo), or, without one, starts up to the main menu.
-pub fn run(
-    vfs: &Vfs,
-    loaded: Option<(Catalogue, Zoo, Money)>,
-    ini: &Config,
-    mut flags: Flags,
-) -> Result<(), CliError> {
-    let sdl = sdl3::init()?;
-    let video = sdl.video()?;
-    let ui = follows(flags.profile).then_some(flags.ui_scale);
-    let mut screen = screen::open(&video, ini, flags.size, ui)?;
-    let (mut size, mut asked) = (screen.size, screen.size); // asked: of the output it follows
-    let textures = screen.canvas.texture_creator();
-    let mut texture = textures.create_texture_streaming(PixelFormat::RGBA32, size.0, size.1)?;
-    texture.set_scale_mode(ScaleMode::Nearest);
-
-    // The busy cursor shows from the start-up until the first pass.
-    let cursors = Rc::new(RefCell::new(Cursors::new(vfs.root())));
-    let alternate = rustyzoo::cursor::alternate(ini);
-    cursors.borrow_mut().show(busy_number(alternate));
-    let mut sound = Sound::open(&sdl, ini);
-    let mut pump = sdl.event_pump()?;
-    let scripted = !flags.script.is_empty();
-    let mut script = take(&mut flags.script).into_iter().peekable();
-    let mut commands = Vec::new();
-    // The ini file starts the game in full screen; the camera is told before the first pass, so
-    // it applies the zoom limit of a full screen to the stored zoom (camera 4.2, 8.3). The mode
-    // is not written back: it is what the settings already say.
-    if screen.start(ini) {
-        commands.push(Command::Fullscreen(true));
-    }
-    let mut log = open_log(flags.log, size, flags.profile)?;
-    let mut pass = 0;
-    let (mut booted, mut start_lines) = (None, Vec::new());
-    let menu;
-    // The gamepads are opened before the intro movies, which they can skip.
-    let mut pad = open_pad(&sdl, ini, &screen, flags.profile, scripted);
-    if loaded.is_some() {
-        menu = sound.start_music(vfs, ini);
-    } else {
-        let mut stage = intro::Stage {
-            sdl: &sdl,
-            screen: &mut screen,
-            texture: &mut texture,
-            pump: &mut pump,
-            sound: &mut sound,
-            pad: pad.as_mut(),
-        };
-        let Some((made, music)) = start_up(
-            &mut stage,
-            vfs,
-            ini,
-            &mut log,
-            &mut script,
-            &mut pass,
-            &flags,
-        )?
-        else {
-            if let Some(mut log) = log {
-                log.flush()?;
-            }
-            return Ok(());
-        };
-        start_lines = made.lines.clone();
-        booted = Some(made);
-        menu = music;
-    }
-    let mut catalogue = None;
-    let mut app = make_app(
-        &mut catalogue,
-        vfs,
-        ini,
-        (loaded, booted),
-        (size, menu),
-        &flags,
-    )?;
-    let mut state = State {
-        interface: app.interface().is_some(),
-        alternate,
-        scripted,
-        pad,
-        ..State::default()
-    };
-    let seen_alternate = show_busy(&mut app, &cursors, alternate);
-    // The window gets typed characters as text input events.
-    let mut typing = Typing::new(screen.canvas.window(), state.interface, flags.profile);
-    if let Some(log) = &mut log {
-        for line in &start_lines {
-            writeln!(log, "startup {line}")?;
-        }
-    }
-    drop_start_input(&mut pump, &mut state, &mut commands);
-    let mut start = sdl3::timer::ticks();
-    let (mut shown, mut pointer) = (false, None);
-    // The dummy driver has no pointer and reports one in the corner, which would scroll the view;
-    // a script moves its own pointer, and a real one at the edge would scroll the view under it.
-    // A touch screen has none either: the last touch would stay at an edge and scroll the view.
-    let has_pointer =
-        !scripted && video.current_video_driver() != "dummy" && !cfg!(target_os = "ios");
-    let mut wait = Wait::default();
-    let mut seen = false;
-    loop {
-        take_events(&mut pump, &mut state, (&screen, &sdl), &mut commands);
-        state.mouse_commands(|at| screen.pointer(at), &mut commands)?;
-        // Without the focus the sound is silent, the voices running on.
-        sound.focus(focused(screen.canvas.window().window_flags().into()));
-        // Minimised or hidden: nothing runs until something happens (a close request still
-        // does). The music runs on silently, the output being muted with the focus, and is heard
-        // where it has got to at the restore.
-        if asleep(screen.canvas.window().window_flags().into())
-            && !commands
-                .iter()
-                .any(|c| matches!(c, Command::Quit | Command::Close))
-        {
-            state.note(pump.wait_event(), &mut commands);
-            continue;
-        }
-        follow_mode(&mut screen, &mut state, &mut commands, &mut seen);
-        options(
-            &mut app,
-            (&mut screen, &mut state),
-            &mut commands,
-            (&video, &textures),
-            (&mut texture, &mut size),
-            ui.is_some().then_some(&mut asked),
-        );
-        run_script(&mut script, pass, &mut screen, &mut state, &mut commands);
-        if has_pointer {
-            follow_pointer(&screen, &pump, &mut pointer, &mut commands)?;
-        }
-        // Ctrl+C switched the cursors; the game keeps the choice and writes it.
-        if state.alternate != app.alternate_cursors() {
-            app.set_alternate_cursors(state.alternate);
-        }
-        seen_alternate.set(state.alternate);
-        let now = sdl3::timer::ticks() - start;
-        let painted = match app.pass(now, &commands) {
-            Some(frame) => {
-                texture.update(None, &frame.pixels, size.0 as usize * 4)?;
-                true
-            }
-            None => false,
-        };
-        commands.clear();
-        typing.follow(screen.canvas.window(), &mut app);
-        start += bug_form(
-            &mut app,
-            (&video, &mut pump),
-            (&mut screen, &texture),
-            (vfs, scripted),
-        );
-        // A button of the options window may have switched them too.
-        state.alternate = app.alternate_cursors();
-        shown |= painted;
-        if painted || (shown && std::mem::take(&mut state.exposed)) {
-            present(&mut screen, &texture)?;
-        }
-        (cursors.borrow_mut()).show_at(app.cursor(), state.alternate, screen.draw_scale());
-        sound_and_log(&mut sound, vfs, &app, &mut log, (pass, now))?;
-        pass += 1;
-        if app.quit() || flags.passes.is_some_and(|n| pass >= n) {
-            break;
-        }
-        wait.next(&mut pump, &app, start, &mut state, &mut commands);
-    }
-    if let Some(mut log) = log {
-        log.flush()?;
-    }
-    sound.summary(&app);
-    if let Some(file) = flags.shot {
-        shot(&mut screen, &texture, file)?;
-    }
     Ok(())
 }
