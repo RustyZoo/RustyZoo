@@ -9,7 +9,7 @@ You need [Emscripten](https://emscripten.org/docs/getting_started/downloads.html
 ```sh
 rustup target add wasm32-unknown-emscripten
 source <emsdk>/emsdk_env.sh
-web/build.sh            # writes target/web: index.html, files.js, the logo, rustyzoo.js, rustyzoo.wasm
+web/build.sh            # writes target/web (the `web-release` profile and Binaryen's pass, see below): index.html, files.js, the logo, rustyzoo.js, rustyzoo.wasm
 python3 -m http.server -d target/web
 ```
 
@@ -25,6 +25,8 @@ The game page is the site's look: the paper background, a slim header with the l
 
 Saved games never live only in the browser. Where the browser has the File System Access API (Chromium), the player picks a saves folder on their disk once: with Choose in the bar, or at the first save or Load Game. The page keeps its handle in IndexedDB; on a later visit Play asks the browser for the permission again (one click), else the bar shows Allow. The game's own Save writes there and its Load Game lists that folder. Without the API a save is downloaded as a `.zoo`, and without the permission or when the folder refuses it, the bar offers its download; and Load Game opens a file picker for `.zoo` files. Saved games that an older page kept in IndexedDB are offered once in the bar, written into the folder (or downloaded) and then removed from there.
 
+The web build uses its own profile, `web-release` (`Cargo.toml`: the release profile with LTO, one code unit and stripped symbols), then `wasm-opt -O3` (Binaryen from the emsdk, run by `web/build.sh` with the features the build uses). The native profiles are unchanged. The module goes from 7.96 MB (3.25 MB gzipped) to 7.50 MB (about 3.06 MB gzipped). Speed wins over size: `opt-level = "s"` with `wasm-opt -Oz` makes 6.08 MB (2.65 MB gzipped) but about a quarter fewer passes a second, a saving that is small next to the game files, while slow devices have little room. A headless run of the biggest map of the full game (150x150 tiles) makes 140 to 200 passes a second in headless Chromium on a desktop (it varies from run to run) (`-O2`, `-O3` and `-Oz` after the same build are alike), and the game needs 50 at most. The paint order recurses over groups of tiles; over the 90 maps of the full game at the four rotations the deepest chain is 28 groups (about 0.6 KB of the 32 MB stack and a few hundred bytes of the browser's own call stack each), a map of 22,500 tiles would need less than 13 MB of the 32 MB if every tile were its own link, and a run with the browser's stack cut to 100 KB paints the biggest map: the recursion is no risk for either stack.
+
 CI builds the web version (the job `web`, Emscripten pinned) but never runs it.
 
 ## How it works
@@ -36,7 +38,7 @@ CI builds the web version (the job `web`, Emscripten pinned) but never runs it.
 
 ## Smoke tests
 
-`node web/smoke.cjs <built folder> <game folder or zip> <out.png> [seconds]` serves the folder, opens the page in headless Chromium, imports the game folder or zip (a link to it is followed), presses Play, waits (20 seconds by default) and saves the canvas; it prints the program's output and the share of the canvas that is not black, and fails when it is all black. Firefox needs a display for WebGL: run a Playwright Firefox with `headless: false` under `xvfb-run`.
+`node web/smoke.cjs <built folder> <game folder or zip> <out.png> [seconds]` serves the folder, opens the page in headless Chromium, imports the game folder or zip (a link to it is followed), presses Play, waits (20 seconds by default) and saves the canvas; it prints the program's output and the share of the canvas that is not black, and fails when it is all black. It then prints the size of `rustyzoo.wasm` (plain and gzipped) and, for a game folder, the passes a second of a headless run of 300 passes of the folder's biggest map (`--headless --passes 300 --clock 20`, over `?files=`; the console of the page is part of the time). Firefox needs a display for WebGL: run a Playwright Firefox with `headless: false` under `xvfb-run`.
 
 `node web/saves.cjs <built folder> <game folder> [pictures folder]` checks the saved games, the folder picker answered with a folder of the page's storage: a headless first start saves a game, which reaches the folder (the page answers once the headless run has ended), and never IndexedDB; a second browser on the same profile keeps the settings and the folder, lists the save in Load Game and loads it; a saved game left in IndexedDB is offered, written into the folder and removed; without the API a save is downloaded; a folder that refuses the write gets a message in the bar (with a gap after its dot), no download by itself, and the download offered there, and the page warns before it closes; once the folder takes writes the kept save is written and the warning goes; and Load Game in the menu of a window asks for files, which the open list shows at once; forgetting the settings forgets the folder. With a pictures folder it also checks that the game fills its frame at 1232x953 and 1920x1080 and that a click on the scaled menu lands on the button drawn there, and saves the bar and the framed game in English and French.
 
