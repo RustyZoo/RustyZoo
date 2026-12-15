@@ -5,7 +5,8 @@
 //! with reports turned off); Play keeps the folder and the answers in the user settings and starts
 //! the game, Quit or closing the window ends the run. A "Game version" choice, Original or
 //! Enhanced (the rules profile, `[RustyZoo] profile`), sits above the questions. It draws with the embedded fonts and loads
-//! nothing from the game.
+//! nothing from the game. The picture keeps its proportions in any window, inside the safe area (see
+//! [`layout`]); on iOS there is no Quit and the folder is a short line.
 //!
 //! `rustyzoo --setup`, or Shift held at the start, shows it again whatever the answers, with the
 //! kept answers, the box and the folder in place; Play keeps the changes, closing it keeps nothing.
@@ -43,6 +44,7 @@ use sdl3::render::ScaleMode;
 mod actions;
 mod draw;
 mod focus;
+pub(crate) mod layout;
 mod notes;
 mod panels;
 mod places;
@@ -50,9 +52,9 @@ mod press;
 pub(crate) mod text;
 mod trial;
 use actions::{Picked, browse, open_policy, report, start_install};
-pub(crate) use draw::{
-    Face, Fonts, Look, bevel, button, checkbox, disc, fit, icon, line, picture_size, write,
-};
+#[cfg(test)]
+pub(crate) use draw::picture_size;
+pub(crate) use draw::{Face, Fonts, Look, bevel, button, checkbox, disc, fit, icon, line, write};
 use panels::{paint_edition, paint_log, paint_questions, paint_update};
 use places::{Shown, height, hit, log_hit, place, spots, update_hit, update_places};
 
@@ -522,8 +524,12 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
             browsing = false;
             state.pick_done(folder);
         }
-        // Drawn at the window's size in pixels, again after a move to a screen of another density.
-        let (pw, ph) = picture_size(canvas.output_size()?.0, h);
+        // Drawn in the safe area of the window, at one scale, again after a move to a screen of
+        // another density or a turn of the device.
+        let out = canvas.output_size()?;
+        let area = crate::window::area_of(canvas.window(), out);
+        let layout = layout::layout((area.0, area.1, area.2, area.3), h);
+        let (pw, ph) = layout.picture;
         if (picture.width, picture.height) != (pw, ph) {
             picture = Framebuffer::new(pw, ph);
             texture = textures.create_texture_streaming(PixelFormat::RGBA32, pw, ph)?;
@@ -532,8 +538,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
         focus::keep(state, &spots(state, &state.asked(), extra));
         paint(&mut picture, &mut fonts, state);
         texture.update(None, &picture.pixels, pw as usize * 4)?;
-        canvas.copy(&texture, None, None)?;
-        canvas.present();
+        layout::present(&mut canvas, &texture, &layout)?;
         let now = Instant::now();
         let wait = state
             .pointer
@@ -541,10 +546,9 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
             .map_or(100, |d| d.as_millis().clamp(1, 100) as u32);
         let events = next_events(&mut pump, wait);
         let now = Instant::now();
-        let (w, wh) = canvas.window().size();
-        let at = |v: f32, size: u32, logical: i32| (v * logical as f32 / size.max(1) as f32) as i32;
+        let sizes = (canvas.window().size(), out);
         let target = |state: &State, x: f32, y: f32| {
-            let (x, y) = (at(x, w, W), at(y, wh, h));
+            let (x, y) = layout.point((x, y), sizes, h);
             match (&state.offer, &state.log, &state.trials.license) {
                 (Some(_), ..) => update_hit(x, y, n, extra),
                 (None, Some(_), _) => log_hit(x, y, n, extra),
@@ -574,7 +578,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                 Some(Hit::Back) => state.log = None,
                 Some(Hit::Report) => {
                     let form = (&video, &mut pump, state.folder.as_deref());
-                    if report(form, (&mut canvas, &texture)) {
+                    if report(form, (&mut canvas, &texture, &layout)) {
                         return Ok(false);
                     }
                 }
@@ -701,6 +705,16 @@ fn language_name(lcid: u32, french: bool) -> String {
     name.get(french).into()
 }
 
+/// What the folder field shows: the path, or on iOS (`short`) where the path is the long one of
+/// the app's container, a line that says the files are in the app.
+fn folder_line(folder: Option<&Path>, french: bool, short: bool) -> String {
+    match (folder, short) {
+        (Some(_), true) => text::IN_APP.get(french).into(),
+        (Some(dir), false) => dir.display().to_string(),
+        (None, _) => String::new(),
+    }
+}
+
 /// The line under the folder: whether it holds the game.
 fn status(state: &State) -> String {
     let fr = state.french;
@@ -779,8 +793,8 @@ fn page(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
         Justify::Left,
     );
     bevel(fb, [24, 86, 370, 108], [FIELD, SAND[2], SAND[1]], 2);
-    let folder = state.folder.as_ref().map(|d| d.display().to_string());
-    let shown = fit(&fonts.body, folder.as_deref().unwrap_or(""), 330);
+    let folder = folder_line(state.folder.as_deref(), fr, cfg!(target_os = "ios"));
+    let shown = fit(&fonts.body, &folder, 330);
     write(
         fb,
         (&mut fonts.body, 32, 370, 97),
@@ -832,9 +846,11 @@ fn page(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
 
     paint_questions(fb, fonts, state);
 
-    let quit = to_cp1252(text::QUIT.get(fr));
-    let at = place(Hit::Quit, n, extra);
-    button(fb, &mut fonts.bold, at, &quit, SAND, INK, look(Hit::Quit));
+    if asked.shows(Hit::Quit, extra) {
+        let quit = to_cp1252(text::QUIT.get(fr));
+        let at = place(Hit::Quit, n, extra);
+        button(fb, &mut fonts.bold, at, &quit, SAND, INK, look(Hit::Quit));
+    }
     if let Some(on) = state.updates.filter(|_| asked.shows(Hit::Updates, extra)) {
         let label = to_cp1252(text::UPDATES.get(fr));
         let at = place(Hit::Updates, n, extra);

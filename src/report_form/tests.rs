@@ -422,7 +422,7 @@ fn the_form_text_is_smoothed_at_every_display_scale_and_readable() {
     // The labels of the boxes (12 ppem), the four notes and the link (11 ppem): the sizes drawn
     // without smoothing at the scales 1.25 and 1.5.
     for pixels in [480, 600, 720, 960] {
-        let (pw, ph) = picture_size(pixels, H);
+        let (pw, ph) = crate::launcher::picture_size(pixels, H);
         let mut fb = Framebuffer::new(pw, ph);
         paint(&mut fb, &mut fonts, &Form::new(false));
         for rect in [
@@ -453,8 +453,14 @@ fn key(scancode: Scancode, window_id: u32) -> Event {
 fn an_event_that_ends_the_form_or_types_into_it_is_told_apart() {
     let mut form = Form::new(false);
     let mut save = None;
-    let mut react =
-        |form: &mut Form, event| react(event, form, (&|| None, 7, (W as u32, H as u32)), &mut save);
+    let mut react = |form: &mut Form, event| {
+        react(
+            event,
+            form,
+            (&|| None, 7, &|x, y| (x as i32, y as i32)),
+            &mut save,
+        )
+    };
     // A key of another window is not the form's.
     assert!(matches!(
         react(&mut form, key(Scancode::Escape, 8)),

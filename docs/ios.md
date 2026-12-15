@@ -19,7 +19,7 @@ CI builds the same app (the job `ios`, a macOS runner, no game data) and keeps i
 
 ## Giving it the game
 
-The launcher shows at the first start. Browse opens the system's document picker: choose the folder that holds `zoo.ini` (or `zoodemo.ini`), or the folder above it. To put the folder in the simulator, drag it onto the simulator window, or into Files > On My iPad. A zip is not read: tap it in Files to unpack it first. The files the game reads are copied into the app's storage (`Library/Application Support/RustyZoo/Game`; the files that only the original installer uses, the documents and the videos of Windows Media are left out, as in the web build: `install::needed`), then the launcher's Play starts the game. The next starts find the copy by themselves. A folder that cannot be copied (no `zoo.ini`, or a failed read) is said under the trial buttons. To start again, delete the app.
+The launcher shows at the first start. Browse opens the system's document picker: choose the folder that holds `zoo.ini` (or `zoodemo.ini`), or the folder above it. To put the folder in the simulator, drag it onto the simulator window, or into Files > On My iPad. A zip is not read: tap it in Files to unpack it first. The files the game reads are copied into the app's storage (`Library/Application Support/RustyZoo/Game`; the files that only the original installer uses, the documents and the videos of Windows Media are left out, as in the web build: `install::needed`), then the launcher's Play starts the game. The launcher keeps its proportions: it is drawn at one scale, centred in the safe area, and the rest of the screen is the colour of its frame. The bug report form is laid out the same way. A Pencil tap is one click in the launcher: SDL turns it into one mouse click, and the touch it makes for the pen is not read. It shows the game folder as a short line (the files are in the app) instead of the long path of the app's storage, and has no Quit button. The next starts find the copy by themselves. A folder that cannot be copied (no `zoo.ini`, or a failed read) is said under the trial buttons. To start again, delete the app.
 
 Saved games and settings: `Documents/RustyZoo/Saved Games` is shown in the Files app (On My iPad > RustyZoo), so a save can be copied out or in.
 
@@ -60,4 +60,4 @@ The bundle identifier `com.rustyzoo.game` must be one your profile allows: if it
 
 ## Known limits
 
-The launcher is drawn stretched over the whole screen and ignores the safe area. A pan moves the view by steps of 64 points, not smoothly. The icon is the 256 and 1024 pixel files of the desktop icon, scaled by the system. Nothing here has been run on a device or in the simulator yet.
+A pan moves the view by steps of 64 points, not smoothly. The icon is the 256 and 1024 pixel files of the desktop icon, scaled by the system.

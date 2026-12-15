@@ -205,7 +205,7 @@ function lazyFs(FS, files, warn) {
   const cache = new Map();
   const stats = { cached: 0, read: 0, misses: 0 };
   // The runs of blocks the engine read, hit or miss, [file, first block, blocks], until `endTrace`;
-  // `seen` holds their blocks, so that a block read twice counts once.
+  // `seen` holds their blocks (see `addBlock`).
   let trace = [];
   const seen = new Set();
   const nodes = [];
@@ -274,16 +274,9 @@ function lazyFs(FS, files, warn) {
       i = j;
     }
   };
-  // Adds the blocks of `node` from `position` to `end` to the trace, joined to the run before.
+  // Adds the blocks of `node` from `position` to `end` to the trace.
   const note = (node, position, end) => {
-    const file = node.lazy.index;
-    for (let b = Math.floor(position / BLOCK); b * BLOCK < end; b++) {
-      if (seen.has(`${file}:${b}`)) continue;
-      seen.add(`${file}:${b}`);
-      const last = trace[trace.length - 1];
-      if (last && last[0] === file && last[1] + last[2] === b) last[2]++;
-      else trace.push([file, b, 1]);
-    }
+    for (let b = Math.floor(position / BLOCK); b * BLOCK < end; b++) addBlock(trace, seen, node.lazy.index, b);
   };
   // Keeps the blocks i..j of `node`, which `bytes` holds.
   const store = (node, i, j, bytes) => {
@@ -364,6 +357,26 @@ function readStart(files) {
     return null;
   }
 }
+// Adds block `b` of file number `file` to `runs`, joined to the run before when it follows it; a block
+// of `seen` is there already, so a block read twice counts once.
+function addBlock(runs, seen, file, b) {
+  if (seen.has(`${file}:${b}`)) return;
+  seen.add(`${file}:${b}`);
+  const last = runs[runs.length - 1];
+  if (last && last[0] === file && last[1] + last[2] === b) last[2]++;
+  else runs.push([file, b, 1]);
+}
+// Keeps what a start read, with the blocks of the record before it: what a start reads depends on
+// what the settings that the start before wrote say (reached or not by this start, by timing), so a
+// record that forgot a path would change from one start to the next.
 function keepStart(files, runs) {
-  try { localStorage.setItem(startKey(files), JSON.stringify(runs)); } catch {}
+  try {
+    const seen = new Set(runs.flatMap(([file, first, n]) => Array.from({ length: n }, (_, i) => `${file}:${first + i}`)));
+    for (const run of readStart(files) ?? []) {
+      const [file, first, n] = Array.isArray(run) ? run : [];
+      if (![file, first, n].every(Number.isInteger) || !files[file]) continue; // not a record of these files
+      for (let b = Math.max(first, 0); b < Math.min(first + n, Math.ceil(files[file].size / BLOCK)); b++) addBlock(runs, seen, file, b);
+    }
+    localStorage.setItem(startKey(files), JSON.stringify(runs));
+  } catch {}
 }
