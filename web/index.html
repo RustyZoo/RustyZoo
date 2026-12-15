@@ -459,10 +459,13 @@
   // The save `name` the engine just wrote: to the folder; without the folder API, downloaded. A
   // folder that refuses it (or that is not allowed) keeps the file in the page, and the bar says so
   // and offers its download, a click of the player (a download that starts by itself may be blocked).
+  // `unsaved.seq` counts the saves of each name: a flush finding its name saved again meanwhile writes the newest.
   const unsaved = new Map();
   async function saved(name) {
     const path = `${SAVED}/${name}`;
     const bytes = FS.readFile(path);
+    const seq = (unsaved.seq ??= new Map());
+    seq.set(name, (seq.get(name) || 0) + 1);
     const handle = await folder(true);
     if (!handle && !PICKER) {
       download(name, bytes);
@@ -483,10 +486,16 @@
   }
   // The kept saves into the folder, once it takes writes; what it still refuses stays kept.
   async function flush(handle) {
-    for (const [name, bytes] of [...unsaved]) {
+    const seq = (unsaved.seq ??= new Map());
+    for (let [name, bytes] of [...unsaved]) {
       try {
-        await write(handle, name, bytes);
         const path = `${SAVED}/${name}`;
+        let n;
+        do {
+          n = seq.get(name);
+          await write(handle, name, bytes);
+          if (n !== seq.get(name)) bytes = FS.readFile(path);
+        } while (n !== seq.get(name));
         if (FS.analyzePath(path).exists) FS.utime(path, Date.now(), (await (await handle.getFileHandle(name)).getFile()).lastModified);
         unsaved.delete(name);
         log(`rustyzoo-web: ${name} written to the saves folder`);
