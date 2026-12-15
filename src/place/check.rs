@@ -263,7 +263,7 @@ fn check_fence(
 /// Whether the smart fences test refuses the piece (placing 6.3 rule 5): within four tiles of its
 /// tile, a unit with a body over two half tiles that covers it, or the object holding the last
 /// quarter of a tile whose placement footprint differs from its footprint and whose rectangle
-/// holds the piece.
+/// holds the piece. A held crate is in no unit list: it takes part by the second part only.
 fn smarter(p: &Pending, world: &World, cat: &Catalogue) -> bool {
     let (tx, ty) = p.tile;
     let near = |x: i32, y: i32| (x - tx).abs() <= 4 && (y - ty).abs() <= 4;
@@ -275,7 +275,7 @@ fn smarter(p: &Pending, world: &World, cat: &Catalogue) -> bool {
         let Some(c) = e
             .common
             .as_ref()
-            .filter(|_| Kind::of_class(&e.class) == Kind::Unit)
+            .filter(|_| Kind::of_class(&e.class) == Kind::Unit && !world.holds(i))
         else {
             return false;
         };

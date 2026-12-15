@@ -406,3 +406,54 @@ fn a_crate_picked_up_frees_its_tile_and_takes_the_one_it_is_dropped_on_at_once()
     let at = world.find(500).unwrap();
     assert!(!world.holds(at) && !world.crate_flag(at));
 }
+
+fn sloped_field(entities: Vec<Entity>, uneven_tile: usize) -> World {
+    let mut tiles = vec![
+        Tile {
+            elevation: 0,
+            shape: 0,
+            terrain: 0,
+            edges: 0
+        };
+        24 * 24
+    ];
+    tiles[uneven_tile].shape = 1;
+    let zoo = Zoo {
+        width: 24,
+        height: 24,
+        id_counter: 10_000,
+        tiles,
+        entities,
+        ..Default::default()
+    };
+    World::new(zoo, |e: &Entity| {
+        shape(e).map(|s| Shape {
+            footprint: (1, 2),
+            forms: (e.class == "animals").then_some([(2, 2), (2, 2)]),
+            ..s
+        })
+    })
+}
+
+#[test]
+fn flatness_is_read_on_the_tiles_of_the_plain_footprint() {
+    // Plain 1 x 2 on tile (10, 20) only; the 2 x 2 box also spans the sloped tile (11, 20).
+    let mut e = entity("animals", "f", (0, 0), 0, 500);
+    let c = e.common.as_mut().unwrap();
+    (c.x, c.y) = (700, 1312);
+    c.animal = Some(Box::new(AnimalRecord {
+        crated: true,
+        boxed: Class::default().boxed - 1,
+        ..record()
+    }));
+    let mut world = sloped_field(vec![e], 20 * 24 + 11);
+    let (cat, mut sim) = (zebras(), Sim::new(b""));
+    sim.set_seed(1);
+    sim.start_game(64, Clocks::default());
+    sim.load(&mut world, &cat);
+    for _ in 0..300 {
+        sim.step_with(&Life::new(), &cat, &mut world, 67, |_, _, _| {});
+    }
+    let at = world.find(500).unwrap();
+    assert!((0..4).any(|q| world.quadrant(20 * 24 + 10, q) == Some(at)));
+}

@@ -97,7 +97,7 @@ fn quads(world: &World, (x, y): (i32, i32), (fx, fy): (i32, i32)) -> Option<Vec<
 /// The fit test of a crate that waits on the ground (unit placing 9.2.1 point 3) for the animal at
 /// `at`, `swims` its `cSwims`: its plain footprint's quadrants are on the map, in the zoo, free and
 /// on land (water only for a swimmer); no other unit's rectangle meets the crate's; the tiles of
-/// the box footprint are flat at one height; and no fence or cliff lies inside a plain footprint
+/// the plain footprint are flat at one height; and no fence or cliff lies inside a plain footprint
 /// above 2.
 pub(crate) fn fits(world: &World, at: usize, swims: bool) -> bool {
     let (Some(shape), Some(c)) = (world.shape(at), world.zoo.entities[at].common.as_ref()) else {
@@ -111,10 +111,7 @@ pub(crate) fn fits(world: &World, at: usize, swims: bool) -> bool {
         turn(shape.footprint),
         turn(world.box_footprint(at).unwrap_or_default()),
     );
-    let (Some(plain), Some(boxed)) = (
-        quads(world, (c.x, c.y), (px, py)),
-        quads(world, (c.x, c.y), (fx, fy)),
-    ) else {
+    let Some(plain) = quads(world, (c.x, c.y), (px, py)) else {
         return false;
     };
     let ground = |&(t, q): &(usize, usize)| {
@@ -143,8 +140,7 @@ pub(crate) fn fits(world: &World, at: usize, swims: bool) -> bool {
     {
         return false;
     }
-    let flat: Vec<usize> = boxed.iter().map(|q| q.0).collect();
-    if (fx > 1 || fy > 1) && uneven(world, &flat) {
+    if (fx > 1 || fy > 1) && uneven(world, &tiles) {
         return false;
     }
     !((px > 2 || py > 2) && fenced(world, c.x - 16 * (px - 1), c.y - 16 * (py - 1), (px, py)))

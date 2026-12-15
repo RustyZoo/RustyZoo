@@ -311,3 +311,14 @@ fn a_held_crate_lets_nobody_through_whatever_its_type_says() {
     w.free_crate(at);
     assert_eq!(walk(&w), (true, true));
 }
+
+#[test]
+fn smart_fence_unit_part_ignores_a_held_crate() {
+    let mut w = field(vec![animal("trex", 2, 640, 1344)], &[]);
+    let at = hold(&mut w, 2);
+    assert!(w.holds(at));
+    assert_eq!(
+        fence_at(&w, &cat(), true, IRON, 11, 21, 2).verdict,
+        Verdict::Valid
+    );
+}
