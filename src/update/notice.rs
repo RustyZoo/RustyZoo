@@ -44,7 +44,12 @@ pub(super) fn channel_of(os: &str, store: bool, key: bool, target: bool) -> Opti
 
 fn channel() -> Option<Channel> {
     let os = std::env::consts::OS;
-    channel_of(os, cfg!(feature = "store"), key().is_some(), target().is_some())
+    channel_of(
+        os,
+        cfg!(feature = "store"),
+        key().is_some(),
+        target().is_some(),
+    )
 }
 
 /// Whether this build checks for updates. The launcher then shows the "Check for updates" box.

@@ -628,6 +628,7 @@ fn the_changelog_and_update_pages_are_drawn_with_the_notes() {
         url: "https://example.org/a".into(),
         sha256: [0; 32],
         changelog: Vec::new(),
+        page: None,
     });
     let bare = draw(&state);
     state.notes = Some(page(false));
@@ -841,6 +842,7 @@ fn the_launcher_is_drawn_in_french_when_the_game_is() {
         url: "https://example.org/a".into(),
         sha256: [0; 32],
         changelog: Vec::new(),
+        page: None,
     };
     for french in [false, true] {
         state.french = french;

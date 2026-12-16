@@ -569,8 +569,17 @@ mod tests {
         assert_eq!(offer.url, "https://example.org/a.AppImage");
         assert_eq!(offer.sha256, sha(b"archive"));
         // Without a system, the version alone.
-        let alone = find(Some(&key), &release(&pair, &text), BASE, None, ("1.2.0", None));
-        assert_eq!(alone.map(|o| (o.version, o.url)), Some(("1.3.0".into(), "".into())));
+        let alone = find(
+            Some(&key),
+            &release(&pair, &text),
+            BASE,
+            None,
+            ("1.2.0", None),
+        );
+        assert_eq!(
+            alone.map(|o| (o.version, o.url)),
+            Some(("1.3.0".into(), "".into()))
+        );
         // Another system has no file; the same version is not newer.
         assert!(
             find(
