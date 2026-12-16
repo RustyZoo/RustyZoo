@@ -14,6 +14,7 @@ mod input;
 mod ios;
 mod launcher;
 mod layout;
+mod opened;
 mod probe;
 mod report_form;
 mod run;

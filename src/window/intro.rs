@@ -250,6 +250,7 @@ impl Movies {
             if let Some(pad) = &mut stage.pad {
                 pad.watch(&event);
             }
+            let _ = crate::opened::note(&event);
             match react(&event) {
                 Reaction::Nothing => {}
                 Reaction::Redraw => cur.redraw = true,

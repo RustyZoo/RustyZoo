@@ -472,6 +472,10 @@ impl Play<'_> {
         }
         let state = &mut self.state;
         take_events(pump, state, (screen, sdl), commands);
+        // A saved game that the system asks to open (the intro or the launcher may have noted it).
+        if let Some(path) = crate::opened::take().filter(|_| !scripted) {
+            commands.push(Command::Open(Box::leak(path.into_boxed_str())));
+        }
         state.mouse_commands(|at| screen.pointer(at), commands)?;
         // Without the focus the sound is silent, the voices running on.
         sound.focus(focused(screen.canvas.window().window_flags().into()));
