@@ -55,7 +55,9 @@ impl App<'_> {
     /// Hides the building panels: the next look clears the selection.
     pub(super) fn close_building(&mut self) {
         if let Some(ui) = &mut self.ui {
-            for layout in LAYOUTS.into_iter().chain([panel::PALETTE]) {
+            // The colour page is a top level layout, hidden with the panel (guest buildings 20
+            // points 8, 9); it takes the palette with it.
+            for layout in LAYOUTS.into_iter().chain([panel::COLOURS, panel::PALETTE]) {
                 ui.set_hidden(layout, true);
             }
         }
@@ -77,7 +79,7 @@ impl App<'_> {
                 self.lines.panel.push(format!("{word} none"));
             }
             game.building.deselect();
-            for layout in LAYOUTS {
+            for layout in LAYOUTS.into_iter().chain([panel::COLOURS]) {
                 ui.set_hidden(layout, true);
             }
         }
