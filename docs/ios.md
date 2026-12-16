@@ -30,6 +30,7 @@ Saved games and settings: `Documents/RustyZoo/Saved Games` is shown in the Files
 - Pinch zooms by one of the game's zoom steps when the fingers have come to two thirds of their distance, or spread to one and a half times it; a smaller pinch does nothing. Twisting two fingers by 45 degrees turns the view a quarter turn, the way the fingers turn.
 - The Apple Pencil acts at its tip: tap is a left click, held still half a second is a right click, moving drags with the left button down. SDL's own mouse and touch events for the pen are turned off (`SDL_PEN_MOUSE_EVENTS`, `SDL_PEN_TOUCH_EVENTS`) so that it gives one click and never counts as a finger; a palm that rests while the Pencil is down does nothing. The Pencil never pans. Once it has been used, the fingers only navigate (pan, pinch, twist, tap): the Pencil draws. On a computer a pen tablet stays a mouse.
 - The mouse and the trackpad of an iPad work as on a computer, except the scroll at the edge of the screen.
+- In the launcher, a finger drag up or down scrolls the Changelog, the notes, the license and the trial list by rows, as the mouse wheel does; a drag is not a click.
 - The keyboard shows only while a text field of the game has the focus.
 - Use the Enhanced game version (launcher): the game takes the size of the screen. It stays inside the safe area (rounded corners, the home bar); the rest of the screen is black.
 - The window is always the whole screen, landscape.

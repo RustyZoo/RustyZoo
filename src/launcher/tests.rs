@@ -1043,3 +1043,57 @@ fn a_pencil_tap_is_one_click_and_the_touch_made_for_it_is_none() {
     }
     assert_eq!(clicks, [Hit::Browse]);
 }
+
+#[test]
+fn a_finger_drag_scrolls_and_its_release_is_no_click() {
+    use super::touch::TOUCH_MOUSE;
+    let mut state = tests_state(true, [false; 2]);
+    let now = Instant::now();
+    let at = |_: f32, y: f32| y as i32;
+    let (timestamp, window_id, which) = (0, 1, TOUCH_MOUSE);
+    let down = Event::MouseButtonDown {
+        timestamp,
+        window_id,
+        which,
+        mouse_btn: MouseButton::Left,
+        clicks: 1,
+        x: 5.0,
+        y: 100.0,
+    };
+    let up = Event::MouseButtonUp {
+        timestamp,
+        window_id,
+        which,
+        mouse_btn: MouseButton::Left,
+        clicks: 1,
+        x: 5.0,
+        y: 100.0,
+    };
+    let motion = |y: f32, which| Event::MouseMotion {
+        timestamp,
+        window_id,
+        which,
+        mousestate: sdl3::mouse::MouseState::from_sdl_state(0),
+        x: 5.0,
+        y,
+        xrel: 0.0,
+        yrel: 0.0,
+    };
+    // A tap: no rows, and the release goes on as a click.
+    assert_eq!(finger(&mut state, Some(&down), at, 10, now), (0, false));
+    assert_eq!(finger(&mut state, Some(&up), at, 10, now), (0, false));
+    // A drag up of two rows and a half: two rows down; the release is swallowed.
+    finger(&mut state, Some(&down), at, 10, now);
+    assert_eq!(
+        finger(&mut state, Some(&motion(75.0, which)), at, 10, now),
+        (2, false)
+    );
+    assert_eq!(finger(&mut state, Some(&up), at, 10, now), (0, true));
+    // The mouse itself never scrolls this way.
+    finger(&mut state, Some(&down), at, 10, now);
+    assert_eq!(
+        finger(&mut state, Some(&motion(0.0, 0)), at, 10, now),
+        (0, false)
+    );
+    assert_eq!(finger(&mut state, None, at, 10, now), (0, false));
+}
