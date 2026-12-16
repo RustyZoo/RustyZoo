@@ -1,5 +1,5 @@
 // Lists the player changelog (`changelog/<version>.en.md` with its `.fr.md`) for `src/changelog.rs`
-// to embed; iOS also builds its folder picker; windows also puts the application icon in the .exe
+// to embed; iOS also builds its folder picker and iCloud check; windows also puts the application icon in the .exe
 // (Explorer, taskbar). A missing icon or a changelog file without its pair fails the build.
 use std::{env, fs, path::Path};
 
@@ -36,11 +36,14 @@ fn main() {
         list,
     )
     .unwrap();
-    // The folder picker of the iOS build, in Objective-C: SDL has no dialog there.
+    // The folder picker of the iOS build (SDL has no dialog there) and its iCloud check, in
+    // Objective-C.
     println!("cargo:rerun-if-changed=ios/picker.m");
+    println!("cargo:rerun-if-changed=ios/icloud.m");
     if env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "ios") {
         cc::Build::new()
             .file("ios/picker.m")
+            .file("ios/icloud.m")
             .flag("-fobjc-arc")
             .compile("picker");
         for framework in ["UIKit", "UniformTypeIdentifiers", "Foundation"] {
