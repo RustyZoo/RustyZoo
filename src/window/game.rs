@@ -145,7 +145,10 @@ struct Shell<'v> {
     sound: Sound,
     pump: EventPump,
     texture: Texture<'static>,
+    /// Leaked to lend it to the textures, and taken back by `drop`.
     textures: &'static TextureCreator<WindowContext>,
+    /// The types of the game, leaked by `setup` to lend them to the game, and taken back by `drop`.
+    catalogue: Option<*mut Option<Catalogue>>,
     size: (u32, u32),
     /// The size the game last asked of the output it follows.
     asked: (u32, u32),
@@ -187,7 +190,7 @@ impl<'v> Game<'v> {
         let ui = follows(flags.profile).then_some(flags.ui_scale);
         let mut screen = screen::open(&video, ini, flags.size, ui)?;
         let size = screen.size;
-        // Kept for the whole run: the texture is of the window, which goes last.
+        // Kept for the whole run: the texture is of the window, which goes last (`Shell`'s `drop`).
         let textures: &'static _ = Box::leak(Box::new(screen.canvas.texture_creator()));
         let mut texture = textures.create_texture_streaming(PixelFormat::RGBA32, size.0, size.1)?;
         texture.set_scale_mode(ScaleMode::Nearest);
@@ -226,6 +229,7 @@ impl<'v> Game<'v> {
             pump,
             texture,
             textures,
+            catalogue: None,
             size,
             asked: size,
             screen,
@@ -359,7 +363,11 @@ impl<'v> Shell<'v> {
         };
         let start_lines = booted.as_ref().map_or(vec![], |made| made.lines.clone());
         // The types of the game live as long as the game does.
-        let catalogue: &'v mut Option<Catalogue> = Box::leak(Box::new(None));
+        let catalogue = *self
+            .catalogue
+            .get_or_insert_with(|| Box::into_raw(Box::new(None)));
+        // SAFETY: the box is only freed by `drop`, after the game that borrows it.
+        let catalogue: &'v mut Option<Catalogue> = unsafe { &mut *catalogue };
         let mut app = make_app(
             catalogue,
             vfs,
@@ -413,6 +421,22 @@ impl<'v> Shell<'v> {
         drop_start_input(&mut self.pump, &mut play.state, &mut self.commands);
         play.start = sdl3::timer::ticks();
         Ok(play)
+    }
+}
+
+/// The run gives back what it leaked: the window and its renderer go with the last owner of the
+/// texture creator, and an iOS game is followed by the launcher in the same process.
+impl Drop for Shell<'_> {
+    fn drop(&mut self) {
+        // SAFETY: both were leaked by this shell, and the phase that borrowed them goes before it
+        // (the field order of `Game`, and the scopes of `finish`); `texture`, which goes after,
+        // only needs the renderer, which `screen` keeps.
+        unsafe {
+            if let Some(catalogue) = self.catalogue {
+                drop(Box::from_raw(catalogue));
+            }
+            drop(Box::from_raw(std::ptr::from_ref(self.textures).cast_mut()));
+        }
     }
 }
 
