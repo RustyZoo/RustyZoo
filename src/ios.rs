@@ -34,10 +34,9 @@ fn exclude_from_backup(dir: &Path) {
 /// has started the application, and gives its exit code.
 pub fn run_app() -> u8 {
     // A copy made before the exclusion existed: the mark is the same each start.
-    if let Some(copy) = userdir::dir().map(|user| user.join(install::IMPORTED)) {
-        if copy.is_dir() {
-            exclude_from_backup(&copy);
-        }
+    let copy = userdir::dir().map(|user| user.join(install::IMPORTED));
+    if let Some(copy) = copy.filter(|copy| copy.is_dir()) {
+        exclude_from_backup(&copy);
     }
     let args: Vec<CString> = std::env::args_os()
         .filter_map(|arg| CString::new(arg.into_vec()).ok())
