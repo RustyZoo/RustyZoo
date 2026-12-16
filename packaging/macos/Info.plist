@@ -24,6 +24,47 @@
 	<string>@MIN_MACOS@</string>
 	<key>LSApplicationCategoryType</key>
 	<string>@CATEGORY@</string>
+	<key>LSSupportsGameMode</key>
+	<true/>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>RustyZoo saved game</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.rustyzoo.zoo</string>
+			</array>
+			<key>CFBundleTypeIconFile</key>
+			<string>rustyzoo</string>
+		</dict>
+	</array>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.rustyzoo.zoo</string>
+			<key>UTTypeDescription</key>
+			<string>RustyZoo saved game</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeIconFile</key>
+			<string>rustyzoo</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>zoo</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 </dict>

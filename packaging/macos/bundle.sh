@@ -1,7 +1,7 @@
 #!/bin/bash
 # Builds RustyZoo.app from the universal binary. Usage: bundle.sh <binary> <version> <min-macos> <out-dir> [identity]
 # identity is a codesign identity (Developer ID Application); the default `-` seals ad hoc.
-# Environment: CATEGORY (LSApplicationCategoryType, default public.app-category.games) and ENTITLEMENTS
+# Environment: CATEGORY (LSApplicationCategoryType, default public.app-category.simulation-games) and ENTITLEMENTS
 # (a plist sealed into the app; none by default). store.sh sets both, and STORE=1 (the Mac App Store build:
 # ITSAppUsesNonExemptEncryption=false in Info.plist, no hardened runtime), BUILD (CFBundleVersion, the
 # version by default) and PROFILE (a provisioning profile, embedded before the seal).
@@ -11,7 +11,7 @@ bin=$1 version=$2 min=$3 out=$4 identity=${5:--}
 here=$(cd "$(dirname "$0")" && pwd)
 png=$here/../icon/png
 app=$out/RustyZoo.app
-category=${CATEGORY:-public.app-category.games}
+category=${CATEGORY:-public.app-category.simulation-games}
 ent=()
 [ -z "${ENTITLEMENTS:-}" ] || ent=(--entitlements "$ENTITLEMENTS")
 rm -rf "$app" "$out/rustyzoo.iconset"
