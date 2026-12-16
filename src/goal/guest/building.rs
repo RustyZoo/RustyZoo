@@ -12,6 +12,7 @@ use super::super::{
     Cx, ENTER_BUILDING, ENTRANCE, EXIT_BUILDING, GO_BUILDING as GO, SHOWTRICK, USE,
 };
 use super::IN_BUILDING;
+use crate::behaviour::Op;
 use crate::building::items::{Item, LITTER};
 use crate::building::{self, Kind, Live, Mood, Point};
 use crate::guest::{Guest, NO_SLOT};
@@ -411,15 +412,14 @@ impl Cx<'_, '_> {
         let set = self.building(id).filter(|(_, k)| self.uses_set(k));
         let started = match set {
             Some((e, _)) if self.may_add(id, slot) => {
-                // A trick's use set names the trick, not the need (guest buildings 6.4.1).
-                let need = self.need().unwrap_or_default();
-                let need = self
-                    .trick_name()
-                    .filter(|_| need == SHOWTRICK)
-                    .unwrap_or(need.into());
-                let name = format!("b{}{need}{slot}", e.subtype);
-                self.start_with(&name, false, true);
-                true
+                // A set without `fEnterBuilding` (the base data) follows the 1.0 program: the
+                // building takes the unit here (guest buildings 6.9.7).
+                let (name, enters) = self.use_set(&e);
+                let added = enters || self.add_user(id, slot);
+                if added {
+                    self.start_with(&name, false, true);
+                }
+                added
             }
             Some(_) => false,
             None => self.add_user(id, slot),
@@ -429,6 +429,21 @@ impl Cx<'_, '_> {
             false if self.building(id).is_some() => self.crowded(id),
             false => self.clear_goal(),
         }
+    }
+
+    /// The use set of a visible-inside user of building `e` and whether it adds the unit itself
+    /// with `fEnterBuilding` (guest buildings 6.4.1, 6.9.7). A trick's set names the trick, not
+    /// the need.
+    fn use_set(&mut self, e: &Entity) -> (String, bool) {
+        let need = self.need().unwrap_or_default();
+        let need = (self.trick_name())
+            .filter(|_| need == SHOWTRICK)
+            .unwrap_or(need.into());
+        let name = format!("b{}{need}{}", e.subtype, self.target().1);
+        let unit = &self.world.zoo.entities[self.at];
+        let calls = self.data.set(unit, &name).unwrap_or_default();
+        let enters = calls.iter().any(|c| c.op == Op::EnterBuilding);
+        (name, enters)
     }
 
     /// Guest buildings 6.1: the building `id` takes the unit in slot `slot`.
@@ -465,24 +480,24 @@ impl Cx<'_, '_> {
 
     /// Enhanced build, issue 675 (guest buildings 6.4.1): the top set of a unit in task 0x6a at a
     /// visible-inside building ended with no stop: the unit leaves as a user, and a goal that is
-    /// still the use is reset as when the entry fails.
+    /// still the use is reset as when the entry fails. A set without `fEnterBuilding` ends by the
+    /// time instead (6.9.7).
     pub(in crate::goal) fn use_set_ended(&mut self) {
         if self.record().task != USE {
             return;
         }
-        let (id, slot) = self.target();
-        let Some((e, kind)) = self.building(id).filter(|(_, k)| !k.hide && !k.outside) else {
+        let id = self.target().0;
+        let Some((e, _)) = self.building(id).filter(|(_, k)| !k.hide && !k.outside) else {
             return;
         };
+        if !self.use_set(&e).1 {
+            return;
+        }
         let unit = self.unit.id;
         let listed = (self.world.units.buildings.get(&id))
             .is_some_and(|l| l.users.iter().any(|u| u.0 == unit));
         if listed {
             self.remove_user();
-        } else if kind.uses_exit && slot < kind.slots.len() {
-            // A unit that never entered is put at the exit as the updated sets leave it.
-            let (world, cat, at) = (&mut *self.world, self.ctx.cat, self.at);
-            building::leave::put_out(world, cat, at, self.unit, &e, &kind, slot);
         }
         if self.record().task == USE {
             super::super::stop_use(self.unit);
@@ -678,17 +693,21 @@ impl Cx<'_, '_> {
             .get(&id)
             .and_then(|l| l.users.iter().find(|u| u.0 == unit))
             .map(|u| u.2);
-        let kind = self.building(id).map(|b| b.1);
+        let found = self.building(id).filter(|(_, k)| self.uses_set(k));
         // The use set of a visible-inside user releases it (6.5); a building that is gone ends it.
-        if kind.as_ref().is_some_and(|k| self.uses_set(k)) {
-            return;
-        }
+        // A set without `fEnterBuilding` ends by the time, once it has played out (6.9.7).
+        let playing = match found.map(|(e, _)| self.use_set(&e)) {
+            Some((_, true)) => return,
+            Some((name, false)) => self.unit.runner.plays(&name),
+            None => false,
+        };
+        let kind = self.building(id).map(|b| b.1);
         let (Some(entered), Some(kind)) = (entered, kind) else {
             self.clear_goal();
             return;
         };
         let over = self.now().wrapping_sub(entered) >= kind.time_inside.max(0) as u32;
-        let done = over && !kind.holds;
+        let done = over && !kind.holds && !playing;
         if done && !self.record().done {
             self.saw(id);
         }
