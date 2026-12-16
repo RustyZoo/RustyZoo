@@ -1,7 +1,7 @@
 //! The saved game that the system asks to open (a double click in the Finder, a tap in Files):
 //! SDL reports it as a drop-file event, which can come while the intro, the launcher or the game
-//! polls. Whoever polls notes it here; the game takes it once it is up and opens it from the main
-//! menu.
+//! polls. Whoever polls notes it here (the launcher then plays at once, when it can); the game takes
+//! it once it is up and opens it from the main menu.
 
 use std::sync::Mutex;
 

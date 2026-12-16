@@ -573,7 +573,6 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                 _ => {}
             }
             (pads.iter_mut().zip(event.as_ref())).for_each(|(pad, e)| pad.watch(e));
-            // A saved game asked for by the system: Play, when it can, opens it in the game.
             let asked = event.as_ref().is_some_and(crate::opened::note);
             if asked && state.offer.is_none() && !state.busy && state.playable() {
                 return Ok(true);
