@@ -1,6 +1,6 @@
-# iOS build (iPad)
+# iOS build (iPad and iPhone)
 
-An early build of RustyZoo for the iPad, to try in the Xcode simulator, or on a device once signed with one's own developer account. The app holds no game files: at the first start the player picks the folder of their own copy of the game (in the Files app) and the app copies the files the game reads into its own storage, once. The game files never leave the iPad. It is not signed and not on the App Store or TestFlight.
+An early build of RustyZoo for the iPad and the iPhone (one app for both, landscape only), to try in the Xcode simulator, or on a device once signed with one's own developer account. The app holds no game files: at the first start the player picks the folder of their own copy of the game (in the Files app) and the app copies the files the game reads into its own storage, once. The game files never leave the iPad. It is not signed and not on the App Store or TestFlight.
 
 ## Building for the simulator
 
@@ -9,7 +9,7 @@ On a Mac with Xcode and the Rust toolchain of this repository:
 ```sh
 rustup target add aarch64-apple-ios-sim
 ios/build.sh                  # writes target/ios/RustyZoo.app (unsigned, for the simulator)
-xcrun simctl boot "iPad Pro 11-inch (M4)"   # any iPad simulator; `xcrun simctl list devices`
+xcrun simctl boot "iPad Pro 11-inch (M4)"   # any iPad or iPhone simulator; `xcrun simctl list devices`
 open -a Simulator
 xcrun simctl install booted target/ios/RustyZoo.app
 xcrun simctl launch --console booted com.rustyzoo.game
@@ -33,6 +33,16 @@ Saved games and settings: `Documents/RustyZoo/Saved Games` is shown in the Files
 - The keyboard shows only while a text field of the game has the focus.
 - Use the Enhanced game version (launcher): the game takes the size of the screen. It stays inside the safe area (rounded corners, the home bar); the rest of the screen is black.
 - The window is always the whole screen, landscape.
+
+## On an iPhone
+
+The same app runs on the iPhone, in landscape only. The game is drawn for at least 800x600 pixels, and an iPhone is about 390 to 430 points high in landscape, so the interface is smaller than on an iPad: where the usable height is under 600 points, the interface scale `auto` takes the largest scale that keeps the game at least 800x600 (the scale `max`), not the one that aims at 1024x768 (`uiScale` in `zoo.ini` or the options still set a number). An iPhone 16e or 18 Pro gets 1.75 pixels of the screen to a pixel of the game, about 0.58 point (a 32 pixel button of the game is about 19 points, under the 44 points of the system's guidelines: use a finger tip, or the Pencil on an iPad, and zoom the map with a pinch). The game and the launcher stay out of the notch or Dynamic Island, the rounded corners and the home bar (the safe area), and the margins are black (the launcher's frame colour). The Original game version keeps its 1024x768 picture and scales it down to fit (about 0.5 point to a pixel on a phone); the Enhanced version fills the screen, as above.
+
+## iPhone Duo (foldable)
+
+Folding or unfolding changes the size of the window while the game runs. The game and the launcher follow it with no restart: at each event that changes the window or its safe area, the usable area is read again, the game takes the size of the new area (`size`, as a resize of the window of a computer does), and the picture is drawn again. While the size of the window and the size of the screen disagree (the two are read at different moments of a turn or a fold) the whole screen is used, never a safe area of the other shape. Folded, the screen is under 600 points high and gets the scale of an iPhone; unfolded it is taller and gets `auto` as an iPad does.
+
+Checked on the iPhone 18 Pro and iPhone 16e simulators (the launcher and a game screen). The iPhone Duo simulator of Xcode 27 starts the game with a window of 678x466 points, but its screen cannot be captured from the command line (the pictures come out black), and its fold cannot be driven without Xcode's window: the fold itself was not seen on a screen, only the sizes were computed and tested (`cargo test window`).
 
 ## On a real iPad (not tried yet)
 
@@ -60,4 +70,4 @@ The bundle identifier `com.rustyzoo.game` must be one your profile allows: if it
 
 ## Known limits
 
-A pan moves the view by steps of 64 points, not smoothly. The icon is the 256 and 1024 pixel files of the desktop icon, scaled by the system.
+On an iPhone the game's buttons are small (see above). A pan moves the view by steps of 64 points, not smoothly. The icon is the 256 and 1024 pixel files of the desktop icon, scaled by the system.
