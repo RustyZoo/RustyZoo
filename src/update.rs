@@ -841,7 +841,8 @@ mod tests {
     #[cfg(feature = "store")]
     #[test]
     fn the_store_build_has_no_updater() {
-        assert!(key().is_none() && asked());
+        let apple = matches!(std::env::consts::OS, "macos" | "ios");
+        assert!(key().is_none() && asked() == apple);
     }
 
     /// A plain-HTTP server that answers each connection with the next reply.
