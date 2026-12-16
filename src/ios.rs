@@ -18,6 +18,8 @@ static WAITING: Mutex<Option<Slot>> = Mutex::new(None);
 unsafe extern "C" {
     /// `ios/picker.m`: shows the picker, which ends in [`rustyzoo_ios_picked`].
     fn rustyzoo_ios_pick_folder();
+    /// `ios/picker.m`: keeps the folder out of the backups.
+    fn rustyzoo_ios_exclude_from_backup(path: *const c_char);
 }
 
 /// Runs the program under SDL's application delegate, which calls [`super::start`] once the system
@@ -87,6 +89,10 @@ fn import(from: &Path) -> Result<PathBuf, String> {
     let bytes = install::import(from, &to).inspect_err(|e| {
         eprintln!("rustyzoo: warning: the game folder is not imported: {e}");
     })?;
+    if let Ok(path) = CString::new(to.as_os_str().as_bytes()) {
+        // SAFETY: the string is NUL-terminated and lives for the call.
+        unsafe { rustyzoo_ios_exclude_from_backup(path.as_ptr()) }
+    }
     eprintln!("rustyzoo: imported {bytes} bytes of the game folder");
     Ok(to)
 }

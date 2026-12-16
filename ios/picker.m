@@ -60,3 +60,13 @@ void rustyzoo_ios_pick_folder(void) {
         [top presentViewController:picker animated:YES completion:nil];
     });
 }
+
+// The copy of the game files is the player's own and can be fetched again: it stays out of the
+// iCloud and device backups (the saves are elsewhere and stay in). A failure is only a warning.
+void rustyzoo_ios_exclude_from_backup(const char *path) {
+    NSURL *url = [NSURL fileURLWithFileSystemRepresentation:path isDirectory:YES relativeToURL:nil];
+    NSError *error = nil;
+    if (![url setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:&error]) {
+        NSLog(@"rustyzoo: warning: the game folder stays in the backup: %@", error);
+    }
+}
