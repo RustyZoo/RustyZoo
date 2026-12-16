@@ -1,0 +1,543 @@
+//! Portable planner for mirroring the saved games (`.zoo`) with a synced folder (the iOS iCloud
+//! container later): what to push, pull or keep as a conflict, from the two folders and a small
+//! manifest of what the last sync left. Plain files only; nothing is ever deleted. Not used by
+//! the game yet.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::io;
+use std::path::Path;
+use std::time::UNIX_EPOCH;
+
+/// The size and modification time (seconds since 1970) of a file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sig {
+    pub size: u64,
+    pub mtime: u64,
+}
+
+/// What the last sync left for one save: the signature on each side.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Synced {
+    pub local: Sig,
+    pub remote: Sig,
+}
+
+/// Per save name, what the last sync left.
+#[derive(Default, Debug, PartialEq, Eq)]
+pub struct Manifest(pub BTreeMap<String, Synced>);
+
+impl Manifest {
+    /// Reads the manifest: one `size mtime size mtime<TAB>name` line per save. A missing file is
+    /// an empty manifest (first sync); lines that do not parse are skipped.
+    pub fn load(path: &Path) -> Manifest {
+        let text = fs::read_to_string(path).unwrap_or_default();
+        Manifest(text.lines().filter_map(parse_line).collect())
+    }
+
+    /// Writes the manifest through a temporary file, so a stop never leaves half of it.
+    pub fn save(&self, path: &Path) -> io::Result<()> {
+        let mut text = String::new();
+        for (name, s) in &self.0 {
+            let (l, r) = (s.local, s.remote);
+            text += &format!("{} {} {} {}\t{name}\n", l.size, l.mtime, r.size, r.mtime);
+        }
+        let tmp = path.with_extension("tmp");
+        fs::write(&tmp, text)?;
+        fs::rename(&tmp, path)
+    }
+}
+
+fn parse_line(line: &str) -> Option<(String, Synced)> {
+    let (nums, name) = line.split_once('\t')?;
+    let mut n = nums.split(' ').map(|v| v.parse::<u64>());
+    let mut next = || n.next()?.ok();
+    let local = Sig {
+        size: next()?,
+        mtime: next()?,
+    };
+    let remote = Sig {
+        size: next()?,
+        mtime: next()?,
+    };
+    (!name.is_empty()).then(|| (name.to_string(), Synced { local, remote }))
+}
+
+/// One step of a plan.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Action {
+    /// Both sides are the same, or only one changed and the other is gone: nothing to copy.
+    Nothing(String),
+    /// Local to synced folder.
+    Push(String),
+    /// Synced folder to local.
+    Pull(String),
+    /// Both changed since the last sync: the newest keeps `name`, the other version is kept
+    /// beside it in the local folder as `sibling`.
+    Conflict {
+        name: String,
+        sibling: String,
+        local_wins: bool,
+    },
+}
+
+/// The `.zoo` files of a folder (a missing folder is empty); hidden files, which include the
+/// `.name.zoo.icloud` placeholders, and other files are ignored.
+pub fn scan(dir: &Path) -> BTreeMap<String, Sig> {
+    let mut found = BTreeMap::new();
+    let Ok(entries) = fs::read_dir(dir) else {
+        return found;
+    };
+    for e in entries.flatten() {
+        let Ok(name) = e.file_name().into_string() else {
+            continue;
+        };
+        let zoo = Path::new(&name)
+            .extension()
+            .is_some_and(|x| x.eq_ignore_ascii_case("zoo"));
+        if name.starts_with('.') || !zoo {
+            continue;
+        }
+        if let Some(sig) = e
+            .metadata()
+            .ok()
+            .filter(|m| m.is_file())
+            .map(|m| sig_of(&m))
+        {
+            found.insert(name, sig);
+        }
+    }
+    found
+}
+
+fn sig_of(m: &fs::Metadata) -> Sig {
+    let secs = m
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok());
+    Sig {
+        size: m.len(),
+        mtime: secs.map_or(0, |d| d.as_secs()),
+    }
+}
+
+/// What to do for every save present in either folder, in name order. A first sync (empty
+/// manifest) pushes or pulls what only one side has, keeps identical files, and makes a
+/// conflict of different ones.
+pub fn plan(local_dir: &Path, remote_dir: &Path, manifest: &Manifest) -> Vec<Action> {
+    let (local, remote) = (scan(local_dir), scan(remote_dir));
+    let names: BTreeSet<&String> = local.keys().chain(remote.keys()).collect();
+    let mut actions = Vec::new();
+    for name in names {
+        let last = manifest.0.get(name);
+        let moved = |now: Sig, was: Option<Sig>| was != Some(now);
+        let action = match (local.get(name), remote.get(name)) {
+            (Some(&l), None) if moved(l, last.map(|s| s.local)) => Action::Push(name.clone()),
+            (None, Some(&r)) if moved(r, last.map(|s| s.remote)) => Action::Pull(name.clone()),
+            (Some(&l), Some(&r)) => {
+                match (
+                    moved(l, last.map(|s| s.local)),
+                    moved(r, last.map(|s| s.remote)),
+                ) {
+                    (false, false) => Action::Nothing(name.clone()),
+                    (true, false) => Action::Push(name.clone()),
+                    (false, true) => Action::Pull(name.clone()),
+                    (true, true) if same_bytes(local_dir, remote_dir, name, l, r) => {
+                        Action::Nothing(name.clone())
+                    }
+                    (true, true) => {
+                        let local_wins = l.mtime >= r.mtime;
+                        let loser = if local_wins { r } else { l };
+                        let sibling = sibling_name(name, loser.mtime, &local);
+                        Action::Conflict {
+                            name: name.clone(),
+                            sibling,
+                            local_wins,
+                        }
+                    }
+                }
+            }
+            _ => Action::Nothing(name.clone()),
+        };
+        actions.push(action);
+    }
+    actions
+}
+
+fn same_bytes(a: &Path, b: &Path, name: &str, sa: Sig, sb: Sig) -> bool {
+    sa.size == sb.size
+        && matches!((fs::read(a.join(name)), fs::read(b.join(name))), (Ok(x), Ok(y)) if x == y)
+}
+
+/// `stem (conflict YYYY-MM-DD HH.MM).zoo`, the time (UTC) being the modification time of the
+/// version it keeps; ` 2`, ` 3`... is added when that name is taken.
+fn sibling_name(name: &str, mtime: u64, taken: &BTreeMap<String, Sig>) -> String {
+    let stem = &name[..name.len() - ".zoo".len()];
+    let (y, mo, d) = civil(mtime / 86400);
+    let (h, mi) = (mtime % 86400 / 3600, mtime % 3600 / 60);
+    let base = format!("{stem} (conflict {y:04}-{mo:02}-{d:02} {h:02}.{mi:02}");
+    let mut n = 1;
+    loop {
+        let name = if n == 1 {
+            format!("{base}).zoo")
+        } else {
+            format!("{base} {n}).zoo")
+        };
+        if !taken.contains_key(&name) {
+            return name;
+        }
+        n += 1;
+    }
+}
+
+/// The date of a day count since 1970-01-01.
+fn civil(days: u64) -> (u64, u64, u64) {
+    let z = days + 719468;
+    let era = z / 146097;
+    let doe = z % 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (yoe + era * 400 + u64::from(m <= 2), m, d)
+}
+
+/// How one file is copied between the two folders; the iOS build will replace it with a
+/// coordinated copy.
+pub trait Copier {
+    fn copy(&self, from: &Path, to: &Path) -> io::Result<()>;
+}
+
+/// Plain copy through a hidden temporary file, keeping the modification time.
+pub struct StdCopier;
+
+impl Copier for StdCopier {
+    fn copy(&self, from: &Path, to: &Path) -> io::Result<()> {
+        let tmp = to.with_file_name(format!(
+            ".{}.tmp",
+            to.file_name()
+                .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
+        ));
+        fs::copy(from, &tmp)?;
+        if let Ok(t) = fs::metadata(from).and_then(|m| m.modified()) {
+            let _ = fs::File::options()
+                .write(true)
+                .open(&tmp)
+                .and_then(|f| f.set_modified(t));
+        }
+        fs::rename(&tmp, to)
+    }
+}
+
+/// Does the plan with `copier`, then notes in `manifest` what each copied or identical save
+/// looks like on both sides. A save that fails is left as it was and returned with its error;
+/// the others go on.
+pub fn apply(
+    actions: &[Action],
+    local_dir: &Path,
+    remote_dir: &Path,
+    copier: &dyn Copier,
+    manifest: &mut Manifest,
+) -> Vec<(String, io::Error)> {
+    let mut failed = Vec::new();
+    for action in actions {
+        let (l, r) = (local_dir, remote_dir);
+        let (name, done) = match action {
+            Action::Nothing(n) => (n, Ok(())),
+            Action::Push(n) => (n, copy_into(copier, l, r, n)),
+            Action::Pull(n) => (n, copy_into(copier, r, l, n)),
+            Action::Conflict {
+                name,
+                sibling,
+                local_wins: true,
+            } => {
+                let kept = copier.copy(&r.join(name), &l.join(sibling));
+                (name, kept.and_then(|()| copy_into(copier, l, r, name)))
+            }
+            Action::Conflict {
+                name,
+                sibling,
+                local_wins: false,
+            } => {
+                let kept = copier.copy(&l.join(name), &l.join(sibling));
+                (name, kept.and_then(|()| copy_into(copier, r, l, name)))
+            }
+        };
+        match done {
+            Err(e) => failed.push((name.clone(), e)),
+            Ok(()) => {
+                let sig = |d: &Path| fs::metadata(d.join(name)).ok().map(|m| sig_of(&m));
+                if let (Some(local), Some(remote)) = (sig(l), sig(r)) {
+                    manifest.0.insert(name.clone(), Synced { local, remote });
+                }
+            }
+        }
+    }
+    failed
+}
+
+fn copy_into(copier: &dyn Copier, from: &Path, to: &Path, name: &str) -> io::Result<()> {
+    fs::create_dir_all(to)?;
+    copier.copy(&from.join(name), &to.join(name))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fixtures::TempDir;
+    use std::time::Duration;
+
+    struct Pair {
+        _root: TempDir,
+        l: std::path::PathBuf,
+        r: std::path::PathBuf,
+    }
+
+    fn pair() -> Pair {
+        let root = TempDir::new("savesync");
+        let (l, r) = (root.0.join("local"), root.0.join("remote"));
+        fs::create_dir_all(&l).unwrap();
+        fs::create_dir_all(&r).unwrap();
+        Pair { _root: root, l, r }
+    }
+
+    /// Writes `body` as `dir/name`, dated `secs` seconds after 1970.
+    fn put(dir: &Path, name: &str, body: &str, secs: u64) {
+        let path = dir.join(name);
+        fs::write(&path, body).unwrap();
+        let t = UNIX_EPOCH + Duration::from_secs(secs);
+        fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(t)
+            .unwrap();
+    }
+
+    fn sync(p: &Pair, m: &mut Manifest) -> Vec<Action> {
+        let actions = plan(&p.l, &p.r, m);
+        assert!(apply(&actions, &p.l, &p.r, &StdCopier, m).is_empty());
+        actions
+    }
+
+    fn text(dir: &Path, name: &str) -> String {
+        fs::read_to_string(dir.join(name)).unwrap()
+    }
+
+    #[test]
+    fn first_sync_pushes_and_pulls() {
+        let p = pair();
+        put(&p.l, "Zoo été.zoo", "mine", 1000);
+        put(&p.r, "Other.zoo", "theirs", 2000);
+        let mut m = Manifest::default();
+        let actions = sync(&p, &mut m);
+        assert_eq!(
+            actions,
+            [
+                Action::Pull("Other.zoo".into()),
+                Action::Push("Zoo été.zoo".into())
+            ]
+        );
+        assert_eq!(text(&p.r, "Zoo été.zoo"), "mine");
+        assert_eq!(text(&p.l, "Other.zoo"), "theirs");
+        assert_eq!(m.0.len(), 2);
+        // A second run has nothing to do.
+        assert!(
+            sync(&p, &mut m)
+                .iter()
+                .all(|a| matches!(a, Action::Nothing(_)))
+        );
+    }
+
+    #[test]
+    fn first_sync_identical_files_are_not_a_conflict() {
+        let p = pair();
+        put(&p.l, "A.zoo", "same", 1000);
+        put(&p.r, "A.zoo", "same", 2000);
+        let actions = sync(&p, &mut Manifest::default());
+        assert_eq!(actions, [Action::Nothing("A.zoo".into())]);
+        assert_eq!(scan(&p.l).len() + scan(&p.r).len(), 2);
+    }
+
+    #[test]
+    fn later_change_on_one_side_is_copied_over() {
+        let p = pair();
+        put(&p.l, "A.zoo", "v1", 1000);
+        let mut m = Manifest::default();
+        sync(&p, &mut m);
+        put(&p.l, "A.zoo", "version two", 3000);
+        assert_eq!(sync(&p, &mut m), [Action::Push("A.zoo".into())]);
+        assert_eq!(text(&p.r, "A.zoo"), "version two");
+        put(&p.r, "A.zoo", "from the other device", 5000);
+        assert_eq!(sync(&p, &mut m), [Action::Pull("A.zoo".into())]);
+        assert_eq!(text(&p.l, "A.zoo"), "from the other device");
+    }
+
+    #[test]
+    fn conflict_newest_keeps_the_name() {
+        // 2024-03-05 14:07:00 UTC
+        let (old, newer) = (1_709_647_620, 1_709_700_000);
+        for local_newer in [true, false] {
+            let p = pair();
+            put(&p.l, "A b.zoo", "base", 1000);
+            let mut m = Manifest::default();
+            sync(&p, &mut m);
+            let (lt, rt) = if local_newer {
+                (newer, old)
+            } else {
+                (old, newer)
+            };
+            put(&p.l, "A b.zoo", "local edit", lt);
+            put(&p.r, "A b.zoo", "remote edit", rt);
+            let actions = sync(&p, &mut m);
+            let sibling = "A b (conflict 2024-03-05 14.07).zoo";
+            let want = Action::Conflict {
+                name: "A b.zoo".into(),
+                sibling: sibling.into(),
+                local_wins: local_newer,
+            };
+            assert_eq!(actions, [want]);
+            let (win, lose) = if local_newer {
+                ("local edit", "remote edit")
+            } else {
+                ("remote edit", "local edit")
+            };
+            assert_eq!(text(&p.l, "A b.zoo"), win);
+            assert_eq!(text(&p.r, "A b.zoo"), win);
+            assert_eq!(text(&p.l, sibling), lose);
+            // The sibling is a new save: the next sync pushes it, and only it.
+            assert_eq!(
+                sync(&p, &mut m)[..],
+                [
+                    Action::Push(sibling.into()),
+                    Action::Nothing("A b.zoo".into()),
+                ][..]
+            );
+        }
+    }
+
+    #[test]
+    fn conflict_name_avoids_a_taken_one() {
+        let taken = BTreeMap::from([(
+            "A (conflict 1970-01-01 00.00).zoo".to_string(),
+            Sig { size: 0, mtime: 0 },
+        )]);
+        assert_eq!(
+            sibling_name("A.zoo", 0, &taken),
+            "A (conflict 1970-01-01 00.00 2).zoo"
+        );
+        assert_eq!(
+            sibling_name("A.zoo", 951_782_400 + 86399, &BTreeMap::new()),
+            "A (conflict 2000-02-29 23.59).zoo"
+        );
+    }
+
+    #[test]
+    fn first_sync_with_different_files_is_a_conflict() {
+        let p = pair();
+        put(&p.l, "A.zoo", "x", 1000);
+        put(&p.r, "A.zoo", "yy", 2000);
+        let actions = sync(&p, &mut Manifest::default());
+        assert!(matches!(
+            &actions[0],
+            Action::Conflict {
+                local_wins: false,
+                ..
+            }
+        ));
+        assert_eq!(text(&p.l, "A.zoo"), "yy");
+    }
+
+    #[test]
+    fn deletions_are_never_copied() {
+        let p = pair();
+        put(&p.l, "A.zoo", "1", 1000);
+        put(&p.l, "B.zoo", "2", 1000);
+        let mut m = Manifest::default();
+        sync(&p, &mut m);
+        fs::remove_file(p.l.join("A.zoo")).unwrap();
+        fs::remove_file(p.r.join("B.zoo")).unwrap();
+        let actions = sync(&p, &mut m);
+        assert!(actions.iter().all(|a| matches!(a, Action::Nothing(_))));
+        assert!(p.r.join("A.zoo").exists() && p.l.join("B.zoo").exists());
+        assert!(!p.l.join("A.zoo").exists() && !p.r.join("B.zoo").exists());
+    }
+
+    #[test]
+    fn hidden_placeholder_and_other_files_are_ignored() {
+        let p = pair();
+        put(&p.r, ".Cloud.zoo.icloud", "x", 1);
+        put(&p.r, ".hidden.zoo", "x", 1);
+        put(&p.r, "notes.txt", "x", 1);
+        put(&p.r, "Real.ZOO", "x", 1);
+        assert_eq!(
+            plan(&p.l, &p.r, &Manifest::default()),
+            [Action::Pull("Real.ZOO".into())]
+        );
+    }
+
+    #[test]
+    fn missing_folders_and_failures_do_not_stop_the_run() {
+        let p = pair();
+        put(&p.l, "A.zoo", "a", 1);
+        put(&p.l, "B.zoo", "b", 1);
+        let remote = p.r.join("new");
+        let actions = plan(&p.l, &remote, &Manifest::default());
+        let mut m = Manifest::default();
+        assert!(apply(&actions, &p.l, &remote, &StdCopier, &mut m).is_empty());
+        assert_eq!(text(&remote, "B.zoo"), "b");
+
+        struct Bad;
+        impl Copier for Bad {
+            fn copy(&self, from: &Path, to: &Path) -> io::Result<()> {
+                if from.ends_with("A.zoo") {
+                    Err(io::Error::other("no"))
+                } else {
+                    StdCopier.copy(from, to)
+                }
+            }
+        }
+        let (p, mut m) = (pair(), Manifest::default());
+        put(&p.l, "A.zoo", "a", 1);
+        put(&p.l, "B.zoo", "b", 1);
+        let failed = apply(&plan(&p.l, &p.r, &m), &p.l, &p.r, &Bad, &mut m);
+        assert_eq!(failed.len(), 1);
+        assert!(m.0.contains_key("B.zoo") && !m.0.contains_key("A.zoo"));
+    }
+
+    #[test]
+    fn manifest_round_trips_and_skips_bad_lines() {
+        let dir = TempDir::new("savesync-manifest");
+        let file = dir.0.join("sync.txt");
+        assert_eq!(Manifest::load(&file), Manifest::default());
+        let s = |size, mtime| Sig { size, mtime };
+        let m = Manifest(BTreeMap::from([
+            (
+                "Zoo été (2).zoo".to_string(),
+                Synced {
+                    local: s(1, 2),
+                    remote: s(3, 4),
+                },
+            ),
+            (
+                "B.zoo".to_string(),
+                Synced {
+                    local: s(0, 0),
+                    remote: s(u64::MAX, 7),
+                },
+            ),
+        ]));
+        m.save(&file).unwrap();
+        assert_eq!(Manifest::load(&file), m);
+        fs::write(
+            &file,
+            "1 2 3 4\tA.zoo\nnonsense\n1 2 3\tB.zoo\n-1 2 3 4\tC.zoo\n1 2 3 4\t\n",
+        )
+        .unwrap();
+        assert_eq!(
+            Manifest::load(&file).0.keys().collect::<Vec<_>>(),
+            ["A.zoo"]
+        );
+    }
+}
