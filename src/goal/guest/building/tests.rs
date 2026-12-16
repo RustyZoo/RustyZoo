@@ -542,6 +542,36 @@ fn a_guest_with_a_hot_dog_eats_it_at_a_table_which_puts_it_down_at_its_exit() {
     assert_eq!(money.total[money::CONCESSIONS], 0.0);
 }
 
+/// Issue 1925: with the base data's table set (no `fEnterBuilding`), the guest is never added
+/// as a user, so the table never takes its hot dog. Enhanced build: the set ends, the guest gets
+/// up still holding it and walks back to the same table, for ever. It should eat it and go.
+#[test]
+fn a_guest_at_a_table_whose_set_never_enters_eats_its_hot_dog_and_goes() {
+    let (cat, mut w, mut money) = (types(), zoo_with(true), Money::default());
+    w.fixes = true;
+    let mut s = game();
+    holding(&mut w);
+    let data = crate::goal::guest::tests::call_less();
+    let mut sat = 0;
+    for _ in 0..3000 {
+        s.step_game(&data, &cat, &mut w, &mut money, 67, |_, _, _| {});
+        sat += w
+            .units
+            .take_lines()
+            .iter()
+            .filter(|l| l.ends_with(" btableeat0"))
+            .count();
+        w.units.take_guest_lines();
+        w.units.take_building_lines();
+    }
+    assert!(sat > 0, "the guest reached the table");
+    assert!(
+        guest(&w).items[0].is_none(),
+        "still holds its food after {sat} sits"
+    );
+    assert!(sat == 1, "the guest went back to the table {sat} times");
+}
+
 #[test]
 fn a_guest_with_a_hot_dog_and_no_table_eats_it_standing() {
     let (cat, mut w, mut money) = (types(), zoo(), Money::default());
