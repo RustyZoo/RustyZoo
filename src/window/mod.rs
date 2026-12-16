@@ -186,8 +186,11 @@ fn options<'t>(
     // A resize of the window, a switch of full screen, another display or another density changes
     // the output: the game takes its size by the logged `size W H`.
     // On a device with a safe area, the game takes the size of that part of the output.
-    if let (Some(asked), Some(ui), Ok(out)) = (asked, screen.ui, screen.canvas.output_size()) {
-        commands.extend(follow(screen.area(out).size(), ui, asked));
+    if let (Some(asked), Ok(out)) = (asked, screen.canvas.output_size()) {
+        let area = screen.area(out).size();
+        if let Some(ui) = screen.ui_scale(area) {
+            commands.extend(follow(area, ui, asked));
+        }
     }
     state.exposed |= screen.area_moved();
 }

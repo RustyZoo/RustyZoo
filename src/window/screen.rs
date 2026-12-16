@@ -7,7 +7,7 @@ use sdl3::render::{Canvas, FRect, ScaleMode, Texture};
 use sdl3::surface::Surface;
 use sdl3::video::{Window, WindowPos};
 
-use super::size::{UiScale, clamp, game_size, ini_size, plan};
+use super::size::{UiScale, clamp, game_size, ini_size, on_small_screen, plan};
 use super::{display, fullscreen};
 use crate::CliError;
 
@@ -88,8 +88,15 @@ impl Screen {
 
     /// The interface scale on an output of `out` pixels, when the picture is placed by it.
     fn scale(&self, out: (u32, u32)) -> Option<f32> {
-        let s = self.ui?.factor(out);
+        let s = self.ui_scale(out)?.factor(out);
         fullscreen::scaled(out, self.size, s).map(|_| s)
+    }
+
+    /// The interface scale for an area of `area` pixels: the setting, but the largest one on a phone
+    /// (iOS), where the screen is under 600 points high ([`on_small_screen`]).
+    pub fn ui_scale(&self, area: (u32, u32)) -> Option<UiScale> {
+        self.ui
+            .map(|ui| ui_scale_of(ui, self.canvas.window(), area))
     }
 
     /// The size of a pixel of the game on the screen, in points of the window (to a hundredth):
@@ -120,13 +127,14 @@ impl Screen {
         area_of(self.canvas.window(), out)
     }
 
-    /// Whether the safe area is not what it was at the last call (the device was turned over).
+    /// Whether the safe area is not what it was at the last call (the device was turned over, a
+    /// foldable was folded or opened).
     pub fn area_moved(&mut self) -> bool {
         let Ok(out) = self.canvas.output_size() else {
             return false;
         };
         let now = self.area(out);
-        std::mem::replace(&mut self.seen_area, now) != now
+        moved(&mut self.seen_area, now)
     }
 
     /// Enlarges the game picture `k` times with the nearest pixel into the kept texture (made
@@ -191,10 +199,13 @@ impl Screen {
         }
     }
 
-    /// Starts in full screen when the ini file says so (always on iOS); whether it did.
+    /// Starts in full screen when the ini file says so (always on iOS, where the window is the whole
+    /// screen); whether it did.
     pub fn start(&mut self, ini: &Config) -> bool {
+        // An iOS window is the whole screen as it is. A full screen request would size it by the
+        // display mode, which holds the screen as it was at the start (portrait on a phone).
         self.fullscreen =
-            (super::size::ini_fullscreen(ini) || cfg!(target_os = "ios")) && self.request(true);
+            cfg!(target_os = "ios") || (super::size::ini_fullscreen(ini) && self.request(true));
         self.fullscreen
     }
 
@@ -285,6 +296,20 @@ impl Area {
     }
 }
 
+/// Notes `now` as the area last seen; whether it differs from the one before.
+fn moved(seen: &mut Area, now: Area) -> bool {
+    std::mem::replace(seen, now) != now
+}
+
+/// `ui` for the window `window` and the `area` of its output: on a phone, [`on_small_screen`].
+fn ui_scale_of(ui: UiScale, window: &Window, area: (u32, u32)) -> UiScale {
+    if cfg!(target_os = "ios") {
+        on_small_screen(ui, area, window.pixel_density())
+    } else {
+        ui
+    }
+}
+
 /// The part of the output of `window` (`out` pixels) that the game uses: the safe area of the
 /// window on iOS, where a notch, rounded corners and the home bar hide a part of the screen, and
 /// the whole output elsewhere.
@@ -364,9 +389,10 @@ pub fn open(
     // Centred on that display where a window can be placed (not on Wayland, where the
     // compositor chooses).
     display::place(&mut builder, Some(&display));
-    // The window of an iPad is the whole screen.
+    // On iOS a borderless window hides the status bar and defers the edge gestures, as a full
+    // screen one does, without the display mode request that left a portrait size on a phone.
     if cfg!(target_os = "ios") {
-        builder.fullscreen();
+        builder.borderless();
     }
     let mut window = builder
         .high_pixel_density()
@@ -374,15 +400,18 @@ pub fn open(
         .resizable()
         .build()?;
     set_icon(&mut window);
-    // The game keeps its size; the window may come out another size.
+    let canvas = sdl3::render::create_renderer(window, None)?;
+    // The game keeps its size; the window may come out another size. Read once the renderer is
+    // there: on a phone the window only turns to landscape when it has one.
+    let window = canvas.window();
     let points = window.size();
     let pixels = window.size_in_pixels();
     let (scale, density) = (window.display_scale(), window.pixel_density());
-    let canvas = sdl3::render::create_renderer(window, None)?;
     let output = canvas.output_size()?;
     // The game follows the window from the start: its size is in the log header.
     let seen_area = area_of(canvas.window(), output);
-    let size = ui.map_or(size, |ui| game_size(seen_area.size(), ui));
+    let ui_now = ui.map(|ui| ui_scale_of(ui, canvas.window(), seen_area.size()));
+    let size = ui_now.map_or(size, |ui| game_size(seen_area.size(), ui));
     println!("game {}x{} factor {k}", size.0, size.1);
     println!(
         "window {}x{} pixels {}x{} output {}x{}",
@@ -390,9 +419,13 @@ pub fn open(
     );
     println!("display scale {scale} pixel density {density}");
     if output != pixels {
-        return Err(
-            format!("the output is {output:?} but the window has {pixels:?} pixels").into(),
-        );
+        let mismatch = format!("the output is {output:?} but the window has {pixels:?} pixels");
+        // A phone is still turning to landscape when the window opens, and a foldable changes
+        // size: the two agree again at the next event, and the area is the whole output until then.
+        if !cfg!(target_os = "ios") {
+            return Err(mismatch.into());
+        }
+        rustyzoo::logln!("rustyzoo: warning: {mismatch}");
     }
     // At a fractional scale the window may have an odd pixel more, left as a border.
     if !follows && fullscreen::whole(pixels, size) != k {
@@ -554,6 +587,21 @@ mod tests {
     }
 
     use super::*;
+
+    /// A turn or a fold changes the area once: the frame is drawn again once, not at each call.
+    #[test]
+    fn a_change_of_area_is_told_once() {
+        let a = Area(0, 0, 2034, 1398);
+        let b = Area(186, 0, 2250, 1143);
+        let mut seen = a;
+        assert!(!moved(&mut seen, a), "nothing moved");
+        assert!(moved(&mut seen, b), "unfolded");
+        assert!(!moved(&mut seen, b), "told once");
+        assert!(moved(&mut seen, a), "folded again");
+        assert_eq!(seen, a);
+        // An area of no size is a change like another, and never a panic.
+        assert!(moved(&mut seen, Area(0, 0, 0, 0)));
+    }
 
     /// The window's display wins; the primary one stands in when the window has none.
     #[test]

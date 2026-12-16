@@ -106,6 +106,26 @@ impl UiScale {
     }
 }
 
+/// The height in points below which a screen is a phone's: the game cannot have 1 point to a pixel
+/// there (it is at least 600 pixels high).
+const COMPACT_POINTS: f32 = 600.0;
+
+/// The scale to use on a screen of `area` pixels (the part the picture may use) at `density` pixels
+/// to the point. `auto` aims at a game of 1024x768, which on a phone in landscape (under 600 points
+/// high) makes the interface smaller than it has to be: there it is `max`, the largest interface
+/// the 800x600 minimum allows. A number the player chose stays.
+pub fn on_small_screen(ui: UiScale, area: (u32, u32), density: f32) -> UiScale {
+    let density = if density.is_finite() && density > 0.0 {
+        density
+    } else {
+        1.0
+    };
+    match ui {
+        UiScale::Auto if (area.1 as f32 / density) < COMPACT_POINTS => UiScale::Max,
+        other => other,
+    }
+}
+
 /// The game size for an output of `out` pixels at the scale `scale`: the output divided by the
 /// factor, from 800x600.
 pub fn game_size(out: (u32, u32), scale: UiScale) -> (u32, u32) {
@@ -432,5 +452,98 @@ mod tests {
         assert_eq!(plan((800, 600), 1.5, 1.5, (0, 0)).1, (1067, 800));
         // A huge game does not overflow.
         assert_eq!(plan((u32::MAX, 1), 3.0, 1.0, (0, 0)).0, 3);
+    }
+
+    /// A device in landscape: the window in points, the safe area in points, the pixel density.
+    type Device = ((u32, u32), (i32, i32, i32, i32), f32);
+
+    /// The scale, its factor and the game size of a device, as the window computes them.
+    fn on(device: Device, ui: UiScale) -> (UiScale, f32, (u32, u32)) {
+        let ((w, h), safe, density) = device;
+        let out = ((w as f32 * density) as u32, (h as f32 * density) as u32);
+        let (x, y, aw, ah) = super::super::fullscreen::safe_pixels(safe, (w, h), out);
+        assert!(x + aw <= out.0 && y + ah <= out.1, "{device:?}");
+        let ui = on_small_screen(ui, (aw, ah), density);
+        (ui, ui.factor((aw, ah)), game_size((aw, ah), ui))
+    }
+
+    const IPHONE_16E: Device = ((844, 390), (47, 0, 750, 369), 3.0);
+    const IPHONE_18_PRO: Device = ((874, 402), (62, 0, 750, 381), 3.0);
+    const IPAD_PRO_11: Device = ((1194, 834), (0, 0, 1194, 810), 2.0);
+
+    #[test]
+    fn a_phone_gets_the_largest_interface_and_a_tablet_keeps_auto() {
+        let auto = UiScale::Auto;
+        // 1107 pixels high of 1170: the game is at least 800x600, with 1.75 pixels per game pixel.
+        assert_eq!(on(IPHONE_16E, auto), (UiScale::Max, 1.75, (1285, 632)));
+        assert_eq!(on(IPHONE_18_PRO, auto), (UiScale::Max, 1.75, (1285, 653)));
+        // The iPad Pro 11 is over 600 points high: auto, as before (1.5 pixels per game pixel).
+        assert_eq!(on(IPAD_PRO_11, auto), (auto, 2.0, (1194, 810)));
+        // What the player chose stays, a number that does not fit still drops to what does.
+        assert_eq!(on(IPHONE_16E, UiScale::Max).0, UiScale::Max);
+        assert_eq!(on(IPHONE_16E, UiScale::Fixed(1.5)).0, UiScale::Fixed(1.5));
+        assert_eq!(on(IPHONE_16E, UiScale::Fixed(3.0)).1, 1.75);
+        // Whatever the screen, the game keeps its 800x600.
+        for device in [IPHONE_16E, IPHONE_18_PRO, IPAD_PRO_11] {
+            let (_, _, (w, h)) = on(device, auto);
+            assert!(w >= 800 && h >= 600, "{device:?}");
+        }
+    }
+
+    #[test]
+    fn the_height_in_points_decides_and_a_bad_density_counts_as_1() {
+        let at = |h, density| on_small_screen(UiScale::Auto, (3000, h), density);
+        assert_eq!(at(1199, 2.0), UiScale::Max, "599 points");
+        assert_eq!(at(1200, 2.0), UiScale::Auto, "600 points");
+        assert_eq!(at(0, 3.0), UiScale::Max, "no area");
+        assert_eq!(at(u32::MAX, 3.0), UiScale::Auto, "huge");
+        for bad in [0.0, -2.0, f32::NAN, f32::INFINITY] {
+            assert_eq!(at(599, bad), UiScale::Max, "{bad}");
+            assert_eq!(at(600, bad), UiScale::Auto, "{bad}");
+        }
+    }
+
+    /// The iPhone Duo in landscape: one screen folded, both unfolded. The simulator opens with the
+    /// folded size (678x466, read in its log); its unfolded size cannot be seen without the fold, so
+    /// 951x669 is a guess.
+    const DUO_FOLDED: Device = ((678, 466), (0, 0, 678, 445), 3.0);
+    const DUO_UNFOLDED: Device = ((951, 669), (0, 0, 951, 648), 3.0);
+
+    #[test]
+    fn a_foldable_gets_the_scale_of_each_of_its_shapes() {
+        let auto = UiScale::Auto;
+        // Folded it is a phone (under 600 points high), unfolded it is not.
+        assert_eq!(on(DUO_FOLDED, auto), (UiScale::Max, 2.0, (1017, 667)));
+        assert_eq!(on(DUO_UNFOLDED, auto), (auto, 2.5, (1141, 777)));
+    }
+
+    #[test]
+    fn folding_and_unfolding_ask_for_the_new_game_size_each_time() {
+        let area = |device: Device| {
+            let ((w, h), safe, density) = device;
+            let out = ((w as f32 * density) as u32, (h as f32 * density) as u32);
+            let (_, _, aw, ah) = super::super::fullscreen::safe_pixels(safe, (w, h), out);
+            ((aw, ah), on(device, UiScale::Auto).0)
+        };
+        let ((open, open_ui), (shut, shut_ui)) = (area(DUO_UNFOLDED), area(DUO_FOLDED));
+        let mut asked = (1024, 768);
+        let size = |c: Option<Command>| match c {
+            Some(Command::Size(w, h)) => Some((w as u32, h as u32)),
+            other => {
+                assert_eq!(other, None);
+                None
+            }
+        };
+        // Opened at the start, then no new question while nothing moves.
+        assert_eq!(size(follow(open, open_ui, &mut asked)), Some((1141, 777)));
+        assert_eq!(size(follow(open, open_ui, &mut asked)), None);
+        // Folded: another size, once; unfolded again: back to the first, once.
+        assert_eq!(size(follow(shut, shut_ui, &mut asked)), Some((1017, 667)));
+        assert_eq!(size(follow(shut, shut_ui, &mut asked)), None);
+        assert_eq!(size(follow(open, open_ui, &mut asked)), Some((1141, 777)));
+        assert_eq!(size(follow(open, open_ui, &mut asked)), None);
+        // A fold that leaves no area (the system had nothing to say yet) keeps the game.
+        assert_eq!(size(follow((0, 0), shut_ui, &mut asked)), Some((800, 600)));
+        assert_eq!(size(follow(open, open_ui, &mut asked)), Some((1141, 777)));
     }
 }
