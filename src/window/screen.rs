@@ -389,6 +389,11 @@ pub fn open(
     // Centred on that display where a window can be placed (not on Wayland, where the
     // compositor chooses).
     display::place(&mut builder, Some(&display));
+    // On iOS a borderless window hides the status bar and defers the edge gestures, as a full
+    // screen one does, without the display mode request that left a portrait size on a phone.
+    if cfg!(target_os = "ios") {
+        builder.borderless();
+    }
     let mut window = builder
         .high_pixel_density()
         // The maximise button, which goes to full screen, needs a resizable window.
