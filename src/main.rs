@@ -55,19 +55,39 @@ fn main() -> ExitCode {
 fn start() -> u8 {
     #[cfg(windows)]
     console::attach();
-    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let mut args: Vec<_> = std::env::args_os().skip(1).collect();
     // `--setup` alone, or a start without arguments with Shift held, reopens the launcher.
-    let setup = args == ["--setup"] || (args.is_empty() && launcher::shift_held());
+    let mut setup = args == ["--setup"] || (args.is_empty() && launcher::shift_held());
+    loop {
+        let (code, quit) = play(args, setup);
+        if !again(cfg!(target_os = "ios"), quit) {
+            return code;
+        }
+        // The launcher shows even when it is not shown at the start.
+        (args, setup) = (Vec::new(), true);
+    }
+}
+
+/// Whether the launcher shows again once the game has ended: only on iOS, where a program that
+/// ends leaves its last picture and stops answering (an app does not quit), and not after the
+/// launcher's own Quit (`quit`).
+fn again(ios: bool, quit: bool) -> bool {
+    ios && !quit
+}
+
+/// One run: the launcher (with `setup`, or without arguments) then the command; the exit code, and
+/// whether the launcher was quit.
+fn play(args: Vec<OsString>, setup: bool) -> (u8, bool) {
     let boxed = setup || in_a_box(&args);
     let args = if boxed {
         match launcher::start(setup) {
             Some(args) => args,
-            None => return 0,
+            None => return (0, true),
         }
     } else {
         args
     };
-    match cli::run(args) {
+    let code = match cli::run(args) {
         Ok(()) => 0,
         Err(CliError::Usage) => {
             // A closed standard error is not worth a panic, which `eprintln!` would raise.
@@ -81,7 +101,8 @@ fn start() -> u8 {
             }
             1
         }
-    }
+    };
+    (code, false)
 }
 
 /// Whether an error is also shown in a message box: a program opened from the file manager, with
@@ -134,7 +155,15 @@ fn ask(icon: MessageBoxFlag, question: &str) -> Option<bool> {
 
 #[cfg(test)]
 mod tests {
-    use super::in_a_box;
+    use super::{again, in_a_box};
+
+    #[test]
+    fn only_ios_shows_the_launcher_again_after_the_game() {
+        assert!(again(true, false));
+        assert!(!again(true, true));
+        assert!(!again(false, false));
+        assert!(!again(false, true));
+    }
 
     #[test]
     fn only_a_start_without_arguments_shows_errors_in_a_box() {
