@@ -1,6 +1,6 @@
 // Lists the player changelog (`changelog/<version>.en.md` with its `.fr.md`) for `src/changelog.rs`
-// to embed; iOS also builds its folder picker and iCloud check; windows also puts the application icon in the .exe
-// (Explorer, taskbar). A missing icon or a changelog file without its pair fails the build.
+// to embed; iOS also builds its folder picker and iCloud check; windows also puts the application
+// icon in the .exe (Explorer, taskbar). A missing icon or a changelog file without its pair fails the build.
 use std::{env, fs, path::Path};
 
 fn main() {

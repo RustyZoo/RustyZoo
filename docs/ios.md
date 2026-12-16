@@ -25,6 +25,12 @@ The copy is kept out of the iCloud and device backups (`NSURLIsExcludedFromBacku
 
 Saved games and settings: `Documents/RustyZoo/Saved Games` is shown in the Files app (On My iPad > RustyZoo), so a save can be copied out or in.
 
+## iCloud
+
+At each start, and again when the player's account changes, the app asks the system for its iCloud container (`iCloud.com.rustyzoo.game`, iCloud Documents only): `ios/icloud.m` reads the identity token on the main thread and asks for the container in the background. The launcher says what came of it, right of the Game folder title: iCloud on; off, sign in in Settings (no account, or iCloud Drive off for the app); off, not available to this app (no container: an unsigned build, such as the CI artifacts and the simulator build, or a profile without iCloud); or checking, until the answer. The game plays on its local files in every case. Nothing is copied to iCloud yet (#1926).
+
+The container needs the entitlements of `ios/RustyZoo.entitlements` (the container in `icloud-container-identifiers` and `ubiquity-container-identifiers`, `CloudDocuments` in `icloud-services`), which a profile of the App ID `com.rustyzoo.game` with the iCloud capability and that container allows. The signing steps below put them in place of the profile's wildcards; everything else (the application identifier, the team, `get-task-allow`) comes from the profile. A profile without iCloud (a free account) signs the app as it is, with iCloud off.
+
 ## Playing
 
 - These gestures are the touch screen's, on a computer too. Tap: left click. Two taps close together (400 ms, 24 points) are a double click. Long press (half a second, finger still): right click.
@@ -58,6 +64,13 @@ APP=RustyZoo.app                                   # the unzipped artifact
 cp MyProfile.mobileprovision "$APP/embedded.mobileprovision"   # a profile of your account for com.rustyzoo.game and your iPad
 security cms -D -i "$APP/embedded.mobileprovision" > profile.plist
 /usr/libexec/PlistBuddy -x -c 'Print :Entitlements' profile.plist > entitlements.plist
+# A profile with iCloud allows it by wildcards: the app's own values (ios/RustyZoo.entitlements) replace them.
+if /usr/libexec/PlistBuddy -c 'Print :com.apple.developer.icloud-services' entitlements.plist >/dev/null 2>&1; then
+  for key in icloud-container-identifiers ubiquity-container-identifiers icloud-services; do
+    /usr/libexec/PlistBuddy -c "Delete :com.apple.developer.$key" entitlements.plist 2>/dev/null
+  done
+  /usr/libexec/PlistBuddy -c 'Merge ios/RustyZoo.entitlements' entitlements.plist
+fi
 codesign --force --sign "<identity>" --entitlements entitlements.plist "$APP"   # `security find-identity -v -p codesigning`
 xcrun devicectl device install app --device <id> "$APP"                         # `xcrun devicectl list devices`
 ```
