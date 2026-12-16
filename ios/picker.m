@@ -70,3 +70,11 @@ void rustyzoo_ios_exclude_from_backup(const char *path) {
         NSLog(@"rustyzoo: warning: the game folder stays in the backup: %@", error);
     }
 }
+
+// A file that Files opens in place comes with a security scope that SDL's drop-file event does not
+// start. The access is kept for the life of the app: the engine reads the save once. NO is no
+// failure (a file in the app's own folder needs no scope).
+void rustyzoo_ios_open_scope(const char *path) {
+    NSURL *url = [NSURL fileURLWithFileSystemRepresentation:path isDirectory:NO relativeToURL:nil];
+    [url startAccessingSecurityScopedResource];
+}

@@ -61,7 +61,11 @@ mod tests {
         assert_eq!(take(), None);
         assert!(note(&dropped("/saves/one.zoo")));
         assert!(note(&dropped("/saves/Two.ZOO")));
-        assert_eq!(take().as_deref(), Some("/saves/Two.ZOO"), "the last one wins");
+        assert_eq!(
+            take().as_deref(),
+            Some("/saves/Two.ZOO"),
+            "the last one wins"
+        );
         assert_eq!(take(), None, "taken once");
     }
 }

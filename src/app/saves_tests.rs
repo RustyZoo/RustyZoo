@@ -342,7 +342,9 @@ fn a_save_the_system_asks_for_opens_from_the_menu_and_never_over_a_game() {
         app.pass(0, &[]);
         let path = files.0.join("saved.zoo");
         let ask = |path: &std::path::Path| {
-            Command::Open(Box::leak(path.to_str().unwrap().to_string().into_boxed_str()))
+            Command::Open(Box::leak(
+                path.to_str().unwrap().to_string().into_boxed_str(),
+            ))
         };
         // No file: nothing starts. The file: the game starts, as Load does.
         let mut now = pass(app, 0, &[ask(&files.0.join("none.zoo"))]);
