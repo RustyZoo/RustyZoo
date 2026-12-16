@@ -18,11 +18,26 @@ static WAITING: Mutex<Option<Slot>> = Mutex::new(None);
 unsafe extern "C" {
     /// `ios/picker.m`: shows the picker, which ends in [`rustyzoo_ios_picked`].
     fn rustyzoo_ios_pick_folder();
+    /// `ios/picker.m`: keeps the folder out of the backups.
+    fn rustyzoo_ios_exclude_from_backup(path: *const c_char);
+}
+
+/// Keeps the folder out of the backups (a warning only, from the shim).
+fn exclude_from_backup(dir: &Path) {
+    if let Ok(path) = CString::new(dir.as_os_str().as_bytes()) {
+        // SAFETY: the string is NUL-terminated and lives for the call.
+        unsafe { rustyzoo_ios_exclude_from_backup(path.as_ptr()) }
+    }
 }
 
 /// Runs the program under SDL's application delegate, which calls [`super::start`] once the system
 /// has started the application, and gives its exit code.
 pub fn run_app() -> u8 {
+    // A copy made before the exclusion existed: the mark is the same each start.
+    let copy = userdir::dir().map(|user| user.join(install::IMPORTED));
+    if let Some(copy) = copy.filter(|copy| copy.is_dir()) {
+        exclude_from_backup(&copy);
+    }
     let args: Vec<CString> = std::env::args_os()
         .filter_map(|arg| CString::new(arg.into_vec()).ok())
         .collect();
@@ -87,6 +102,7 @@ fn import(from: &Path) -> Result<PathBuf, String> {
     let bytes = install::import(from, &to).inspect_err(|e| {
         eprintln!("rustyzoo: warning: the game folder is not imported: {e}");
     })?;
+    exclude_from_backup(&to);
     eprintln!("rustyzoo: imported {bytes} bytes of the game folder");
     Ok(to)
 }

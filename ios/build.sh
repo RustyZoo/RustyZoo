@@ -27,5 +27,6 @@ sed -e "s/@VERSION@/$version/g" -e "s/@PLATFORM@/$platform/" ios/Info.plist > "$
 cp packaging/icon/png/rustyzoo-256.png "$app/icon-256.png"
 cp packaging/icon/png/rustyzoo-1024.png "$app/icon-1024.png"
 cp LICENSE LICENSE-EXCEPTION "$app/"
-plutil -lint "$app/Info.plist"
+cp ios/PrivacyInfo.xcprivacy "$app/PrivacyInfo.xcprivacy"
+plutil -lint "$app/Info.plist" "$app/PrivacyInfo.xcprivacy"
 echo "$app"
