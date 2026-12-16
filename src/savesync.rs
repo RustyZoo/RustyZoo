@@ -110,6 +110,21 @@ pub fn scan(dir: &Path) -> BTreeMap<String, Sig> {
     found
 }
 
+/// The saves of a folder that iCloud lists but has not downloaded: a `.name.zoo.icloud` file.
+fn placeholders(dir: &Path) -> BTreeSet<String> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return BTreeSet::new();
+    };
+    let names = entries
+        .flatten()
+        .filter_map(|e| e.file_name().into_string().ok());
+    let saves =
+        names.filter_map(|n| Some(n.strip_prefix('.')?.strip_suffix(".icloud")?.to_string()));
+    saves
+        .filter(|n| n.to_lowercase().ends_with(".zoo"))
+        .collect()
+}
+
 fn sig_of(m: &fs::Metadata) -> Sig {
     let secs = m
         .modified()
@@ -126,12 +141,16 @@ fn sig_of(m: &fs::Metadata) -> Sig {
 /// conflict of different ones.
 pub fn plan(local_dir: &Path, remote_dir: &Path, manifest: &Manifest) -> Vec<Action> {
     let (local, remote) = (scan(local_dir), scan(remote_dir));
-    let names: BTreeSet<&String> = local.keys().chain(remote.keys()).collect();
+    let waiting = placeholders(remote_dir);
+    let names: BTreeSet<&String> = local.keys().chain(remote.keys()).chain(&waiting).collect();
+    let mut taken: BTreeSet<String> = names.iter().map(|n| (*n).clone()).collect();
     let mut actions = Vec::new();
     for name in names {
         let last = manifest.0.get(name);
         let moved = |now: Sig, was: Option<Sig>| was != Some(now);
         let action = match (local.get(name), remote.get(name)) {
+            // Not downloaded yet: the remote version is unknown, so nothing is pushed over it.
+            (_, None) if waiting.contains(name) => Action::Nothing(name.clone()),
             (Some(&l), None) if moved(l, last.map(|s| s.local)) => Action::Push(name.clone()),
             (None, Some(&r)) if moved(r, last.map(|s| s.remote)) => Action::Pull(name.clone()),
             (Some(&l), Some(&r)) => {
@@ -148,7 +167,8 @@ pub fn plan(local_dir: &Path, remote_dir: &Path, manifest: &Manifest) -> Vec<Act
                     (true, true) => {
                         let local_wins = l.mtime >= r.mtime;
                         let loser = if local_wins { r } else { l };
-                        let sibling = sibling_name(name, loser.mtime, &local);
+                        let sibling = sibling_name(name, loser.mtime, &taken);
+                        taken.insert(sibling.clone());
                         Action::Conflict {
                             name: name.clone(),
                             sibling,
@@ -171,7 +191,7 @@ fn same_bytes(a: &Path, b: &Path, name: &str, sa: Sig, sb: Sig) -> bool {
 
 /// `stem (conflict YYYY-MM-DD HH.MM).zoo`, the time (UTC) being the modification time of the
 /// version it keeps; ` 2`, ` 3`... is added when that name is taken.
-fn sibling_name(name: &str, mtime: u64, taken: &BTreeMap<String, Sig>) -> String {
+fn sibling_name(name: &str, mtime: u64, taken: &BTreeSet<String>) -> String {
     let stem = &name[..name.len() - ".zoo".len()];
     let (y, mo, d) = civil(mtime / 86400);
     let (h, mi) = (mtime % 86400 / 3600, mtime % 3600 / 60);
@@ -183,7 +203,7 @@ fn sibling_name(name: &str, mtime: u64, taken: &BTreeMap<String, Sig>) -> String
         } else {
             format!("{base} {n}).zoo")
         };
-        if !taken.contains_key(&name) {
+        if !taken.contains(&name) {
             return name;
         }
         n += 1;
@@ -243,6 +263,14 @@ pub fn apply(
     let mut failed = Vec::new();
     for action in actions {
         let (l, r) = (local_dir, remote_dir);
+        let name = match action {
+            Action::Nothing(n) | Action::Push(n) | Action::Pull(n) => n,
+            Action::Conflict { name, .. } => name,
+        };
+        // What the sources look like before they are copied: a save written during the copy
+        // then differs from what is noted, and is synced again next time.
+        let sig = |d: &Path| fs::metadata(d.join(name)).ok().map(|m| sig_of(&m));
+        let (before_l, before_r) = (sig(l), sig(r));
         let (name, done) = match action {
             Action::Nothing(n) => (n, Ok(())),
             Action::Push(n) => (n, copy_into(copier, l, r, n)),
@@ -267,8 +295,18 @@ pub fn apply(
         match done {
             Err(e) => failed.push((name.clone(), e)),
             Ok(()) => {
-                let sig = |d: &Path| fs::metadata(d.join(name)).ok().map(|m| sig_of(&m));
-                if let (Some(local), Some(remote)) = (sig(l), sig(r)) {
+                let (local, remote) = match action {
+                    Action::Nothing(_) => (before_l, before_r),
+                    Action::Push(_)
+                    | Action::Conflict {
+                        local_wins: true, ..
+                    } => (before_l, sig(r)),
+                    Action::Pull(_)
+                    | Action::Conflict {
+                        local_wins: false, ..
+                    } => (sig(l), before_r),
+                };
+                if let (Some(local), Some(remote)) = (local, remote) {
                     manifest.0.insert(name.clone(), Synced { local, remote });
                 }
             }
@@ -419,16 +457,13 @@ mod tests {
 
     #[test]
     fn conflict_name_avoids_a_taken_one() {
-        let taken = BTreeMap::from([(
-            "A (conflict 1970-01-01 00.00).zoo".to_string(),
-            Sig { size: 0, mtime: 0 },
-        )]);
+        let taken = BTreeSet::from(["A (conflict 1970-01-01 00.00).zoo".to_string()]);
         assert_eq!(
             sibling_name("A.zoo", 0, &taken),
             "A (conflict 1970-01-01 00.00 2).zoo"
         );
         assert_eq!(
-            sibling_name("A.zoo", 951_782_400 + 86399, &BTreeMap::new()),
+            sibling_name("A.zoo", 951_782_400 + 86399, &BTreeSet::new()),
             "A (conflict 2000-02-29 23.59).zoo"
         );
     }
@@ -465,7 +500,7 @@ mod tests {
     }
 
     #[test]
-    fn hidden_placeholder_and_other_files_are_ignored() {
+    fn hidden_and_other_files_are_ignored_and_a_placeholder_only_waits() {
         let p = pair();
         put(&p.r, ".Cloud.zoo.icloud", "x", 1);
         put(&p.r, ".hidden.zoo", "x", 1);
@@ -473,7 +508,10 @@ mod tests {
         put(&p.r, "Real.ZOO", "x", 1);
         assert_eq!(
             plan(&p.l, &p.r, &Manifest::default()),
-            [Action::Pull("Real.ZOO".into())]
+            [
+                Action::Nothing("Cloud.zoo".into()),
+                Action::Pull("Real.ZOO".into())
+            ]
         );
     }
 
@@ -539,5 +577,65 @@ mod tests {
             Manifest::load(&file).0.keys().collect::<Vec<_>>(),
             ["A.zoo"]
         );
+    }
+
+    #[test]
+    fn placeholder_blocks_a_push() {
+        let p = pair();
+        put(&p.l, "A.zoo", "v1", 1000);
+        put(&p.r, ".A.zoo.icloud", "", 1000);
+        let plan = plan(&p.l, &p.r, &Manifest::default());
+        assert_eq!(plan, [Action::Nothing("A.zoo".into())]);
+    }
+
+    #[test]
+    fn edit_during_copy_is_synced_again() {
+        struct Racy(std::path::PathBuf);
+        impl Copier for Racy {
+            fn copy(&self, from: &Path, to: &Path) -> io::Result<()> {
+                StdCopier.copy(from, to)?;
+                if from.starts_with(&self.0) {
+                    put(&self.0, "A.zoo", "racing edit", 9000);
+                }
+                Ok(())
+            }
+        }
+        let p = pair();
+        put(&p.l, "A.zoo", "v1", 1000);
+        let mut m = Manifest::default();
+        let a = plan(&p.l, &p.r, &m);
+        assert!(apply(&a, &p.l, &p.r, &Racy(p.l.clone()), &mut m).is_empty());
+        assert_eq!(plan(&p.l, &p.r, &m), [Action::Push("A.zoo".into())]);
+    }
+
+    #[test]
+    fn conflict_copy_name_avoids_both_folders_and_the_plan() {
+        let p = pair();
+        // Both conflicts get the same minute; the remote already has a save of that name.
+        for n in ["A.zoo", "B.zoo"] {
+            put(&p.l, n, "x", 1_709_647_620);
+            put(&p.r, n, "yy", 1_709_700_000);
+        }
+        put(&p.r, "A (conflict 2024-03-05 14.07).zoo", "other", 5);
+        let mut m = Manifest::default();
+        let names: Vec<String> = plan(&p.l, &p.r, &m)
+            .into_iter()
+            .filter_map(|a| {
+                if let Action::Conflict { sibling, .. } = a {
+                    Some(sibling)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "A (conflict 2024-03-05 14.07 2).zoo",
+                "B (conflict 2024-03-05 14.07).zoo"
+            ]
+        );
+        sync(&p, &mut m);
+        assert_eq!(text(&p.l, "A (conflict 2024-03-05 14.07).zoo"), "other");
     }
 }
