@@ -50,6 +50,7 @@ mod panels;
 mod places;
 mod press;
 pub(crate) mod text;
+mod touch;
 mod trial;
 use actions::{Picked, browse, open_policy, report, start_install};
 #[cfg(test)]
@@ -57,6 +58,7 @@ pub(crate) use draw::picture_size;
 pub(crate) use draw::{Face, Fonts, Look, bevel, button, checkbox, disc, fit, icon, line, write};
 use panels::{paint_edition, paint_log, paint_questions, paint_update};
 use places::{Shown, height, hit, log_hit, place, spots, update_hit, update_places};
+use touch::finger;
 
 /// The size of the drawing, in a window twice as large; the height is for two questions.
 pub(crate) const W: i32 = 480;
@@ -569,6 +571,12 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                 _ => {}
             }
             (pads.iter_mut().zip(event.as_ref())).for_each(|(pad, e)| pad.watch(e));
+            let row = fonts.body.line_height();
+            let at = |x: f32, y: f32| layout.point((x, y), sizes, h).1;
+            let (rows, dragged) = finger(state, event.as_ref(), at, row, now);
+            state.scroll(rows, &fonts, (n, extra));
+            // A drag is no click: its release lands nowhere.
+            let event = if dragged { None } else { event };
             let places = spots(state, &state.asked(), extra);
             let clicked = mouse(state, event.as_ref(), now, target)
                 .or_else(|| focus::pad(state, event.as_ref(), now, &places));

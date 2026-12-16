@@ -38,12 +38,53 @@ pub(super) struct Pointer {
     down: Option<(Hit, Instant)>,
     /// A released button whose action runs at that time.
     due: Option<(Hit, Instant)>,
+    /// The finger held down.
+    finger: Option<Finger>,
+}
+
+/// A finger held down, in launcher pixels.
+struct Finger {
+    /// Where it went down.
+    from: i32,
+    /// Where it was when the page last moved.
+    anchor: i32,
+    /// Whether it moved more than a row, so it is a drag and not a tap.
+    dragged: bool,
 }
 
 impl Pointer {
     /// The pointer moved over `over`.
     pub(super) fn moved(&mut self, over: Option<Hit>) {
         self.over = over;
+    }
+
+    /// A finger went down at `y`.
+    pub(super) fn finger_down(&mut self, y: i32) {
+        self.finger = Some(Finger {
+            from: y,
+            anchor: y,
+            dragged: false,
+        });
+    }
+
+    /// The finger moved to `y`: the rows (of `row` pixels) to scroll down, once it is a drag.
+    pub(super) fn finger_moved(&mut self, y: i32, row: i32) -> i32 {
+        let row = row.max(1);
+        let Some(f) = self.finger.as_mut() else {
+            return 0;
+        };
+        f.dragged |= y.abs_diff(f.from) > row as u32;
+        if !f.dragged {
+            return 0;
+        }
+        let rows = f.anchor.saturating_sub(y) / row;
+        f.anchor = f.anchor.saturating_sub(rows.saturating_mul(row));
+        rows
+    }
+
+    /// The finger went up: whether it dragged, so that the release is no click.
+    pub(super) fn finger_up(&mut self) -> bool {
+        self.finger.take().is_some_and(|f| f.dragged)
     }
 
     /// The pointer left the window.
@@ -109,6 +150,26 @@ mod tests {
 
     fn ms(t0: Instant, n: u64) -> Instant {
         t0 + Duration::from_millis(n)
+    }
+
+    #[test]
+    fn a_finger_drag_scrolls_by_rows_and_a_tap_does_not() {
+        let mut p = Pointer::default();
+        p.finger_down(100);
+        assert_eq!(p.finger_moved(95, 10), 0);
+        assert_eq!(p.finger_moved(89, 10), 1);
+        assert_eq!(p.finger_moved(60, 10), 3);
+        assert_eq!(p.finger_moved(75, 10), -1);
+        assert!(p.finger_up());
+        p.finger_down(100);
+        assert_eq!(p.finger_moved(104, 10), 0);
+        assert!(!p.finger_up());
+        assert_eq!(p.finger_moved(0, 10), 0);
+        assert_eq!(p.finger_moved(0, 0), 0);
+        p.finger_down(0);
+        assert!(p.finger_moved(i32::MIN, 10) > 0);
+        assert!(p.finger_moved(i32::MAX, 0) < 0);
+        assert!(p.finger_up());
     }
 
     #[test]
