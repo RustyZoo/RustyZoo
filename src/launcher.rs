@@ -569,6 +569,12 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                 _ => {}
             }
             (pads.iter_mut().zip(event.as_ref())).for_each(|(pad, e)| pad.watch(e));
+            let row = fonts.body.line_height();
+            let at = |x: f32, y: f32| layout.point((x, y), sizes, h).1;
+            let (rows, dragged) = finger(state, event.as_ref(), at, row, now);
+            state.scroll(rows, &fonts, (n, extra));
+            // A drag is no click: its release lands nowhere.
+            let event = if dragged { None } else { event };
             let places = spots(state, &state.asked(), extra);
             let clicked = mouse(state, event.as_ref(), now, target)
                 .or_else(|| focus::pad(state, event.as_ref(), now, &places));
@@ -621,6 +627,9 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
         }
     }
 }
+
+/// The mouse id SDL gives the mouse events it makes from a finger.
+const TOUCH_MOUSE: u32 = u32::MAX; // SDL_TOUCH_MOUSEID
 
 /// What the update page says of an install that failed.
 fn not_installed(failed: &update::Failed, french: bool) -> String {
@@ -680,6 +689,45 @@ fn mouse(
         _ => {}
     }
     None
+}
+
+/// What a finger (SDL's mouse events of the touch mouse) does to the page shown: the rows to
+/// scroll down, and whether the event is the release of a drag, which is no click.
+fn finger(
+    state: &mut State,
+    event: Option<&Event>,
+    at: impl Fn(f32, f32) -> i32,
+    row: i32,
+    now: Instant,
+) -> (i32, bool) {
+    let Some(event) = event else {
+        return (0, false);
+    };
+    match *event {
+        Event::MouseButtonDown {
+            which: TOUCH_MOUSE,
+            mouse_btn: MouseButton::Left,
+            x,
+            y,
+            ..
+        } => state.pointer.finger_down(at(x, y)),
+        Event::MouseMotion {
+            which: TOUCH_MOUSE,
+            x,
+            y,
+            ..
+        } => return (state.pointer.finger_moved(at(x, y), row), false),
+        Event::MouseButtonUp {
+            which: TOUCH_MOUSE,
+            mouse_btn: MouseButton::Left,
+            ..
+        } if state.pointer.finger_up() => {
+            state.pointer.release(None, now);
+            return (0, true);
+        }
+        _ => {}
+    }
+    (0, false)
 }
 
 /// The name of the language number `lcid`, by its primary language.
