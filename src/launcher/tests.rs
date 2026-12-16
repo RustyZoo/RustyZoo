@@ -251,8 +251,13 @@ fn the_update_page_and_the_box_are_drawn() {
         url: "https://example.org/a".into(),
         sha256: [0; 32],
         changelog: Vec::new(),
+        page: None,
     });
     let page = draw(&state);
+    // An install that cannot update itself: another hint and button.
+    state.offer.as_mut().unwrap().page = Some("https://example.org/p".into());
+    assert_ne!(page, draw(&state));
+    state.offer.as_mut().unwrap().page = None;
     state.note = Some("Not updated: x. Nothing was changed.".into());
     assert_ne!(page, draw(&state));
     state.busy = true;

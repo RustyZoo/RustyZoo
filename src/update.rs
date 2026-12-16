@@ -1,7 +1,8 @@
 //! Self-update of an official build: the release workflow sets [`PUBLIC_KEY`] (and may set the
 //! feed address) when it builds; without a key no update code path runs, so a build of one's own
-//! never checks and never updates. A Flatpak, a Linux build outside an AppImage and any other
-//! system that cannot replace itself never update either.
+//! never checks and never updates. A Flatpak, a Linux build outside an AppImage, any other
+//! system that cannot replace itself and a store build only hear of a newer version (see
+//! [`notice`]).
 //!
 //! At the start of the launcher, when the setting `[RustyZoo] checkUpdates` is not 0 (default on),
 //! [`pending`] fetches `feed.json` and `feed.sig` (a plain GET, a few seconds at most, up to
@@ -55,6 +56,8 @@ use crate::{crash, stats, userdir};
 
 mod launch;
 use launch::{is_ours, open_takes_env, start_command};
+mod notice;
+pub use notice::{asked, pending};
 
 /// The feed's ed25519 public key (64 hex digits), from `RUSTYZOO_UPDATE_KEY` when the program is built.
 pub const PUBLIC_KEY: Option<&str> = option_env!("RUSTYZOO_UPDATE_KEY");
@@ -80,13 +83,15 @@ const FEED_MAX: u64 = 1 << 16;
 const FILE_MAX: u64 = 1 << 30;
 
 /// What a newer version asks to download: its number, the file for this system, its SHA-256 and
-/// the notes of the versions the feed carries.
+/// the notes of the versions the feed carries. An install that cannot replace itself has no file
+/// but a `page` to open instead (see [`notice`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Offer {
     pub version: String,
     pub url: String,
     pub sha256: [u8; 32],
     pub changelog: Vec<Entry>,
+    pub page: Option<String>,
 }
 
 /// Opens a URL for reading; a failure says why.
@@ -211,17 +216,24 @@ fn verified(key: &[u8], feed: &[u8], sig: &[u8]) -> bool {
         .is_ok()
 }
 
-/// The offer of a verified feed for the system `platform`, or `None` when it is malformed.
-fn parse(feed: &[u8], platform: &str) -> Option<Offer> {
+/// The offer of a verified feed with the file for the system `platform` (none: no file, the
+/// version only), or `None` when it is malformed.
+fn parse(feed: &[u8], platform: Option<&str>) -> Option<Offer> {
     let doc = json::parse(std::str::from_utf8(feed).ok()?).ok()?;
-    let file = doc.get("files")?.get(platform)?;
-    let url = file.get("url")?.as_str()?;
-    Some(Offer {
+    let mut offer = Offer {
         version: doc.get("version")?.as_str()?.into(),
-        url: url.strip_prefix("https://").map(|_| url.into())?,
-        sha256: hex(file.get("sha256")?.as_str()?)?.try_into().ok()?,
+        url: String::new(),
+        sha256: [0; 32],
         changelog: crate::changelog::of_feed(&doc),
-    })
+        page: None,
+    };
+    if let Some(platform) = platform {
+        let file = doc.get("files")?.get(platform)?;
+        let url = file.get("url")?.as_str()?;
+        offer.url = url.strip_prefix("https://").map(|_| url.into())?;
+        offer.sha256 = hex(file.get("sha256")?.as_str()?)?.try_into().ok()?;
+    }
+    Some(offer)
 }
 
 /// Reads at most `max` bytes; more is an error.
@@ -238,12 +250,12 @@ fn read_up_to(mut from: impl Read, max: u64) -> Result<Vec<u8>, String> {
 }
 
 /// The offer when the feed at `base` is signed by `key` (64 hex digits; `None` or any other key: no check at all),
-/// has a version newer than `current` and not `skipped`, and a file for `platform`.
+/// has a version newer than `current` and not `skipped`, and a file for `platform` (when given).
 fn find(
     key: Option<&str>,
     get: Get,
     base: &str,
-    platform: &str,
+    platform: Option<&str>,
     (current, skipped): (&str, Option<&str>),
 ) -> Option<Offer> {
     let key = hex(key?).filter(|k| k.len() == 32)?;
@@ -253,7 +265,11 @@ fn find(
     if !verified(&key, &feed, &sig) {
         return None;
     }
-    let offer = parse(&feed, platform)?;
+    fresh(parse(&feed, platform)?, (current, skipped))
+}
+
+/// `offer` when its version is newer than `current` and not `skipped`.
+fn fresh(offer: Offer, (current, skipped): (&str, Option<&str>)) -> Option<Offer> {
     (newer(&offer.version, current) && skipped != Some(&offer.version)).then_some(offer)
 }
 
@@ -296,12 +312,6 @@ fn key() -> Option<&'static str> {
         .filter(|k| hex(k).is_some_and(|b| b.len() == 32))
 }
 
-/// Whether this build checks for updates and can replace itself: it has a key and a place to put
-/// the new version. The launcher then shows the "Check for updates" box.
-pub fn asked() -> bool {
-    key().is_some() && target().is_some()
-}
-
 /// Whether the player keeps the check on (the default) in the settings folder `dir`.
 pub fn enabled(dir: Option<&Path>) -> bool {
     dir.and_then(|d| crash::consent(d, CHECK)).unwrap_or(true)
@@ -314,34 +324,6 @@ pub fn set_enabled(dir: &Path, on: bool) -> Result<(), String> {
 /// Keeps `version` as the one not to offer again.
 pub fn skip(dir: &Path, version: &str) -> Result<(), String> {
     userdir::save(dir, SECTION, SKIPPED, version)
-}
-
-/// The newer version this start offers, if any: only an official build that can replace itself,
-/// with the check on. Silent on any failure, and never longer than a few seconds.
-pub fn pending(dir: Option<&Path>) -> Option<Offer> {
-    key()?;
-    target()?;
-    if !enabled(dir) {
-        return None;
-    }
-    let skipped = dir.and_then(|d| userdir::setting(d, SECTION, SKIPPED));
-    let (tx, rx) = mpsc::channel();
-    std::thread::Builder::new()
-        .name("update".into())
-        .spawn(move || {
-            let get = http(CHECK_SECONDS, true);
-            let found = find(
-                key(),
-                &get,
-                BASE,
-                &platform(),
-                (VERSION, skipped.as_deref()),
-            );
-            let _ = tx.send(found);
-        })
-        .ok()?;
-    let wait = Duration::from_secs(CHECK_SECONDS.into()) + Duration::from_millis(500);
-    rx.recv_timeout(wait).ok().flatten()
 }
 
 /// `path` with `suffix` after its name.
@@ -574,7 +556,7 @@ mod tests {
     }
 
     fn look(key: Option<&str>, get: Get, skipped: Option<&str>) -> Option<Offer> {
-        find(key, get, BASE, "linux-x86_64", ("1.2.0", skipped))
+        find(key, get, BASE, Some("linux-x86_64"), ("1.2.0", skipped))
     }
 
     #[test]
@@ -586,13 +568,16 @@ mod tests {
         assert_eq!(offer.version, "1.3.0");
         assert_eq!(offer.url, "https://example.org/a.AppImage");
         assert_eq!(offer.sha256, sha(b"archive"));
+        // Without a system, the version alone.
+        let alone = find(Some(&key), &release(&pair, &text), BASE, None, ("1.2.0", None));
+        assert_eq!(alone.map(|o| (o.version, o.url)), Some(("1.3.0".into(), "".into())));
         // Another system has no file; the same version is not newer.
         assert!(
             find(
                 Some(&key),
                 &release(&pair, &text),
                 BASE,
-                "macos-aarch64",
+                Some("macos-aarch64"),
                 ("1.2.0", None)
             )
             .is_none()
@@ -602,7 +587,7 @@ mod tests {
                 Some(&key),
                 &release(&pair, &text),
                 BASE,
-                "linux-x86_64",
+                Some("linux-x86_64"),
                 ("1.3.0", None)
             )
             .is_none()
@@ -839,7 +824,7 @@ mod tests {
 
     #[test]
     fn this_build_has_no_key_and_no_update_path() {
-        if PUBLIC_KEY.is_none() {
+        if PUBLIC_KEY.is_none() && !cfg!(feature = "store") {
             assert!(!asked() && pending(None).is_none());
         }
     }
@@ -847,7 +832,7 @@ mod tests {
     #[cfg(feature = "store")]
     #[test]
     fn the_store_build_has_no_updater() {
-        assert!(key().is_none() && !asked() && pending(None).is_none());
+        assert!(key().is_none() && asked());
     }
 
     /// A plain-HTTP server that answers each connection with the next reply.

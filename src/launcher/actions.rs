@@ -1,5 +1,5 @@
-//! What the launcher's buttons do outside its own window: the background install, the bug report
-//! form, the policy page and the folder picker.
+//! What the launcher's buttons do outside its own window: the background install (or the page of
+//! the new version), the bug report form, the policy page and the folder picker.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -12,7 +12,8 @@ use super::State;
 use super::layout;
 use super::layout::Layout;
 
-/// Installs the offered version in a thread, which leaves its result in `slot`.
+/// Installs the offered version in a thread, which leaves its result in `slot`; an offer with a
+/// page opens it in the browser instead (a failure is a warning).
 pub(super) fn start_install(
     state: &mut State,
     slot: &Arc<Mutex<Option<Result<(), update::Failed>>>>,
@@ -20,6 +21,12 @@ pub(super) fn start_install(
     let (Some(offer), slot) = (state.offer.clone(), Arc::clone(slot)) else {
         return;
     };
+    if let Some(page) = &offer.page {
+        if let Err(e) = sdl3::url::open_url(page) {
+            eprintln!("rustyzoo: warning: the page of the new version does not open: {e}");
+        }
+        return;
+    }
     state.busy = true;
     state.note = None;
     std::thread::spawn(move || {

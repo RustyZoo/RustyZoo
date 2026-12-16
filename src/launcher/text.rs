@@ -67,6 +67,9 @@ table! {
     SKIP = "Skip this version", "Ignorer cette version";
     LATER = "Later", "Plus tard";
     INSTALL = "Install", "Installer";
+    DOWNLOAD = "Download", "Télécharger";
+    APP_STORE = "App Store", "App Store";
+    PAGE_HINT = "This install does not update itself: get the new version from its page.", "Cette installation ne se met pas à jour seule : prenez la nouvelle version sur sa page.";
     BACK = "Back", "Retour";
     GET_TRIAL = "Get the {} trial", "Obtenir la démo {}";
     USE_TRIAL = "Use the {} trial", "Utiliser la démo {}";
