@@ -5,7 +5,8 @@
 # (a plist sealed into the app; none by default). store.sh sets both, and STORE=1 (the Mac App Store build:
 # ITSAppUsesNonExemptEncryption=false in Info.plist, no hardened runtime), BUILD (CFBundleVersion, the
 # version by default) and PROFILE (a provisioning profile, embedded before the seal).
-# Needs iconutil and codesign (macOS) and target/THIRD-PARTY-NOTICES.txt (release.yml makes it with cargo-about). The icon files are copied, never resampled.
+# Needs iconutil and codesign (macOS) and target/THIRD-PARTY-NOTICES.txt (release.yml makes it with cargo-about). The icon files are copied, never resampled;
+# Assets.car (CFBundleIconName, macOS 26+) is the committed one of packaging/icon.
 set -euo pipefail
 bin=$1 version=$2 min=$3 out=$4 identity=${5:--}
 here=$(cd "$(dirname "$0")" && pwd)
@@ -37,6 +38,7 @@ LIST
 cp "$here/../../target/THIRD-PARTY-NOTICES.txt" "$app/Contents/Resources/"
 cp "$here/../../LICENSE" "$here/../../LICENSE-EXCEPTION" "$app/Contents/Resources/"
 iconutil -c icns -o "$app/Contents/Resources/rustyzoo.icns" "$out/rustyzoo.iconset"
+cp "$here/../icon/car/macos/Assets.car" "$app/Contents/Resources/"
 plutil -lint "$app/Contents/Info.plist"
 if [ "$identity" = - ]; then
   # Ad-hoc seal of the whole bundle (Info.plist and Resources included), so a downloaded copy takes
