@@ -40,7 +40,7 @@ void rustyzoo_icloud_start(void) {
         [NSNotificationCenter.defaultCenter addObserverForName:NSUbiquityIdentityDidChangeNotification
                                                         object:nil
                                                          queue:NSOperationQueue.mainQueue
-                                                    usingBlock:^(NSNotification *note) {
+                                                    usingBlock:^(__unused NSNotification *note) {
                                                         check();
                                                     }];
         check();
