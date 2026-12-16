@@ -28,5 +28,5 @@ cp packaging/icon/png/rustyzoo-256.png "$app/icon-256.png"
 cp packaging/icon/png/rustyzoo-1024.png "$app/icon-1024.png"
 cp LICENSE LICENSE-EXCEPTION "$app/"
 cp ios/PrivacyInfo.xcprivacy "$app/PrivacyInfo.xcprivacy"
-plutil -lint "$app/Info.plist" "$app/PrivacyInfo.xcprivacy"
+plutil -lint "$app/Info.plist" "$app/PrivacyInfo.xcprivacy" ios/RustyZoo.entitlements
 echo "$app"
