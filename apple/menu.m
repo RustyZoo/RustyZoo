@@ -48,7 +48,7 @@ void rustyzoo_macos_menu(const char *help, const char *site, const char *url, co
         addObserverForName:NSApplicationDidFinishLaunchingNotification
                     object:nil
                      queue:nil
-                usingBlock:^(NSNotification *note) {
+                usingBlock:^(NSNotification *__unused note) {
                     NSMenu *bar = NSApp.mainMenu;
                     if (bar == nil) {
                         return;
