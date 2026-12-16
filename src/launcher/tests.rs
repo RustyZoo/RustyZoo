@@ -1046,7 +1046,7 @@ fn a_pencil_tap_is_one_click_and_the_touch_made_for_it_is_none() {
 
 #[test]
 fn a_finger_drag_scrolls_and_its_release_is_no_click() {
-    use super::TOUCH_MOUSE;
+    use super::touch::TOUCH_MOUSE;
     let mut state = tests_state(true, [false; 2]);
     let now = Instant::now();
     let at = |_: f32, y: f32| y as i32;

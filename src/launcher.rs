@@ -50,6 +50,7 @@ mod panels;
 mod places;
 mod press;
 pub(crate) mod text;
+mod touch;
 mod trial;
 use actions::{Picked, browse, open_policy, report, start_install};
 #[cfg(test)]
@@ -57,6 +58,7 @@ pub(crate) use draw::picture_size;
 pub(crate) use draw::{Face, Fonts, Look, bevel, button, checkbox, disc, fit, icon, line, write};
 use panels::{paint_edition, paint_log, paint_questions, paint_update};
 use places::{Shown, height, hit, log_hit, place, spots, update_hit, update_places};
+use touch::finger;
 
 /// The size of the drawing, in a window twice as large; the height is for two questions.
 pub(crate) const W: i32 = 480;
@@ -628,9 +630,6 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
     }
 }
 
-/// The mouse id SDL gives the mouse events it makes from a finger.
-const TOUCH_MOUSE: u32 = u32::MAX; // SDL_TOUCH_MOUSEID
-
 /// What the update page says of an install that failed.
 fn not_installed(failed: &update::Failed, french: bool) -> String {
     match failed {
@@ -689,45 +688,6 @@ fn mouse(
         _ => {}
     }
     None
-}
-
-/// What a finger (SDL's mouse events of the touch mouse) does to the page shown: the rows to
-/// scroll down, and whether the event is the release of a drag, which is no click.
-fn finger(
-    state: &mut State,
-    event: Option<&Event>,
-    at: impl Fn(f32, f32) -> i32,
-    row: i32,
-    now: Instant,
-) -> (i32, bool) {
-    let Some(event) = event else {
-        return (0, false);
-    };
-    match *event {
-        Event::MouseButtonDown {
-            which: TOUCH_MOUSE,
-            mouse_btn: MouseButton::Left,
-            x,
-            y,
-            ..
-        } => state.pointer.finger_down(at(x, y)),
-        Event::MouseMotion {
-            which: TOUCH_MOUSE,
-            x,
-            y,
-            ..
-        } => return (state.pointer.finger_moved(at(x, y), row), false),
-        Event::MouseButtonUp {
-            which: TOUCH_MOUSE,
-            mouse_btn: MouseButton::Left,
-            ..
-        } if state.pointer.finger_up() => {
-            state.pointer.release(None, now);
-            return (0, true);
-        }
-        _ => {}
-    }
-    (0, false)
 }
 
 /// The name of the language number `lcid`, by its primary language.
