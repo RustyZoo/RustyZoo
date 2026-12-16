@@ -584,7 +584,11 @@ fn a_guest_at_a_table_whose_set_never_enters_eats_its_hot_dog_and_goes() {
         assert!(w.units.buildings[&9].users.is_empty(), "fixes {fixes}");
         assert!(w.units.ai_ticks >= seated + 4, "fixes {fixes}");
         let c = w.zoo.entities[at].common.as_ref().unwrap();
-        assert_eq!((c.x.div_euclid(64), c.y.div_euclid(64)), (5, 4), "at the exit");
+        assert_eq!(
+            (c.x.div_euclid(64), c.y.div_euclid(64)),
+            (5, 4),
+            "at the exit"
+        );
         assert_ne!(task(&w), USE);
         let log = run_on(&data, &mut s, &cat, &mut w, &mut money, 600, "use");
         assert!(log.is_empty(), "came back: {log:?}");
