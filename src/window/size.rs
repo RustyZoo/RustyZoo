@@ -503,7 +503,9 @@ mod tests {
         }
     }
 
-    /// The iPhone Duo in landscape: one screen folded, both unfolded.
+    /// The iPhone Duo in landscape: one screen folded, both unfolded. The simulator opens with the
+    /// folded size (678x466, read in its log); its unfolded size cannot be seen without the fold, so
+    /// 951x669 is a guess.
     const DUO_FOLDED: Device = ((678, 466), (0, 0, 678, 445), 3.0);
     const DUO_UNFOLDED: Device = ((951, 669), (0, 0, 951, 648), 3.0);
 
