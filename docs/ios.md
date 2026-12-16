@@ -29,7 +29,7 @@ Saved games and settings: `Documents/RustyZoo/Saved Games` is shown in the Files
 
 At each start, and again when the player's account changes, the app asks the system for its iCloud container (`iCloud.com.rustyzoo.game`, iCloud Documents only): `ios/icloud.m` reads the identity token on the main thread and asks for the container in the background. The launcher says what came of it, right of the Game folder title: iCloud on; off, sign in in Settings (no account, or iCloud Drive off for the app); off, not available to this app (no container: an unsigned build, such as the CI artifacts and the simulator build, or a profile without iCloud); or checking, until the answer. The game plays on its local files in every case. Nothing is copied to iCloud yet (#1926).
 
-The container needs the entitlements of `ios/RustyZoo.entitlements` (the container in `icloud-container-identifiers` and `ubiquity-container-identifiers`, `CloudDocuments` in `icloud-services`), which a profile of the App ID `com.rustyzoo.game` with the iCloud capability and that container allows. The signing steps below put them in place of the profile's wildcards; everything else (the application identifier, the team, `get-task-allow`) comes from the profile. A profile without iCloud (a free account) signs the app as it is, with iCloud off.
+The container needs the entitlements of `ios/RustyZoo.entitlements` (the container in `icloud-container-identifiers` and `ubiquity-container-identifiers`, `CloudDocuments` in `icloud-services`), which a profile of the App ID `com.rustyzoo.game` with the iCloud capability and that container allows. The signing steps below put them in place of the profile's own iCloud values (wildcards such as `*`) when the profile allows `CloudDocuments` (or `*`) for this container (or a wildcard); everything else (the application identifier, the team, `get-task-allow`) comes from the profile. Any other profile (a free account, or iCloud with CloudKit only or another container) signs the app without the iCloud keys: it installs and runs with iCloud off.
 
 ## Playing
 
@@ -64,11 +64,14 @@ APP=RustyZoo.app                                   # the unzipped artifact
 cp MyProfile.mobileprovision "$APP/embedded.mobileprovision"   # a profile of your account for com.rustyzoo.game and your iPad
 security cms -D -i "$APP/embedded.mobileprovision" > profile.plist
 /usr/libexec/PlistBuddy -x -c 'Print :Entitlements' profile.plist > entitlements.plist
-# A profile with iCloud allows it by wildcards: the app's own values (ios/RustyZoo.entitlements) replace them.
-if /usr/libexec/PlistBuddy -c 'Print :com.apple.developer.icloud-services' entitlements.plist >/dev/null 2>&1; then
-  for key in icloud-container-identifiers ubiquity-container-identifiers icloud-services; do
-    /usr/libexec/PlistBuddy -c "Delete :com.apple.developer.$key" entitlements.plist 2>/dev/null
-  done
+# The profile's iCloud keys are taken out. A profile that allows iCloud Documents for this container
+# gets the app's own values back (ios/RustyZoo.entitlements); any other signs without iCloud (off).
+key() { /usr/libexec/PlistBuddy -c "Print :com.apple.developer.$1" entitlements.plist 2>/dev/null; }
+services=$(key icloud-services); containers=$(key icloud-container-identifiers)
+for k in icloud-container-identifiers ubiquity-container-identifiers icloud-services; do
+  /usr/libexec/PlistBuddy -c "Delete :com.apple.developer.$k" entitlements.plist 2>/dev/null
+done
+if echo "$services" | grep -qxE ' *(CloudDocuments|\*)' && echo "$containers" | grep -qxE ' *(iCloud\.com\.rustyzoo\.game|iCloud\.\*|\*)'; then
   /usr/libexec/PlistBuddy -c 'Merge ios/RustyZoo.entitlements' entitlements.plist
 fi
 codesign --force --sign "<identity>" --entitlements entitlements.plist "$APP"   # `security find-identity -v -p codesigning`
