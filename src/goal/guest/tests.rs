@@ -99,6 +99,15 @@ pub(super) fn walks() -> Walks {
     )
 }
 
+/// The same, with the bench and table set of the base data: the sit only, neither building call
+/// (guest buildings 6.5).
+pub(super) fn call_less() -> Walks {
+    Walks {
+        3: vec![parse_call(b"fPlayTime(sit,5)").unwrap().0],
+        ..walks()
+    }
+}
+
 /// Runs `n` steps with the cash `money`; the `unit` and `guest` lines.
 fn run(w: &mut World, s: &mut Sim, money: &mut Money, n: usize) -> Vec<String> {
     let mut log = Vec::new();
