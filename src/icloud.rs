@@ -69,8 +69,8 @@ unsafe extern "C" {
     /// each answer ends in [`rustyzoo_icloud_status`].
     fn rustyzoo_icloud_start();
     /// `ios/icloud.m`: the coordinated copy of a file over another, keeping its date; 0 when
-    /// done, else a copy code ([`copied`]). It waits for the coordinator (and the download of a container file): never on the
-    /// main thread.
+    /// done, else a copy code ([`copied`]). It waits for the coordinator (and the download of a
+    /// container file): never on the main thread.
     fn rustyzoo_icloud_copy(from: *const c_char, to: *const c_char) -> c_int;
     /// `ios/icloud.m`: starts the download of a file of the container; failures are logged.
     fn rustyzoo_icloud_download(path: *const c_char);
