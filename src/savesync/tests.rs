@@ -353,12 +353,15 @@ fn conflict_copy_name_avoids_both_folders_and_the_plan() {
 }
 
 /// Copies with [`StdCopier`] and notes what it copied and what it was asked to download;
-/// `fail` names a save it refuses.
+/// `fail` names a save it refuses. `versions` are the unresolved conflict versions (save, body,
+/// date), each dropped once written; after `stop` of them, it fails.
 #[derive(Default)]
 struct Fake {
     copied: std::cell::RefCell<Vec<String>>,
     downloads: std::cell::RefCell<Vec<std::path::PathBuf>>,
     fail: &'static str,
+    versions: std::cell::RefCell<Vec<(&'static str, &'static str, u64)>>,
+    stop: Option<usize>,
 }
 
 impl Copier for Fake {
@@ -374,6 +377,86 @@ impl Copier for Fake {
     fn download(&self, path: &Path) {
         self.downloads.borrow_mut().push(path.to_path_buf());
     }
+
+    fn conflicts(&self, path: &Path, to: &Path) -> (usize, io::Result<()>) {
+        let name = path.file_name().unwrap().to_string_lossy();
+        let mut versions = self.versions.borrow_mut();
+        let mut written = 0;
+        while let Some(i) = versions.iter().position(|v| v.0 == name) {
+            if self.stop == Some(written) {
+                return (written, Err(io::Error::other("refused")));
+            }
+            let (_, body, secs) = versions.remove(i);
+            let file = numbered(to, written);
+            put(to.parent().unwrap(), &file.file_name().unwrap().to_string_lossy(), body, secs);
+            written += 1;
+        }
+        (written, Ok(()))
+    }
+}
+
+#[test]
+fn sync_keeps_the_conflict_versions_of_a_pulled_save() {
+    let p = pair();
+    let file = p.l.with_file_name("sync.txt");
+    put(&p.l, "A.zoo", "mine", 1000);
+    put(&p.l, "B.zoo", "b", 1000);
+    assert!(sync(&p.l, &p.r, &file, &Fake::default()).is_empty());
+    // Another device's save won in iCloud; this device's and a third one are hidden versions.
+    put(&p.r, "A.zoo", "winner", 7200);
+    let fake = Fake {
+        versions: vec![
+            ("A.zoo", "mine", 3600),
+            ("A.zoo", "third", 3610),
+            ("B.zoo", "not pulled", 3600),
+        ]
+        .into(),
+        ..Fake::default()
+    };
+    assert!(sync(&p.l, &p.r, &file, &fake).is_empty());
+    assert_eq!(text(&p.l, "A.zoo"), "winner");
+    assert_eq!(text(&p.l, "A (conflict 1970-01-01 01.00).zoo"), "mine");
+    assert_eq!(text(&p.l, "A (conflict 1970-01-01 01.00 2).zoo"), "third");
+    assert_eq!(scan(&p.l)["A (conflict 1970-01-01 01.00 2).zoo"].mtime, 3610);
+    // Resolved; only the versions of a pulled save are looked at; no hidden file is left.
+    assert_eq!(*fake.versions.borrow(), [("B.zoo", "not pulled", 3600)]);
+    assert_eq!(fs::read_dir(&p.l).unwrap().count(), 4);
+    // The next sync pushes them.
+    assert!(sync(&p.l, &p.r, &file, &Fake::default()).is_empty());
+    assert_eq!(text(&p.r, "A (conflict 1970-01-01 01.00 2).zoo"), "third");
+    assert_eq!(scan(&p.r).len(), 4);
+}
+
+#[test]
+fn sync_keeps_the_conflict_versions_before_a_conflict_and_retries_a_failure() {
+    let p = pair();
+    let file = p.l.with_file_name("sync.txt");
+    put(&p.l, "A.zoo", "local", 3600);
+    put(&p.r, "A.zoo", "remote", 7200);
+    let fake = Fake {
+        versions: vec![("A.zoo", "v1", 3600), ("A.zoo", "v2", 60)].into(),
+        stop: Some(1),
+        ..Fake::default()
+    };
+    // The first version is kept, then a failure: nothing else is done and it is returned.
+    let failed = sync(&p.l, &p.r, &file, &fake);
+    assert_eq!(failed.len(), 1);
+    assert_eq!(failed[0].0, "A.zoo");
+    assert_eq!(text(&p.l, "A.zoo"), "local");
+    // The conflict's own copy keeps the plain name.
+    assert_eq!(text(&p.l, "A (conflict 1970-01-01 01.00 2).zoo"), "v1");
+    assert!(fake.copied.borrow().is_empty());
+    // Next time: the other version, then the conflict.
+    let again = Fake {
+        versions: fake.versions.take().into(),
+        ..Fake::default()
+    };
+    assert!(sync(&p.l, &p.r, &file, &again).is_empty());
+    assert!(again.versions.borrow().is_empty());
+    assert_eq!(text(&p.l, "A (conflict 1970-01-01 00.01).zoo"), "v2");
+    assert_eq!(text(&p.l, "A.zoo"), "remote");
+    assert_eq!(text(&p.l, "A (conflict 1970-01-01 01.00).zoo"), "local");
+    assert_eq!(text(&p.r, "A (conflict 1970-01-01 01.00).zoo"), "local");
 }
 
 #[test]
