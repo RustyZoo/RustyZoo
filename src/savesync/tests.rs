@@ -388,7 +388,12 @@ impl Copier for Fake {
             }
             let (_, body, secs) = versions.remove(i);
             let file = numbered(to, written);
-            put(to.parent().unwrap(), &file.file_name().unwrap().to_string_lossy(), body, secs);
+            put(
+                to.parent().unwrap(),
+                &file.file_name().unwrap().to_string_lossy(),
+                body,
+                secs,
+            );
             written += 1;
         }
         (written, Ok(()))
@@ -417,7 +422,10 @@ fn sync_keeps_the_conflict_versions_of_a_pulled_save() {
     assert_eq!(text(&p.l, "A.zoo"), "winner");
     assert_eq!(text(&p.l, "A (conflict 1970-01-01 01.00).zoo"), "mine");
     assert_eq!(text(&p.l, "A (conflict 1970-01-01 01.00 2).zoo"), "third");
-    assert_eq!(scan(&p.l)["A (conflict 1970-01-01 01.00 2).zoo"].mtime, 3610);
+    assert_eq!(
+        scan(&p.l)["A (conflict 1970-01-01 01.00 2).zoo"].mtime,
+        3610
+    );
     // Resolved; only the versions of a pulled save are looked at; no hidden file is left.
     assert_eq!(*fake.versions.borrow(), [("B.zoo", "not pulled", 3600)]);
     assert_eq!(fs::read_dir(&p.l).unwrap().count(), 4);

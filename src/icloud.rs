@@ -82,8 +82,11 @@ unsafe extern "C" {
     /// `ios/icloud.m`: copies each unresolved conflict version of a file of the container to
     /// `to` followed by 0, 1... and marks it resolved; `count` is how many files were written. 0,
     /// or a copy code. It waits for the coordinator: never on the main thread.
-    fn rustyzoo_icloud_conflicts(path: *const c_char, to: *const c_char, count: *mut c_int)
-    -> c_int;
+    fn rustyzoo_icloud_conflicts(
+        path: *const c_char,
+        to: *const c_char,
+        count: *mut c_int,
+    ) -> c_int;
 }
 
 /// The name of the manifest of the syncs, in the user folder.

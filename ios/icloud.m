@@ -3,9 +3,10 @@
 // which then syncs the saves both ways. No account, or iCloud Drive off for the app: no
 // identity token. An unsigned build, or iCloud unreachable: no container. Both leave iCloud off;
 // the game runs on its local files either way. Reads and writes of the container go through a
-// file coordinator (rustyzoo_icloud_copy). Each answer carries an id of the account made here,
+// file coordinator (rustyzoo_icloud_copy, rustyzoo_icloud_conflicts). Each answer carries an id of the account made here,
 // never the token itself: the engine compares it with the one of its last sync.
 #include <errno.h>
+#include <string.h>
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 
@@ -181,5 +182,55 @@ int rustyzoo_icloud_uploaded(const char *path) {
         }
         NSLog(@"rustyzoo: warning: iCloud: %s not uploaded: %@", path, upload);
         return why(upload, YES);
+    }
+}
+
+// Copies each unresolved conflict version of `path`, a file of the container, to `to` followed by
+// 0, 1... dated as the version, then marks it resolved and removes it: Apple's docs ask to remove
+// a resolved version no longer useful, in a coordinated write. `*count` is the number of files
+// written. 0, or a copy code with a warning. It waits for the coordinator: never on the main thread.
+int rustyzoo_icloud_conflicts(const char *path, const char *to, int *count) {
+    @autoreleasepool {
+        *count = 0;
+        NSFileManager *files = NSFileManager.defaultManager;
+        NSURL *url = [NSURL fileURLWithFileSystemRepresentation:path isDirectory:NO relativeToURL:nil];
+        if ([NSFileVersion unresolvedConflictVersionsOfItemAtURL:url].count == 0) {
+            return 0;
+        }
+        NSString *prefix = [files stringWithFileSystemRepresentation:to length:strlen(to)];
+        NSError *error = nil;
+        __block int written = 0;
+        __block NSError *failed = nil;
+        NSFileCoordinator *coordinator = [[NSFileCoordinator alloc] initWithFilePresenter:nil];
+        [coordinator coordinateWritingItemAtURL:url
+                                        options:0
+                                          error:&error
+                                     byAccessor:^(NSURL *writing) {
+                                         for (NSFileVersion *version in [NSFileVersion unresolvedConflictVersionsOfItemAtURL:writing]) {
+                                             NSError *why = nil;
+                                             NSString *file = [prefix stringByAppendingFormat:@"%d", written];
+                                             NSData *data = [NSData dataWithContentsOfURL:version.URL options:0 error:&why];
+                                             if (data == nil || ![data writeToFile:file options:NSDataWritingAtomic error:&why]) {
+                                                 failed = why;
+                                                 return;
+                                             }
+                                             if (version.modificationDate != nil) {
+                                                 [files setAttributes:@{NSFileModificationDate : version.modificationDate}
+                                                         ofItemAtPath:file
+                                                                error:nil];
+                                             }
+                                             written += 1;
+                                             version.resolved = YES;
+                                             if (![version removeAndReturnError:&why]) {
+                                                 NSLog(@"rustyzoo: warning: iCloud: a version of %s not removed: %@", path, why);
+                                             }
+                                         }
+                                     }];
+        *count = written;
+        if (failed != nil || error != nil) {
+            NSLog(@"rustyzoo: warning: iCloud: the conflict versions of %s not kept: %@", path, failed ?: error);
+            return why(failed ?: error, NO);
+        }
+        return 0;
     }
 }
