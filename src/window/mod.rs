@@ -213,7 +213,8 @@ fn local_time() -> Option<String> {
     use sdl3::sys::time::{SDL_DateTime, SDL_GetCurrentTime, SDL_TimeToDateTime};
     let (mut ticks, mut dt) = (0, SDL_DateTime::default());
     // SAFETY: both calls only write the values they are given.
-    let read = unsafe { SDL_GetCurrentTime(&mut ticks) && SDL_TimeToDateTime(ticks, &mut dt, true) };
+    let read =
+        unsafe { SDL_GetCurrentTime(&mut ticks) && SDL_TimeToDateTime(ticks, &mut dt, true) };
     read.then(|| {
         let (y, mo, d, h, mi) = (dt.year, dt.month, dt.day, dt.hour, dt.minute);
         format!("{y:04}-{mo:02}-{d:02} {h:02}.{mi:02}")

@@ -109,7 +109,11 @@ pub(crate) fn months(ini: &Config) -> u32 {
 /// at the ends go, an empty name is `Zoo`, and the name is at most 64 characters.
 fn clean(zoo: &str) -> String {
     let bad = |c: char| c.is_control() || r#"/\:*?"<>|"#.contains(c);
-    let name: String = zoo.chars().take(64).map(|c| if bad(c) { '_' } else { c }).collect();
+    let name: String = zoo
+        .chars()
+        .take(64)
+        .map(|c| if bad(c) { '_' } else { c })
+        .collect();
     let name = name.trim_matches([' ', '.']);
     if name.is_empty() { "Zoo" } else { name }.to_string()
 }
@@ -138,7 +142,8 @@ fn slots(folder: &Path) -> Vec<(String, String, String)> {
     let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
     let files = entries.filter(|e| e.file_type().is_ok_and(|t| t.is_file()));
     let names = files.filter_map(|e| e.file_name().into_string().ok());
-    let found = names.filter_map(|n| slot(&n).map(|(z, s)| (z.to_string(), s.to_string(), n.clone())));
+    let found =
+        names.filter_map(|n| slot(&n).map(|(z, s)| (z.to_string(), s.to_string(), n.clone())));
     found.collect()
 }
 

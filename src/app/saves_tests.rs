@@ -655,7 +655,10 @@ fn an_enhanced_game_autosaves_at_month_ends_with_a_marker_and_the_faithful_one_n
             if on {
                 let file = folder.read_dir().unwrap().next().unwrap().unwrap().path();
                 let name = file.file_name().unwrap().to_string_lossy().into_owned();
-                assert!(name.starts_with("Zoo 20") && name.ends_with(".zoo"), "{name}");
+                assert!(
+                    name.starts_with("Zoo 20") && name.ends_with(".zoo"),
+                    "{name}"
+                );
                 assert!(crate::zoo::Zoo::parse_money(&std::fs::read(&file).unwrap()).is_ok());
             }
             // Back to the menu: the marker goes.

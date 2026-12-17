@@ -21,7 +21,10 @@ fn names(dir: &Path) -> Vec<String> {
 fn the_slot_name_is_the_clean_zoo_name_and_the_local_stamp() {
     let at = "2026-12-17 09.05";
     assert_eq!(file_name("My Zoo", at), "My Zoo 2026-12-17 09.05.zoo");
-    assert_eq!(file_name("a/b\\c:d?*", at), "a_b_c_d__ 2026-12-17 09.05.zoo");
+    assert_eq!(
+        file_name("a/b\\c:d?*", at),
+        "a_b_c_d__ 2026-12-17 09.05.zoo"
+    );
     assert_eq!(file_name("  ..", at), "Zoo 2026-12-17 09.05.zoo");
     assert_eq!(file_name("", at), "Zoo 2026-12-17 09.05.zoo");
     assert_eq!(file_name(&"x".repeat(500), at).len(), 64 + 1 + 16 + 4);
@@ -94,10 +97,18 @@ fn the_interval_counts_month_ends_and_0_or_less_never_saves() {
     assert_eq!(due("[RustyZoo]\nautosaveMonths=0\n", 100), 0);
     assert_eq!(due("[RustyZoo]\nautosaveMonths=-2\n", 100), 0);
     assert_eq!(due("[RustyZoo]\nautosaveMonths=1000000\n", 100), 0);
-    assert_eq!(months(&ini("[RustyZoo]\nautosaveMonths=1000000\n")), 1_000_000);
+    assert_eq!(
+        months(&ini("[RustyZoo]\nautosaveMonths=1000000\n")),
+        1_000_000
+    );
     // A game that starts counts again from 0.
     let user = TempDir::absent("autosave-restart");
-    let mut a = Autosave::new(&ini("[RustyZoo]\nautosaveMonths=2\n"), &user.0, &user.0, NOON);
+    let mut a = Autosave::new(
+        &ini("[RustyZoo]\nautosaveMonths=2\n"),
+        &user.0,
+        &user.0,
+        NOON,
+    );
     a.playing(true);
     assert!(!a.month_ended());
     a.playing(false);
@@ -132,7 +143,10 @@ fn the_marker_lives_while_a_game_is_played_and_a_left_one_offers_the_newest_auto
     a.playing(true);
     assert_eq!(a.recover, None);
     a.playing(false);
-    assert_eq!(Autosave::new(&Config::default(), &user.0, &saved, NOON).recover, None);
+    assert_eq!(
+        Autosave::new(&Config::default(), &user.0, &saved, NOON).recover,
+        None
+    );
     // A marker that cannot be written is a warning, not a stop.
     let blocked = user.0.join("file");
     std::fs::write(&blocked, b"").unwrap();
