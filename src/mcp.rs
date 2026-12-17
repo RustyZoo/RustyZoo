@@ -186,7 +186,7 @@ impl Session<'_> {
             "save" => {
                 let file = string(args, "file")?;
                 let bytes = self.run()?.save()?;
-                std::fs::write(file, bytes).map_err(|e| format!("{file}: {e}"))?;
+                crate::userdir::write_atomic(std::path::Path::new(file), &bytes).map_err(|e| format!("{file}: {e}"))?;
                 Ok(format!("saved {file}"))
             }
             "log" => {

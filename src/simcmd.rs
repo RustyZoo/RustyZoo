@@ -111,7 +111,7 @@ pub fn sim(vfs: &Vfs, member: &str, words: &[&str]) -> Result<(), CliError> {
             let done = match &command {
                 drive::Command::Save(file) => run
                     .save()
-                    .and_then(|bytes| std::fs::write(file, bytes).map_err(|e| e.to_string())),
+                    .and_then(|bytes| crate::userdir::write_atomic(std::path::Path::new(file), &bytes).map_err(|e| e.to_string())),
                 drive::Command::Load(file) => load(file, &run.cat).map(|loaded| {
                     run = start(std::mem::take(&mut run.cat), loaded, true);
                 }),
