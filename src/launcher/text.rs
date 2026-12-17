@@ -71,6 +71,9 @@ table! {
     SKIP = "Skip this version", "Ignorer cette version";
     LATER = "Later", "Plus tard";
     INSTALL = "Install", "Installer";
+    DOWNLOAD = "Download", "Télécharger";
+    APP_STORE = "App Store", "App Store";
+    PAGE_HINT = "This install does not update itself: get the new version from its page.", "Cette installation ne se met pas à jour seule : prenez la nouvelle version sur sa page.";
     BACK = "Back", "Retour";
     GET_TRIAL = "Get the {} trial", "Obtenir la démo {}";
     USE_TRIAL = "Use the {} trial", "Utiliser la démo {}";
@@ -127,7 +130,7 @@ mod tests {
     #[test]
     fn every_string_has_both_languages_with_the_same_holes() {
         // Words that are the same in both languages.
-        let same = ["ORIGINAL", "OK_BUTTON"];
+        let same = ["ORIGINAL", "OK_BUTTON", "APP_STORE"];
         assert!(ALL.len() > 50);
         for (name, tr) in ALL {
             let (en, fr) = (tr.get(false), tr.get(true));

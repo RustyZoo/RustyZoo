@@ -115,6 +115,7 @@ pub(super) fn paint_update(
     let (text, colour) = match (&state.note, state.busy) {
         (_, true) => (text::INSTALLING.get(fr), LEAF[2]),
         (Some(note), _) => (note.as_str(), RED),
+        _ if offer.page.is_some() => (text::PAGE_HINT.get(fr), NOTE),
         _ => (text::UPDATE_HINT.get(fr), NOTE),
     };
     let shown = fit(&fonts.note, text, W - 48);
@@ -137,10 +138,16 @@ pub(super) fn paint_update(
     } else {
         ((SAND, INK), (LEAF, CREAM))
     };
+    // An install that cannot replace itself opens the page of the new version instead.
+    let get = match (&offer.page, cfg!(feature = "store")) {
+        (None, _) => text::INSTALL,
+        (Some(_), false) => text::DOWNLOAD,
+        (Some(_), true) => text::APP_STORE,
+    };
     let buttons = [
         (Hit::Skip, text::SKIP, plain),
         (Hit::Later, text::LATER, plain),
-        (Hit::Install, text::INSTALL, main),
+        (Hit::Install, get, main),
     ];
     for (hit, label, (colours, ink)) in buttons {
         let at = update_places(n, extra)
