@@ -1,8 +1,8 @@
 //! Whether the app's iCloud container can be used (docs/ios.md): the shim `ios/icloud.m` asks the
 //! system at launch, when the app comes back to the foreground and when the account changes, and
 //! its answer waits here. Only iOS has one; an unsigned build, no account or iCloud Drive off for
-//! the app leave it off. While it is on, the saves that changed are pushed to the container's
-//! `Documents` at each answer and after each save, in the background; pulls wait.
+//! the app leave it off. While it is on, the saves of the local folder and of the container's
+//! `Documents` are synced at each answer and after each save, in the background.
 
 use std::ffi::{CStr, c_char, c_int};
 use std::path::{Path, PathBuf};
@@ -43,18 +43,21 @@ unsafe extern "C" {
     /// `ios/icloud.m`: asks now, at each return to the foreground and at each change of account;
     /// each answer ends in [`rustyzoo_icloud_status`].
     fn rustyzoo_icloud_start();
-    /// `ios/icloud.m`: the coordinated copy of a local file over a file of the container, keeping
-    /// its date; 0 when done. It waits for the coordinator: never on the main thread.
+    /// `ios/icloud.m`: the coordinated copy of a file over another, keeping its date; 0 when
+    /// done. It waits for the coordinator (and the download of a container file): never on the
+    /// main thread.
     fn rustyzoo_icloud_copy(from: *const c_char, to: *const c_char) -> c_int;
+    /// `ios/icloud.m`: starts the download of a file of the container; failures are logged.
+    fn rustyzoo_icloud_download(path: *const c_char);
 }
 
-/// The name of the manifest of the pushes, in the user folder.
+/// The name of the manifest of the syncs, in the user folder.
 const MANIFEST: &str = "icloud-sync.txt";
 
-/// One push at a time.
-static PUSHING: Mutex<()> = Mutex::new(());
+/// One sync at a time.
+static SYNCING: Mutex<()> = Mutex::new(());
 
-/// Copies through the shim's file coordinator (iOS only: nothing is pushed elsewhere).
+/// Copies through the shim's file coordinator (iOS only: nothing is synced elsewhere).
 #[cfg(target_os = "ios")]
 struct Coordinated;
 #[cfg(not(target_os = "ios"))]
@@ -72,11 +75,19 @@ impl Copier for Coordinated {
             _ => Err(std::io::Error::other("the coordinated copy failed")),
         }
     }
+
+    fn download(&self, path: &Path) {
+        use std::os::unix::ffi::OsStrExt;
+        if let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) {
+            // SAFETY: the string is NUL-terminated and lives for the call.
+            unsafe { rustyzoo_icloud_download(path.as_ptr()) }
+        }
+    }
 }
 
-/// Pushes the saves that changed to the container, on a thread of its own, when iCloud is on (iOS
-/// only); it returns at once.
-pub(crate) fn push() {
+/// Syncs the saves with the container, on a thread of its own, when iCloud is on (iOS only); it
+/// returns at once.
+pub(crate) fn sync() {
     let state = status();
     if !matches!(state, Icloud::Ready(_)) {
         return;
@@ -85,18 +96,18 @@ pub(crate) fn push() {
     else {
         return;
     };
-    std::thread::spawn(move || push_now(&state, &local, &user.join(MANIFEST), &Coordinated));
+    std::thread::spawn(move || sync_now(&state, &local, &user.join(MANIFEST), &Coordinated));
 }
 
-/// When `state` is on, the saves of `local` that changed are copied with `copier` to the
-/// container's `Documents`, noted in the manifest file `manifest`; failures are warnings.
-fn push_now(state: &Icloud, local: &Path, manifest: &Path, copier: &dyn Copier) {
+/// When `state` is on, `local` and the container's `Documents` are synced with `copier`
+/// ([`savesync::sync`]), noted in the manifest file `manifest`; failures are warnings.
+fn sync_now(state: &Icloud, local: &Path, manifest: &Path, copier: &dyn Copier) {
     let Icloud::Ready(container) = state else {
         return;
     };
-    let _one = PUSHING.lock();
+    let _one = SYNCING.lock();
     let remote = container.join("Documents");
-    for (name, why) in savesync::push(local, &remote, manifest, copier) {
+    for (name, why) in savesync::sync(local, &remote, manifest, copier) {
         eprintln!("rustyzoo: warning: iCloud: {name} not copied: {why}");
     }
 }
@@ -136,7 +147,7 @@ extern "C" fn rustyzoo_icloud_status(state: c_int, path: *const c_char) {
     if let Ok(mut slot) = ANSWER.lock() {
         *slot = Some(answer);
     }
-    push();
+    sync();
 }
 
 #[cfg(test)]
@@ -164,7 +175,7 @@ mod tests {
     }
 
     #[test]
-    fn a_push_copies_to_the_documents_of_the_container_only_when_on() {
+    fn a_sync_copies_both_ways_with_the_documents_of_the_container_only_when_on() {
         let root = std::env::temp_dir().join(format!("rustyzoo-icloud-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let (local, container) = (root.join("Saved Games"), root.join("container"));
@@ -177,10 +188,10 @@ mod tests {
             Why::NoAccount,
             Why::NoContainer,
         ] {
-            push_now(&Icloud::Off(off), &local, &manifest, &Coordinated);
+            sync_now(&Icloud::Off(off), &local, &manifest, &Coordinated);
             assert!(!container.exists() && !manifest.exists(), "{off:?}");
         }
-        push_now(
+        sync_now(
             &Icloud::Ready(container.clone()),
             &local,
             &manifest,
@@ -189,11 +200,20 @@ mod tests {
         let copied = std::fs::read_to_string(container.join("Documents/A.zoo"));
         assert_eq!(copied.unwrap(), "a");
         assert!(savesync::Manifest::load(&manifest).0.contains_key("A.zoo"));
+        // A save of another device comes back.
+        std::fs::write(container.join("Documents/B.zoo"), "b").unwrap();
+        sync_now(
+            &Icloud::Ready(container.clone()),
+            &local,
+            &manifest,
+            &Coordinated,
+        );
+        assert_eq!(std::fs::read_to_string(local.join("B.zoo")).unwrap(), "b");
         // A container that cannot be written: a warning, and nothing noted.
         std::fs::remove_file(&manifest).unwrap();
         let file = root.join("file");
         std::fs::write(&file, "").unwrap();
-        push_now(&Icloud::Ready(file), &local, &manifest, &Coordinated);
+        sync_now(&Icloud::Ready(file), &local, &manifest, &Coordinated);
         assert!(!manifest.exists());
         std::fs::remove_dir_all(&root).unwrap();
     }
