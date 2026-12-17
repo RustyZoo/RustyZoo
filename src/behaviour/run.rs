@@ -251,6 +251,12 @@ impl Runner {
         )
     }
 
+    /// Whether the set `name` still runs, or a set ended and the sequences it left still play
+    /// (guest buildings 6.9.7).
+    pub(crate) fn plays(&self, name: &str) -> bool {
+        self.ended.is_some() || (self.running() && self.top() == Some(name))
+    }
+
     /// The name of the top set, if the unit has started one.
     pub(crate) fn top(&self) -> Option<&str> {
         self.chain.first().map(|l| l.name.as_str())

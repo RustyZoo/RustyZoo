@@ -236,9 +236,22 @@ fn run(
     n: usize,
     stop: &str,
 ) -> Vec<String> {
+    run_on(&walks(), s, cat, w, money, n, stop)
+}
+
+/// The same with the sets of `data`.
+fn run_on(
+    data: &dyn Data,
+    s: &mut Sim,
+    cat: &Catalogue,
+    w: &mut World,
+    money: &mut Money,
+    n: usize,
+    stop: &str,
+) -> Vec<String> {
     let mut log = Vec::new();
     for _ in 0..n {
-        s.step_game(&walks(), cat, w, money, 67, |_, _, _| {});
+        s.step_game(data, cat, w, money, 67, |_, _, _| {});
         log.extend(w.units.take_building_lines());
         w.units.take_lines();
         w.units.take_guest_lines();
@@ -540,6 +553,46 @@ fn a_guest_with_a_hot_dog_eats_it_at_a_table_which_puts_it_down_at_its_exit() {
     );
     assert!(w.units.buildings[&9].users.is_empty());
     assert_eq!(money.total[money::CONCESSIONS], 0.0);
+}
+
+/// Issue 1925, guest buildings 6.9.7: the base data's table set has no `fEnterBuilding`; the
+/// table takes the guest when it arrives, in both profiles: seated, its hot dog eaten, up by the
+/// exit once the set has played out, and it does not come back.
+#[test]
+fn a_guest_at_a_table_whose_set_never_enters_eats_its_hot_dog_and_goes() {
+    let data = crate::goal::guest::tests::call_less();
+    for fixes in [false, true] {
+        let (cat, mut w, mut money) = (types(), zoo_with(true), Money::default());
+        w.fixes = fixes;
+        let mut s = game();
+        holding(&mut w);
+        let log = run_on(&data, &mut s, &cat, &mut w, &mut money, 1500, "use");
+        assert_eq!(log, ["use 9 1"], "fixes {fixes}");
+        let at = w.find(1).unwrap();
+        let c = w.zoo.entities[at].common.as_ref().unwrap();
+        assert_eq!((c.x, c.y, c.rotation), (336, 240, 3), "at the slot");
+        let g = guest(&w);
+        assert!(g.items[0].is_none() && g.items[4] == Some(crate::building::items::LITTER));
+        // Seated past the type's time inside while the 5 s pose plays.
+        let seated = w.units.ai_ticks;
+        for _ in 0..1000 {
+            run_on(&data, &mut s, &cat, &mut w, &mut money, 1, "never");
+            if w.units.buildings[&9].users.is_empty() {
+                break;
+            }
+        }
+        assert!(w.units.buildings[&9].users.is_empty(), "fixes {fixes}");
+        assert!(w.units.ai_ticks >= seated + 4, "fixes {fixes}");
+        let c = w.zoo.entities[at].common.as_ref().unwrap();
+        assert_eq!(
+            (c.x.div_euclid(64), c.y.div_euclid(64)),
+            (5, 4),
+            "at the exit"
+        );
+        assert_ne!(task(&w), USE);
+        let log = run_on(&data, &mut s, &cat, &mut w, &mut money, 600, "use");
+        assert!(log.is_empty(), "came back: {log:?}");
+    }
 }
 
 #[test]
@@ -1932,6 +1985,37 @@ fn a_guest_on_a_bench_stays_for_its_use_set_not_for_the_time_inside() {
     assert_ne!(task(&w), USE);
 }
 
+/// Guest buildings 6.9.7: a tired guest on a bench of the base data (no `fEnterBuilding`) is
+/// listed when it arrives and released by the exit once the pose has played, in both profiles.
+#[test]
+fn a_guest_on_a_bench_whose_set_never_enters_rests_and_gets_up() {
+    let data = crate::goal::guest::tests::call_less();
+    for fixes in [false, true] {
+        let (cat, mut w, mut money) = (types(), bench(), Money::default());
+        w.fixes = fixes;
+        let mut s = game();
+        assert!(with_cx(&cat, &mut w, |cx| {
+            cx.seek("energy");
+            cx.record().task == GO
+        }));
+        let log = run_on(&data, &mut s, &cat, &mut w, &mut money, 1500, "use");
+        assert_eq!(log, ["use 9 1"], "fixes {fixes}");
+        let seated = w.units.ai_ticks;
+        while w.units.ai_ticks < seated + 3 {
+            run_on(&data, &mut s, &cat, &mut w, &mut money, 1, "never");
+            assert_eq!((w.units.buildings[&9].users.len(), task(&w)), (1, USE));
+        }
+        for _ in 0..1000 {
+            run_on(&data, &mut s, &cat, &mut w, &mut money, 1, "never");
+            if w.units.buildings[&9].users.is_empty() {
+                break;
+            }
+        }
+        assert!(w.units.buildings[&9].users.is_empty(), "fixes {fixes}");
+        assert_ne!(task(&w), USE);
+    }
+}
+
 #[test]
 fn a_guest_saved_on_a_bench_leaves_it_at_once_after_the_load() {
     let (cat, mut w, mut money) = (types(), bench(), Money::default());
@@ -2065,8 +2149,9 @@ fn a_pre_80_bench_user_with_no_need_or_out_of_a_building_task_gets_no_set() {
     }
 }
 
+/// No set has no `fEnterBuilding` either: the 1.0 rule (guest buildings 6.9.7).
 #[test]
-fn a_guest_on_a_bench_without_the_set_is_never_a_user() {
+fn a_guest_on_a_bench_without_the_set_is_a_user_for_the_time_inside() {
     let (mut cat, mut w, mut money) = (types(), bench(), Money::default());
     let mut s = game();
     // Another subtype name: no set of the bench's name.
@@ -2077,10 +2162,12 @@ fn a_guest_on_a_bench_without_the_set_is_never_a_user() {
         ..ty("building", "building", BENCH)
     });
     with_cx(&cat, &mut w, |cx| cx.seek("energy"));
-    run(&mut s, &cat, &mut w, &mut money, 1500, "use");
-    run(&mut s, &cat, &mut w, &mut money, 1000, "never");
-    assert!(w.units.buildings.get(&9).is_none_or(|l| l.users.is_empty()));
-    assert_eq!(task(&w), USE);
+    let log = run(&mut s, &cat, &mut w, &mut money, 1500, "use");
+    assert_eq!(log, ["use 9 1"]);
+    until(&mut s, &cat, &mut w, &mut money, 1000, |w| {
+        w.units.buildings[&9].users.is_empty()
+    });
+    assert_ne!(task(&w), USE);
 }
 
 #[test]
