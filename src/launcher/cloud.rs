@@ -16,6 +16,7 @@ fn words(state: &Icloud, on: bool, fault: Option<Fault>) -> Option<&'static text
         Icloud::Ready(_) => Some(match fault {
             None => &text::ICLOUD_ON,
             Some(Fault::Full) => &text::ICLOUD_FULL,
+            Some(Fault::DeviceFull) => &text::ICLOUD_DEVICE_FULL,
             Some(Fault::Offline) => &text::ICLOUD_OFFLINE,
             Some(Fault::Failed) => &text::ICLOUD_FAILED,
         }),
@@ -64,6 +65,7 @@ mod tests {
         let faults = [
             None,
             Some(Fault::Full),
+            Some(Fault::DeviceFull),
             Some(Fault::Offline),
             Some(Fault::Failed),
         ];
@@ -95,6 +97,7 @@ mod tests {
         let said = |fault| words(&ready, true, fault).unwrap().get(false);
         assert_eq!(said(None), "iCloud: on");
         assert_eq!(said(Some(Fault::Full)), "iCloud full");
+        assert_eq!(said(Some(Fault::DeviceFull)), "iCloud: device storage full");
         assert_eq!(said(Some(Fault::Offline)), "iCloud: offline, will retry");
         assert_eq!(said(Some(Fault::Failed)), "iCloud: sync failed, will retry");
         let off = Icloud::Off(Why::NoAccount);
@@ -102,7 +105,7 @@ mod tests {
         assert_eq!(off_words(true, Some(Fault::Full)), off_words(false, None));
         lines.sort();
         lines.dedup();
-        assert_eq!(lines.len(), 16);
+        assert_eq!(lines.len(), 18);
     }
 
     #[test]

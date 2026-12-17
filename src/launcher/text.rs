@@ -68,6 +68,7 @@ table! {
     ICLOUD_NO_CONTAINER = "iCloud: off, not available to this app", "iCloud : désactivé, indisponible pour cette app";
     ICLOUD_SYNC_OFF = "iCloud: sync off", "iCloud : synchro désactivée";
     ICLOUD_FULL = "iCloud full", "iCloud plein";
+    ICLOUD_DEVICE_FULL = "iCloud: device storage full", "iCloud : stockage de l'appareil plein";
     ICLOUD_OFFLINE = "iCloud: offline, will retry", "iCloud : hors ligne, nouvel essai plus tard";
     ICLOUD_FAILED = "iCloud: sync failed, will retry", "iCloud : échec de la synchro, nouvel essai plus tard";
     ICLOUD_SYNC = "Sync saves with iCloud", "Synchroniser avec iCloud";

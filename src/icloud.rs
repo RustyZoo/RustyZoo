@@ -4,9 +4,9 @@
 //! the app leave it off. While it is on, and the launcher's "Sync saves with iCloud" box is ticked
 //! (`[RustyZoo] icloudSync`, on by default), the saves of the local folder and of the container's
 //! `Documents` are synced at each answer and after each save, in the background. Each answer
-//! carries a hash of the account (never its token): when it differs from the one of the last
-//! sync, the manifest of the old account goes and the saves are synced by date. What the last sync
-//! could not do waits in [`fault`] until a sync without a failure.
+//! carries an id the shim makes for the account (never its token): when it differs from the one
+//! of the last sync, the sync starts again from an empty manifest. What the last sync could not do
+//! waits in [`fault`] until a sync without a failure.
 
 use std::ffi::{CStr, c_char, c_int};
 use std::io;
@@ -40,14 +40,16 @@ pub(crate) enum Why {
 const NO_ACCOUNT: c_int = 1;
 const READY: c_int = 3;
 
-/// The shim's last answer, with the hash of its account (empty when off).
+/// The shim's last answer, with the id of its account (empty when off).
 static ANSWER: Mutex<Option<(Icloud, String)>> = Mutex::new(None);
 
 /// What a sync could not do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Fault {
-    /// iCloud (or the device) is full.
+    /// iCloud is full: a pushed save is not uploaded.
     Full,
+    /// The device is full.
+    DeviceFull,
     /// iCloud cannot be reached.
     Offline,
     /// Anything else.
@@ -74,6 +76,9 @@ unsafe extern "C" {
     fn rustyzoo_icloud_copy(from: *const c_char, to: *const c_char) -> c_int;
     /// `ios/icloud.m`: starts the download of a file of the container; failures are logged.
     fn rustyzoo_icloud_download(path: *const c_char);
+    /// `ios/icloud.m`: why the last upload of a file of the container failed, as a copy code; 0
+    /// when it did not.
+    fn rustyzoo_icloud_uploaded(path: *const c_char) -> c_int;
 }
 
 /// The name of the manifest of the syncs, in the user folder.
@@ -105,6 +110,13 @@ impl Copier for Coordinated {
             unsafe { rustyzoo_icloud_download(path.as_ptr()) }
         }
     }
+
+    fn uploaded(&self, path: &Path) -> io::Result<()> {
+        use std::os::unix::ffi::OsStrExt;
+        let path = std::ffi::CString::new(path.as_os_str().as_bytes())?;
+        // SAFETY: the string is NUL-terminated and lives for the call.
+        copied(unsafe { rustyzoo_icloud_uploaded(path.as_ptr()) })
+    }
 }
 
 /// The shim's copy codes (the same numbers in `ios/icloud.m`): 0 done, else why not.
@@ -112,14 +124,17 @@ impl Copier for Coordinated {
 const COPY_FULL: c_int = 1;
 #[cfg(any(target_os = "ios", test))]
 const COPY_OFFLINE: c_int = 2;
+#[cfg(any(target_os = "ios", test))]
+const COPY_DEVICE_FULL: c_int = 3;
 
 /// The copy code `code` of the shim as a result.
 #[cfg(any(target_os = "ios", test))]
 fn copied(code: c_int) -> io::Result<()> {
     match code {
         0 => Ok(()),
-        COPY_FULL => Err(io::ErrorKind::StorageFull.into()),
+        COPY_FULL => Err(io::ErrorKind::QuotaExceeded.into()),
         COPY_OFFLINE => Err(io::ErrorKind::NetworkDown.into()),
+        COPY_DEVICE_FULL => Err(io::ErrorKind::StorageFull.into()),
         _ => Err(io::Error::other("the coordinated copy failed")),
     }
 }
@@ -140,7 +155,8 @@ pub(crate) fn sync() {
 
 /// When `state` is on with `account` and the box is ticked in the settings of the user folder
 /// `user`, `local` and the container's `Documents` are synced with `copier` ([`savesync::sync`]),
-/// noted in the manifest of `user`; failures are warnings, and the worst is kept in [`fault`].
+/// noted in the manifest of `user`, then the upload of each save of the container is checked;
+/// failures are warnings, and the worst is kept in [`fault`].
 fn sync_now((state, account): (&Icloud, &str), local: &Path, user: &Path, copier: &dyn Copier) {
     let Icloud::Ready(container) = state else {
         return;
@@ -151,12 +167,18 @@ fn sync_now((state, account): (&Icloud, &str), local: &Path, user: &Path, copier
     let _one = SYNCING.lock();
     let manifest = user.join(MANIFEST);
     let remote = container.join("Documents");
-    let failed = match same_account(account, local, user) {
-        Ok(()) => savesync::sync(local, &remote, &manifest, copier),
+    let failed = match same_account(account, user) {
+        Ok(()) => {
+            let mut failed = savesync::sync(local, &remote, &manifest, copier);
+            let saves = savesync::scan(&remote).into_keys();
+            let uploads = saves.filter_map(|n| copier.uploaded(&remote.join(&n)).err().map(|e| (n, e)));
+            failed.extend(uploads);
+            failed
+        }
         Err(failed) => vec![failed],
     };
     for (name, why) in &failed {
-        eprintln!("rustyzoo: warning: iCloud: {name} not copied: {why}");
+        eprintln!("rustyzoo: warning: iCloud: {name} not synced: {why}");
     }
     let worst = failed.iter().map(|(_, e)| fault_of(e)).min();
     if let Ok(mut slot) = FAULT.lock() {
@@ -165,18 +187,17 @@ fn sync_now((state, account): (&Icloud, &str), local: &Path, user: &Path, copier
 }
 
 /// Keeps `account` in the user folder `user`. When it replaces another, the manifest of that one
-/// first gives way to one that syncs by date ([`savesync::Manifest::by_date`]): every save stays,
-/// on both sides, and none becomes a conflict.
-fn same_account(account: &str, local: &Path, user: &Path) -> Result<(), (String, io::Error)> {
+/// first gives way to an empty one: as at a first sync, a save on both sides that differs becomes
+/// a conflict, and both versions stay on both sides.
+fn same_account(account: &str, user: &Path) -> Result<(), (String, io::Error)> {
     let kept = user.join(ACCOUNT);
     let before = std::fs::read_to_string(&kept).ok();
     if before.as_deref() == Some(account) {
         return Ok(());
     }
     if before.is_some() {
-        eprintln!("rustyzoo: iCloud: another account, its saves are synced by date");
-        let by_date = savesync::Manifest::by_date(local);
-        by_date
+        eprintln!("rustyzoo: iCloud: another account, the sync starts again");
+        savesync::Manifest::default()
             .save(&user.join(MANIFEST))
             .map_err(|e| (MANIFEST.to_string(), e))?;
     }
@@ -187,7 +208,8 @@ fn same_account(account: &str, local: &Path, user: &Path) -> Result<(), (String,
 fn fault_of(error: &io::Error) -> Fault {
     use io::ErrorKind::*;
     match error.kind() {
-        StorageFull | QuotaExceeded => Fault::Full,
+        QuotaExceeded => Fault::Full,
+        StorageFull => Fault::DeviceFull,
         NetworkDown | NetworkUnreachable | HostUnreachable | NotConnected | TimedOut => {
             Fault::Offline
         }
@@ -241,15 +263,18 @@ fn answer() -> (Icloud, String) {
     answer.unwrap_or((Icloud::Off(Why::Checking), String::new()))
 }
 
-/// The shim's answer, from any thread: `state`, the container's path and the SHA-256 of the
-/// account's token in hex (each NULL when there is none). On without both: no container.
+/// The shim's answer, from any thread: `state`, the container's path and the id of the account
+/// (each NULL when there is none): up to 64 letters, digits and dashes. On without both: no
+/// container.
 #[unsafe(no_mangle)]
 extern "C" fn rustyzoo_icloud_status(state: c_int, path: *const c_char, account: *const c_char) {
     // SAFETY: the shim passes NULL or NUL-terminated strings that live for the call.
     let text = |s: *const c_char| (!s.is_null()).then(|| unsafe { CStr::from_ptr(s) });
     let path = text(path).and_then(|p| p.to_str().ok()).map(PathBuf::from);
     let account = text(account).and_then(|a| a.to_str().ok());
-    let account = account.filter(|a| a.len() == 64 && a.bytes().all(|b| b.is_ascii_hexdigit()));
+    let account = account.filter(|a| {
+        (1..=64).contains(&a.len()) && a.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    });
     let answer = match (state, path, account) {
         (READY, Some(path), Some(account)) => (Icloud::Ready(path), account.to_string()),
         (NO_ACCOUNT, ..) => (Icloud::Off(Why::NoAccount), String::new()),
@@ -316,9 +341,15 @@ mod tests {
             rustyzoo_icloud_status(state, std::ptr::null(), account.as_ptr());
             assert_eq!(current(true), Icloud::Off(Why::NoContainer), "{state}");
         }
-        // Ready without an account hash, or with anything else: no container either.
+        // A shim's id, and a short one: ready.
+        for good in ["0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0", "a"] {
+            let good = CString::new(good).unwrap();
+            rustyzoo_icloud_status(READY, dir.as_ptr(), good.as_ptr());
+            assert_eq!(answer().1, good.to_str().unwrap());
+        }
+        // Ready without an account id, or with anything else: no container either.
         let long = format!("{B}0");
-        for bad in ["", &B[1..], &long, &B.replace('a', "g"), "../../a"] {
+        for bad in ["", &long, "a b", "a_b", "../../a", "é", "a\nb"] {
             let bad = CString::new(bad).unwrap();
             rustyzoo_icloud_status(READY, dir.as_ptr(), bad.as_ptr());
             assert_eq!(current(true), Icloud::Off(Why::NoContainer), "{bad:?}");
@@ -361,7 +392,7 @@ mod tests {
     }
 
     #[test]
-    fn another_account_drops_the_manifest_and_syncs_by_date_keeping_every_save() {
+    fn another_account_starts_again_from_an_empty_manifest_keeping_both_versions() {
         let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         let root = root("account");
         let local = root.join("Saved Games");
@@ -386,8 +417,9 @@ mod tests {
         );
         assert_eq!(scan_names(&local), ["Old.zoo", "Zoo.zoo"]);
         assert_eq!(read(&root, ACCOUNT), A);
-        // Another account: what the first one synced means nothing to its container. Each save
-        // on both sides goes by date, with no conflict copy, and the others are copied over.
+        // Another account: what the first one synced means nothing to its container. As at a
+        // first sync, a save that differs on both sides keeps its name for the newer version and
+        // the older becomes a conflict copy; the others are copied over.
         put(&second.join("Documents"), "Zoo.zoo", "theirs, older", 500);
         put(&second.join("Documents"), "Theirs.zoo", "theirs", 500);
         let b = Icloud::Ready(second.clone());
@@ -395,19 +427,21 @@ mod tests {
         assert_eq!(read(&local, "Old.zoo"), "theirs, newer");
         assert_eq!(read(&local, "Theirs.zoo"), "theirs");
         assert_eq!(read(&second.join("Documents"), "Zoo.zoo"), "mine");
-        assert_eq!(scan_names(&local), ["Old.zoo", "Theirs.zoo", "Zoo.zoo"]);
+        let mut bodies: Vec<String> = scan_names(&local).iter().map(|n| read(&local, n)).collect();
+        bodies.sort();
+        let all = ["mine", "mine, old", "theirs", "theirs, newer", "theirs, older"];
+        assert_eq!(bodies, all);
         assert_eq!(scan_names(&second.join("Documents")), scan_names(&local));
-        // Only the hash is kept, and the first account's container is untouched.
+        // Only the id is kept, and the first account's container is untouched.
         assert_eq!(read(&root, ACCOUNT), B);
         assert_eq!(read(&first.join("Documents"), "Old.zoo"), "mine, old");
         let manifest = savesync::Manifest::load(&root.join(MANIFEST));
-        assert!(manifest.0.values().all(|s| *s != savesync::UNKNOWN));
-        assert_eq!(manifest.0.len(), 3);
+        assert_eq!(manifest.0.len(), 5);
         // The same account again: an ordinary sync, and a change on both sides is a conflict.
         put(&local, "Zoo.zoo", "mine again", 3000);
         put(&second.join("Documents"), "Zoo.zoo", "theirs again", 4000);
         sync_now((&b, B), &local, &root, &Coordinated);
-        assert_eq!(scan_names(&local).len(), 4);
+        assert_eq!(scan_names(&local).len(), 6);
         // A user folder that cannot keep the account: nothing synced over the old manifest.
         fs::remove_file(root.join(ACCOUNT)).unwrap();
         fs::create_dir(root.join(ACCOUNT)).unwrap();
@@ -438,6 +472,44 @@ mod tests {
         }
     }
 
+    /// Copies with [`savesync::StdCopier`]; each upload fails with the shim's copy code.
+    struct NotUploaded(c_int);
+
+    impl Copier for NotUploaded {
+        fn copy(&self, from: &Path, to: &Path) -> io::Result<()> {
+            savesync::StdCopier.copy(from, to)
+        }
+
+        fn uploaded(&self, _path: &Path) -> io::Result<()> {
+            copied(self.0)
+        }
+    }
+
+    #[test]
+    fn icloud_full_comes_from_the_upload_of_the_pushed_saves() {
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        let root = root("upload");
+        let local = root.join("Saved Games");
+        let container = root.join("container");
+        let on = Icloud::Ready(container.clone());
+        put(&local, "A.zoo", "a", 1000);
+        // Copied to the container, but not uploaded: iCloud full until an upload works.
+        sync_now((&on, A), &local, &root, &NotUploaded(COPY_FULL));
+        assert_eq!(read(&container.join("Documents"), "A.zoo"), "a");
+        assert_eq!(fault(), Some(Fault::Full));
+        sync_now((&on, A), &local, &root, &NotUploaded(COPY_OFFLINE));
+        assert_eq!(fault(), Some(Fault::Offline));
+        sync_now((&on, A), &local, &root, &NotUploaded(0));
+        assert_eq!(fault(), None);
+        // An empty container: no upload to check.
+        fs::remove_dir_all(&container).unwrap();
+        fs::remove_file(root.join(MANIFEST)).unwrap();
+        fs::remove_file(local.join("A.zoo")).unwrap();
+        sync_now((&on, A), &local, &root, &NotUploaded(COPY_FULL));
+        assert_eq!(fault(), None);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
     #[test]
     fn the_last_failure_is_kept_until_a_sync_without_one() {
         use io::ErrorKind::*;
@@ -447,8 +519,8 @@ mod tests {
         let on = Icloud::Ready(root.join("container"));
         put(&local, "A.zoo", "a", 1000);
         for (kind, want) in [
-            (StorageFull, Fault::Full),
             (QuotaExceeded, Fault::Full),
+            (StorageFull, Fault::DeviceFull),
             (NetworkDown, Fault::Offline),
             (TimedOut, Fault::Offline),
             (NotConnected, Fault::Offline),
@@ -467,14 +539,18 @@ mod tests {
             fs::remove_file(root.join(MANIFEST)).unwrap();
             fs::remove_dir_all(root.join("container")).unwrap();
         }
-        // The worst of several: full, then offline, then the rest.
+        // The worst of several: iCloud full, the device full, offline, then the rest.
         let failed = [Other, NetworkDown, StorageFull].map(|k| fault_of(&k.into()));
+        assert_eq!(failed.into_iter().min(), Some(Fault::DeviceFull));
+        let failed = [StorageFull, QuotaExceeded].map(|k| fault_of(&k.into()));
         assert_eq!(failed.into_iter().min(), Some(Fault::Full));
         // The shim's copy codes.
         assert!(copied(0).is_ok());
         assert_eq!(fault_of(&copied(COPY_FULL).unwrap_err()), Fault::Full);
         assert_eq!(fault_of(&copied(COPY_OFFLINE).unwrap_err()), Fault::Offline);
-        for code in [-1, 3, c_int::MAX, c_int::MIN] {
+        let device = copied(COPY_DEVICE_FULL).unwrap_err();
+        assert_eq!(fault_of(&device), Fault::DeviceFull);
+        for code in [-1, 4, c_int::MAX, c_int::MIN] {
             assert_eq!(
                 fault_of(&copied(code).unwrap_err()),
                 Fault::Failed,
