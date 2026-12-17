@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """RustyZoo app icon: hand-placed pixel art, native 16, 24 and 32 grids.
 
-    python3 build.py   # writes png/ and rustyzoo.ico
+    python3 build.py   # writes png/, rustyzoo.ico and the layers of AppIcon.icon
 
 Nearest neighbour only: every larger size is an integer upscale of a native grid.
 """
@@ -127,6 +127,15 @@ def sizes(s16, s24, s32):
     return out
 
 
+def layers(s32):
+    """Icon Composer layers, 1024 square: a two-tone sky and grass, and the gate upscaled 20 times, centred."""
+    bg = Image.new('RGBA', (1024, 1024), rgb(PAL['Y']) + (255,))
+    bg.paste(rgb(PAL['L']) + (255,), (0, 704, 1024, 1024))
+    fg = Image.new('RGBA', (1024, 1024))
+    fg.paste(up(s32, 20), (192, 192))
+    return bg, fg
+
+
 def main():
     ex = sizes(sprite(GATE16), sprite(GATE24), sprite(GATE32))
     (OUT / 'png').mkdir(exist_ok=True)
@@ -134,6 +143,9 @@ def main():
         ex[n].save(OUT / 'png' / f'rustyzoo-{n}.png', optimize=True)
     ico = [16, 24, 32, 48, 64, 128, 256]
     ex[256].save(OUT / 'rustyzoo.ico', sizes=[(n, n) for n in ico], append_images=[ex[n] for n in ico])
+    bg, fg = layers(sprite(GATE32))
+    bg.save(OUT / 'AppIcon.icon' / 'Assets' / 'background.png', optimize=True)
+    fg.save(OUT / 'AppIcon.icon' / 'Assets' / 'foreground.png', optimize=True)
 
 
 if __name__ == '__main__':

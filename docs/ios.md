@@ -89,4 +89,4 @@ The bundle identifier `com.rustyzoo.game` must be one your profile allows: if it
 
 ## Known limits
 
-On an iPhone the game's buttons are small (see above). A pan moves the view by steps of 64 points, not smoothly. The icon is the 256 and 1024 pixel files of the desktop icon, scaled by the system.
+On an iPhone the game's buttons are small (see above). A pan moves the view by steps of 64 points, not smoothly. The icon is the layered one of `packaging/icon/AppIcon.icon` (iOS 26 and later, from the committed `Assets.car`), else the 256 and 1024 pixel files of the desktop icon, scaled by the system.
