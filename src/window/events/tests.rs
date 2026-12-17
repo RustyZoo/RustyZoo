@@ -680,7 +680,10 @@ fn a_new_safe_area_scale_or_turn_of_the_display_draws_the_picture_again() {
                 ..Default::default()
             },
         };
-        assert!(matches!(Event::from_ll(raw), Event::Unknown { .. }), "{t:?}");
+        assert!(
+            matches!(Event::from_ll(raw), Event::Unknown { .. }),
+            "{t:?}"
+        );
         let (mut state, mut commands) = (State::default(), Vec::new());
         state.note(unknown(t), &mut commands);
         assert!(state.exposed && commands.is_empty(), "{t:?}");
@@ -693,7 +696,9 @@ fn a_new_safe_area_scale_or_turn_of_the_display_draws_the_picture_again() {
     });
     assert!(moves_picture(&turned));
     // Other unknown events and window events draw nothing.
-    assert!(!moves_picture(&unknown(sys::SDL_EVENT_WINDOW_HDR_STATE_CHANGED)));
+    assert!(!moves_picture(&unknown(
+        sys::SDL_EVENT_WINDOW_HDR_STATE_CHANGED
+    )));
     assert!(!moves_picture(&Event::Unknown {
         timestamp: 0,
         type_: u32::MAX,

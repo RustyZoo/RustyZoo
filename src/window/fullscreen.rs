@@ -227,7 +227,10 @@ mod tests {
         // Above and below are left as they are (the home bar is always below).
         assert_eq!(safe_pixels((0, 20, 678, 400), points, out).1, 60);
         // A margin of half the width or more leaves nothing: the whole output.
-        assert_eq!(safe_pixels((339, 0, 339, 466), points, out), (0, 0, 2034, 1398));
+        assert_eq!(
+            safe_pixels((339, 0, 339, 466), points, out),
+            (0, 0, 2034, 1398)
+        );
         assert_eq!(safe_pixels((0, 0, 1, 466), points, out), (0, 0, 2034, 1398));
         let huge = (u32::MAX, u32::MAX);
         let (x, _, w, _) = safe_pixels((1, 0, 50, 100), (100, 100), huge);
