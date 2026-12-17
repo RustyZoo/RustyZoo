@@ -171,7 +171,8 @@ fn sync_now((state, account): (&Icloud, &str), local: &Path, user: &Path, copier
         Ok(()) => {
             let mut failed = savesync::sync(local, &remote, &manifest, copier);
             let saves = savesync::scan(&remote).into_keys();
-            let uploads = saves.filter_map(|n| copier.uploaded(&remote.join(&n)).err().map(|e| (n, e)));
+            let uploads =
+                saves.filter_map(|n| copier.uploaded(&remote.join(&n)).err().map(|e| (n, e)));
             failed.extend(uploads);
             failed
         }
@@ -429,7 +430,13 @@ mod tests {
         assert_eq!(read(&second.join("Documents"), "Zoo.zoo"), "mine");
         let mut bodies: Vec<String> = scan_names(&local).iter().map(|n| read(&local, n)).collect();
         bodies.sort();
-        let all = ["mine", "mine, old", "theirs", "theirs, newer", "theirs, older"];
+        let all = [
+            "mine",
+            "mine, old",
+            "theirs",
+            "theirs, newer",
+            "theirs, older",
+        ];
         assert_eq!(bodies, all);
         assert_eq!(scan_names(&second.join("Documents")), scan_names(&local));
         // Only the id is kept, and the first account's container is untouched.
