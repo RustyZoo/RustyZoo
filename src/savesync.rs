@@ -232,6 +232,12 @@ pub trait Copier {
     /// Asks for the download of `path`, a save the synced folder lists but has not downloaded
     /// (a placeholder); a later sync copies it. Plain folders have none: nothing to do.
     fn download(&self, _path: &Path) {}
+
+    /// Why the last upload of `path`, a save of the synced folder, failed, if it did. Plain
+    /// folders upload nothing: no failure.
+    fn uploaded(&self, _path: &Path) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 /// Plain copy through a hidden temporary file, keeping the modification time.

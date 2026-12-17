@@ -14,6 +14,8 @@ pub(super) struct Shown {
     report: bool,
     /// Quit is there: not on iOS, where an app has no way to quit.
     quit: bool,
+    /// iCloud is on: its box is there, beside the line of a game found.
+    icloud: bool,
 }
 
 impl std::ops::Deref for Shown {
@@ -31,7 +33,13 @@ impl Shown {
             trials,
             report,
             quit: !cfg!(target_os = "ios"),
+            icloud: false,
         }
+    }
+
+    /// The page with the iCloud box there or not.
+    pub(super) fn with_icloud(self, icloud: bool) -> Self {
+        Self { icloud, ..self }
     }
 
     /// The page as an iOS app shows it.
@@ -58,6 +66,7 @@ impl Shown {
             Hit::Updates => self.updates,
             Hit::Report => self.report,
             Hit::Quit => self.quit,
+            Hit::Icloud => self.icloud && !self.trials,
             _ => true,
         }
     }
