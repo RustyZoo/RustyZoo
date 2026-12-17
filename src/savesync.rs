@@ -28,7 +28,27 @@ pub struct Synced {
 #[derive(Clone, Default, Debug, PartialEq, Eq)]
 pub struct Manifest(pub BTreeMap<String, Synced>);
 
+/// The entry of a save whose last sync is unknown: no real file has this size, so both sides
+/// count as changed, and the newer version is copied over the other, with no conflict copy.
+pub const UNKNOWN: Synced = Synced {
+    local: Sig {
+        size: u64::MAX,
+        mtime: 0,
+    },
+    remote: Sig {
+        size: u64::MAX,
+        mtime: 0,
+    },
+};
+
 impl Manifest {
+    /// The manifest of a first sync with the folder of another account: every save of `local`
+    /// gets [`UNKNOWN`], so a save on both sides is pushed or pulled by date, never made a
+    /// conflict.
+    pub fn by_date(local: &Path) -> Manifest {
+        Manifest(scan(local).into_keys().map(|n| (n, UNKNOWN)).collect())
+    }
+
     /// Reads the manifest: one `size mtime size mtime<TAB>name` line per save. A missing file is
     /// an empty manifest (first sync); lines that do not parse are skipped.
     pub fn load(path: &Path) -> Manifest {
@@ -139,7 +159,7 @@ fn sig_of(m: &fs::Metadata) -> Sig {
 
 /// What to do for every save present in either folder, in name order. A first sync (empty
 /// manifest) pushes or pulls what only one side has, keeps identical files, and makes a
-/// conflict of different ones.
+/// conflict of different ones; with an [`UNKNOWN`] entry the newer of two different ones wins.
 pub fn plan(local_dir: &Path, remote_dir: &Path, manifest: &Manifest) -> Vec<Action> {
     let (local, remote) = (scan(local_dir), scan(remote_dir));
     let waiting = placeholders(remote_dir);
@@ -165,6 +185,10 @@ pub fn plan(local_dir: &Path, remote_dir: &Path, manifest: &Manifest) -> Vec<Act
                     (true, true) if same_bytes(local_dir, remote_dir, name, l, r) => {
                         Action::Nothing(name.clone())
                     }
+                    (true, true) if last == Some(&UNKNOWN) && l.mtime >= r.mtime => {
+                        Action::Push(name.clone())
+                    }
+                    (true, true) if last == Some(&UNKNOWN) => Action::Pull(name.clone()),
                     (true, true) => {
                         let local_wins = l.mtime >= r.mtime;
                         let loser = if local_wins { r } else { l };
@@ -279,10 +303,13 @@ pub fn apply(
         let done = match action {
             Action::Nothing(_) => Ok(true),
             Action::Push(n) => copy_into(copier, l, r, n).map(|()| true),
-            // A pull replaces only a local save that is absent or the one last synced.
+            // A pull replaces only a local save that is absent or the one last synced (unknown:
+            // the one seen before the copy).
             Action::Pull(n) => {
                 let noted = manifest.0.get(n).map(|s| s.local);
-                replace_local(copier, l, r, n, |now| now.is_none() || now == noted)
+                let unknown = noted == Some(UNKNOWN.local);
+                let keep = |now: Option<Sig>| now.is_none() || now == noted || (unknown && now == before_l);
+                replace_local(copier, l, r, n, keep)
             }
             Action::Conflict {
                 name,
