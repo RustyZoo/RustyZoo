@@ -83,6 +83,8 @@ impl App<'_> {
         let done = std::fs::write(&aside, bytes).and_then(|()| std::fs::rename(&aside, path));
         if done.is_err() {
             let _ = std::fs::remove_file(&aside);
+        } else {
+            crate::savesync::saved();
         }
         done.map_err(|e| e.to_string())
     }
