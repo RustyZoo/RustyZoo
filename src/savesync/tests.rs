@@ -666,3 +666,15 @@ fn a_written_save_runs_the_hook() {
     saved();
     assert!(RUNS.load(Ordering::SeqCst) > before);
 }
+
+#[test]
+fn review_a_version_left_by_an_interrupted_unpulled_sync_is_kept() {
+    let p = pair();
+    let file = p.l.with_file_name("sync.txt");
+    put(&p.l, "A.zoo", "mine", 1000);
+    assert!(sync(&p.l, &p.r, &file, &Fake::default()).is_empty());
+    // Left by a sync killed after the shim resolved A's version, before its rename.
+    put(&p.l, ".A.zoo.version0", "orphan", 60);
+    assert!(sync(&p.l, &p.r, &file, &Fake::default()).is_empty());
+    assert_eq!(text(&p.l, "A (conflict 1970-01-01 00.01).zoo"), "orphan");
+}

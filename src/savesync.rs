@@ -276,7 +276,10 @@ fn keep_versions(
 }
 
 /// [`keep_versions`] for a save the plan does not pull, only when the container has versions of it.
+/// The version files left by a sync stopped before their rename are kept first.
 fn unpulled(copier: &dyn Copier, dirs: (&Path, &Path), name: &str) -> io::Result<()> {
+    let prefix = format!(".{name}.version");
+    rename_versions(dirs, name, None, &prefix)?;
     if copier.versions(&dirs.1.join(name)) == 0 {
         return Ok(());
     }
