@@ -186,9 +186,10 @@ int rustyzoo_icloud_uploaded(const char *path) {
 }
 
 // Copies each unresolved conflict version of `path`, a file of the container, to `to` followed by
-// 0, 1... dated as the version, then marks it resolved and removes it: Apple's docs ask to remove
-// a resolved version no longer useful, in a coordinated write. `*count` is the number of files
-// written. 0, or a copy code with a warning. It waits for the coordinator: never on the main thread.
+// 0, 1... dated as the version, read in a coordinated read of the version's URL, then marks it
+// resolved and removes it: Apple's docs ask to remove a resolved version no longer useful, in a
+// coordinated write. `*count` is the number of files written. 0, or a copy code with a warning. It
+// waits for the coordinator: never on the main thread.
 int rustyzoo_icloud_conflicts(const char *path, const char *to, int *count) {
     @autoreleasepool {
         *count = 0;
@@ -209,9 +210,20 @@ int rustyzoo_icloud_conflicts(const char *path, const char *to, int *count) {
                                          for (NSFileVersion *version in [NSFileVersion unresolvedConflictVersionsOfItemAtURL:writing]) {
                                              NSError *why = nil;
                                              NSString *file = [prefix stringByAppendingFormat:@"%d", written];
-                                             NSData *data = [NSData dataWithContentsOfURL:version.URL options:0 error:&why];
+                                             // A version without local contents is read only inside
+                                             // a coordinated read of its own URL.
+                                             __block NSData *data = nil;
+                                             __block NSError *unread = nil;
+                                             [coordinator coordinateReadingItemAtURL:version.URL
+                                                                             options:0
+                                                                               error:&why
+                                                                          byAccessor:^(NSURL *reading) {
+                                                                              NSError *e = nil;
+                                                                              data = [NSData dataWithContentsOfURL:reading options:0 error:&e];
+                                                                              unread = e;
+                                                                          }];
                                              if (data == nil || ![data writeToFile:file options:NSDataWritingAtomic error:&why]) {
-                                                 failed = why;
+                                                 failed = why ?: unread;
                                                  return;
                                              }
                                              if (version.modificationDate != nil) {
