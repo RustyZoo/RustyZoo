@@ -219,12 +219,13 @@ impl State {
                 }
             }
             self.gestures(gestures, commands);
-            // A Pencil in range but not touching points like a mouse; out of range it points at nothing.
-            if self.pen {
+            // A Pencil in range but not touching points like a mouse; out of range it points at
+            // nothing. A finger or the Pencil's tip down keeps the pointer.
+            if self.pen && !self.pencil.busy() && !self.touch.busy() {
                 match event {
                     Event::PenMotion {
                         x, y, window: 1.., ..
-                    } if !self.pencil.busy() => self.mouse.push(Raw::Move(x, y)),
+                    } => self.mouse.push(Raw::Move(x, y)),
                     Event::PenProximityOut { window: 1.., .. } => self.mouse.push(Raw::Leave),
                     _ => {}
                 }

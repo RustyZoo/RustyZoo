@@ -640,3 +640,23 @@ fn a_scripted_run_ignores_the_real_mouse() {
         .unwrap();
     assert!(commands.is_empty() && state.mouse.is_empty());
 }
+
+#[test]
+fn a_hovering_pencil_does_not_fight_a_finger() {
+    let mut state = pen_state();
+    let mut commands = Vec::new();
+    state.note(pen(1, 30.0, 40.0, 10), &mut commands);
+    assert_eq!(std::mem::take(&mut state.mouse), [Raw::Move(30.0, 40.0)]);
+    state.note(palm(0, 7, 0.1, 20), &mut commands);
+    state.mouse.clear();
+    state.note(pen(1, 31.0, 41.0, 30), &mut commands);
+    state.note(
+        Event::PenProximityOut {
+            timestamp: 0,
+            which: 1,
+            window: 1,
+        },
+        &mut commands,
+    );
+    assert!(state.mouse.is_empty(), "{:?}", state.mouse);
+}
