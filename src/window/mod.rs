@@ -207,6 +207,19 @@ fn remember(on: bool) {
     }
 }
 
+/// The local date and time as `YYYY-MM-DD HH.MM` (the name of an autosave), or `None` when the
+/// system does not say.
+fn local_time() -> Option<String> {
+    use sdl3::sys::time::{SDL_DateTime, SDL_GetCurrentTime, SDL_TimeToDateTime};
+    let (mut ticks, mut dt) = (0, SDL_DateTime::default());
+    // SAFETY: both calls only write the values they are given.
+    let read = unsafe { SDL_GetCurrentTime(&mut ticks) && SDL_TimeToDateTime(ticks, &mut dt, true) };
+    read.then(|| {
+        let (y, mo, d, h, mi) = (dt.year, dt.month, dt.day, dt.hour, dt.minute);
+        format!("{y:04}-{mo:02}-{d:02} {h:02}.{mi:02}")
+    })
+}
+
 /// The shortest time between two pictures of the start-up: about one refresh of a 60 Hz display.
 const LOADING_FRAME: Duration = Duration::from_millis(16);
 
@@ -233,7 +246,8 @@ fn make_app<'c>(
         let player = flags.script.is_empty()
             && (flags.log.is_none() && flags.shot.is_none() && flags.seed.is_none());
         if player {
-            app.enable_autosave(flags.profile, userdir::dir(), userdir::saved_games());
+            let folders = (userdir::dir(), userdir::saved_games());
+            app.enable_autosave(flags.profile, folders, local_time);
         }
         app
     });
@@ -555,4 +569,17 @@ fn shot(screen: &mut Screen, texture: &Texture, file: &str) -> Result<(), CliErr
     probe::shot(&screen.canvas, file)?;
     screen.canvas.present();
     Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn the_local_time_has_the_shape_of_an_autosave_name() {
+    let time = local_time().unwrap();
+    let shape = time.bytes().enumerate().all(|(i, b)| match i {
+        4 | 7 => b == b'-',
+        10 => b == b' ',
+        13 => b == b'.',
+        _ => b.is_ascii_digit(),
+    });
+    assert!(time.len() == 16 && shape, "{time}");
 }

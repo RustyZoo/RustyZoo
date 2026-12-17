@@ -331,21 +331,22 @@ impl App<'_> {
     // ---- The autosaves of the enhanced profile
 
     /// Turns on the autosaves and the marker in the enhanced profile, with the marker in the
-    /// settings folder `user` and the autosaves in the saved games folder `saved`; the faithful
-    /// profile, or a missing folder, has none. A marker left by the last run puts the recovery
-    /// button under Exit of the main menu.
+    /// settings folder `user` and the autosaves in the saved games folder `saved`, named by the
+    /// local time `clock` gives (`YYYY-MM-DD HH.MM`); the faithful profile, or a missing folder,
+    /// has none. A marker left by the last run puts the recovery button under Exit of the main
+    /// menu.
     pub fn enable_autosave(
         &mut self,
         profile: crate::profile::Profile,
-        user: Option<PathBuf>,
-        saved: Option<PathBuf>,
+        (user, saved): (Option<PathBuf>, Option<PathBuf>),
+        clock: fn() -> Option<String>,
     ) {
         let (crate::profile::Profile::Enhanced, Some(user), Some(saved)) = (profile, user, saved)
         else {
             return;
         };
         let ini = crate::config::Config::parse(self.renderer.vfs().ini()).unwrap_or_default();
-        let auto = Autosave::new(&ini, &user, &saved);
+        let auto = Autosave::new(&ini, &user, &saved, clock);
         let offered = auto.recover.as_ref().and_then(|p| p.file_name());
         let tip = offered.map(|n| n.to_string_lossy().into_owned());
         self.autosave = Some(auto);
@@ -390,7 +391,7 @@ impl App<'_> {
         let common = entrance.and_then(|at| game.world.zoo.entities[at].common.as_ref());
         let zoo = common.map_or_else(String::new, |c| c.name.clone());
         let folder = auto.folder.clone();
-        let Some(stamp) = autosave::stamp() else {
+        let Some(stamp) = (auto.clock)() else {
             return crate::logln!("rustyzoo: warning: autosave: no local time");
         };
         let path = folder.join(autosave::file_name(&zoo, &stamp));

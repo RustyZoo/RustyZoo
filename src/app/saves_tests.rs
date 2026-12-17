@@ -621,3 +621,61 @@ fn the_open_list_shows_the_files_again_when_the_folder_changes() {
         );
     });
 }
+
+/// A clock one minute later at each call.
+fn clock() -> Option<String> {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static MINUTE: AtomicU32 = AtomicU32::new(0);
+    let m = MINUTE.fetch_add(1, Ordering::Relaxed);
+    Some(format!("2026-01-01 {:02}.{:02}", m / 60 % 24, m % 60))
+}
+
+#[test]
+fn an_enhanced_game_autosaves_at_month_ends_with_a_marker_and_the_faithful_one_never_does() {
+    use crate::profile::Profile;
+    for profile in [Profile::Faithful, Profile::Enhanced] {
+        with_menu(&format!("autosave-{profile}"), INI, |app, files| {
+            let on = profile == Profile::Enhanced;
+            let (user, saved) = (files.0.join("user"), files.0.join("Saved Games"));
+            app.enable_autosave(profile, (Some(user.clone()), Some(saved.clone())), clock);
+            let (marker, folder) = (user.join("playing"), saved.join("Autosave"));
+            let mut now = started(app);
+            now = pass(app, now, &[]);
+            assert_eq!(marker.is_file(), on);
+            let autosaves = || folder.read_dir().map_or(0, Iterator::count);
+            assert_eq!(autosaves(), 0, "no month ended yet");
+            for _ in 0..5 {
+                now = pass(app, now, &[Command::Month]);
+                for _ in 0..3 {
+                    now = pass(app, now, &[]);
+                }
+            }
+            // Five month ends, the newest three kept.
+            assert_eq!(autosaves(), if on { 3 } else { 0 });
+            if on {
+                let file = folder.read_dir().unwrap().next().unwrap().unwrap().path();
+                let name = file.file_name().unwrap().to_string_lossy().into_owned();
+                assert!(name.starts_with("Zoo 20") && name.ends_with(".zoo"), "{name}");
+                assert!(crate::zoo::Zoo::parse_money(&std::fs::read(&file).unwrap()).is_ok());
+            }
+            // Back to the menu: the marker goes.
+            now = pass(app, now, &key(Key::Escape));
+            now = pass(app, now, &key(Key::N));
+            assert!(app.camera().is_none() && !marker.exists());
+            // A run that ended while playing left the marker: the newest autosave is offered,
+            // and resuming it starts the game and writes the marker again.
+            std::fs::create_dir_all(&user).unwrap();
+            std::fs::write(&marker, b"").unwrap();
+            app.enable_autosave(profile, (Some(user.clone()), Some(saved.clone())), clock);
+            app.resume_autosave();
+            assert_eq!(app.camera().is_some(), on);
+            now = pass(app, now, &[]);
+            assert!(marker.is_file());
+            // A clean exit removes it; the faithful profile never touches it.
+            app.quit_now();
+            pass(app, now, &[]);
+            assert_eq!(marker.exists(), !on);
+            assert_eq!(saved.exists(), on);
+        });
+    }
+}

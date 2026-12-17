@@ -32,15 +32,22 @@ pub(crate) struct Autosave {
     pub(crate) folder: PathBuf,
     marker: PathBuf,
     playing: bool,
+    /// The local date and time as `YYYY-MM-DD HH.MM`, or `None` when the system does not say.
+    pub(crate) clock: fn() -> Option<String>,
     /// The newest autosave, when the marker of the last run was found, until a game starts.
     pub(crate) recover: Option<PathBuf>,
 }
 
 impl Autosave {
     /// The autosaves of the settings `ini`, with the marker in the settings folder `user` and the
-    /// autosaves in the saved games folder `saved`. A marker left by the last run offers the
-    /// newest autosave.
-    pub(crate) fn new(ini: &Config, user: &Path, saved: &Path) -> Autosave {
+    /// autosaves in the saved games folder `saved`, named by the time `clock` gives. A marker left
+    /// by the last run offers the newest autosave.
+    pub(crate) fn new(
+        ini: &Config,
+        user: &Path,
+        saved: &Path,
+        clock: fn() -> Option<String>,
+    ) -> Autosave {
         let marker = user.join(MARKER);
         let folder = saved.join(FOLDER);
         let recover = marker.is_file().then(|| newest(&folder)).flatten();
@@ -50,6 +57,7 @@ impl Autosave {
             folder,
             marker,
             playing: false,
+            clock,
             recover,
         }
     }
@@ -152,19 +160,6 @@ pub(crate) fn prune(folder: &Path, zoo: &str) {
             crate::logln!("rustyzoo: warning: {}: {e}", path.display());
         }
     }
-}
-
-/// The local date and time as `YYYY-MM-DD HH.MM`, or `None` when the system does not say.
-pub(crate) fn stamp() -> Option<String> {
-    use sdl3::sys::time::{SDL_DateTime, SDL_GetCurrentTime, SDL_TimeToDateTime};
-    let mut ticks = 0;
-    let mut dt = SDL_DateTime::default();
-    // SAFETY: both calls only write the values they are given.
-    let read = unsafe { SDL_GetCurrentTime(&mut ticks) && SDL_TimeToDateTime(ticks, &mut dt, true) };
-    read.then(|| {
-        let (y, mo, d, h, mi) = (dt.year, dt.month, dt.day, dt.hour, dt.minute);
-        format!("{y:04}-{mo:02}-{d:02} {h:02}.{mi:02}")
-    })
 }
 
 #[cfg(test)]

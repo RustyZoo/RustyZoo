@@ -1,6 +1,8 @@
 use super::*;
 use crate::fixtures::TempDir;
 
+const NOON: fn() -> Option<String> = || Some("2026-01-01 12.00".into());
+
 fn ini(text: &str) -> Config {
     Config::parse(text.as_bytes()).unwrap()
 }
@@ -35,8 +37,6 @@ fn the_slot_name_is_the_clean_zoo_name_and_the_local_stamp() {
     ] {
         assert_eq!(slot(other), None, "{other}");
     }
-    let stamp = stamp().unwrap();
-    assert_eq!(slot(&file_name("z", &stamp)), Some(("z", stamp.as_str())));
 }
 
 #[test]
@@ -83,7 +83,7 @@ fn pruning_keeps_the_newest_three_of_the_zoo_and_removes_nothing_else() {
 fn the_interval_counts_month_ends_and_0_or_less_never_saves() {
     let due = |text: &str, months: usize| {
         let user = TempDir::absent("autosave-every");
-        let mut a = Autosave::new(&ini(text), &user.0, &user.0);
+        let mut a = Autosave::new(&ini(text), &user.0, &user.0, NOON);
         (0..months).filter(|_| a.month_ended()).count()
     };
     assert_eq!(due("", 12), 12, "missing: every month");
@@ -97,7 +97,7 @@ fn the_interval_counts_month_ends_and_0_or_less_never_saves() {
     assert_eq!(months(&ini("[RustyZoo]\nautosaveMonths=1000000\n")), 1_000_000);
     // A game that starts counts again from 0.
     let user = TempDir::absent("autosave-restart");
-    let mut a = Autosave::new(&ini("[RustyZoo]\nautosaveMonths=2\n"), &user.0, &user.0);
+    let mut a = Autosave::new(&ini("[RustyZoo]\nautosaveMonths=2\n"), &user.0, &user.0, NOON);
     a.playing(true);
     assert!(!a.month_ended());
     a.playing(false);
@@ -111,7 +111,7 @@ fn the_marker_lives_while_a_game_is_played_and_a_left_one_offers_the_newest_auto
     let user = TempDir::absent("autosave-marker");
     let saved = user.0.join("Saved Games");
     let marker = user.0.join(MARKER);
-    let mut a = Autosave::new(&Config::default(), &user.0, &saved);
+    let mut a = Autosave::new(&Config::default(), &user.0, &saved, NOON);
     assert_eq!(a.recover, None);
     assert!(a.playing(true) && marker.is_file());
     assert!(!a.playing(true));
@@ -119,24 +119,24 @@ fn the_marker_lives_while_a_game_is_played_and_a_left_one_offers_the_newest_auto
     assert!(!a.playing(false));
     // A run that ended while playing leaves the marker: with no autosave, nothing to offer.
     a.playing(true);
-    let a = Autosave::new(&Config::default(), &user.0, &saved);
+    let a = Autosave::new(&Config::default(), &user.0, &saved, NOON);
     assert_eq!(a.recover, None);
     let folder = saved.join(FOLDER);
     std::fs::create_dir_all(&folder).unwrap();
     for file in ["B 2026-03-01 08.00.zoo", "A 2026-02-01 09.00.zoo", "C.zoo"] {
         std::fs::write(folder.join(file), b"z").unwrap();
     }
-    let mut a = Autosave::new(&Config::default(), &user.0, &saved);
+    let mut a = Autosave::new(&Config::default(), &user.0, &saved, NOON);
     assert_eq!(a.recover, Some(folder.join("B 2026-03-01 08.00.zoo")));
     // The game that starts takes the offer away, and a clean end removes the marker.
     a.playing(true);
     assert_eq!(a.recover, None);
     a.playing(false);
-    assert_eq!(Autosave::new(&Config::default(), &user.0, &saved).recover, None);
+    assert_eq!(Autosave::new(&Config::default(), &user.0, &saved, NOON).recover, None);
     // A marker that cannot be written is a warning, not a stop.
     let blocked = user.0.join("file");
     std::fs::write(&blocked, b"").unwrap();
-    let mut a = Autosave::new(&Config::default(), &blocked, &saved);
+    let mut a = Autosave::new(&Config::default(), &blocked, &saved, NOON);
     assert!(a.playing(true));
     assert!(a.playing(false));
 }
