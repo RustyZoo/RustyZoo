@@ -248,16 +248,10 @@ pub trait Copier {
     }
 }
 
-/// `to` followed by `i`: the file of the `i`th version of [`Copier::conflicts`].
-fn numbered(to: &Path, i: usize) -> PathBuf {
-    let mut path = to.as_os_str().to_owned();
-    path.push(i.to_string());
-    PathBuf::from(path)
-}
-
 /// Keeps each unresolved conflict version of `remote/name` as a conflict save of `local`, named
 /// as a conflict's sibling after the version's date (never `planned`); the next sync pushes it.
-/// The versions kept before a failure stay; the failure is returned.
+/// The version files left by a sync stopped before their rename are kept first: the copier
+/// writes over them. The versions kept before a failure stay; the failure is returned.
 fn keep_versions(
     copier: &dyn Copier,
     (local, remote): (&Path, &Path),
@@ -265,22 +259,44 @@ fn keep_versions(
     planned: Option<&String>,
 ) -> io::Result<()> {
     fs::create_dir_all(local)?;
-    let to = local.join(format!(".{name}.version"));
-    let (count, done) = copier.conflicts(&remote.join(name), &to);
-    if count == 0 {
-        return done;
+    let prefix = format!(".{name}.version");
+    rename_versions((local, remote), name, planned, &prefix)?;
+    let (count, done) = copier.conflicts(&remote.join(name), &local.join(&prefix));
+    if count > 0 {
+        rename_versions((local, remote), name, planned, &prefix)?;
     }
+    done
+}
+
+/// Renames each `local/<prefix><i>` file of [`Copier::conflicts`], in order, to a conflict
+/// sibling of `name` named after its date.
+fn rename_versions(
+    (local, remote): (&Path, &Path),
+    name: &str,
+    planned: Option<&String>,
+    prefix: &str,
+) -> io::Result<()> {
+    let mut files: Vec<(u64, PathBuf)> = fs::read_dir(local)?
+        .filter_map(|e| {
+            let e = e.ok()?;
+            let i = e.file_name().to_str()?.strip_prefix(prefix)?.parse().ok()?;
+            Some((i, e.path()))
+        })
+        .collect();
+    if files.is_empty() {
+        return Ok(());
+    }
+    files.sort();
     let mut taken: BTreeSet<String> = scan(local).into_keys().collect();
     taken.extend(scan(remote).into_keys().chain(placeholders(remote)));
     taken.extend(planned.cloned());
-    for i in 0..count {
-        let file = numbered(&to, i);
+    for (_, file) in files {
         let mtime = sig_of(&fs::metadata(&file)?).mtime;
         let sibling = sibling_name(name, mtime, &taken);
         fs::rename(&file, local.join(&sibling))?;
         taken.insert(sibling);
     }
-    done
+    Ok(())
 }
 
 /// Plain copy through a hidden temporary file, keeping the modification time.

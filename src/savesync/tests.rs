@@ -400,6 +400,33 @@ impl Copier for Fake {
     }
 }
 
+/// `to` followed by `i`: the file of the `i`th version of [`Copier::conflicts`].
+fn numbered(to: &Path, i: usize) -> std::path::PathBuf {
+    let mut path = to.as_os_str().to_owned();
+    path.push(i.to_string());
+    std::path::PathBuf::from(path)
+}
+
+#[test]
+fn sync_keeps_a_version_left_by_an_interrupted_sync() {
+    let p = pair();
+    let file = p.l.with_file_name("sync.txt");
+    put(&p.l, "A.zoo", "mine", 1000);
+    assert!(sync(&p.l, &p.r, &file, &Fake::default()).is_empty());
+    // Left by a sync stopped after a version was resolved, before its rename.
+    put(&p.l, ".A.zoo.version0", "orphan", 3600);
+    put(&p.r, "A.zoo", "winner", 7200);
+    let fake = Fake {
+        versions: vec![("A.zoo", "other", 60)].into(),
+        ..Fake::default()
+    };
+    assert!(sync(&p.l, &p.r, &file, &fake).is_empty());
+    assert_eq!(text(&p.l, "A (conflict 1970-01-01 01.00).zoo"), "orphan");
+    assert_eq!(text(&p.l, "A (conflict 1970-01-01 00.01).zoo"), "other");
+    assert_eq!(text(&p.l, "A.zoo"), "winner");
+    assert_eq!(fs::read_dir(&p.l).unwrap().count(), 3);
+}
+
 #[test]
 fn sync_keeps_the_conflict_versions_of_a_pulled_save() {
     let p = pair();
