@@ -20,6 +20,7 @@ SDL3 is used only there, built from source and linked statically.
 - `install`: finds the game folder when none is given: the remembered one, the usual install places, the registry.
 - `bookmark`: the Mac App Store build's security-scoped bookmark of the picked game folder (kept in the settings, resolved at each start).
 - `userdir`: the per-user folder: settings, saved games, the `zoo.ini` laid over the game's.
+- `savesync`: portable planner that mirrors the saved games with a synced folder (push, pull, conflict copies) from a small manifest; not wired in yet.
 - `snapshot`: the numbered JPEG or BMP file the snapshot button writes.
 - `zoo`: maps and saved games (`.zoo`): parse, write, upgrade.
 - `entity`, `avail`: the catalogue of entity types and animations; which types can be bought.
