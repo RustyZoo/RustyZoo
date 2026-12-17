@@ -190,6 +190,7 @@ fn from_touch(event: &Event) -> bool {
 impl State {
     /// Turns an event into a command or a change of state.
     pub fn note(&mut self, event: Event, commands: &mut Vec<Command>) {
+        let _ = crate::opened::note(&event);
         if let Some(command) = input::command(&event) {
             commands.push(command);
         }

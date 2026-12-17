@@ -573,6 +573,10 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                 _ => {}
             }
             (pads.iter_mut().zip(event.as_ref())).for_each(|(pad, e)| pad.watch(e));
+            let asked = event.as_ref().is_some_and(crate::opened::note);
+            if asked && state.offer.is_none() && !state.busy && state.playable() {
+                return Ok(true);
+            }
             let row = fonts.body.line_height();
             let at = |x: f32, y: f32| layout.point((x, y), sizes, h).1;
             let (rows, dragged) = finger(state, event.as_ref(), at, row, now);

@@ -200,6 +200,12 @@ impl App<'_> {
             Command::Load(file) => {
                 self.load_saved(file);
             }
+            Command::Open(file) if self.game.is_none() => {
+                self.load_saved(file);
+            }
+            Command::Open(file) => {
+                crate::logln!("rustyzoo: warning: {file} is not opened over a game")
+            }
             Command::Save(file) => self.save_game(file),
             Command::Scenario(file) => self.play_scenario(file),
             Command::Award(id) => {

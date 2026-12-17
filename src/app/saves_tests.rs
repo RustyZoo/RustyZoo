@@ -336,6 +336,28 @@ fn load_saved_game_in_the_menu_lists_the_files_and_starts_the_one_chosen() {
     });
 }
 
+#[test]
+fn a_save_the_system_asks_for_opens_from_the_menu_and_never_over_a_game() {
+    with_menu("menu-open", INI, |app, files| {
+        app.pass(0, &[]);
+        let path = files.0.join("saved.zoo");
+        let ask = |path: &std::path::Path| {
+            Command::Open(Box::leak(
+                path.to_str().unwrap().to_string().into_boxed_str(),
+            ))
+        };
+        // No file: nothing starts. The file: the game starts, as Load does.
+        let mut now = pass(app, 0, &[ask(&files.0.join("none.zoo"))]);
+        assert!(app.camera().is_none());
+        now = pass(app, now, &[ask(&path)]);
+        assert!(app.camera().is_some());
+        assert!(said(app).contains(&format!("game start load {}", path.display())));
+        // Asked again while the game runs: it stays as it is.
+        pass(app, now, &[ask(&path)]);
+        assert!(said(app).is_empty());
+    });
+}
+
 /// Runs `body` on a game started without the menu, as `rz run` starts one, with the user folder
 /// `files/user` and the interface of the start tests.
 fn with_game(name: &str, body: impl FnOnce(&mut App, &Install)) {

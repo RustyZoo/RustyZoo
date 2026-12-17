@@ -15,6 +15,7 @@ mod ios;
 mod launcher;
 mod layout;
 mod macos;
+mod opened;
 mod probe;
 mod report_form;
 mod run;

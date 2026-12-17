@@ -20,6 +20,17 @@ unsafe extern "C" {
     fn rustyzoo_ios_pick_folder();
     /// `ios/picker.m`: keeps the folder out of the backups.
     fn rustyzoo_ios_exclude_from_backup(path: *const c_char);
+    /// `ios/picker.m`: starts the security scope of a file that Files opens in place.
+    fn rustyzoo_ios_open_scope(path: *const c_char);
+}
+
+/// Asks for the access that Files gives to the file it opens in place, which SDL does not start
+/// (best effort: a file in the app's own folder needs none).
+pub fn open_scope(path: &str) {
+    if let Ok(path) = CString::new(path) {
+        // SAFETY: the string is NUL-terminated and lives for the call.
+        unsafe { rustyzoo_ios_open_scope(path.as_ptr()) }
+    }
 }
 
 /// Keeps the folder out of the backups (a warning only, from the shim).

@@ -147,6 +147,10 @@ pub enum Command {
     Press(i32),
     Save(&'static str),
     Load(&'static str),
+    /// `open FILE`: the system asks to open this saved game (a double click in the Finder, a tap
+    /// in Files). It opens as `load` does, but only from the main menu: a game in progress is
+    /// never replaced.
+    Open(&'static str),
     /// `scenario FILE`: starts the scenario file from the menu, as its Play button does.
     Scenario(&'static str),
     /// `size W H`: the game takes this size (at least 800x600), the way a resolution button asks.
@@ -193,6 +197,7 @@ impl fmt::Display for Command {
             Command::Press(id) => write!(f, "press {id}"),
             Command::Save(file) => write!(f, "save {file}"),
             Command::Load(file) => write!(f, "load {file}"),
+            Command::Open(file) => write!(f, "open {file}"),
             Command::Scenario(file) => write!(f, "scenario {file}"),
             Command::Size(w, h) => write!(f, "size {w} {h}"),
         }
@@ -217,6 +222,7 @@ impl FromStr for Command {
             ["press", id] => Command::Press(number(id)?),
             ["save", ..] => Command::Save(file("save")?),
             ["load", ..] => Command::Load(file("load")?),
+            ["open", ..] => Command::Open(file("open")?),
             ["scenario", ..] => Command::Scenario(file("scenario")?),
             ["scroll", x, y] => {
                 let (x, y) = (number(x)?, number(y)?);
