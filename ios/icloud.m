@@ -3,9 +3,8 @@
 // which then syncs the saves both ways. No account, or iCloud Drive off for the app: no
 // identity token. An unsigned build, or iCloud unreachable: no container. Both leave iCloud off;
 // the game runs on its local files either way. Reads and writes of the container go through a
-// file coordinator (rustyzoo_icloud_copy). Each answer carries the SHA-256 of the archived token,
+// file coordinator (rustyzoo_icloud_copy). Each answer carries an id of the account made here,
 // never the token itself: the engine compares it with the one of its last sync.
-#import <CommonCrypto/CommonDigest.h>
 #include <errno.h>
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
@@ -18,27 +17,35 @@
 // The copy codes of src/icloud.rs.
 #define RZ_COPY_FULL 1
 #define RZ_COPY_OFFLINE 2
+#define RZ_COPY_DEVICE_FULL 3
 
 extern void rustyzoo_icloud_status(int state, const char *path, const char *account);
 
-// The SHA-256 of the archived identity token in lowercase hex, or nil with no token (or none
-// that archives).
-static NSString *account_hash(id<NSObject, NSCopying, NSCoding> token) {
-    if (token == nil) {
-        return nil;
+// The id of the account of `token` (not nil), kept in the app's defaults: a new random one each
+// time the token stops being equal to the last one, whose archive is kept beside it only to be
+// compared with isEqual:, as Apple documents. A token that does not archive gets a new id each time.
+static NSString *account_id(id<NSObject, NSCopying, NSCoding> token) {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    NSString *account = [defaults stringForKey:@"RZICloudAccount"];
+    NSData *kept = [defaults dataForKey:@"RZICloudToken"];
+    id last = nil;
+    if (kept != nil) {
+        NSKeyedUnarchiver *unarchiver = [[NSKeyedUnarchiver alloc] initForReadingFromData:kept error:nil];
+        unarchiver.requiresSecureCoding = NO;
+        last = [unarchiver decodeObjectForKey:NSKeyedArchiveRootObjectKey];
+        [unarchiver finishDecoding];
     }
+    if (account != nil && last != nil && [token isEqual:last]) {
+        return account;
+    }
+    account = NSUUID.UUID.UUIDString;
     NSData *data = [NSKeyedArchiver archivedDataWithRootObject:token requiringSecureCoding:NO error:nil];
     if (data == nil) {
         NSLog(@"rustyzoo: warning: the iCloud account token does not archive");
-        return nil;
     }
-    unsigned char digest[CC_SHA256_DIGEST_LENGTH];
-    CC_SHA256(data.bytes, (CC_LONG)data.length, digest);
-    NSMutableString *hex = [NSMutableString stringWithCapacity:2 * CC_SHA256_DIGEST_LENGTH];
-    for (int i = 0; i < CC_SHA256_DIGEST_LENGTH; i++) {
-        [hex appendFormat:@"%02x", digest[i]];
-    }
-    return hex;
+    [defaults setObject:data forKey:@"RZICloudToken"];
+    [defaults setObject:account forKey:@"RZICloudAccount"];
+    return account;
 }
 
 // The answers, in the order of the questions.
@@ -48,10 +55,9 @@ static dispatch_queue_t queue;
 // while, and is set up by that first call).
 static void check(void) {
     id<NSObject, NSCopying, NSCoding> token = NSFileManager.defaultManager.ubiquityIdentityToken;
-    BOOL account = token != nil;
-    NSString *hash = account_hash(token);
+    NSString *account = token == nil ? nil : account_id(token);
     dispatch_async(queue, ^{
-        if (!account) {
+        if (account == nil) {
             rustyzoo_icloud_status(RZ_NO_ACCOUNT, NULL, NULL);
             return;
         }
@@ -60,25 +66,30 @@ static void check(void) {
             NSLog(@"rustyzoo: warning: no iCloud container");
             rustyzoo_icloud_status(RZ_NO_CONTAINER, NULL, NULL);
         } else {
-            rustyzoo_icloud_status(RZ_READY, url.fileSystemRepresentation, hash.UTF8String);
+            rustyzoo_icloud_status(RZ_READY, url.fileSystemRepresentation, account.UTF8String);
         }
     });
 }
 
-// Why a copy failed, as a copy code: full, offline, or -1.
-static int why(NSError *error) {
+// Why a copy (or, `uploading`, an upload) failed, as a copy code: iCloud full, offline, the
+// device full, or -1. Out of space is iCloud's quota for an upload, the device's for a copy.
+static int why(NSError *error, BOOL uploading) {
+    int out_of_space = uploading ? RZ_COPY_FULL : RZ_COPY_DEVICE_FULL;
     for (NSError *e = error; e != nil; e = e.userInfo[NSUnderlyingErrorKey]) {
         NSInteger code = e.code;
         if ([e.domain isEqualToString:NSCocoaErrorDomain]) {
-            if (code == NSFileWriteOutOfSpaceError || code == NSUbiquitousFileNotUploadedDueToQuotaError) {
+            if (code == NSUbiquitousFileNotUploadedDueToQuotaError) {
                 return RZ_COPY_FULL;
+            }
+            if (code == NSFileWriteOutOfSpaceError) {
+                return out_of_space;
             }
             if (code == NSUbiquitousFileUnavailableError || code == NSUbiquitousFileUbiquityServerNotAvailable) {
                 return RZ_COPY_OFFLINE;
             }
         } else if ([e.domain isEqualToString:NSPOSIXErrorDomain]) {
             if (code == ENOSPC || code == EDQUOT) {
-                return RZ_COPY_FULL;
+                return out_of_space;
             }
             if (code == ENETDOWN || code == ENETUNREACH || code == ETIMEDOUT) {
                 return RZ_COPY_OFFLINE;
@@ -141,7 +152,7 @@ int rustyzoo_icloud_copy(const char *from, const char *to) {
                                      }];
         if (!done) {
             NSLog(@"rustyzoo: warning: iCloud: %s not copied: %@", to, failed ?: error);
-            return why(failed ?: error);
+            return why(failed ?: error, NO);
         }
         return 0;
     }
@@ -155,5 +166,20 @@ void rustyzoo_icloud_download(const char *path) {
         if (![NSFileManager.defaultManager startDownloadingUbiquitousItemAtURL:url error:&error]) {
             NSLog(@"rustyzoo: warning: iCloud: %s not downloaded: %@", path, error);
         }
+    }
+}
+
+// Why the last upload of `path`, a file of the container, failed, as a copy code (with a warning);
+// 0 when it did not.
+int rustyzoo_icloud_uploaded(const char *path) {
+    @autoreleasepool {
+        NSURL *url = [NSURL fileURLWithFileSystemRepresentation:path isDirectory:NO relativeToURL:nil];
+        NSError *upload = nil;
+        [url getResourceValue:&upload forKey:NSURLUbiquitousItemUploadingErrorKey error:nil];
+        if (upload == nil) {
+            return 0;
+        }
+        NSLog(@"rustyzoo: warning: iCloud: %s not uploaded: %@", path, upload);
+        return why(upload, YES);
     }
 }
