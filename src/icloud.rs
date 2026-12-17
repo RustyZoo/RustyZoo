@@ -78,13 +78,14 @@ impl Copier for Coordinated {
 /// only); it returns at once.
 pub(crate) fn push() {
     let state = status();
+    if !matches!(state, Icloud::Ready(_)) {
+        return;
+    }
     let (Some(local), Some(user)) = (rustyzoo::userdir::saved_games(), rustyzoo::userdir::dir())
     else {
         return;
     };
-    if matches!(state, Icloud::Ready(_)) {
-        std::thread::spawn(move || push_now(&state, &local, &user.join(MANIFEST), &Coordinated));
-    }
+    std::thread::spawn(move || push_now(&state, &local, &user.join(MANIFEST), &Coordinated));
 }
 
 /// When `state` is on, the saves of `local` that changed are copied with `copier` to the
