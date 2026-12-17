@@ -61,7 +61,12 @@ mod tests {
             assert!(words(&Icloud::Off(Why::Platform), on, Some(Fault::Full)).is_none());
         }
         let fonts = Fonts::new();
-        let faults = [None, Some(Fault::Full), Some(Fault::Offline), Some(Fault::Failed)];
+        let faults = [
+            None,
+            Some(Fault::Full),
+            Some(Fault::Offline),
+            Some(Fault::Failed),
+        ];
         let mut lines = Vec::new();
         for state in [
             ready.clone(),
@@ -82,7 +87,10 @@ mod tests {
         }
         // Off, the box says so whatever the last sync did; on, a failure shows until a good sync.
         for fault in faults {
-            assert_eq!(words(&ready, false, fault).unwrap().get(false), "iCloud: sync off");
+            assert_eq!(
+                words(&ready, false, fault).unwrap().get(false),
+                "iCloud: sync off"
+            );
         }
         let said = |fault| words(&ready, true, fault).unwrap().get(false);
         assert_eq!(said(None), "iCloud: on");
@@ -123,10 +131,15 @@ mod tests {
         for french in [false, true] {
             let label = fonts.body.width(&to_cp1252(text::ICLOUD_SYNC.get(french)));
             assert!(l + 20 + label <= W - 24, "{french}");
-            for lcid in [0x04, 0x06, 0x07, 0x09, 0x0a, 0x0c, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15] {
+            for lcid in [
+                0x04, 0x06, 0x07, 0x09, 0x0a, 0x0c, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15,
+            ] {
                 let name = text::language_name(lcid, french);
                 let found = text::FOUND.fill(french, &[&name]);
-                assert!(42 + fonts.body.width(&to_cp1252(&found)) + 16 <= l, "{found}");
+                assert!(
+                    42 + fonts.body.width(&to_cp1252(&found)) + 16 <= l,
+                    "{found}"
+                );
             }
         }
         // Drawn ticked or not, only where the page has it.

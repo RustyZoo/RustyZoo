@@ -69,7 +69,7 @@ unsafe extern "C" {
     /// each answer ends in [`rustyzoo_icloud_status`].
     fn rustyzoo_icloud_start();
     /// `ios/icloud.m`: the coordinated copy of a file over another, keeping its date; 0 when
-    /// done. It waits for the coordinator (and the download of a container file): never on the
+    /// done, else a copy code ([`copied`]). It waits for the coordinator (and the download of a container file): never on the
     /// main thread.
     fn rustyzoo_icloud_copy(from: *const c_char, to: *const c_char) -> c_int;
     /// `ios/icloud.m`: starts the download of a file of the container; failures are logged.
@@ -271,9 +271,13 @@ mod tests {
     const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const B: &str = "0123456789abcdef0123456789ABCDEF0123456789abcdef0123456789abcdef";
 
+    /// The tests that sync, one at a time: each reads the last failure, which any sync sets.
+    static ONE: Mutex<()> = Mutex::new(());
+
     /// A folder of its own for a test, empty.
     fn root(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("rustyzoo-icloud-{name}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("rustyzoo-icloud-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
@@ -325,6 +329,7 @@ mod tests {
 
     #[test]
     fn a_sync_copies_both_ways_with_the_documents_of_the_container_only_when_on() {
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         let root = root("sync");
         let (local, container) = (root.join("Saved Games"), root.join("container"));
         let manifest = root.join(MANIFEST);
@@ -357,17 +362,28 @@ mod tests {
 
     #[test]
     fn another_account_drops_the_manifest_and_syncs_by_date_keeping_every_save() {
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         let root = root("account");
         let local = root.join("Saved Games");
         let (first, second) = (root.join("a"), root.join("b"));
         put(&local, "Zoo.zoo", "mine", 1000);
         put(&local, "Old.zoo", "mine, old", 1000);
-        sync_now((&Icloud::Ready(first.clone()), A), &local, &root, &Coordinated);
+        sync_now(
+            (&Icloud::Ready(first.clone()), A),
+            &local,
+            &root,
+            &Coordinated,
+        );
         assert_eq!(read(&root, ACCOUNT), A);
         assert_eq!(read(&first.join("Documents"), "Zoo.zoo"), "mine");
         // Signed out: nothing synced, every local save and the account kept.
         put(&second.join("Documents"), "Old.zoo", "theirs, newer", 2000);
-        sync_now((&Icloud::Off(Why::NoAccount), ""), &local, &root, &Coordinated);
+        sync_now(
+            (&Icloud::Off(Why::NoAccount), ""),
+            &local,
+            &root,
+            &Coordinated,
+        );
         assert_eq!(scan_names(&local), ["Old.zoo", "Zoo.zoo"]);
         assert_eq!(read(&root, ACCOUNT), A);
         // Another account: what the first one synced means nothing to its container. Each save
@@ -396,7 +412,12 @@ mod tests {
         fs::remove_file(root.join(ACCOUNT)).unwrap();
         fs::create_dir(root.join(ACCOUNT)).unwrap();
         put(&first.join("Documents"), "New.zoo", "new", 1);
-        sync_now((&Icloud::Ready(first.clone()), A), &local, &root, &Coordinated);
+        sync_now(
+            (&Icloud::Ready(first.clone()), A),
+            &local,
+            &root,
+            &Coordinated,
+        );
         assert!(!local.join("New.zoo").exists());
         fs::remove_dir_all(&root).unwrap();
     }
@@ -420,6 +441,7 @@ mod tests {
     #[test]
     fn the_last_failure_is_kept_until_a_sync_without_one() {
         use io::ErrorKind::*;
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         let root = root("fault");
         let local = root.join("Saved Games");
         let on = Icloud::Ready(root.join("container"));
@@ -453,13 +475,18 @@ mod tests {
         assert_eq!(fault_of(&copied(COPY_FULL).unwrap_err()), Fault::Full);
         assert_eq!(fault_of(&copied(COPY_OFFLINE).unwrap_err()), Fault::Offline);
         for code in [-1, 3, c_int::MAX, c_int::MIN] {
-            assert_eq!(fault_of(&copied(code).unwrap_err()), Fault::Failed, "{code}");
+            assert_eq!(
+                fault_of(&copied(code).unwrap_err()),
+                Fault::Failed,
+                "{code}"
+            );
         }
         fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
     fn the_box_cleared_stops_the_sync() {
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         let root = root("switch");
         let local = root.join("Saved Games");
         let container = root.join("container");

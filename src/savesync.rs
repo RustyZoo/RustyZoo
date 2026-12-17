@@ -308,7 +308,9 @@ pub fn apply(
             Action::Pull(n) => {
                 let noted = manifest.0.get(n).map(|s| s.local);
                 let unknown = noted == Some(UNKNOWN.local);
-                let keep = |now: Option<Sig>| now.is_none() || now == noted || (unknown && now == before_l);
+                let keep = |now: Option<Sig>| {
+                    now.is_none() || now == noted || (unknown && now == before_l)
+                };
                 replace_local(copier, l, r, n, keep)
             }
             Action::Conflict {

@@ -558,7 +558,11 @@ fn a_manifest_by_date_pushes_or_pulls_the_newer_and_keeps_every_save() {
     put(&p.r, "Later.zoo", "remote", 2000);
     assert!(run(&p, &mut m).contains(&Action::Pull("Later.zoo".into())));
     assert_eq!(text(&p.l, "Later.zoo"), "remote");
-    assert!(run(&p, &mut m).iter().all(|a| matches!(a, Action::Nothing(_))));
+    assert!(
+        run(&p, &mut m)
+            .iter()
+            .all(|a| matches!(a, Action::Nothing(_)))
+    );
     assert!(m.0.values().all(|s| *s != UNKNOWN));
     // Equal dates: the local one is kept. An empty folder: an empty manifest.
     put(&p.l, "Tie.zoo", "l", 7000);
