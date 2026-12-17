@@ -131,9 +131,25 @@ mod tests {
         for french in [false, true] {
             let label = fonts.body.width(&to_cp1252(text::ICLOUD_SYNC.get(french)));
             assert!(l + 20 + label <= W - 24, "{french}");
-            for lcid in [
-                0x04, 0x06, 0x07, 0x09, 0x0a, 0x0c, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15,
-            ] {
+            let lcids = [
+                0,
+                0x04,
+                0x06,
+                0x07,
+                0x09,
+                0x0a,
+                0x0c,
+                0x10,
+                0x11,
+                0x12,
+                0x13,
+                0x14,
+                0x15,
+                0x16,
+                0x1d,
+                0xffff_ffff,
+            ];
+            for lcid in lcids {
                 let name = text::language_name(lcid, french);
                 let found = text::FOUND.fill(french, &[&name]);
                 assert!(
