@@ -20,6 +20,7 @@ SDL3 is used only there, built from source and linked statically.
 - `install`: finds the game folder when none is given: the remembered one, the usual install places, the registry.
 - `bookmark`: the Mac App Store build's security-scoped bookmark of the picked game folder (kept in the settings, resolved at each start).
 - `userdir`: the per-user folder: settings, saved games, the `zoo.ini` laid over the game's.
+- `savesync`: portable planner that mirrors the saved games with a synced folder (push, pull, conflict copies) from a small manifest; not wired in yet.
 - `snapshot`: the numbered JPEG or BMP file the snapshot button writes.
 - `zoo`: maps and saved games (`.zoo`): parse, write, upgrade.
 - `entity`, `avail`: the catalogue of entity types and animations; which types can be bought.
@@ -74,6 +75,7 @@ SDL3 is used only there, built from source and linked statically.
 - `cli`, `findcmd`, `simcmd`, `layout`, `textcmd`: the commands (see docs/usage.md); they print text or PNG files.
 - `web/` (not a module): the page, build script and smoke tests of the web build (docs/web.md); `crash::post` and `update::http` have no network there.
 - `ios/` (not a module): the Info.plist, the folder picker (Objective-C) and the build script of the iOS app (docs/ios.md); `ios.rs` is its entry and its import of the game folder.
+- `apple/` (not a module): the Objective-C of the macOS menu bar (Help menu, Check for Updates); `macos.rs` is its words and the check behind the item.
 - `mcp`: a Model Context Protocol server over stdio that drives a `sim::drive::Run`; a development aid.
 - `fixtures`: helpers shared by the unit tests.
 

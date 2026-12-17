@@ -14,6 +14,7 @@ mod input;
 mod ios;
 mod launcher;
 mod layout;
+mod macos;
 mod opened;
 mod probe;
 mod report_form;
@@ -57,6 +58,8 @@ fn main() -> ExitCode {
 fn start() -> u8 {
     #[cfg(windows)]
     console::attach();
+    #[cfg(target_os = "macos")]
+    macos::install();
     let mut args: Vec<_> = std::env::args_os().skip(1).collect();
     // `--setup` alone, or a start without arguments with Shift held, reopens the launcher.
     let mut setup = args == ["--setup"] || (args.is_empty() && launcher::shift_held());
