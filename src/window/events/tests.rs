@@ -453,10 +453,7 @@ fn the_pencil_taps_holds_and_drags_at_its_point() {
     // A hovering pencil only points, and its eraser does nothing.
     state.mouse.clear();
     state.note(pen(1, 5.0, 5.0, 3_000), &mut commands);
-    assert_eq!(
-        state.mouse.drain(..).collect::<Vec<_>>(),
-        [Raw::Move(5.0, 5.0)]
-    );
+    assert_eq!(std::mem::take(&mut state.mouse), [Raw::Move(5.0, 5.0)]);
     state.note(
         Event::PenDown {
             timestamp: 3_100_000_000,
