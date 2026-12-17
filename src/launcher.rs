@@ -6,7 +6,8 @@
 //! the game, Quit or closing the window ends the run. A "Game version" choice, Original or
 //! Enhanced (the rules profile, `[RustyZoo] profile`), sits above the questions. It draws with the embedded fonts and loads
 //! nothing from the game. The picture keeps its proportions in any window, inside the safe area (see
-//! [`layout`]); on iOS there is no Quit and the folder is a short line.
+//! [`layout`]); on iOS there is no Quit, the folder is a short line and a line says whether iCloud
+//! is on ([`cloud`]).
 //!
 //! `rustyzoo --setup`, or Shift held at the start, shows it again whatever the answers, with the
 //! kept answers, the box and the folder in place; Play keeps the changes, closing it keeps nothing.
@@ -42,6 +43,7 @@ use sdl3::pixels::PixelFormat;
 use sdl3::render::ScaleMode;
 
 mod actions;
+mod cloud;
 mod draw;
 mod focus;
 pub(crate) mod layout;
@@ -800,6 +802,7 @@ fn page(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
         INK,
         Justify::Left,
     );
+    cloud::paint(fb, fonts, fr);
     bevel(fb, [24, 86, 370, 108], [FIELD, SAND[2], SAND[1]], 2);
     let folder = folder_line(state.folder.as_deref(), fr, cfg!(target_os = "ios"));
     let shown = fit(&fonts.body, &folder, 330);
