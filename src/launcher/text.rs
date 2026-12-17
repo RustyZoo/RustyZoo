@@ -40,6 +40,10 @@ table! {
     GAME_FOLDER = "Game folder", "Dossier du jeu";
     IN_APP = "Zoo Tycoon, its files are in this app", "Zoo Tycoon, ses fichiers sont dans cette app";
     BROWSE = "Browse...", "Parcourir";
+    ICLOUD_ON = "iCloud: on", "iCloud : activé";
+    ICLOUD_CHECKING = "iCloud: checking", "iCloud : vérification";
+    ICLOUD_NO_ACCOUNT = "iCloud: off, sign in in Settings", "iCloud : désactivé, connectez-vous dans Réglages";
+    ICLOUD_NO_CONTAINER = "iCloud: off, not available to this app", "iCloud : désactivé, indisponible pour cette app";
     FOUND = "Zoo Tycoon found ({})", "Zoo Tycoon trouvé ({})";
     NOT_AN_INSTALL = "This folder holds no Zoo Tycoon install", "Ce dossier ne contient pas d'installation de Zoo Tycoon";
     NOT_FOUND = "Zoo Tycoon not found: choose its folder", "Zoo Tycoon introuvable : choisissez son dossier";

@@ -8,6 +8,7 @@ mod cli;
 #[cfg(windows)]
 mod console;
 mod findcmd;
+mod icloud;
 mod input;
 #[cfg(target_os = "ios")]
 mod ios;
