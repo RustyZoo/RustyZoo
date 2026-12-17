@@ -109,9 +109,10 @@ pub fn sim(vfs: &Vfs, member: &str, words: &[&str]) -> Result<(), CliError> {
     for step in 0..flags.ticks {
         while let Some((_, command)) = commands.next_if(|(at, _)| *at == step) {
             let done = match &command {
-                drive::Command::Save(file) => run
-                    .save()
-                    .and_then(|bytes| std::fs::write(file, bytes).map_err(|e| e.to_string())),
+                drive::Command::Save(file) => run.save().and_then(|bytes| {
+                    rustyzoo::userdir::write_atomic(std::path::Path::new(file), &bytes)
+                        .map_err(|e| e.to_string())
+                }),
                 drive::Command::Load(file) => load(file, &run.cat).map(|loaded| {
                     run = start(std::mem::take(&mut run.cat), loaded, true);
                 }),

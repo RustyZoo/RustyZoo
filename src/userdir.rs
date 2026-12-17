@@ -105,6 +105,29 @@ fn read(dir: &Path) -> Result<Config, String> {
     }
 }
 
+/// Writes `bytes` to `path` through `path.tmp` in the same folder: the file is flushed and synced,
+/// then renamed over `path` (which replaces an existing file on Windows too), so a crash or a
+/// power cut leaves the old file or the new one, never half of it. A failure removes the
+/// temporary file and keeps the old one.
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    use std::io::Write;
+    let mut aside = path.as_os_str().to_owned();
+    aside.push(".tmp");
+    let aside = PathBuf::from(aside);
+    let done = (|| {
+        let mut file = std::fs::File::create(&aside)?;
+        file.write_all(bytes)?;
+        file.flush()?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&aside, path)
+    })();
+    if done.is_err() {
+        let _ = std::fs::remove_file(&aside);
+    }
+    done
+}
+
 /// Writes `key = value` of `section` into the settings file of the folder `dir`, keeping the
 /// other keys, and creates the folder and the file if needed. The value must fit on one line.
 /// Saves of one process (the game and the update check of the macOS menu run on two threads)
@@ -129,6 +152,30 @@ pub fn save(dir: &Path, section: &str, key: &str, value: &str) -> Result<(), Str
 mod tests {
     use super::*;
     use crate::fixtures::TempDir;
+
+    #[test]
+    fn atomic_write_replaces_the_file_and_leaves_no_temporary() {
+        let dir = TempDir::new("atomic-ok");
+        let file = dir.0.join("a.zoo");
+        write_atomic(&file, b"old").unwrap();
+        write_atomic(&file, b"new").unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"new");
+        assert!(!dir.0.join("a.zoo.tmp").exists());
+    }
+
+    #[test]
+    fn failed_atomic_write_keeps_the_old_file_and_removes_the_temporary() {
+        let dir = TempDir::new("atomic-fail");
+        // A folder in the way of the target makes the rename fail after the file is written.
+        let file = dir.0.join("d.zoo");
+        std::fs::create_dir(&file).unwrap();
+        std::fs::write(file.join("keep"), b"old").unwrap();
+        assert!(write_atomic(&file, b"new").is_err());
+        assert_eq!(std::fs::read(file.join("keep")).unwrap(), b"old");
+        assert!(!dir.0.join("d.zoo.tmp").exists());
+        // No folder to write in: the error is reported, nothing is left.
+        assert!(write_atomic(&dir.0.join("none/x.zoo"), b"new").is_err());
+    }
 
     #[test]
     fn saves_from_two_threads_lose_nothing() {
