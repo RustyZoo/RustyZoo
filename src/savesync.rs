@@ -1,7 +1,7 @@
 //! Portable planner for mirroring the saved games (`.zoo`) with a synced folder (the iOS iCloud
 //! container later): what to push, pull or keep as a conflict, from the two folders and a small
 //! manifest of what the last sync left. Plain files only; nothing is ever deleted. The iOS build
-//! pushes with [`push`] after each save ([`on_save`]) and when iCloud answers; pulls wait.
+//! runs [`sync`] after each save ([`on_save`]) and when iCloud answers.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -73,8 +73,8 @@ pub enum Action {
     Push(String),
     /// Synced folder to local.
     Pull(String),
-    /// Both changed since the last sync: the newest keeps `name`, the other version is kept
-    /// beside it in the local folder as `sibling`.
+    /// Both changed since the last sync: the newest keeps `name` on both sides, the other version
+    /// is kept beside it as `sibling`, also on both sides.
     Conflict {
         name: String,
         sibling: String,
@@ -224,10 +224,14 @@ fn civil(days: u64) -> (u64, u64, u64) {
     (yoe + era * 400 + u64::from(m <= 2), m, d)
 }
 
-/// How one file is copied between the two folders; the iOS build will replace it with a
-/// coordinated copy.
+/// How one file is copied between the two folders; the iOS build replaces it with a coordinated
+/// copy.
 pub trait Copier {
     fn copy(&self, from: &Path, to: &Path) -> io::Result<()>;
+
+    /// Asks for the download of `path`, a save the synced folder lists but has not downloaded
+    /// (a placeholder); a later sync copies it. Plain folders have none: nothing to do.
+    fn download(&self, _path: &Path) {}
 }
 
 /// Plain copy through a hidden temporary file, keeping the modification time.
@@ -270,27 +274,28 @@ pub fn apply(
         };
         // What the sources look like before they are copied: a save written during the copy
         // then differs from what is noted, and is synced again next time.
-        let sig = |d: &Path| fs::metadata(d.join(name)).ok().map(|m| sig_of(&m));
-        let (before_l, before_r) = (sig(l), sig(r));
-        let (name, done) = match action {
-            Action::Nothing(n) => (n, Ok(())),
-            Action::Push(n) => (n, copy_into(copier, l, r, n)),
-            Action::Pull(n) => (n, copy_into(copier, r, l, n)),
+        let sig = |d: &Path, n: &str| fs::metadata(d.join(n)).ok().map(|m| sig_of(&m));
+        let (before_l, before_r) = (sig(l, name), sig(r, name));
+        let done = match action {
+            Action::Nothing(_) => Ok(()),
+            Action::Push(n) => copy_into(copier, l, r, n),
+            Action::Pull(n) => copy_into(copier, r, l, n),
             Action::Conflict {
                 name,
                 sibling,
-                local_wins: true,
+                local_wins,
             } => {
-                let kept = copier.copy(&r.join(name), &l.join(sibling));
-                (name, kept.and_then(|()| copy_into(copier, l, r, name)))
-            }
-            Action::Conflict {
-                name,
-                sibling,
-                local_wins: false,
-            } => {
-                let kept = copier.copy(&l.join(name), &l.join(sibling));
-                (name, kept.and_then(|()| copy_into(copier, r, l, name)))
+                // The losing version first gets its own name on both sides, then the winner's
+                // is copied over it.
+                let (loser, from, to) = if *local_wins { (r, l, r) } else { (l, r, l) };
+                let kept = copier.copy(&loser.join(name), &l.join(sibling));
+                let kept = kept.and_then(|()| copy_into(copier, l, r, sibling));
+                if kept.is_ok()
+                    && let (Some(local), Some(remote)) = (sig(l, sibling), sig(r, sibling))
+                {
+                    manifest.0.insert(sibling.clone(), Synced { local, remote });
+                }
+                kept.and_then(|()| copy_into(copier, from, to, name))
             }
         };
         match done {
@@ -301,11 +306,11 @@ pub fn apply(
                     Action::Push(_)
                     | Action::Conflict {
                         local_wins: true, ..
-                    } => (before_l, sig(r)),
+                    } => (before_l, sig(r, name)),
                     Action::Pull(_)
                     | Action::Conflict {
                         local_wins: false, ..
-                    } => (sig(l), before_r),
+                    } => (sig(l, name), before_r),
                 };
                 if let (Some(local), Some(remote)) = (local, remote) {
                     manifest.0.insert(name.clone(), Synced { local, remote });
@@ -316,11 +321,10 @@ pub fn apply(
     failed
 }
 
-/// Copies to `remote` the saves of `local` that [`plan`] marks Push, and notes them and the
-/// unchanged ones in the manifest file `manifest`, written only when it changes. Pulls and
-/// conflicts are left as they are. The saves that failed, with their errors (the manifest's own
-/// under its file name).
-pub fn push(
+/// Does the whole [`plan`] of `local` and `remote` with `copier` and asks for the download of the
+/// placeholders, which a later sync pulls; the manifest file `manifest` is written only when it
+/// changes. The saves that failed, with their errors (the manifest's own under its file name).
+pub fn sync(
     local: &Path,
     remote: &Path,
     manifest: &Path,
@@ -328,9 +332,11 @@ pub fn push(
 ) -> Vec<(String, io::Error)> {
     let mut m = Manifest::load(manifest);
     let was = m.clone();
-    let mut actions = plan(local, remote, &m);
-    actions.retain(|a| matches!(a, Action::Push(_) | Action::Nothing(_)));
+    let actions = plan(local, remote, &m);
     let mut failed = apply(&actions, local, remote, copier, &mut m);
+    for name in placeholders(remote) {
+        copier.download(&remote.join(name));
+    }
     if m != was
         && let Err(e) = m.save(manifest)
     {
@@ -393,7 +399,7 @@ mod tests {
             .unwrap();
     }
 
-    fn sync(p: &Pair, m: &mut Manifest) -> Vec<Action> {
+    fn run(p: &Pair, m: &mut Manifest) -> Vec<Action> {
         let actions = plan(&p.l, &p.r, m);
         assert!(apply(&actions, &p.l, &p.r, &StdCopier, m).is_empty());
         actions
@@ -409,7 +415,7 @@ mod tests {
         put(&p.l, "Zoo été.zoo", "mine", 1000);
         put(&p.r, "Other.zoo", "theirs", 2000);
         let mut m = Manifest::default();
-        let actions = sync(&p, &mut m);
+        let actions = run(&p, &mut m);
         assert_eq!(
             actions,
             [
@@ -422,7 +428,7 @@ mod tests {
         assert_eq!(m.0.len(), 2);
         // A second run has nothing to do.
         assert!(
-            sync(&p, &mut m)
+            run(&p, &mut m)
                 .iter()
                 .all(|a| matches!(a, Action::Nothing(_)))
         );
@@ -433,7 +439,7 @@ mod tests {
         let p = pair();
         put(&p.l, "A.zoo", "same", 1000);
         put(&p.r, "A.zoo", "same", 2000);
-        let actions = sync(&p, &mut Manifest::default());
+        let actions = run(&p, &mut Manifest::default());
         assert_eq!(actions, [Action::Nothing("A.zoo".into())]);
         assert_eq!(scan(&p.l).len() + scan(&p.r).len(), 2);
     }
@@ -443,12 +449,12 @@ mod tests {
         let p = pair();
         put(&p.l, "A.zoo", "v1", 1000);
         let mut m = Manifest::default();
-        sync(&p, &mut m);
+        run(&p, &mut m);
         put(&p.l, "A.zoo", "version two", 3000);
-        assert_eq!(sync(&p, &mut m), [Action::Push("A.zoo".into())]);
+        assert_eq!(run(&p, &mut m), [Action::Push("A.zoo".into())]);
         assert_eq!(text(&p.r, "A.zoo"), "version two");
         put(&p.r, "A.zoo", "from the other device", 5000);
-        assert_eq!(sync(&p, &mut m), [Action::Pull("A.zoo".into())]);
+        assert_eq!(run(&p, &mut m), [Action::Pull("A.zoo".into())]);
         assert_eq!(text(&p.l, "A.zoo"), "from the other device");
     }
 
@@ -460,7 +466,7 @@ mod tests {
             let p = pair();
             put(&p.l, "A b.zoo", "base", 1000);
             let mut m = Manifest::default();
-            sync(&p, &mut m);
+            run(&p, &mut m);
             let (lt, rt) = if local_newer {
                 (newer, old)
             } else {
@@ -468,7 +474,7 @@ mod tests {
             };
             put(&p.l, "A b.zoo", "local edit", lt);
             put(&p.r, "A b.zoo", "remote edit", rt);
-            let actions = sync(&p, &mut m);
+            let actions = run(&p, &mut m);
             let sibling = "A b (conflict 2024-03-05 14.07).zoo";
             let want = Action::Conflict {
                 name: "A b.zoo".into(),
@@ -484,13 +490,12 @@ mod tests {
             assert_eq!(text(&p.l, "A b.zoo"), win);
             assert_eq!(text(&p.r, "A b.zoo"), win);
             assert_eq!(text(&p.l, sibling), lose);
-            // The sibling is a new save: the next sync pushes it, and only it.
-            assert_eq!(
-                sync(&p, &mut m)[..],
-                [
-                    Action::Push(sibling.into()),
-                    Action::Nothing("A b.zoo".into()),
-                ][..]
+            assert_eq!(text(&p.r, sibling), lose);
+            // Both are noted: the next sync has nothing to do.
+            assert!(
+                run(&p, &mut m)
+                    .iter()
+                    .all(|a| matches!(a, Action::Nothing(_)))
             );
         }
     }
@@ -513,7 +518,7 @@ mod tests {
         let p = pair();
         put(&p.l, "A.zoo", "x", 1000);
         put(&p.r, "A.zoo", "yy", 2000);
-        let actions = sync(&p, &mut Manifest::default());
+        let actions = run(&p, &mut Manifest::default());
         assert!(matches!(
             &actions[0],
             Action::Conflict {
@@ -530,10 +535,10 @@ mod tests {
         put(&p.l, "A.zoo", "1", 1000);
         put(&p.l, "B.zoo", "2", 1000);
         let mut m = Manifest::default();
-        sync(&p, &mut m);
+        run(&p, &mut m);
         fs::remove_file(p.l.join("A.zoo")).unwrap();
         fs::remove_file(p.r.join("B.zoo")).unwrap();
-        let actions = sync(&p, &mut m);
+        let actions = run(&p, &mut m);
         assert!(actions.iter().all(|a| matches!(a, Action::Nothing(_))));
         assert!(p.r.join("A.zoo").exists() && p.l.join("B.zoo").exists());
         assert!(!p.l.join("A.zoo").exists() && !p.r.join("B.zoo").exists());
@@ -675,14 +680,16 @@ mod tests {
                 "B (conflict 2024-03-05 14.07).zoo"
             ]
         );
-        sync(&p, &mut m);
+        run(&p, &mut m);
         assert_eq!(text(&p.l, "A (conflict 2024-03-05 14.07).zoo"), "other");
     }
 
-    /// Copies with [`StdCopier`] and notes what it copied; `fail` names a save it refuses.
+    /// Copies with [`StdCopier`] and notes what it copied and what it was asked to download;
+    /// `fail` names a save it refuses.
     #[derive(Default)]
     struct Fake {
         copied: std::cell::RefCell<Vec<String>>,
+        downloads: std::cell::RefCell<Vec<std::path::PathBuf>>,
         fail: &'static str,
     }
 
@@ -695,44 +702,105 @@ mod tests {
             self.copied.borrow_mut().push(name);
             StdCopier.copy(from, to)
         }
+
+        fn download(&self, path: &Path) {
+            self.downloads.borrow_mut().push(path.to_path_buf());
+        }
     }
 
     #[test]
-    fn push_copies_only_pushes_and_notes_them() {
+    fn sync_pushes_pulls_and_notes_them() {
         let p = pair();
         let file = p.l.with_file_name("sync.txt");
         put(&p.l, "Mine.zoo", "mine", 1000);
         put(&p.l, "Same.zoo", "same", 1000);
         put(&p.r, "Same.zoo", "same", 2000);
-        put(&p.r, "Theirs.zoo", "theirs", 1000);
-        put(&p.l, "Both.zoo", "x", 1000);
-        put(&p.r, "Both.zoo", "yy", 2000);
+        put(&p.r, "Theirs.zoo", "theirs", 1500);
         let fake = Fake::default();
-        assert!(push(&p.l, &p.r, &file, &fake).is_empty());
-        assert_eq!(*fake.copied.borrow(), ["Mine.zoo"]);
+        assert!(sync(&p.l, &p.r, &file, &fake).is_empty());
+        assert_eq!(*fake.copied.borrow(), ["Mine.zoo", "Theirs.zoo"]);
         assert_eq!(text(&p.r, "Mine.zoo"), "mine");
-        // The pull and the conflict wait: nothing changed on the local side, nothing noted.
-        assert!(!p.l.join("Theirs.zoo").exists());
-        assert_eq!(text(&p.l, "Both.zoo"), "x");
+        assert_eq!(text(&p.l, "Theirs.zoo"), "theirs");
+        // The pulled save keeps its date.
+        assert_eq!(scan(&p.l)["Theirs.zoo"].mtime, 1500);
         let noted = Manifest::load(&file);
-        assert_eq!(noted.0.keys().collect::<Vec<_>>(), ["Mine.zoo", "Same.zoo"]);
+        let names = ["Mine.zoo", "Same.zoo", "Theirs.zoo"];
+        assert_eq!(noted.0.keys().collect::<Vec<_>>(), names);
         // Nothing new: no copy, and the manifest is not written again (it keeps an old date).
         let body = fs::read_to_string(&file).unwrap();
         put(file.parent().unwrap(), "sync.txt", &body, 5);
         let again = Fake::default();
-        assert!(push(&p.l, &p.r, &file, &again).is_empty());
+        assert!(sync(&p.l, &p.r, &file, &again).is_empty());
         assert!(again.copied.borrow().is_empty());
         let date = fs::metadata(&file).unwrap().modified().unwrap();
         assert_eq!(date, UNIX_EPOCH + Duration::from_secs(5));
-        // A later save is pushed again.
+        // A later save on either side is copied over the other.
         put(&p.l, "Mine.zoo", "mine, later", 3000);
-        assert!(push(&p.l, &p.r, &file, &again).is_empty());
-        assert_eq!(*again.copied.borrow(), ["Mine.zoo"]);
+        put(&p.r, "Theirs.zoo", "theirs, later", 3000);
+        assert!(sync(&p.l, &p.r, &file, &again).is_empty());
+        assert_eq!(*again.copied.borrow(), ["Mine.zoo", "Theirs.zoo"]);
         assert_eq!(text(&p.r, "Mine.zoo"), "mine, later");
+        assert_eq!(text(&p.l, "Theirs.zoo"), "theirs, later");
     }
 
     #[test]
-    fn push_failures_are_returned_and_the_rest_goes_on() {
+    fn sync_conflict_keeps_both_versions_on_both_sides() {
+        let sibling = "Both (conflict 1970-01-01 00.16).zoo";
+        for local_newer in [true, false] {
+            let p = pair();
+            let file = p.l.with_file_name("sync.txt");
+            let (lt, rt) = if local_newer { (2000, 1000) } else { (1000, 2000) };
+            put(&p.l, "Both.zoo", "local", lt);
+            put(&p.r, "Both.zoo", "remote", rt);
+            let fake = Fake::default();
+            assert!(sync(&p.l, &p.r, &file, &fake).is_empty());
+            let (win, lose) = if local_newer {
+                ("local", "remote")
+            } else {
+                ("remote", "local")
+            };
+            for dir in [&p.l, &p.r] {
+                assert_eq!(text(dir, "Both.zoo"), win);
+                assert_eq!(text(dir, sibling), lose);
+            }
+            let noted = Manifest::load(&file);
+            assert_eq!(noted.0.keys().collect::<Vec<_>>(), [sibling, "Both.zoo"]);
+            let again = Fake::default();
+            assert!(sync(&p.l, &p.r, &file, &again).is_empty());
+            assert!(again.copied.borrow().is_empty(), "{local_newer}");
+        }
+    }
+
+    #[test]
+    fn sync_asks_for_a_placeholder_and_pulls_it_once_downloaded() {
+        let p = pair();
+        let file = p.l.with_file_name("sync.txt");
+        put(&p.l, "A.zoo", "old", 1000);
+        put(&p.r, ".A.zoo.icloud", "", 1);
+        put(&p.r, ".New.zoo.icloud", "", 1);
+        let fake = Fake::default();
+        assert!(sync(&p.l, &p.r, &file, &fake).is_empty());
+        // Nothing is copied over or from a save not downloaded yet; both are asked for.
+        assert!(fake.copied.borrow().is_empty());
+        let asked = [p.r.join("A.zoo"), p.r.join("New.zoo")];
+        assert_eq!(*fake.downloads.borrow(), asked);
+        assert_eq!(text(&p.l, "A.zoo"), "old");
+        assert!(!p.l.join("New.zoo").exists());
+        // Downloaded: the next sync pulls the new save, and keeps both versions of the other.
+        for n in ["A", "New"] {
+            fs::remove_file(p.r.join(format!(".{n}.zoo.icloud"))).unwrap();
+            put(&p.r, &format!("{n}.zoo"), "theirs", 2000);
+        }
+        let again = Fake::default();
+        assert!(sync(&p.l, &p.r, &file, &again).is_empty());
+        assert!(again.downloads.borrow().is_empty());
+        assert_eq!(text(&p.l, "New.zoo"), "theirs");
+        assert_eq!(text(&p.l, "A.zoo"), "theirs");
+        assert_eq!(text(&p.l, "A (conflict 1970-01-01 00.16).zoo"), "old");
+    }
+
+    #[test]
+    fn sync_failures_are_returned_and_the_rest_goes_on() {
         let p = pair();
         let file = p.l.with_file_name("sync.txt");
         put(&p.l, "A.zoo", "a", 1);
@@ -741,7 +809,7 @@ mod tests {
             fail: "A.zoo",
             ..Fake::default()
         };
-        let failed = push(&p.l, &p.r, &file, &fake);
+        let failed = sync(&p.l, &p.r, &file, &fake);
         assert_eq!(failed.len(), 1);
         assert_eq!(failed[0].0, "A.zoo");
         assert_eq!(
@@ -751,13 +819,14 @@ mod tests {
         // A manifest that cannot be written: the copies are made, the error is returned.
         let dir = p.l.with_file_name("dir");
         fs::create_dir_all(dir.join("x")).unwrap();
-        let failed = push(&p.l, &p.r, &dir, &Fake::default());
+        let failed = sync(&p.l, &p.r, &dir, &Fake::default());
         assert_eq!(failed.len(), 1);
         assert_eq!(failed[0].0, dir.display().to_string());
         assert_eq!(text(&p.r, "A.zoo"), "a");
-        // No local folder: nothing to do.
+        // No local folder yet: the saves of the other side are pulled into a new one.
         let none = p.l.join("missing");
-        assert!(push(&none, &p.r, &file, &Fake::default()).is_empty());
+        assert!(sync(&none, &p.r, &file, &Fake::default()).is_empty());
+        assert_eq!(text(&none, "A.zoo"), "a");
     }
 
     #[test]
