@@ -677,6 +677,7 @@ fn an_enhanced_game_autosaves_at_month_ends_with_a_marker_and_the_faithful_one_n
             // A clean exit removes it; the faithful profile never touches it.
             app.quit_now();
             pass(app, now, &[]);
+            app.end_run();
             assert_eq!(marker.exists(), !on);
             assert_eq!(saved.exists(), on);
         });
