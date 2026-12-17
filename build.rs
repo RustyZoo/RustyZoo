@@ -50,6 +50,17 @@ fn main() {
             println!("cargo:rustc-link-lib=framework={framework}");
         }
     }
+    // The Help menu and "Check for Updates..." of the macOS menu bar (src/macos.rs).
+    println!("cargo:rerun-if-changed=apple/menu.m");
+    if env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "macos") {
+        cc::Build::new()
+            .file("apple/menu.m")
+            .flag("-fobjc-arc")
+            .compile("menu");
+        for framework in ["AppKit", "Foundation"] {
+            println!("cargo:rustc-link-lib=framework={framework}");
+        }
+    }
     #[cfg(windows)]
     embed_resource::compile_for_everything("rustyzoo.rc", embed_resource::NONE)
         .manifest_required()

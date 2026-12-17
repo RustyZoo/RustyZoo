@@ -107,7 +107,11 @@ fn read(dir: &Path) -> Result<Config, String> {
 
 /// Writes `key = value` of `section` into the settings file of the folder `dir`, keeping the
 /// other keys, and creates the folder and the file if needed. The value must fit on one line.
+/// Saves of one process (the game and the update check of the macOS menu run on two threads)
+/// never overlap: each reads, changes and renames the file alone.
 pub fn save(dir: &Path, section: &str, key: &str, value: &str) -> Result<(), String> {
+    static SAVING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _alone = SAVING.lock().unwrap_or_else(|e| e.into_inner());
     let mut config = read(dir)?;
     config.set(section, key, value);
     let path = dir.join("zoo.ini");
@@ -125,6 +129,29 @@ pub fn save(dir: &Path, section: &str, key: &str, value: &str) -> Result<(), Str
 mod tests {
     use super::*;
     use crate::fixtures::TempDir;
+
+    #[test]
+    fn saves_from_two_threads_lose_nothing() {
+        let dir = TempDir::absent("save-race");
+        let one = |section: &'static str, key: &'static str| {
+            let d = dir.0.clone();
+            std::thread::spawn(move || {
+                (0..300)
+                    .filter(|i| save(&d, section, key, &i.to_string()).is_err())
+                    .count()
+            })
+        };
+        let (a, b) = (one("user", "fullscreen"), one("RustyZoo", "skipVersion"));
+        assert_eq!(a.join().unwrap() + b.join().unwrap(), 0);
+        assert_eq!(
+            setting(&dir.0, "user", "fullscreen").as_deref(),
+            Some("299")
+        );
+        assert_eq!(
+            setting(&dir.0, "RustyZoo", "skipVersion").as_deref(),
+            Some("299")
+        );
+    }
 
     fn paths(os: &str, vars: &[(&str, &str)]) -> Option<PathBuf> {
         dir_of(os, |name| {
