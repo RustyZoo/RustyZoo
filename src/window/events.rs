@@ -40,6 +40,8 @@ pub enum Raw {
     /// The right button went up.
     Right(f32, f32),
     Wheel(i32),
+    /// The pointer is gone from the map: the Pencil left its range.
+    Leave,
 }
 
 /// What the window tells through its events.
@@ -217,6 +219,17 @@ impl State {
                 }
             }
             self.gestures(gestures, commands);
+            // A Pencil in range but not touching points like a mouse; out of range it points at
+            // nothing. A finger or the Pencil's tip down keeps the pointer.
+            if self.pen && !self.pencil.busy() && !self.touch.busy() {
+                match event {
+                    Event::PenMotion {
+                        x, y, window: 1.., ..
+                    } => self.mouse.push(Raw::Move(x, y)),
+                    Event::PenProximityOut { window: 1.., .. } => self.mouse.push(Raw::Leave),
+                    _ => {}
+                }
+            }
             match event {
                 _ if from_touch(&event) => {}
                 Event::MouseMotion { x, y, .. } => self.mouse.push(Raw::Move(x, y)),
@@ -333,6 +346,8 @@ impl State {
                     }));
                 }
                 Raw::Wheel(n) => commands.push(Command::Mouse(Mouse::Wheel(n))),
+                // Off the interface, so that no tool ghost or hover stays.
+                Raw::Leave => commands.push(Command::Mouse(Mouse::Move(-1, -1))),
             }
         }
         Ok(())

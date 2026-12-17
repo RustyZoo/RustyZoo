@@ -450,9 +450,10 @@ fn the_pencil_taps_holds_and_drags_at_its_point() {
         ]
     );
     assert_eq!(state.mouse.last(), Some(&Raw::Up(90.0, 10.0)));
-    // A hovering pencil, or its eraser, clicks nothing.
+    // A hovering pencil only points, and its eraser does nothing.
     state.mouse.clear();
     state.note(pen(1, 5.0, 5.0, 3_000), &mut commands);
+    assert_eq!(std::mem::take(&mut state.mouse), [Raw::Move(5.0, 5.0)]);
     state.note(
         Event::PenDown {
             timestamp: 3_100_000_000,
@@ -473,6 +474,63 @@ fn the_pencil_taps_holds_and_drags_at_its_point() {
     mouse.note(pen(0, 30.0, 40.0, 10), &mut commands);
     mouse.note(pen(2, 30.0, 40.0, 60), &mut commands);
     assert!(mouse.mouse.is_empty());
+}
+
+#[test]
+fn a_hovering_pencil_moves_the_pointer_and_leaving_range_takes_it_off_the_map() {
+    let proximity_out = |window| Event::PenProximityOut {
+        timestamp: 0,
+        which: 1,
+        window,
+    };
+    let mut state = pen_state();
+    let mut commands = Vec::new();
+    // In range, not touching: each motion is a pointer move, with no click.
+    state.note(pen(1, 30.0, 40.0, 10), &mut commands);
+    state.note(pen(1, 31.0, 41.0, 20), &mut commands);
+    assert_eq!(state.mouse, [Raw::Move(30.0, 40.0), Raw::Move(31.0, 41.0)]);
+    // A tap is still one click: the motions while the tip is down are the pencil's drag.
+    state.mouse.clear();
+    state.note(pen(0, 50.0, 20.0, 100), &mut commands);
+    state.note(pen(1, 52.0, 20.0, 110), &mut commands);
+    state.note(pen(2, 52.0, 20.0, 120), &mut commands);
+    assert_eq!(
+        state.mouse.len(),
+        4,
+        "move, down, move, up: no extra move from the tip down"
+    );
+    assert_eq!(
+        state
+            .mouse
+            .iter()
+            .filter(|r| matches!(r, Raw::Down(..)))
+            .count(),
+        1
+    );
+    // Out of range: the pointer leaves, below every element of the interface.
+    state.mouse.clear();
+    state.note(proximity_out(1), &mut commands);
+    state.note(proximity_out(0), &mut commands);
+    assert_eq!(state.mouse, [Raw::Leave]);
+    let mut out = Vec::new();
+    let place = |(x, y): (f32, f32)| Ok::<_, ()>((x as i32, y as i32));
+    state.mouse_commands(place, &mut out).unwrap();
+    assert_eq!(out, [Command::Mouse(Mouse::Move(-1, -1))]);
+    // Without the pen path, or with no interface, nothing moves.
+    for mut quiet in [
+        State {
+            pen: false,
+            ..pen_state()
+        },
+        State {
+            interface: false,
+            ..pen_state()
+        },
+    ] {
+        quiet.note(pen(1, 30.0, 40.0, 10), &mut commands);
+        quiet.note(proximity_out(1), &mut commands);
+        assert!(quiet.mouse.is_empty());
+    }
 }
 
 #[test]
@@ -581,4 +639,24 @@ fn a_scripted_run_ignores_the_real_mouse() {
         .mouse_commands(|(x, y)| Ok::<_, ()>((x as i32, y as i32)), &mut commands)
         .unwrap();
     assert!(commands.is_empty() && state.mouse.is_empty());
+}
+
+#[test]
+fn a_hovering_pencil_does_not_fight_a_finger() {
+    let mut state = pen_state();
+    let mut commands = Vec::new();
+    state.note(pen(1, 30.0, 40.0, 10), &mut commands);
+    assert_eq!(std::mem::take(&mut state.mouse), [Raw::Move(30.0, 40.0)]);
+    state.note(palm(0, 7, 0.1, 20), &mut commands);
+    state.mouse.clear();
+    state.note(pen(1, 31.0, 41.0, 30), &mut commands);
+    state.note(
+        Event::PenProximityOut {
+            timestamp: 0,
+            which: 1,
+            window: 1,
+        },
+        &mut commands,
+    );
+    assert!(state.mouse.is_empty(), "{:?}", state.mouse);
 }
