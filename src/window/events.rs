@@ -23,6 +23,32 @@ pub fn focused(flags: WindowFlags) -> bool {
     flags.contains(WindowFlags::INPUT_FOCUS)
 }
 
+/// Whether `event` may change where the picture goes, so that it is drawn again: the window was
+/// exposed or resized, its safe area, pixel density or display scale changed, or the display was
+/// turned or changed its mode. The binding does not name the safe area, display scale and Metal
+/// view events: they come as unknown events.
+pub fn moves_picture(event: &Event) -> bool {
+    use sdl3::sys::events as sys;
+    match event {
+        Event::Window { win_event, .. } => matches!(
+            win_event,
+            WindowEvent::Exposed
+                | WindowEvent::Resized(..)
+                | WindowEvent::PixelSizeChanged(..)
+                | WindowEvent::DisplayChanged(..)
+        ),
+        Event::Display { .. } => true,
+        Event::Unknown { type_, .. } => [
+            sys::SDL_EVENT_WINDOW_SAFE_AREA_CHANGED,
+            sys::SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED,
+            sys::SDL_EVENT_WINDOW_METAL_VIEW_RESIZED,
+        ]
+        .iter()
+        .any(|t| u32::from(*t) == *type_),
+        _ => false,
+    }
+}
+
 /// Whether the maximise button of the title bar was pressed on a windowed game, from the flags
 /// of the window (read, like [`asleep`]): the game then goes to full screen (input 3.4).
 pub fn maximised(flags: WindowFlags, fullscreen: bool) -> bool {
@@ -265,19 +291,15 @@ impl State {
                 _ => {}
             }
         }
+        // A resize, a turn or a new safe area changes where the picture goes: draw it again, even
+        // if the game paints nothing.
+        self.exposed |= moves_picture(&event);
         match event {
             Event::Quit { .. }
             | Event::Window {
                 win_event: WindowEvent::CloseRequested,
                 ..
             } => commands.push(Command::Close),
-            // A resize changes where the picture goes: draw it again, even if the game paints
-            // nothing.
-            Event::Window {
-                win_event:
-                    WindowEvent::Exposed | WindowEvent::Resized(..) | WindowEvent::PixelSizeChanged(..),
-                ..
-            } => self.exposed = true,
             Event::Window {
                 win_event: WindowEvent::DisplayChanged(..),
                 ..

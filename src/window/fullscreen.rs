@@ -57,7 +57,9 @@ pub fn scaled(out: (u32, u32), game: (u32, u32), scale: f32) -> Option<(f32, f32
 /// corners and the home bar are outside it). An area with no size, or one that does not touch the
 /// output, is no information: the whole output is used. So is a window whose shape is not the
 /// output's by more than a few pixels: the two were read at different moments of a turn or of a
-/// fold of the device, and the points no longer tell where the pixels are.
+/// fold of the device, and the points no longer tell where the pixels are. The left and right
+/// margins are both the larger of the two: a camera on one side only (a foldable) leaves the
+/// picture centred, and it stays where it is when the device is turned the other way round.
 pub fn safe_pixels(
     safe: (i32, i32, i32, i32),
     points: (u32, u32),
@@ -82,6 +84,8 @@ pub fn safe_pixels(
         (a as u32, (b - a) as u32)
     };
     let (x, w) = axis(safe.0, safe.2, points.0, out.0);
+    let x = x.max(out.0 - x - w);
+    let w = out.0.saturating_sub(x).saturating_sub(x);
     let (y, h) = axis(safe.1, safe.3, points.1, out.1);
     if w == 0 || h == 0 {
         return (0, 0, out.0, out.1);
@@ -205,6 +209,30 @@ mod tests {
             safe_pixels((10, 10, 100, 100), points, (0, 0)),
             (0, 0, 0, 0)
         );
+    }
+
+    #[test]
+    fn a_camera_on_one_side_keeps_the_picture_centred_whichever_way_the_device_is_turned() {
+        // 678x466 points at 3 pixels each, a camera 59 points wide on the left, the home bar below.
+        let (points, out) = ((678, 466), (2034, 1398));
+        let left = safe_pixels((59, 0, 619, 445), points, out);
+        assert_eq!(left, (177, 0, 1680, 1335));
+        // Turned over: the camera is on the right, the area does not move.
+        assert_eq!(safe_pixels((0, 0, 619, 445), points, out), left);
+        // A margin on both sides already: the larger one on each.
+        assert_eq!(
+            safe_pixels((10, 0, 600, 445), points, out),
+            (204, 0, 1626, 1335)
+        );
+        // Above and below are left as they are (the home bar is always below).
+        assert_eq!(safe_pixels((0, 20, 678, 400), points, out).1, 60);
+        // A margin of half the width or more leaves nothing: the whole output.
+        assert_eq!(safe_pixels((339, 0, 339, 466), points, out), (0, 0, 2034, 1398));
+        assert_eq!(safe_pixels((0, 0, 1, 466), points, out), (0, 0, 2034, 1398));
+        let huge = (u32::MAX, u32::MAX);
+        let (x, _, w, _) = safe_pixels((1, 0, 50, 100), (100, 100), huge);
+        assert_eq!(u64::from(x) * 2 + u64::from(w), u64::from(u32::MAX));
+        assert!(x > u32::MAX / 3);
     }
 
     #[test]
