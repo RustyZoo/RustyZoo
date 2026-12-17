@@ -143,7 +143,7 @@ fn copied(code: c_int) -> io::Result<()> {
 /// returns at once.
 pub(crate) fn sync() {
     let (state, account) = answer();
-    if !matches!(state, Icloud::Ready(_)) {
+    if !cfg!(target_os = "ios") || !matches!(state, Icloud::Ready(_)) {
         return;
     }
     let (Some(local), Some(user)) = (rustyzoo::userdir::saved_games(), rustyzoo::userdir::dir())
