@@ -1,12 +1,13 @@
 //! Portable planner for mirroring the saved games (`.zoo`) with a synced folder (the iOS iCloud
 //! container later): what to push, pull or keep as a conflict, from the two folders and a small
-//! manifest of what the last sync left. Plain files only; nothing is ever deleted. Not used by
-//! the game yet.
+//! manifest of what the last sync left. Plain files only; nothing is ever deleted. The iOS build
+//! pushes with [`push`] after each save ([`on_save`]) and when iCloud answers; pulls wait.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
 use std::path::Path;
+use std::sync::OnceLock;
 use std::time::UNIX_EPOCH;
 
 /// The size and modification time (seconds since 1970) of a file.
@@ -24,7 +25,7 @@ pub struct Synced {
 }
 
 /// Per save name, what the last sync left.
-#[derive(Default, Debug, PartialEq, Eq)]
+#[derive(Clone, Default, Debug, PartialEq, Eq)]
 pub struct Manifest(pub BTreeMap<String, Synced>);
 
 impl Manifest {
@@ -313,6 +314,45 @@ pub fn apply(
         }
     }
     failed
+}
+
+/// Copies to `remote` the saves of `local` that [`plan`] marks Push, and notes them and the
+/// unchanged ones in the manifest file `manifest`, written only when it changes. Pulls and
+/// conflicts are left as they are. The saves that failed, with their errors (the manifest's own
+/// under its file name).
+pub fn push(
+    local: &Path,
+    remote: &Path,
+    manifest: &Path,
+    copier: &dyn Copier,
+) -> Vec<(String, io::Error)> {
+    let mut m = Manifest::load(manifest);
+    let was = m.clone();
+    let mut actions = plan(local, remote, &m);
+    actions.retain(|a| matches!(a, Action::Push(_) | Action::Nothing(_)));
+    let mut failed = apply(&actions, local, remote, copier, &mut m);
+    if m != was
+        && let Err(e) = m.save(manifest)
+    {
+        failed.push((manifest.display().to_string(), e));
+    }
+    failed
+}
+
+/// What runs after each save is written; none until [`on_save`].
+static ON_SAVE: OnceLock<fn()> = OnceLock::new();
+
+/// Makes `hook` run after each save is written, on the game's thread: it must return at once. Only
+/// the first hook is kept.
+pub fn on_save(hook: fn()) {
+    let _ = ON_SAVE.set(hook);
+}
+
+/// A save was written.
+pub(crate) fn saved() {
+    if let Some(hook) = ON_SAVE.get() {
+        hook();
+    }
 }
 
 fn copy_into(copier: &dyn Copier, from: &Path, to: &Path, name: &str) -> io::Result<()> {
@@ -637,5 +677,100 @@ mod tests {
         );
         sync(&p, &mut m);
         assert_eq!(text(&p.l, "A (conflict 2024-03-05 14.07).zoo"), "other");
+    }
+
+    /// Copies with [`StdCopier`] and notes what it copied; `fail` names a save it refuses.
+    #[derive(Default)]
+    struct Fake {
+        copied: std::cell::RefCell<Vec<String>>,
+        fail: &'static str,
+    }
+
+    impl Copier for Fake {
+        fn copy(&self, from: &Path, to: &Path) -> io::Result<()> {
+            let name = to.file_name().unwrap().to_string_lossy().into_owned();
+            if name == self.fail {
+                return Err(io::Error::other("refused"));
+            }
+            self.copied.borrow_mut().push(name);
+            StdCopier.copy(from, to)
+        }
+    }
+
+    #[test]
+    fn push_copies_only_pushes_and_notes_them() {
+        let p = pair();
+        let file = p.l.with_file_name("sync.txt");
+        put(&p.l, "Mine.zoo", "mine", 1000);
+        put(&p.l, "Same.zoo", "same", 1000);
+        put(&p.r, "Same.zoo", "same", 2000);
+        put(&p.r, "Theirs.zoo", "theirs", 1000);
+        put(&p.l, "Both.zoo", "x", 1000);
+        put(&p.r, "Both.zoo", "yy", 2000);
+        let fake = Fake::default();
+        assert!(push(&p.l, &p.r, &file, &fake).is_empty());
+        assert_eq!(*fake.copied.borrow(), ["Mine.zoo"]);
+        assert_eq!(text(&p.r, "Mine.zoo"), "mine");
+        // The pull and the conflict wait: nothing changed on the local side, nothing noted.
+        assert!(!p.l.join("Theirs.zoo").exists());
+        assert_eq!(text(&p.l, "Both.zoo"), "x");
+        let noted = Manifest::load(&file);
+        assert_eq!(noted.0.keys().collect::<Vec<_>>(), ["Mine.zoo", "Same.zoo"]);
+        // Nothing new: no copy, and the manifest is not written again (it keeps an old date).
+        let body = fs::read_to_string(&file).unwrap();
+        put(file.parent().unwrap(), "sync.txt", &body, 5);
+        let again = Fake::default();
+        assert!(push(&p.l, &p.r, &file, &again).is_empty());
+        assert!(again.copied.borrow().is_empty());
+        let date = fs::metadata(&file).unwrap().modified().unwrap();
+        assert_eq!(date, UNIX_EPOCH + Duration::from_secs(5));
+        // A later save is pushed again.
+        put(&p.l, "Mine.zoo", "mine, later", 3000);
+        assert!(push(&p.l, &p.r, &file, &again).is_empty());
+        assert_eq!(*again.copied.borrow(), ["Mine.zoo"]);
+        assert_eq!(text(&p.r, "Mine.zoo"), "mine, later");
+    }
+
+    #[test]
+    fn push_failures_are_returned_and_the_rest_goes_on() {
+        let p = pair();
+        let file = p.l.with_file_name("sync.txt");
+        put(&p.l, "A.zoo", "a", 1);
+        put(&p.l, "B.zoo", "b", 1);
+        let fake = Fake {
+            fail: "A.zoo",
+            ..Fake::default()
+        };
+        let failed = push(&p.l, &p.r, &file, &fake);
+        assert_eq!(failed.len(), 1);
+        assert_eq!(failed[0].0, "A.zoo");
+        assert_eq!(
+            Manifest::load(&file).0.keys().collect::<Vec<_>>(),
+            ["B.zoo"]
+        );
+        // A manifest that cannot be written: the copies are made, the error is returned.
+        let dir = p.l.with_file_name("dir");
+        fs::create_dir_all(dir.join("x")).unwrap();
+        let failed = push(&p.l, &p.r, &dir, &Fake::default());
+        assert_eq!(failed.len(), 1);
+        assert_eq!(failed[0].0, dir.display().to_string());
+        assert_eq!(text(&p.r, "A.zoo"), "a");
+        // No local folder: nothing to do.
+        let none = p.l.join("missing");
+        assert!(push(&none, &p.r, &file, &Fake::default()).is_empty());
+    }
+
+    #[test]
+    fn a_written_save_runs_the_hook() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static RUNS: AtomicUsize = AtomicUsize::new(0);
+        fn hook() {
+            RUNS.fetch_add(1, Ordering::SeqCst);
+        }
+        let before = RUNS.load(Ordering::SeqCst);
+        on_save(hook);
+        on_save(|| panic!("only the first hook is kept"));
+        saved();
+        assert!(RUNS.load(Ordering::SeqCst) > before);
     }
 }
