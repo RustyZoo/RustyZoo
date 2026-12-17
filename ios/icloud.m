@@ -1,9 +1,9 @@
 // Whether the app's iCloud container can be used (docs/ios.md): asked at launch, at each return to
 // the foreground and when the account changes; each answer goes to the engine (src/icloud.rs),
-// which then pushes the saves that changed. No account, or iCloud Drive off for the app: no
+// which then syncs the saves both ways. No account, or iCloud Drive off for the app: no
 // identity token. An unsigned build, or iCloud unreachable: no container. Both leave iCloud off;
-// the game runs on its local files either way. Writes into the container go through a file
-// coordinator (rustyzoo_icloud_copy).
+// the game runs on its local files either way. Reads and writes of the container go through a
+// file coordinator (rustyzoo_icloud_copy).
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 
@@ -56,38 +56,50 @@ void rustyzoo_icloud_start(void) {
     });
 }
 
-// Copies the local file `from` over `to` in the container, as one coordinated write that keeps the
-// file's date: 0, or -1 with a warning. It waits for the coordinator: never on the main thread.
+// Copies `from` over `to` (one of them in the container) as one coordinated read and write that
+// keeps the file's date: 0, or -1 with a warning. It waits for the coordinator, and for the download
+// of a container file not downloaded yet: never on the main thread.
 int rustyzoo_icloud_copy(const char *from, const char *to) {
     @autoreleasepool {
         NSFileManager *files = NSFileManager.defaultManager;
-        NSString *source = [files stringWithFileSystemRepresentation:from length:strlen(from)];
+        NSURL *source = [NSURL fileURLWithFileSystemRepresentation:from isDirectory:NO relativeToURL:nil];
         NSURL *target = [NSURL fileURLWithFileSystemRepresentation:to isDirectory:NO relativeToURL:nil];
         NSError *error = nil;
-        NSData *data = [NSData dataWithContentsOfFile:source options:0 error:&error];
-        NSDate *date = [files attributesOfItemAtPath:source error:nil][NSFileModificationDate];
         __block BOOL done = NO;
         __block NSError *failed = nil;
-        if (data != nil) {
-            NSFileCoordinator *coordinator = [[NSFileCoordinator alloc] initWithFilePresenter:nil];
-            [coordinator coordinateWritingItemAtURL:target
-                                            options:NSFileCoordinatorWritingForReplacing
-                                              error:&error
-                                         byAccessor:^(NSURL *url) {
-                                             NSError *why = nil;
-                                             done = [data writeToURL:url options:NSDataWritingAtomic error:&why];
-                                             failed = why;
-                                             if (done && date != nil) {
-                                                 [files setAttributes:@{NSFileModificationDate : date}
-                                                         ofItemAtPath:url.path
-                                                                error:nil];
-                                             }
-                                         }];
-        }
+        NSFileCoordinator *coordinator = [[NSFileCoordinator alloc] initWithFilePresenter:nil];
+        [coordinator coordinateReadingItemAtURL:source
+                                        options:0
+                               writingItemAtURL:target
+                                        options:NSFileCoordinatorWritingForReplacing
+                                          error:&error
+                                     byAccessor:^(NSURL *reading, NSURL *writing) {
+                                         NSError *why = nil;
+                                         NSData *data = [NSData dataWithContentsOfURL:reading options:0 error:&why];
+                                         NSDate *date = [files attributesOfItemAtPath:reading.path error:nil][NSFileModificationDate];
+                                         done = data != nil && [data writeToURL:writing options:NSDataWritingAtomic error:&why];
+                                         failed = why;
+                                         if (done && date != nil) {
+                                             [files setAttributes:@{NSFileModificationDate : date}
+                                                     ofItemAtPath:writing.path
+                                                            error:nil];
+                                         }
+                                     }];
         if (!done) {
             NSLog(@"rustyzoo: warning: iCloud: %s not copied: %@", to, failed ?: error);
             return -1;
         }
         return 0;
+    }
+}
+
+// Starts the download of `path`, a file of the container not downloaded yet; a failure is a warning.
+void rustyzoo_icloud_download(const char *path) {
+    @autoreleasepool {
+        NSURL *url = [NSURL fileURLWithFileSystemRepresentation:path isDirectory:NO relativeToURL:nil];
+        NSError *error = nil;
+        if (![NSFileManager.defaultManager startDownloadingUbiquitousItemAtURL:url error:&error]) {
+            NSLog(@"rustyzoo: warning: iCloud: %s not downloaded: %@", path, error);
+        }
     }
 }

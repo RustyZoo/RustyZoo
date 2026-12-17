@@ -1,7 +1,7 @@
 //! Portable planner for mirroring the saved games (`.zoo`) with a synced folder (the iOS iCloud
 //! container later): what to push, pull or keep as a conflict, from the two folders and a small
 //! manifest of what the last sync left. Plain files only; nothing is ever deleted. The iOS build
-//! pushes with [`push`] after each save ([`on_save`]) and when iCloud answers; pulls wait.
+//! runs [`sync`] after each save ([`on_save`]) and when iCloud answers.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -73,8 +73,8 @@ pub enum Action {
     Push(String),
     /// Synced folder to local.
     Pull(String),
-    /// Both changed since the last sync: the newest keeps `name`, the other version is kept
-    /// beside it in the local folder as `sibling`.
+    /// Both changed since the last sync: the newest keeps `name` on both sides, the other version
+    /// is kept beside it as `sibling`, also on both sides.
     Conflict {
         name: String,
         sibling: String,
@@ -224,10 +224,14 @@ fn civil(days: u64) -> (u64, u64, u64) {
     (yoe + era * 400 + u64::from(m <= 2), m, d)
 }
 
-/// How one file is copied between the two folders; the iOS build will replace it with a
-/// coordinated copy.
+/// How one file is copied between the two folders; the iOS build replaces it with a coordinated
+/// copy.
 pub trait Copier {
     fn copy(&self, from: &Path, to: &Path) -> io::Result<()>;
+
+    /// Asks for the download of `path`, a save the synced folder lists but has not downloaded
+    /// (a placeholder); a later sync copies it. Plain folders have none: nothing to do.
+    fn download(&self, _path: &Path) {}
 }
 
 /// Plain copy through a hidden temporary file, keeping the modification time.
@@ -270,42 +274,56 @@ pub fn apply(
         };
         // What the sources look like before they are copied: a save written during the copy
         // then differs from what is noted, and is synced again next time.
-        let sig = |d: &Path| fs::metadata(d.join(name)).ok().map(|m| sig_of(&m));
-        let (before_l, before_r) = (sig(l), sig(r));
-        let (name, done) = match action {
-            Action::Nothing(n) => (n, Ok(())),
-            Action::Push(n) => (n, copy_into(copier, l, r, n)),
-            Action::Pull(n) => (n, copy_into(copier, r, l, n)),
-            Action::Conflict {
-                name,
-                sibling,
-                local_wins: true,
-            } => {
-                let kept = copier.copy(&r.join(name), &l.join(sibling));
-                (name, kept.and_then(|()| copy_into(copier, l, r, name)))
+        let sig = |d: &Path, n: &str| fs::metadata(d.join(n)).ok().map(|m| sig_of(&m));
+        let (before_l, before_r) = (sig(l, name), sig(r, name));
+        let done = match action {
+            Action::Nothing(_) => Ok(true),
+            Action::Push(n) => copy_into(copier, l, r, n).map(|()| true),
+            // A pull replaces only a local save that is absent or the one last synced.
+            Action::Pull(n) => {
+                let noted = manifest.0.get(n).map(|s| s.local);
+                replace_local(copier, l, r, n, |now| now.is_none() || now == noted)
             }
             Action::Conflict {
                 name,
                 sibling,
-                local_wins: false,
+                local_wins,
             } => {
-                let kept = copier.copy(&l.join(name), &l.join(sibling));
-                (name, kept.and_then(|()| copy_into(copier, r, l, name)))
+                // The losing version first gets its own name on both sides, then the winner's
+                // is copied over it.
+                let loser = if *local_wins { r } else { l };
+                let kept = copier.copy(&loser.join(name), &l.join(sibling));
+                let kept = kept.and_then(|()| copy_into(copier, l, r, sibling));
+                if kept.is_ok()
+                    && let (Some(local), Some(remote)) = (sig(l, sibling), sig(r, sibling))
+                {
+                    manifest.0.insert(sibling.clone(), Synced { local, remote });
+                }
+                kept.and_then(|()| {
+                    if *local_wins {
+                        copy_into(copier, l, r, name).map(|()| true)
+                    } else {
+                        // Only over the local version just kept as the sibling.
+                        replace_local(copier, l, r, name, |now| now == before_l)
+                    }
+                })
             }
         };
         match done {
             Err(e) => failed.push((name.clone(), e)),
-            Ok(()) => {
+            // The local save changed during the copy: left for the next sync, a conflict then.
+            Ok(false) => {}
+            Ok(true) => {
                 let (local, remote) = match action {
                     Action::Nothing(_) => (before_l, before_r),
                     Action::Push(_)
                     | Action::Conflict {
                         local_wins: true, ..
-                    } => (before_l, sig(r)),
+                    } => (before_l, sig(r, name)),
                     Action::Pull(_)
                     | Action::Conflict {
                         local_wins: false, ..
-                    } => (sig(l), before_r),
+                    } => (sig(l, name), before_r),
                 };
                 if let (Some(local), Some(remote)) = (local, remote) {
                     manifest.0.insert(name.clone(), Synced { local, remote });
@@ -316,11 +334,10 @@ pub fn apply(
     failed
 }
 
-/// Copies to `remote` the saves of `local` that [`plan`] marks Push, and notes them and the
-/// unchanged ones in the manifest file `manifest`, written only when it changes. Pulls and
-/// conflicts are left as they are. The saves that failed, with their errors (the manifest's own
-/// under its file name).
-pub fn push(
+/// Does the whole [`plan`] of `local` and `remote` with `copier` and asks for the download of the
+/// placeholders, which a later sync pulls; the manifest file `manifest` is written only when it
+/// changes. The saves that failed, with their errors (the manifest's own under its file name).
+pub fn sync(
     local: &Path,
     remote: &Path,
     manifest: &Path,
@@ -328,9 +345,11 @@ pub fn push(
 ) -> Vec<(String, io::Error)> {
     let mut m = Manifest::load(manifest);
     let was = m.clone();
-    let mut actions = plan(local, remote, &m);
-    actions.retain(|a| matches!(a, Action::Push(_) | Action::Nothing(_)));
+    let actions = plan(local, remote, &m);
     let mut failed = apply(&actions, local, remote, copier, &mut m);
+    for name in placeholders(remote) {
+        copier.download(&remote.join(name));
+    }
     if m != was
         && let Err(e) = m.save(manifest)
     {
@@ -360,417 +379,28 @@ fn copy_into(copier: &dyn Copier, from: &Path, to: &Path, name: &str) -> io::Res
     copier.copy(&from.join(name), &to.join(name))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::fixtures::TempDir;
-    use std::time::Duration;
-
-    struct Pair {
-        _root: TempDir,
-        l: std::path::PathBuf,
-        r: std::path::PathBuf,
-    }
-
-    fn pair() -> Pair {
-        let root = TempDir::new("savesync");
-        let (l, r) = (root.0.join("local"), root.0.join("remote"));
-        fs::create_dir_all(&l).unwrap();
-        fs::create_dir_all(&r).unwrap();
-        Pair { _root: root, l, r }
-    }
-
-    /// Writes `body` as `dir/name`, dated `secs` seconds after 1970.
-    fn put(dir: &Path, name: &str, body: &str, secs: u64) {
-        let path = dir.join(name);
-        fs::write(&path, body).unwrap();
-        let t = UNIX_EPOCH + Duration::from_secs(secs);
-        fs::File::options()
-            .write(true)
-            .open(path)
-            .unwrap()
-            .set_modified(t)
-            .unwrap();
-    }
-
-    fn sync(p: &Pair, m: &mut Manifest) -> Vec<Action> {
-        let actions = plan(&p.l, &p.r, m);
-        assert!(apply(&actions, &p.l, &p.r, &StdCopier, m).is_empty());
-        actions
-    }
-
-    fn text(dir: &Path, name: &str) -> String {
-        fs::read_to_string(dir.join(name)).unwrap()
-    }
-
-    #[test]
-    fn first_sync_pushes_and_pulls() {
-        let p = pair();
-        put(&p.l, "Zoo été.zoo", "mine", 1000);
-        put(&p.r, "Other.zoo", "theirs", 2000);
-        let mut m = Manifest::default();
-        let actions = sync(&p, &mut m);
-        assert_eq!(
-            actions,
-            [
-                Action::Pull("Other.zoo".into()),
-                Action::Push("Zoo été.zoo".into())
-            ]
-        );
-        assert_eq!(text(&p.r, "Zoo été.zoo"), "mine");
-        assert_eq!(text(&p.l, "Other.zoo"), "theirs");
-        assert_eq!(m.0.len(), 2);
-        // A second run has nothing to do.
-        assert!(
-            sync(&p, &mut m)
-                .iter()
-                .all(|a| matches!(a, Action::Nothing(_)))
-        );
-    }
-
-    #[test]
-    fn first_sync_identical_files_are_not_a_conflict() {
-        let p = pair();
-        put(&p.l, "A.zoo", "same", 1000);
-        put(&p.r, "A.zoo", "same", 2000);
-        let actions = sync(&p, &mut Manifest::default());
-        assert_eq!(actions, [Action::Nothing("A.zoo".into())]);
-        assert_eq!(scan(&p.l).len() + scan(&p.r).len(), 2);
-    }
-
-    #[test]
-    fn later_change_on_one_side_is_copied_over() {
-        let p = pair();
-        put(&p.l, "A.zoo", "v1", 1000);
-        let mut m = Manifest::default();
-        sync(&p, &mut m);
-        put(&p.l, "A.zoo", "version two", 3000);
-        assert_eq!(sync(&p, &mut m), [Action::Push("A.zoo".into())]);
-        assert_eq!(text(&p.r, "A.zoo"), "version two");
-        put(&p.r, "A.zoo", "from the other device", 5000);
-        assert_eq!(sync(&p, &mut m), [Action::Pull("A.zoo".into())]);
-        assert_eq!(text(&p.l, "A.zoo"), "from the other device");
-    }
-
-    #[test]
-    fn conflict_newest_keeps_the_name() {
-        // 2024-03-05 14:07:00 UTC
-        let (old, newer) = (1_709_647_620, 1_709_700_000);
-        for local_newer in [true, false] {
-            let p = pair();
-            put(&p.l, "A b.zoo", "base", 1000);
-            let mut m = Manifest::default();
-            sync(&p, &mut m);
-            let (lt, rt) = if local_newer {
-                (newer, old)
-            } else {
-                (old, newer)
-            };
-            put(&p.l, "A b.zoo", "local edit", lt);
-            put(&p.r, "A b.zoo", "remote edit", rt);
-            let actions = sync(&p, &mut m);
-            let sibling = "A b (conflict 2024-03-05 14.07).zoo";
-            let want = Action::Conflict {
-                name: "A b.zoo".into(),
-                sibling: sibling.into(),
-                local_wins: local_newer,
-            };
-            assert_eq!(actions, [want]);
-            let (win, lose) = if local_newer {
-                ("local edit", "remote edit")
-            } else {
-                ("remote edit", "local edit")
-            };
-            assert_eq!(text(&p.l, "A b.zoo"), win);
-            assert_eq!(text(&p.r, "A b.zoo"), win);
-            assert_eq!(text(&p.l, sibling), lose);
-            // The sibling is a new save: the next sync pushes it, and only it.
-            assert_eq!(
-                sync(&p, &mut m)[..],
-                [
-                    Action::Push(sibling.into()),
-                    Action::Nothing("A b.zoo".into()),
-                ][..]
-            );
-        }
-    }
-
-    #[test]
-    fn conflict_name_avoids_a_taken_one() {
-        let taken = BTreeSet::from(["A (conflict 1970-01-01 00.00).zoo".to_string()]);
-        assert_eq!(
-            sibling_name("A.zoo", 0, &taken),
-            "A (conflict 1970-01-01 00.00 2).zoo"
-        );
-        assert_eq!(
-            sibling_name("A.zoo", 951_782_400 + 86399, &BTreeSet::new()),
-            "A (conflict 2000-02-29 23.59).zoo"
-        );
-    }
-
-    #[test]
-    fn first_sync_with_different_files_is_a_conflict() {
-        let p = pair();
-        put(&p.l, "A.zoo", "x", 1000);
-        put(&p.r, "A.zoo", "yy", 2000);
-        let actions = sync(&p, &mut Manifest::default());
-        assert!(matches!(
-            &actions[0],
-            Action::Conflict {
-                local_wins: false,
-                ..
-            }
-        ));
-        assert_eq!(text(&p.l, "A.zoo"), "yy");
-    }
-
-    #[test]
-    fn deletions_are_never_copied() {
-        let p = pair();
-        put(&p.l, "A.zoo", "1", 1000);
-        put(&p.l, "B.zoo", "2", 1000);
-        let mut m = Manifest::default();
-        sync(&p, &mut m);
-        fs::remove_file(p.l.join("A.zoo")).unwrap();
-        fs::remove_file(p.r.join("B.zoo")).unwrap();
-        let actions = sync(&p, &mut m);
-        assert!(actions.iter().all(|a| matches!(a, Action::Nothing(_))));
-        assert!(p.r.join("A.zoo").exists() && p.l.join("B.zoo").exists());
-        assert!(!p.l.join("A.zoo").exists() && !p.r.join("B.zoo").exists());
-    }
-
-    #[test]
-    fn hidden_and_other_files_are_ignored_and_a_placeholder_only_waits() {
-        let p = pair();
-        put(&p.r, ".Cloud.zoo.icloud", "x", 1);
-        put(&p.r, ".hidden.zoo", "x", 1);
-        put(&p.r, "notes.txt", "x", 1);
-        put(&p.r, "Real.ZOO", "x", 1);
-        assert_eq!(
-            plan(&p.l, &p.r, &Manifest::default()),
-            [
-                Action::Nothing("Cloud.zoo".into()),
-                Action::Pull("Real.ZOO".into())
-            ]
-        );
-    }
-
-    #[test]
-    fn missing_folders_and_failures_do_not_stop_the_run() {
-        let p = pair();
-        put(&p.l, "A.zoo", "a", 1);
-        put(&p.l, "B.zoo", "b", 1);
-        let remote = p.r.join("new");
-        let actions = plan(&p.l, &remote, &Manifest::default());
-        let mut m = Manifest::default();
-        assert!(apply(&actions, &p.l, &remote, &StdCopier, &mut m).is_empty());
-        assert_eq!(text(&remote, "B.zoo"), "b");
-
-        struct Bad;
-        impl Copier for Bad {
-            fn copy(&self, from: &Path, to: &Path) -> io::Result<()> {
-                if from.ends_with("A.zoo") {
-                    Err(io::Error::other("no"))
-                } else {
-                    StdCopier.copy(from, to)
-                }
-            }
-        }
-        let (p, mut m) = (pair(), Manifest::default());
-        put(&p.l, "A.zoo", "a", 1);
-        put(&p.l, "B.zoo", "b", 1);
-        let failed = apply(&plan(&p.l, &p.r, &m), &p.l, &p.r, &Bad, &mut m);
-        assert_eq!(failed.len(), 1);
-        assert!(m.0.contains_key("B.zoo") && !m.0.contains_key("A.zoo"));
-    }
-
-    #[test]
-    fn manifest_round_trips_and_skips_bad_lines() {
-        let dir = TempDir::new("savesync-manifest");
-        let file = dir.0.join("sync.txt");
-        assert_eq!(Manifest::load(&file), Manifest::default());
-        let s = |size, mtime| Sig { size, mtime };
-        let m = Manifest(BTreeMap::from([
-            (
-                "Zoo été (2).zoo".to_string(),
-                Synced {
-                    local: s(1, 2),
-                    remote: s(3, 4),
-                },
-            ),
-            (
-                "B.zoo".to_string(),
-                Synced {
-                    local: s(0, 0),
-                    remote: s(u64::MAX, 7),
-                },
-            ),
-        ]));
-        m.save(&file).unwrap();
-        assert_eq!(Manifest::load(&file), m);
-        fs::write(
-            &file,
-            "1 2 3 4\tA.zoo\nnonsense\n1 2 3\tB.zoo\n-1 2 3 4\tC.zoo\n1 2 3 4\t\n",
-        )
-        .unwrap();
-        assert_eq!(
-            Manifest::load(&file).0.keys().collect::<Vec<_>>(),
-            ["A.zoo"]
-        );
-    }
-
-    #[test]
-    fn placeholder_blocks_a_push() {
-        let p = pair();
-        put(&p.l, "A.zoo", "v1", 1000);
-        put(&p.r, ".A.zoo.icloud", "", 1000);
-        let plan = plan(&p.l, &p.r, &Manifest::default());
-        assert_eq!(plan, [Action::Nothing("A.zoo".into())]);
-    }
-
-    #[test]
-    fn edit_during_copy_is_synced_again() {
-        struct Racy(std::path::PathBuf);
-        impl Copier for Racy {
-            fn copy(&self, from: &Path, to: &Path) -> io::Result<()> {
-                StdCopier.copy(from, to)?;
-                if from.starts_with(&self.0) {
-                    put(&self.0, "A.zoo", "racing edit", 9000);
-                }
-                Ok(())
-            }
-        }
-        let p = pair();
-        put(&p.l, "A.zoo", "v1", 1000);
-        let mut m = Manifest::default();
-        let a = plan(&p.l, &p.r, &m);
-        assert!(apply(&a, &p.l, &p.r, &Racy(p.l.clone()), &mut m).is_empty());
-        assert_eq!(plan(&p.l, &p.r, &m), [Action::Push("A.zoo".into())]);
-    }
-
-    #[test]
-    fn conflict_copy_name_avoids_both_folders_and_the_plan() {
-        let p = pair();
-        // Both conflicts get the same minute; the remote already has a save of that name.
-        for n in ["A.zoo", "B.zoo"] {
-            put(&p.l, n, "x", 1_709_647_620);
-            put(&p.r, n, "yy", 1_709_700_000);
-        }
-        put(&p.r, "A (conflict 2024-03-05 14.07).zoo", "other", 5);
-        let mut m = Manifest::default();
-        let names: Vec<String> = plan(&p.l, &p.r, &m)
-            .into_iter()
-            .filter_map(|a| {
-                if let Action::Conflict { sibling, .. } = a {
-                    Some(sibling)
-                } else {
-                    None
-                }
-            })
-            .collect();
-        assert_eq!(
-            names,
-            [
-                "A (conflict 2024-03-05 14.07 2).zoo",
-                "B (conflict 2024-03-05 14.07).zoo"
-            ]
-        );
-        sync(&p, &mut m);
-        assert_eq!(text(&p.l, "A (conflict 2024-03-05 14.07).zoo"), "other");
-    }
-
-    /// Copies with [`StdCopier`] and notes what it copied; `fail` names a save it refuses.
-    #[derive(Default)]
-    struct Fake {
-        copied: std::cell::RefCell<Vec<String>>,
-        fail: &'static str,
-    }
-
-    impl Copier for Fake {
-        fn copy(&self, from: &Path, to: &Path) -> io::Result<()> {
-            let name = to.file_name().unwrap().to_string_lossy().into_owned();
-            if name == self.fail {
-                return Err(io::Error::other("refused"));
-            }
-            self.copied.borrow_mut().push(name);
-            StdCopier.copy(from, to)
-        }
-    }
-
-    #[test]
-    fn push_copies_only_pushes_and_notes_them() {
-        let p = pair();
-        let file = p.l.with_file_name("sync.txt");
-        put(&p.l, "Mine.zoo", "mine", 1000);
-        put(&p.l, "Same.zoo", "same", 1000);
-        put(&p.r, "Same.zoo", "same", 2000);
-        put(&p.r, "Theirs.zoo", "theirs", 1000);
-        put(&p.l, "Both.zoo", "x", 1000);
-        put(&p.r, "Both.zoo", "yy", 2000);
-        let fake = Fake::default();
-        assert!(push(&p.l, &p.r, &file, &fake).is_empty());
-        assert_eq!(*fake.copied.borrow(), ["Mine.zoo"]);
-        assert_eq!(text(&p.r, "Mine.zoo"), "mine");
-        // The pull and the conflict wait: nothing changed on the local side, nothing noted.
-        assert!(!p.l.join("Theirs.zoo").exists());
-        assert_eq!(text(&p.l, "Both.zoo"), "x");
-        let noted = Manifest::load(&file);
-        assert_eq!(noted.0.keys().collect::<Vec<_>>(), ["Mine.zoo", "Same.zoo"]);
-        // Nothing new: no copy, and the manifest is not written again (it keeps an old date).
-        let body = fs::read_to_string(&file).unwrap();
-        put(file.parent().unwrap(), "sync.txt", &body, 5);
-        let again = Fake::default();
-        assert!(push(&p.l, &p.r, &file, &again).is_empty());
-        assert!(again.copied.borrow().is_empty());
-        let date = fs::metadata(&file).unwrap().modified().unwrap();
-        assert_eq!(date, UNIX_EPOCH + Duration::from_secs(5));
-        // A later save is pushed again.
-        put(&p.l, "Mine.zoo", "mine, later", 3000);
-        assert!(push(&p.l, &p.r, &file, &again).is_empty());
-        assert_eq!(*again.copied.borrow(), ["Mine.zoo"]);
-        assert_eq!(text(&p.r, "Mine.zoo"), "mine, later");
-    }
-
-    #[test]
-    fn push_failures_are_returned_and_the_rest_goes_on() {
-        let p = pair();
-        let file = p.l.with_file_name("sync.txt");
-        put(&p.l, "A.zoo", "a", 1);
-        put(&p.l, "B.zoo", "b", 1);
-        let fake = Fake {
-            fail: "A.zoo",
-            ..Fake::default()
-        };
-        let failed = push(&p.l, &p.r, &file, &fake);
-        assert_eq!(failed.len(), 1);
-        assert_eq!(failed[0].0, "A.zoo");
-        assert_eq!(
-            Manifest::load(&file).0.keys().collect::<Vec<_>>(),
-            ["B.zoo"]
-        );
-        // A manifest that cannot be written: the copies are made, the error is returned.
-        let dir = p.l.with_file_name("dir");
-        fs::create_dir_all(dir.join("x")).unwrap();
-        let failed = push(&p.l, &p.r, &dir, &Fake::default());
-        assert_eq!(failed.len(), 1);
-        assert_eq!(failed[0].0, dir.display().to_string());
-        assert_eq!(text(&p.r, "A.zoo"), "a");
-        // No local folder: nothing to do.
-        let none = p.l.join("missing");
-        assert!(push(&none, &p.r, &file, &Fake::default()).is_empty());
-    }
-
-    #[test]
-    fn a_written_save_runs_the_hook() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        static RUNS: AtomicUsize = AtomicUsize::new(0);
-        fn hook() {
-            RUNS.fetch_add(1, Ordering::SeqCst);
-        }
-        let before = RUNS.load(Ordering::SeqCst);
-        on_save(hook);
-        on_save(|| panic!("only the first hook is kept"));
-        saved();
-        assert!(RUNS.load(Ordering::SeqCst) > before);
+/// Copies `remote/name` into a hidden file beside `local/name`, then puts it in place only if
+/// `keep` accepts what `local/name` looks like now (the copy can wait for a download, during which
+/// the player may save); otherwise drops it. Whether it was put in place.
+fn replace_local(
+    copier: &dyn Copier,
+    local: &Path,
+    remote: &Path,
+    name: &str,
+    keep: impl Fn(Option<Sig>) -> bool,
+) -> io::Result<bool> {
+    fs::create_dir_all(local)?;
+    let tmp = local.join(format!(".{name}.pull"));
+    copier.copy(&remote.join(name), &tmp)?;
+    let now = fs::metadata(local.join(name)).ok().map(|m| sig_of(&m));
+    if keep(now) {
+        fs::rename(&tmp, local.join(name))?;
+        Ok(true)
+    } else {
+        fs::remove_file(&tmp)?;
+        Ok(false)
     }
 }
+
+#[cfg(test)]
+mod tests;
