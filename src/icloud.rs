@@ -79,6 +79,14 @@ unsafe extern "C" {
     /// `ios/icloud.m`: why the last upload of a file of the container failed, as a copy code; 0
     /// when it did not.
     fn rustyzoo_icloud_uploaded(path: *const c_char) -> c_int;
+    /// `ios/icloud.m`: copies each unresolved conflict version of a file of the container to
+    /// `to` followed by 0, 1... and marks it resolved; `count` is how many files were written. 0,
+    /// or a copy code. It waits for the coordinator: never on the main thread.
+    fn rustyzoo_icloud_conflicts(
+        path: *const c_char,
+        to: *const c_char,
+        count: *mut c_int,
+    ) -> c_int;
 }
 
 /// The name of the manifest of the syncs, in the user folder.
@@ -117,6 +125,20 @@ impl Copier for Coordinated {
         // SAFETY: the string is NUL-terminated and lives for the call.
         copied(unsafe { rustyzoo_icloud_uploaded(path.as_ptr()) })
     }
+
+    fn conflicts(&self, path: &Path, to: &Path) -> (usize, io::Result<()>) {
+        use std::os::unix::ffi::OsStrExt;
+        let c = |p: &Path| std::ffi::CString::new(p.as_os_str().as_bytes());
+        let (path, to) = match (c(path), c(to)) {
+            (Ok(path), Ok(to)) => (path, to),
+            (Err(e), _) | (_, Err(e)) => return (0, Err(e.into())),
+        };
+        let mut count: c_int = 0;
+        // SAFETY: both strings are NUL-terminated and live for the call, `count` too; made off the
+        // main thread.
+        let code = unsafe { rustyzoo_icloud_conflicts(path.as_ptr(), to.as_ptr(), &mut count) };
+        (usize::try_from(count).unwrap_or(0), copied(code))
+    }
 }
 
 /// The shim's copy codes (the same numbers in `ios/icloud.m`): 0 done, else why not.
@@ -142,21 +164,29 @@ fn copied(code: c_int) -> io::Result<()> {
 /// Syncs the saves with the container, on a thread of its own, when iCloud is on (iOS only); it
 /// returns at once.
 pub(crate) fn sync() {
-    let (state, account) = answer();
-    if !cfg!(target_os = "ios") || !matches!(state, Icloud::Ready(_)) {
+    if !cfg!(target_os = "ios") || !matches!(answer().0, Icloud::Ready(_)) {
         return;
     }
     let (Some(local), Some(user)) = (rustyzoo::userdir::saved_games(), rustyzoo::userdir::dir())
     else {
         return;
     };
-    std::thread::spawn(move || sync_now((&state, &account), &local, &user, &Coordinated));
+    std::thread::spawn(move || sync_queued(&local, &user, &Coordinated));
+}
+
+/// Waits for the sync before it, then syncs ([`sync_now`]) with the shim's answer of that time:
+/// a sync queued before another account signed in runs with the new one.
+fn sync_queued(local: &Path, user: &Path, copier: &dyn Copier) {
+    let _one = SYNCING.lock();
+    let (state, account) = answer();
+    sync_now((&state, &account), local, user, copier);
 }
 
 /// When `state` is on with `account` and the box is ticked in the settings of the user folder
 /// `user`, `local` and the container's `Documents` are synced with `copier` ([`savesync::sync`]),
 /// noted in the manifest of `user`, then the upload of each save of the container is checked;
-/// failures are warnings, and the worst is kept in [`fault`].
+/// failures are warnings, and the worst is kept in [`fault`]. One at a time: the caller holds
+/// [`SYNCING`].
 fn sync_now((state, account): (&Icloud, &str), local: &Path, user: &Path, copier: &dyn Copier) {
     let Icloud::Ready(container) = state else {
         return;
@@ -164,7 +194,6 @@ fn sync_now((state, account): (&Icloud, &str), local: &Path, user: &Path, copier
     if !enabled(Some(user)) {
         return;
     }
-    let _one = SYNCING.lock();
     let manifest = user.join(MANIFEST);
     let remote = container.join("Documents");
     let failed = match same_account(account, user) {
@@ -297,7 +326,8 @@ mod tests {
     const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const B: &str = "0123456789abcdef0123456789ABCDEF0123456789abcdef0123456789abcdef";
 
-    /// The tests that sync, one at a time: each reads the last failure, which any sync sets.
+    /// The tests that sync or answer, one at a time: each reads the last failure, which any sync
+    /// sets, or the answer.
     static ONE: Mutex<()> = Mutex::new(());
 
     /// A folder of its own for a test, empty.
@@ -324,6 +354,7 @@ mod tests {
 
     #[test]
     fn off_off_ios_and_the_shim_answers_on_ios() {
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         assert_eq!(current(false), Icloud::Off(Why::Platform));
         assert_eq!(status(), Icloud::Off(Why::Platform));
         assert_eq!(current(true), Icloud::Off(Why::Checking));
@@ -460,6 +491,34 @@ mod tests {
             &Coordinated,
         );
         assert!(!local.join("New.zoo").exists());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_queued_sync_runs_with_the_account_of_when_its_turn_comes() {
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        let root = root("queued");
+        let local = root.join("Saved Games");
+        put(&local, "A.zoo", "a", 1000);
+        let c = |p: &Path| CString::new(p.to_str().unwrap()).unwrap();
+        let (first, second) = (root.join("a"), root.join("b"));
+        let (a, b) = (CString::new(A).unwrap(), CString::new(B).unwrap());
+        rustyzoo_icloud_status(READY, c(&first).as_ptr(), a.as_ptr());
+        let held = SYNCING.lock().unwrap_or_else(|e| e.into_inner());
+        let queued = {
+            let (local, root) = (local.clone(), root.clone());
+            std::thread::spawn(move || sync_queued(&local, &root, &Coordinated))
+        };
+        // It waits for the sync before it; meanwhile another account signs in.
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        rustyzoo_icloud_status(READY, c(&second).as_ptr(), b.as_ptr());
+        drop(held);
+        queued.join().unwrap();
+        assert_eq!(read(&root, ACCOUNT), B);
+        assert_eq!(read(&second.join("Documents"), "A.zoo"), "a");
+        assert!(!first.exists());
+        // No answer again, as another test expects at first.
+        *ANSWER.lock().unwrap_or_else(|e| e.into_inner()) = None;
         fs::remove_dir_all(&root).unwrap();
     }
 

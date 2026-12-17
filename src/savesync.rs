@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::UNIX_EPOCH;
 
@@ -238,6 +238,65 @@ pub trait Copier {
     fn uploaded(&self, _path: &Path) -> io::Result<()> {
         Ok(())
     }
+
+    /// Copies each version of `path`, a save of the synced folder, that iCloud keeps as an
+    /// unresolved conflict to `to` followed by 0, 1... dated as the version, and marks it
+    /// resolved: how many files were written, and the error that stopped it. Plain folders keep
+    /// no versions: none.
+    fn conflicts(&self, _path: &Path, _to: &Path) -> (usize, io::Result<()>) {
+        (0, Ok(()))
+    }
+}
+
+/// Keeps each unresolved conflict version of `remote/name` as a conflict save of `local`, named
+/// as a conflict's sibling after the version's date (never `planned`); the next sync pushes it.
+/// The version files left by a sync stopped before their rename are kept first: the copier
+/// writes over them. The versions kept before a failure stay; the failure is returned.
+fn keep_versions(
+    copier: &dyn Copier,
+    (local, remote): (&Path, &Path),
+    name: &str,
+    planned: Option<&String>,
+) -> io::Result<()> {
+    fs::create_dir_all(local)?;
+    let prefix = format!(".{name}.version");
+    rename_versions((local, remote), name, planned, &prefix)?;
+    let (count, done) = copier.conflicts(&remote.join(name), &local.join(&prefix));
+    if count > 0 {
+        rename_versions((local, remote), name, planned, &prefix)?;
+    }
+    done
+}
+
+/// Renames each `local/<prefix><i>` file of [`Copier::conflicts`], in order, to a conflict
+/// sibling of `name` named after its date.
+fn rename_versions(
+    (local, remote): (&Path, &Path),
+    name: &str,
+    planned: Option<&String>,
+    prefix: &str,
+) -> io::Result<()> {
+    let mut files: Vec<(u64, PathBuf)> = fs::read_dir(local)?
+        .filter_map(|e| {
+            let e = e.ok()?;
+            let i = e.file_name().to_str()?.strip_prefix(prefix)?.parse().ok()?;
+            Some((i, e.path()))
+        })
+        .collect();
+    if files.is_empty() {
+        return Ok(());
+    }
+    files.sort();
+    let mut taken: BTreeSet<String> = scan(local).into_keys().collect();
+    taken.extend(scan(remote).into_keys().chain(placeholders(remote)));
+    taken.extend(planned.cloned());
+    for (_, file) in files {
+        let mtime = sig_of(&fs::metadata(&file)?).mtime;
+        let sibling = sibling_name(name, mtime, &taken);
+        fs::rename(&file, local.join(&sibling))?;
+        taken.insert(sibling);
+    }
+    Ok(())
 }
 
 /// Plain copy through a hidden temporary file, keeping the modification time.
@@ -285,20 +344,23 @@ pub fn apply(
         let done = match action {
             Action::Nothing(_) => Ok(true),
             Action::Push(n) => copy_into(copier, l, r, n).map(|()| true),
-            // A pull replaces only a local save that is absent or the one last synced.
-            Action::Pull(n) => {
+            // A pull replaces only a local save that is absent or the one last synced. The
+            // conflict versions of the container's save are kept first: once pulled, nothing
+            // else shows them.
+            Action::Pull(n) => keep_versions(copier, (l, r), n, None).and_then(|()| {
                 let noted = manifest.0.get(n).map(|s| s.local);
                 replace_local(copier, l, r, n, |now| now.is_none() || now == noted)
-            }
+            }),
             Action::Conflict {
                 name,
                 sibling,
                 local_wins,
             } => {
-                // The losing version first gets its own name on both sides, then the winner's
-                // is copied over it.
+                // The conflict versions of the container's save are kept, the losing version
+                // then gets its own name on both sides, and the winner's is copied over it.
                 let loser = if *local_wins { r } else { l };
-                let kept = copier.copy(&loser.join(name), &l.join(sibling));
+                let kept = keep_versions(copier, (l, r), name, Some(sibling));
+                let kept = kept.and_then(|()| copier.copy(&loser.join(name), &l.join(sibling)));
                 let kept = kept.and_then(|()| copy_into(copier, l, r, sibling));
                 if kept.is_ok()
                     && let (Some(local), Some(remote)) = (sig(l, sibling), sig(r, sibling))
