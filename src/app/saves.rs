@@ -9,7 +9,8 @@
 use std::path::{Path, PathBuf};
 
 use super::exhibits::{NAME_DIALOG, NAME_FIELD};
-use super::{Action, App, Asked, Buttons, OPTIONS_PANEL, QUESTION, SAVE_BUTTON};
+use super::{Action, App, Asked, Buttons, OPTIONS_PANEL, QUESTION, RESUME_BUTTON, SAVE_BUTTON};
+use crate::autosave::{self, Autosave};
 use crate::build::Build;
 use crate::menu::{self, FREEFORM_LAYOUT, SAVED_LIST};
 use crate::panel::exhibit;
@@ -29,6 +30,13 @@ const LONGEST: usize = 256;
 const EXTENSION: &str = ".zoo";
 /// The question asked before a file is replaced (the original asks with the system's dialog).
 const REPLACE_TEXT: &str = "The file already exists. Replace it?";
+/// The label of the recovery button, in English and French, and how far below Exit it sits (the
+/// distance between Credits and Exit).
+const RESUME_TEXT: (&str, &str) = (
+    "Resume last autosave",
+    "Reprendre la dernière sauvegarde auto",
+);
+const RESUME_STEP: i32 = 40;
 
 /// The save dialog being open: the folder of the file and what follows a successful save (the
 /// question it answers; none for the button). `replace` is the name as typed, while the question
@@ -317,6 +325,89 @@ impl App<'_> {
             }
             (None, Some(ui)) if ui.shown(menu::LAYOUT) => self.open_list(),
             _ => {}
+        }
+    }
+
+    // ---- The autosaves of the enhanced profile
+
+    /// Turns on the autosaves and the marker in the enhanced profile, with the marker in the
+    /// settings folder `user` and the autosaves in the saved games folder `saved`; the faithful
+    /// profile, or a missing folder, has none. A marker left by the last run puts the recovery
+    /// button under Exit of the main menu.
+    pub fn enable_autosave(
+        &mut self,
+        profile: crate::profile::Profile,
+        user: Option<PathBuf>,
+        saved: Option<PathBuf>,
+    ) {
+        let (crate::profile::Profile::Enhanced, Some(user), Some(saved)) = (profile, user, saved)
+        else {
+            return;
+        };
+        let ini = crate::config::Config::parse(self.renderer.vfs().ini()).unwrap_or_default();
+        let auto = Autosave::new(&ini, &user, &saved);
+        let offered = auto.recover.as_ref().and_then(|p| p.file_name());
+        let tip = offered.map(|n| n.to_string_lossy().into_owned());
+        self.autosave = Some(auto);
+        let Some(tip) = tip else { return };
+        let fr = crate::bugreport::french(self.renderer.vfs().root());
+        let text = to_cp1252(if fr { RESUME_TEXT.1 } else { RESUME_TEXT.0 });
+        let size = (self.frame.width as i32, self.frame.height as i32);
+        if let Some(ui) = &mut self.ui
+            && ui.add_button_below(menu::EXIT, RESUME_BUTTON, &text, RESUME_STEP)
+        {
+            ui.set_tip(RESUME_BUTTON, tip);
+            ui.resize(size.0, size.1);
+        }
+    }
+
+    /// The end of the step of a pass: the marker follows whether a game is played (a game that
+    /// starts takes the recovery button away), and a month end saves when its interval is due
+    /// and the game may be saved.
+    pub(super) fn autosaves(&mut self, month_end: bool) {
+        let playing = self.game.is_some();
+        let Some(auto) = &mut self.autosave else {
+            return;
+        };
+        if auto.playing(playing)
+            && playing
+            && let Some(ui) = &mut self.ui
+        {
+            ui.set_hidden(RESUME_BUTTON, true);
+        }
+        if month_end && auto.month_ended() && self.can_save() {
+            self.autosave_now();
+        }
+    }
+
+    /// Writes the game to a new autosave of its zoo name and removes its oldest ones. A failure
+    /// is a warning.
+    fn autosave_now(&mut self) {
+        let (Some(auto), Some(game)) = (&self.autosave, &self.game) else {
+            return;
+        };
+        let entrance = crate::status::info::entrance(&game.world);
+        let common = entrance.and_then(|at| game.world.zoo.entities[at].common.as_ref());
+        let zoo = common.map_or_else(String::new, |c| c.name.clone());
+        let folder = auto.folder.clone();
+        let Some(stamp) = autosave::stamp() else {
+            return crate::logln!("rustyzoo: warning: autosave: no local time");
+        };
+        let path = folder.join(autosave::file_name(&zoo, &stamp));
+        let written = std::fs::create_dir_all(&folder)
+            .map_err(|e| e.to_string())
+            .and_then(|()| self.write_zoo(&path));
+        match written {
+            Ok(()) => autosave::prune(&folder, &zoo),
+            Err(why) => crate::logln!("rustyzoo: warning: autosave {}: {why}", path.display()),
+        }
+    }
+
+    /// The recovery button: the newest autosave opens as Continue does, `lastfile` unchanged.
+    pub(super) fn resume_autosave(&mut self) {
+        let path = self.autosave.as_ref().and_then(|a| a.recover.clone());
+        if let Some(path) = path {
+            self.load_saved(&path.to_string_lossy());
         }
     }
 

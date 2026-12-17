@@ -311,6 +311,8 @@ pub struct App<'a> {
     /// The save dialog, while it is open, and the list of saved games, while it is shown.
     saving: Option<saves::Saving>,
     listing: Option<saves::Listing>,
+    /// The autosaves and the marker of the enhanced profile; none in the faithful one.
+    autosave: Option<crate::autosave::Autosave>,
     /// The folder of the settings a game without the menu writes `[user] lastfile` to (none: not
     /// written), and that file: the menu keeps both for itself.
     user: Option<PathBuf>,
@@ -471,6 +473,7 @@ impl<'a> App<'a> {
             ending: false,
             saving: None,
             listing: None,
+            autosave: None,
             user: None,
             last_file,
             faded: false,
@@ -667,6 +670,7 @@ impl<'a> App<'a> {
             }
             self.research_done();
         }
+        self.autosaves(month_end);
         self.scenario_effects();
         // The end is decided at the end of the pass: its dialog comes after every popup of the pass
         // was answered (scenarios 8.5 point 5).

@@ -448,6 +448,9 @@ impl App<'_> {
         let drew = self.run_pass(now, commands).is_some();
         if self.quit {
             self.put("UI", "userAttenuation", self.options.global, Some(0));
+            if let Some(autosave) = &mut self.autosave {
+                autosave.playing(false);
+            }
         }
         drew.then_some(&self.frame)
     }

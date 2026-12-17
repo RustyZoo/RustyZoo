@@ -34,7 +34,7 @@ const CONTINUE: i32 = 7113;
 pub(crate) const CANNOT_OPEN: i32 = 318;
 pub(crate) const LOAD: i32 = 7112;
 const ZOO_ITEMS: i32 = 7114;
-const EXIT: i32 = 7116;
+pub(crate) const EXIT: i32 = 7116;
 const VERSION: i32 = 7119;
 const CREDITS: i32 = 7115;
 /// The layout of the credits.
