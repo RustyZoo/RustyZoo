@@ -239,6 +239,13 @@ pub trait Copier {
         Ok(())
     }
 
+    /// How many unresolved conflict versions iCloud keeps of `path`, a save of the synced folder:
+    /// a cheap look, before [`Copier::conflicts`] copies them. Plain folders keep no versions:
+    /// none.
+    fn versions(&self, _path: &Path) -> usize {
+        0
+    }
+
     /// Copies each version of `path`, a save of the synced folder, that iCloud keeps as an
     /// unresolved conflict to `to` followed by 0, 1... dated as the version, and marks it
     /// resolved: how many files were written, and the error that stopped it. Plain folders keep
@@ -266,6 +273,14 @@ fn keep_versions(
         rename_versions((local, remote), name, planned, &prefix)?;
     }
     done
+}
+
+/// [`keep_versions`] for a save the plan does not pull, only when the container has versions of it.
+fn unpulled(copier: &dyn Copier, dirs: (&Path, &Path), name: &str) -> io::Result<()> {
+    if copier.versions(&dirs.1.join(name)) == 0 {
+        return Ok(());
+    }
+    keep_versions(copier, dirs, name, None)
 }
 
 /// Renames each `local/<prefix><i>` file of [`Copier::conflicts`], in order, to a conflict
@@ -342,8 +357,12 @@ pub fn apply(
         let sig = |d: &Path, n: &str| fs::metadata(d.join(n)).ok().map(|m| sig_of(&m));
         let (before_l, before_r) = (sig(l, name), sig(r, name));
         let done = match action {
-            Action::Nothing(_) => Ok(true),
-            Action::Push(n) => copy_into(copier, l, r, n).map(|()| true),
+            // The container's save stays as it is, but its versions are kept: once this device's
+            // save is the one left, nothing else shows the others.
+            Action::Nothing(n) => unpulled(copier, (l, r), n).map(|()| true),
+            Action::Push(n) => unpulled(copier, (l, r), n)
+                .and_then(|()| copy_into(copier, l, r, n))
+                .map(|()| true),
             // A pull replaces only a local save that is absent or the one last synced. The
             // conflict versions of the container's save are kept first: once pulled, nothing
             // else shows them.

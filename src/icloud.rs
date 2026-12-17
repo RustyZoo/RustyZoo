@@ -79,6 +79,8 @@ unsafe extern "C" {
     /// `ios/icloud.m`: why the last upload of a file of the container failed, as a copy code; 0
     /// when it did not.
     fn rustyzoo_icloud_uploaded(path: *const c_char) -> c_int;
+    /// `ios/icloud.m`: how many unresolved conflict versions a file of the container has.
+    fn rustyzoo_icloud_versions(path: *const c_char) -> c_int;
     /// `ios/icloud.m`: copies each unresolved conflict version of a file of the container to
     /// `to` followed by 0, 1... and marks it resolved; `count` is how many files were written. 0,
     /// or a copy code. It waits for the coordinator: never on the main thread.
@@ -124,6 +126,15 @@ impl Copier for Coordinated {
         let path = std::ffi::CString::new(path.as_os_str().as_bytes())?;
         // SAFETY: the string is NUL-terminated and lives for the call.
         copied(unsafe { rustyzoo_icloud_uploaded(path.as_ptr()) })
+    }
+
+    fn versions(&self, path: &Path) -> usize {
+        use std::os::unix::ffi::OsStrExt;
+        let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
+            return 0;
+        };
+        // SAFETY: the string is NUL-terminated and lives for the call.
+        usize::try_from(unsafe { rustyzoo_icloud_versions(path.as_ptr()) }).unwrap_or(0)
     }
 
     fn conflicts(&self, path: &Path, to: &Path) -> (usize, io::Result<()>) {

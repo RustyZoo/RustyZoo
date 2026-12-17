@@ -3,7 +3,7 @@
 // which then syncs the saves both ways. No account, or iCloud Drive off for the app: no
 // identity token. An unsigned build, or iCloud unreachable: no container. Both leave iCloud off;
 // the game runs on its local files either way. Reads and writes of the container go through a
-// file coordinator (rustyzoo_icloud_copy, rustyzoo_icloud_conflicts). Each answer carries an id of the account made here,
+// file coordinator (rustyzoo_icloud_copy, rustyzoo_icloud_versions, rustyzoo_icloud_conflicts). Each answer carries an id of the account made here,
 // never the token itself: the engine compares it with the one of its last sync.
 #include <errno.h>
 #include <string.h>
@@ -182,6 +182,14 @@ int rustyzoo_icloud_uploaded(const char *path) {
         }
         NSLog(@"rustyzoo: warning: iCloud: %s not uploaded: %@", path, upload);
         return why(upload, YES);
+    }
+}
+
+// How many unresolved conflict versions `path`, a file of the container, has; a cheap look.
+int rustyzoo_icloud_versions(const char *path) {
+    @autoreleasepool {
+        NSURL *url = [NSURL fileURLWithFileSystemRepresentation:path isDirectory:NO relativeToURL:nil];
+        return (int)[NSFileVersion unresolvedConflictVersionsOfItemAtURL:url].count;
     }
 }
 
