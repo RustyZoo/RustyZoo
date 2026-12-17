@@ -7,7 +7,8 @@
 //! Enhanced (the rules profile, `[RustyZoo] profile`), sits above the questions. It draws with the embedded fonts and loads
 //! nothing from the game. The picture keeps its proportions in any window, inside the safe area (see
 //! [`layout`]); on iOS there is no Quit, the folder is a short line and a line says whether iCloud
-//! is on ([`cloud`]).
+//! is on ([`cloud`]). While it is, a "Sync saves with iCloud" box beside the line under the folder
+//! switches the sync of the saves, kept at once in the user settings (`[RustyZoo] icloudSync`).
 //!
 //! `rustyzoo --setup`, or Shift held at the start, shows it again whatever the answers, with the
 //! kept answers, the box and the folder in place; Play keeps the changes, closing it keeps nothing.
@@ -60,6 +61,7 @@ pub(crate) use draw::picture_size;
 pub(crate) use draw::{Face, Fonts, Look, bevel, button, checkbox, disc, fit, icon, line, write};
 use panels::{paint_edition, paint_log, paint_questions, paint_update};
 use places::{Shown, height, hit, log_hit, place, spots, update_hit, update_places};
+use text::language_name;
 use touch::finger;
 
 /// The size of the drawing, in a window twice as large; the height is for two questions.
@@ -120,15 +122,18 @@ enum Hit {
     /// The buttons of the license page.
     Accept,
     Decline,
+    /// The "Sync saves with iCloud" box.
+    Icloud,
 }
 
 /// Where each clickable thing is: left, top, right, bottom, inclusive.
-const PLACES: [(Hit, [i32; 4]); 16] = [
+const PLACES: [(Hit, [i32; 4]); 17] = [
     (Hit::Changelog, [W - 124, 18, W - 24, 42]),
     (Hit::Report, [W - 270, 18, W - 130, 42]),
     (Hit::Trial(0), [24, 130, 236, 152]),
     (Hit::Trial(1), [244, 130, 456, 152]),
     (Hit::Browse, [380, 86, 456, 108]),
+    (Hit::Icloud, [296, 114, 456, 126]),
     (Hit::Edition(Profile::Faithful), [140, 148, 230, 160]),
     (Hit::Edition(Profile::Enhanced), [250, 148, 340, 160]),
     (Hit::Answer(0, true), [24, 182, 74, 194]),
@@ -188,6 +193,8 @@ struct State {
     updates: Option<bool>,
     /// The "Show this window at start" box.
     at_start: bool,
+    /// The "Sync saves with iCloud" box, shown while iCloud is on.
+    icloud: bool,
     /// The newer version offered, while its page is shown.
     offer: Option<update::Offer>,
     /// The notes of the versions newer than this one, wrapped, on the update page.
@@ -222,6 +229,7 @@ impl State {
             asks,
             updates: None,
             at_start: true,
+            icloud: true,
             offer: None,
             notes: None,
             feed_notes: Vec::new(),
@@ -300,12 +308,14 @@ impl State {
     /// The numbers of the questions shown, in order.
     fn asked(&self) -> Shown {
         let asked = (0..2).filter(|&q| self.asks[q]).collect();
+        let icloud = matches!(crate::icloud::status(), crate::icloud::Icloud::Ready(_));
         Shown::new(
             asked,
             self.updates.is_some(),
             self.language.is_none(),
             self.report,
         )
+        .with_icloud(icloud)
     }
 
     /// Whether the launcher is needed whatever the box says, see [`needed`].
@@ -423,6 +433,7 @@ pub fn start(setup: bool) -> Option<Vec<OsString>> {
     state.trials = trial::Flow::new(trial::REAL, rustyzoo::trials::fetch::folder());
     state.updates = update::asked().then(|| update::enabled(user.as_deref()));
     state.at_start = shown_at_start(user.as_deref());
+    state.icloud = crate::icloud::enabled(user.as_deref());
     state.profile = kept_profile(user.as_deref());
     state.offer = update::pending(user.as_deref());
     state.feed_notes = state
@@ -605,6 +616,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                 Some(Hit::Decline) => state.trials.decline(),
                 Some(Hit::Updates) if state.updates.is_some() => toggle_updates(state, user, setup),
                 Some(Hit::Show) => state.at_start = !state.at_start,
+                Some(Hit::Icloud) => cloud::toggle(state, user),
                 Some(Hit::Edition(profile)) => state.profile = profile,
                 Some(Hit::Install) if !state.busy => start_install(state, &installed),
                 Some(Hit::Skip | Hit::Later) if !state.busy => {
@@ -696,29 +708,6 @@ fn mouse(
     None
 }
 
-/// The name of the language number `lcid`, by its primary language.
-fn language_name(lcid: u32, french: bool) -> String {
-    use text::*;
-    let name = match lcid & 0x3ff {
-        0x04 => LANG_CHINESE,
-        0x06 => LANG_DANISH,
-        0x07 => LANG_GERMAN,
-        0x09 => LANG_ENGLISH,
-        0x0a => LANG_SPANISH,
-        0x0c => LANG_FRENCH,
-        0x10 => LANG_ITALIAN,
-        0x11 => LANG_JAPANESE,
-        0x12 => LANG_KOREAN,
-        0x13 => LANG_DUTCH,
-        0x14 => LANG_NORWEGIAN,
-        0x15 => LANG_POLISH,
-        0x16 => LANG_PORTUGUESE,
-        0x1d => LANG_SWEDISH,
-        _ => return LANG_OTHER.fill(french, &[&lcid.to_string()]),
-    };
-    name.get(french).into()
-}
-
 /// What the folder field shows: the path, or on iOS (`short`) where the path is the long one of
 /// the app's container, a line that says the files are in the app.
 fn folder_line(folder: Option<&Path>, french: bool, short: bool) -> String {
@@ -806,7 +795,7 @@ fn page(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
         INK,
         Justify::Left,
     );
-    cloud::paint(fb, fonts, fr);
+    cloud::paint(fb, fonts, state, &asked);
     bevel(fb, [24, 86, 370, 108], [FIELD, SAND[2], SAND[1]], 2);
     let folder = folder_line(state.folder.as_deref(), fr, cfg!(target_os = "ios"));
     let shown = fit(&fonts.body, &folder, 330);

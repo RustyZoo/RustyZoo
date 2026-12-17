@@ -3,7 +3,10 @@
 // which then syncs the saves both ways. No account, or iCloud Drive off for the app: no
 // identity token. An unsigned build, or iCloud unreachable: no container. Both leave iCloud off;
 // the game runs on its local files either way. Reads and writes of the container go through a
-// file coordinator (rustyzoo_icloud_copy).
+// file coordinator (rustyzoo_icloud_copy). Each answer carries the SHA-256 of the archived token,
+// never the token itself: the engine compares it with the one of its last sync.
+#import <CommonCrypto/CommonDigest.h>
+#include <errno.h>
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 
@@ -12,7 +15,31 @@
 #define RZ_NO_CONTAINER 2
 #define RZ_READY 3
 
-extern void rustyzoo_icloud_status(int state, const char *path);
+// The copy codes of src/icloud.rs.
+#define RZ_COPY_FULL 1
+#define RZ_COPY_OFFLINE 2
+
+extern void rustyzoo_icloud_status(int state, const char *path, const char *account);
+
+// The SHA-256 of the archived identity token in lowercase hex, or nil with no token (or none
+// that archives).
+static NSString *account_hash(id<NSObject, NSCopying, NSCoding> token) {
+    if (token == nil) {
+        return nil;
+    }
+    NSData *data = [NSKeyedArchiver archivedDataWithRootObject:token requiringSecureCoding:NO error:nil];
+    if (data == nil) {
+        NSLog(@"rustyzoo: warning: the iCloud account token does not archive");
+        return nil;
+    }
+    unsigned char digest[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256(data.bytes, (CC_LONG)data.length, digest);
+    NSMutableString *hex = [NSMutableString stringWithCapacity:2 * CC_SHA256_DIGEST_LENGTH];
+    for (int i = 0; i < CC_SHA256_DIGEST_LENGTH; i++) {
+        [hex appendFormat:@"%02x", digest[i]];
+    }
+    return hex;
+}
 
 // The answers, in the order of the questions.
 static dispatch_queue_t queue;
@@ -20,20 +47,47 @@ static dispatch_queue_t queue;
 // On the main thread: the token is read there, the container in the background (it can take a
 // while, and is set up by that first call).
 static void check(void) {
-    BOOL account = NSFileManager.defaultManager.ubiquityIdentityToken != nil;
+    id<NSObject, NSCopying, NSCoding> token = NSFileManager.defaultManager.ubiquityIdentityToken;
+    BOOL account = token != nil;
+    NSString *hash = account_hash(token);
     dispatch_async(queue, ^{
         if (!account) {
-            rustyzoo_icloud_status(RZ_NO_ACCOUNT, NULL);
+            rustyzoo_icloud_status(RZ_NO_ACCOUNT, NULL, NULL);
             return;
         }
         NSURL *url = [NSFileManager.defaultManager URLForUbiquityContainerIdentifier:@"iCloud.com.rustyzoo.game"];
         if (url == nil) {
             NSLog(@"rustyzoo: warning: no iCloud container");
-            rustyzoo_icloud_status(RZ_NO_CONTAINER, NULL);
+            rustyzoo_icloud_status(RZ_NO_CONTAINER, NULL, NULL);
         } else {
-            rustyzoo_icloud_status(RZ_READY, url.fileSystemRepresentation);
+            rustyzoo_icloud_status(RZ_READY, url.fileSystemRepresentation, hash.UTF8String);
         }
     });
+}
+
+// Why a copy failed, as a copy code: full, offline, or -1.
+static int why(NSError *error) {
+    for (NSError *e = error; e != nil; e = e.userInfo[NSUnderlyingErrorKey]) {
+        NSInteger code = e.code;
+        if ([e.domain isEqualToString:NSCocoaErrorDomain]) {
+            if (code == NSFileWriteOutOfSpaceError || code == NSUbiquitousFileNotUploadedDueToQuotaError) {
+                return RZ_COPY_FULL;
+            }
+            if (code == NSUbiquitousFileUnavailableError || code == NSUbiquitousFileUbiquityServerNotAvailable) {
+                return RZ_COPY_OFFLINE;
+            }
+        } else if ([e.domain isEqualToString:NSPOSIXErrorDomain]) {
+            if (code == ENOSPC || code == EDQUOT) {
+                return RZ_COPY_FULL;
+            }
+            if (code == ENETDOWN || code == ENETUNREACH || code == ETIMEDOUT) {
+                return RZ_COPY_OFFLINE;
+            }
+        } else if ([e.domain isEqualToString:NSURLErrorDomain]) {
+            return RZ_COPY_OFFLINE;
+        }
+    }
+    return -1;
 }
 
 // Safe to call from any thread, once.
@@ -57,7 +111,7 @@ void rustyzoo_icloud_start(void) {
 }
 
 // Copies `from` over `to` (one of them in the container) as one coordinated read and write that
-// keeps the file's date: 0, or -1 with a warning. It waits for the coordinator, and for the download
+// keeps the file's date: 0, or a copy code with a warning. It waits for the coordinator, and for the download
 // of a container file not downloaded yet: never on the main thread.
 int rustyzoo_icloud_copy(const char *from, const char *to) {
     @autoreleasepool {
@@ -87,7 +141,7 @@ int rustyzoo_icloud_copy(const char *from, const char *to) {
                                      }];
         if (!done) {
             NSLog(@"rustyzoo: warning: iCloud: %s not copied: %@", to, failed ?: error);
-            return -1;
+            return why(failed ?: error);
         }
         return 0;
     }
