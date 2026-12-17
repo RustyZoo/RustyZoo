@@ -277,9 +277,13 @@ pub fn apply(
         let sig = |d: &Path, n: &str| fs::metadata(d.join(n)).ok().map(|m| sig_of(&m));
         let (before_l, before_r) = (sig(l, name), sig(r, name));
         let done = match action {
-            Action::Nothing(_) => Ok(()),
-            Action::Push(n) => copy_into(copier, l, r, n),
-            Action::Pull(n) => copy_into(copier, r, l, n),
+            Action::Nothing(_) => Ok(true),
+            Action::Push(n) => copy_into(copier, l, r, n).map(|()| true),
+            // A pull replaces only a local save that is absent or the one last synced.
+            Action::Pull(n) => {
+                let noted = manifest.0.get(n).map(|s| s.local);
+                replace_local(copier, l, r, n, |now| now.is_none() || now == noted)
+            }
             Action::Conflict {
                 name,
                 sibling,
@@ -287,7 +291,7 @@ pub fn apply(
             } => {
                 // The losing version first gets its own name on both sides, then the winner's
                 // is copied over it.
-                let (loser, from, to) = if *local_wins { (r, l, r) } else { (l, r, l) };
+                let loser = if *local_wins { r } else { l };
                 let kept = copier.copy(&loser.join(name), &l.join(sibling));
                 let kept = kept.and_then(|()| copy_into(copier, l, r, sibling));
                 if kept.is_ok()
@@ -295,12 +299,21 @@ pub fn apply(
                 {
                     manifest.0.insert(sibling.clone(), Synced { local, remote });
                 }
-                kept.and_then(|()| copy_into(copier, from, to, name))
+                kept.and_then(|()| {
+                    if *local_wins {
+                        copy_into(copier, l, r, name).map(|()| true)
+                    } else {
+                        // Only over the local version just kept as the sibling.
+                        replace_local(copier, l, r, name, |now| now == before_l)
+                    }
+                })
             }
         };
         match done {
             Err(e) => failed.push((name.clone(), e)),
-            Ok(()) => {
+            // The local save changed during the copy: left for the next sync, a conflict then.
+            Ok(false) => {}
+            Ok(true) => {
                 let (local, remote) = match action {
                     Action::Nothing(_) => (before_l, before_r),
                     Action::Push(_)
@@ -364,6 +377,29 @@ pub(crate) fn saved() {
 fn copy_into(copier: &dyn Copier, from: &Path, to: &Path, name: &str) -> io::Result<()> {
     fs::create_dir_all(to)?;
     copier.copy(&from.join(name), &to.join(name))
+}
+
+/// Copies `remote/name` into a hidden file beside `local/name`, then puts it in place only if
+/// `keep` accepts what `local/name` looks like now (the copy can wait for a download, during which
+/// the player may save); otherwise drops it. Whether it was put in place.
+fn replace_local(
+    copier: &dyn Copier,
+    local: &Path,
+    remote: &Path,
+    name: &str,
+    keep: impl Fn(Option<Sig>) -> bool,
+) -> io::Result<bool> {
+    fs::create_dir_all(local)?;
+    let tmp = local.join(format!(".{name}.pull"));
+    copier.copy(&remote.join(name), &tmp)?;
+    let now = fs::metadata(local.join(name)).ok().map(|m| sig_of(&m));
+    if keep(now) {
+        fs::rename(&tmp, local.join(name))?;
+        Ok(true)
+    } else {
+        fs::remove_file(&tmp)?;
+        Ok(false)
+    }
 }
 
 #[cfg(test)]
