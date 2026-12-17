@@ -689,6 +689,44 @@ mod tests {
         assert_eq!(plan(&p.l, &p.r, &m), [Action::Push("A.zoo".into())]);
     }
 
+    /// Saves `local/A.zoo` while it reads `remote/A.zoo` (the read can wait for a download).
+    struct SavesDuringPull(std::path::PathBuf);
+
+    impl Copier for SavesDuringPull {
+        fn copy(&self, from: &Path, to: &Path) -> io::Result<()> {
+            if from.ends_with("remote/A.zoo") {
+                put(&self.0, "A.zoo", "saved meanwhile", 9000);
+            }
+            StdCopier.copy(from, to)
+        }
+    }
+
+    #[test]
+    fn save_during_a_pull_is_kept_and_becomes_a_conflict() {
+        // A pull, then the remote winning a conflict: neither replaces the newer local save.
+        for local_moved in [false, true] {
+            let (p, mut m) = (pair(), Manifest::default());
+            put(&p.l, "A.zoo", "v1", 1000);
+            run(&p, &mut m);
+            let was = m.clone();
+            if local_moved {
+                put(&p.l, "A.zoo", "v2", 1500);
+            }
+            put(&p.r, "A.zoo", "theirs", 2000);
+            let a = plan(&p.l, &p.r, &m);
+            let copier = SavesDuringPull(p.l.clone());
+            assert!(apply(&a, &p.l, &p.r, &copier, &mut m).is_empty());
+            assert_eq!(text(&p.l, "A.zoo"), "saved meanwhile");
+            assert_eq!(m.0["A.zoo"], was.0["A.zoo"]);
+            // The dropped copy is gone.
+            let mut names = fs::read_dir(&p.l).unwrap().flatten().map(|e| e.file_name());
+            assert!(!names.any(|n| n.to_string_lossy().starts_with('.')));
+            let next = plan(&p.l, &p.r, &m);
+            let want = |a: &Action| matches!(a, Action::Conflict { name, local_wins: true, .. } if name == "A.zoo");
+            assert!(next.last().is_some_and(want), "{next:?}");
+        }
+    }
+
     #[test]
     fn conflict_copy_name_avoids_both_folders_and_the_plan() {
         let p = pair();
@@ -731,7 +769,7 @@ mod tests {
 
     impl Copier for Fake {
         fn copy(&self, from: &Path, to: &Path) -> io::Result<()> {
-            let name = to.file_name().unwrap().to_string_lossy().into_owned();
+            let name = from.file_name().unwrap().to_string_lossy().into_owned();
             if name == self.fail {
                 return Err(io::Error::other("refused"));
             }
