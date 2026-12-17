@@ -267,6 +267,9 @@ fn keep_versions(
     fs::create_dir_all(local)?;
     let to = local.join(format!(".{name}.version"));
     let (count, done) = copier.conflicts(&remote.join(name), &to);
+    if count == 0 {
+        return done;
+    }
     let mut taken: BTreeSet<String> = scan(local).into_keys().collect();
     taken.extend(scan(remote).into_keys().chain(placeholders(remote)));
     taken.extend(planned.cloned());
