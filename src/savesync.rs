@@ -749,7 +749,11 @@ mod tests {
         for local_newer in [true, false] {
             let p = pair();
             let file = p.l.with_file_name("sync.txt");
-            let (lt, rt) = if local_newer { (2000, 1000) } else { (1000, 2000) };
+            let (lt, rt) = if local_newer {
+                (2000, 1000)
+            } else {
+                (1000, 2000)
+            };
             put(&p.l, "Both.zoo", "local", lt);
             put(&p.r, "Both.zoo", "remote", rt);
             let fake = Fake::default();
