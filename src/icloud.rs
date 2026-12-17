@@ -171,11 +171,21 @@ mod tests {
         let manifest = root.join(MANIFEST);
         std::fs::create_dir_all(&local).unwrap();
         std::fs::write(local.join("A.zoo"), "a").unwrap();
-        for off in [Why::Platform, Why::Checking, Why::NoAccount, Why::NoContainer] {
+        for off in [
+            Why::Platform,
+            Why::Checking,
+            Why::NoAccount,
+            Why::NoContainer,
+        ] {
             push_now(&Icloud::Off(off), &local, &manifest, &Coordinated);
             assert!(!container.exists() && !manifest.exists(), "{off:?}");
         }
-        push_now(&Icloud::Ready(container.clone()), &local, &manifest, &Coordinated);
+        push_now(
+            &Icloud::Ready(container.clone()),
+            &local,
+            &manifest,
+            &Coordinated,
+        );
         let copied = std::fs::read_to_string(container.join("Documents/A.zoo"));
         assert_eq!(copied.unwrap(), "a");
         assert!(savesync::Manifest::load(&manifest).0.contains_key("A.zoo"));

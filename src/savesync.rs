@@ -744,7 +744,10 @@ mod tests {
         let failed = push(&p.l, &p.r, &file, &fake);
         assert_eq!(failed.len(), 1);
         assert_eq!(failed[0].0, "A.zoo");
-        assert_eq!(Manifest::load(&file).0.keys().collect::<Vec<_>>(), ["B.zoo"]);
+        assert_eq!(
+            Manifest::load(&file).0.keys().collect::<Vec<_>>(),
+            ["B.zoo"]
+        );
         // A manifest that cannot be written: the copies are made, the error is returned.
         let dir = p.l.with_file_name("dir");
         fs::create_dir_all(dir.join("x")).unwrap();
