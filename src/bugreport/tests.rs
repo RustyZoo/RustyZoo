@@ -45,7 +45,12 @@ fn report() -> Report {
 
 #[test]
 fn the_envelope_holds_an_info_event_and_a_user_report() {
-    let all = items(&envelope(&report(), &[], "abc123", 12.0));
+    let all = items(&envelope(
+        &report(),
+        (&[], install::Data::Full),
+        "abc123",
+        12.0,
+    ));
     assert_eq!(
         all.iter().map(kind).collect::<Vec<_>>(),
         ["event", "user_report"]
@@ -71,12 +76,25 @@ fn the_envelope_holds_an_info_event_and_a_user_report() {
 }
 
 #[test]
+fn the_report_says_which_data_is_in_use() {
+    let tag = |data| {
+        let all = items(&envelope(&report(), (&[], data), "id", 0.0));
+        let event = json_of(&all[0]);
+        let tags = event.get("tags").unwrap();
+        tags.get("data").and_then(Json::as_str).unwrap().to_string()
+    };
+    assert_eq!(tag(install::Data::Full), "full");
+    assert_eq!(tag(install::Data::BaseTrial), "base trial");
+    assert_eq!(tag(install::Data::ExpansionTrial), "expansion trial");
+}
+
+#[test]
 fn no_email_is_no_user() {
     let report = Report {
         email: String::new(),
         ..report()
     };
-    let all = items(&envelope(&report, &[], "id", 0.0));
+    let all = items(&envelope(&report, (&[], install::Data::Full), "id", 0.0));
     let event = json_of(&all[0]);
     assert_eq!(event.get("user"), Some(&Json::Obj(vec![])));
     assert_eq!(
@@ -92,7 +110,7 @@ fn the_log_and_the_save_go_only_when_ticked() {
         save: Some(b"SAVE\nBYTES\0".to_vec()),
         ..report()
     };
-    let all = items(&envelope(&ticked, &[], "id", 0.0));
+    let all = items(&envelope(&ticked, (&[], install::Data::Full), "id", 0.0));
     assert_eq!(
         all.iter().map(kind).collect::<Vec<_>>(),
         ["event", "user_report", "attachment", "attachment"]
@@ -112,14 +130,14 @@ fn the_log_and_the_save_go_only_when_ticked() {
         log: Some(vec![]),
         ..report()
     };
-    let all = items(&envelope(&log_only, &[], "id", 0.0));
+    let all = items(&envelope(&log_only, (&[], install::Data::Full), "id", 0.0));
     assert_eq!(all.len(), 3);
     assert_eq!(all[2].1, b"(no warnings)");
     let save_only = Report {
         save: Some(vec![7; 10]),
         ..report()
     };
-    let all = items(&envelope(&save_only, &[], "id", 0.0));
+    let all = items(&envelope(&save_only, (&[], install::Data::Full), "id", 0.0));
     assert_eq!(
         all.iter().map(kind).collect::<Vec<_>>(),
         ["event", "user_report", "attachment"]
@@ -133,12 +151,18 @@ fn a_save_over_the_limit_is_left_out() {
         save: Some(vec![1; SAVE_MAX]),
         ..report()
     };
-    assert_eq!(items(&envelope(&at_limit, &[], "id", 0.0)).len(), 3);
+    assert_eq!(
+        items(&envelope(&at_limit, (&[], install::Data::Full), "id", 0.0)).len(),
+        3
+    );
     let over = Report {
         save: Some(vec![1; SAVE_MAX + 1]),
         ..report()
     };
-    assert_eq!(items(&envelope(&over, &[], "id", 0.0)).len(), 2);
+    assert_eq!(
+        items(&envelope(&over, (&[], install::Data::Full), "id", 0.0)).len(),
+        2
+    );
 }
 
 #[test]
@@ -151,7 +175,7 @@ fn local_paths_are_left_out_of_the_text_and_the_log() {
         log: Some(vec!["warning: cannot read /home/bob/zoo.ini: gone".into()]),
         save: None,
     };
-    let bytes = envelope(&report, &roots, "id", 0.0);
+    let bytes = envelope(&report, (&roots, install::Data::Full), "id", 0.0);
     let text = String::from_utf8(bytes).unwrap();
     for secret in [
         "/home/bob",

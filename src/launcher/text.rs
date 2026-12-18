@@ -73,6 +73,8 @@ table! {
     ICLOUD_FAILED = "iCloud: sync failed, will retry", "iCloud : échec de la synchro, nouvel essai plus tard";
     ICLOUD_SYNC = "Sync saves with iCloud", "Synchroniser avec iCloud";
     FOUND = "Zoo Tycoon found ({})", "Zoo Tycoon trouvé ({})";
+    TRIAL_NOTE = "Free trials: a few animals and maps. Not the full game.", "Démos gratuites : peu d'animaux et de cartes. Pas le jeu complet.";
+    TRIAL_FOUND = "Free trial: limited animals and maps. Browse to pick the full game.", "Démo gratuite : animaux et cartes limités. Parcourir pour le jeu complet.";
     NOT_AN_INSTALL = "This folder holds no Zoo Tycoon install", "Ce dossier ne contient pas d'installation de Zoo Tycoon";
     NOT_FOUND = "Zoo Tycoon not found: choose its folder", "Zoo Tycoon introuvable : choisissez son dossier";
     GAME_VERSION = "Game version", "Version du jeu";
@@ -103,7 +105,7 @@ table! {
     APP_STORE = "App Store", "App Store";
     PAGE_HINT = "This install does not update itself: get the new version from its page.", "Cette installation ne se met pas à jour seule : prenez la nouvelle version sur sa page.";
     BACK = "Back", "Retour";
-    GET_TRIAL = "Get the {} trial", "Obtenir la démo {}";
+    GET_TRIAL = "Get {} trial (limited)", "Obtenir {} (limitée)";
     USE_TRIAL = "Use the {} trial", "Utiliser la démo {}";
     CHECKING = "Checking the download...", "Vérification du téléchargement...";
     MEGABYTES = "{} of {} MB", "{} sur {} Mo";
@@ -133,9 +135,9 @@ table! {
     FORM_EMAIL = "Email (optional, only to answer you)", "E-mail (facultatif, seulement pour vous répondre)";
     FORM_LOG = "Attach the log (the last warnings the game printed)", "Joindre le journal (les derniers avertissements du jeu)";
     FORM_SAVE = "Attach my current save (up to {} MB)", "Joindre ma sauvegarde actuelle (jusqu'à {} Mo)";
-    FORM_NOTE_1 = "Sent to the RustyZoo team: your text, your email, the version of the game,", "Envoyé à l'équipe RustyZoo : votre texte, votre e-mail, la version du jeu, votre système";
-    FORM_NOTE_2 = "your system and what you ticked. Folders of your computer are left out;", "et ce que vous avez coché. Les dossiers de votre ordinateur sont omis ; aucun fichier du";
-    FORM_NOTE_3 = "no game file is sent, only your save when ticked.", "jeu n'est envoyé, sauf votre sauvegarde si cochée. Votre texte peut devenir un ticket";
+    FORM_NOTE_1 = "Sent to the RustyZoo team: your text, email, game version, system, full or trial", "Envoyé à l'équipe RustyZoo : votre texte, e-mail, version du jeu, système, données";
+    FORM_NOTE_2 = "game data and what you ticked. Folders of your computer are left out;", "complètes ou démo, et ce que vous avez coché. Dossiers de votre ordinateur omis ;";
+    FORM_NOTE_3 = "no game file is sent, only your save when ticked.", "aucun fichier du jeu envoyé, sauf sauvegarde cochée. Votre texte peut devenir un ticket";
     FORM_NOTE_4 = "Your text may be a public GitHub issue: no personal data. Email is never published.", "GitHub public : n'y mettez aucune donnée personnelle. Votre e-mail n'est jamais publié.";
     FORM_PRIVACY = "Privacy policy: {}", "Politique de confidentialité : {}";
     FORM_SAY = "Say what happened first.", "Dites d'abord ce qui s'est passé.";

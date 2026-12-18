@@ -100,6 +100,33 @@ fn a_question_not_asked_neither_shows_nor_waits() {
 }
 
 #[test]
+fn a_trial_folder_is_said_to_be_a_trial() {
+    let tree = Temp::new("launcher-trial");
+    let game = install(&tree);
+    let mut state = State::new(Some(game.clone()), [None, None], [true, true]);
+    state.french = false;
+    assert_eq!(status(&state), "Zoo Tycoon found (English)");
+    std::fs::write(game.join("zoodemo.exe"), b"x").unwrap();
+    state.set_folder(Some(game.clone()));
+    state.french = false;
+    assert!(
+        status(&state).starts_with("Free trial"),
+        "{}",
+        status(&state)
+    );
+    assert!(status(&state).contains("full game"));
+    state.french = true;
+    assert!(status(&state).starts_with("Démo gratuite"));
+    // A trial is still a game to play: only the words change.
+    assert!(state.language.is_some());
+    // A folder that is not an install, or none, is never said to be a trial.
+    state.set_folder(Some(tree.0.join("missing")));
+    assert!(!status(&state).contains("trial") && !status(&state).contains("Démo"));
+    state.set_folder(None);
+    assert!(!status(&state).contains("trial") && !status(&state).contains("Démo"));
+}
+
+#[test]
 fn play_needs_a_folder_that_opens_and_both_answers() {
     let tree = Temp::new("launcher-play");
     let game = install(&tree);
@@ -800,6 +827,7 @@ fn the_french_words_fit_their_buttons_and_lines() {
         &text::STATS_NOTE,
         &text::CRASH_NOTE,
         &text::UPDATE_HINT,
+        &text::TRIAL_NOTE,
     ] {
         for s in tr(t) {
             assert!(fits(&fonts.note, s, line), "{s}");
@@ -823,6 +851,8 @@ fn the_french_words_fit_their_buttons_and_lines() {
         assert!(fits(&fonts.bold, &title, W - 200), "{title}");
         let found = text::FOUND.fill(french, &[&language_name(0x16, french)]);
         assert!(fits(&fonts.body, &found, W - 66), "{found}");
+        let trial = text::TRIAL_FOUND.get(french);
+        assert!(fits(&fonts.body, trial, W - 66), "{trial}");
     }
 }
 
@@ -1103,4 +1133,22 @@ fn a_finger_drag_scrolls_and_its_release_is_no_click() {
         (0, false)
     );
     assert_eq!(finger(&mut state, None, at, 10, now), (0, false));
+}
+
+#[test]
+fn a_trial_folder_gets_a_warning_disc_not_the_check() {
+    let tree = Temp::new("launcher-trial-disc");
+    let game = install(&tree);
+    let mut state = State::new(Some(game.clone()), [Some(true); 2], [false; 2]);
+    let dot = |state: &State| {
+        let mut fb = Framebuffer::new(W as u32, height(0, 0) as u32);
+        paint(&mut fb, &mut Fonts::new(), state);
+        <[u8; 3]>::try_from(&fb.pixels[(116 * W as usize + 30) * 4..][..3]).unwrap()
+    };
+    assert_eq!(dot(&state), LEAF[0]);
+    std::fs::write(game.join("zoodemo.exe"), b"x").unwrap();
+    state.set_folder(Some(game));
+    assert_eq!(dot(&state), AMBER[0]);
+    state.set_folder(None);
+    assert_eq!(dot(&state), RED);
 }
