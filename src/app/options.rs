@@ -452,6 +452,14 @@ impl App<'_> {
         drew.then_some(&self.frame)
     }
 
+    /// The window run ended normally (a quit, or the end of `--passes`): the marker of the
+    /// autosaves goes, so that only a crash leaves a recovery to offer.
+    pub fn end_run(&mut self) {
+        if let Some(autosave) = &mut self.autosave {
+            autosave.playing(false);
+        }
+    }
+
     /// The desktop of the display, as the shell sees it (16.3).
     pub fn set_display(&mut self, display: Option<Display>) {
         self.options.display = display;

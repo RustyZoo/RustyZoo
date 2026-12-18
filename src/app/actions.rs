@@ -80,6 +80,7 @@ impl App<'_> {
                 LOAD_BUTTON if self.game.is_some() => self.ask(Asked::Load),
                 crate::menu::SAVED_LOAD if self.listing_open() => self.load_listed(),
                 crate::menu::LOAD if self.game.is_none() => self.open_list(),
+                RESUME_BUTTON if self.game.is_none() => self.resume_autosave(),
                 MAIN_MENU_BUTTON | EXIT_BUTTON if self.game.is_some() => {
                     let kind = if id == EXIT_BUTTON {
                         Asked::Exit

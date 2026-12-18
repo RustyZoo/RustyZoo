@@ -338,7 +338,8 @@ impl<'v> Game<'v> {
         if let Some(mut log) = shell.log.take() {
             log.flush()?;
         }
-        if let Phase::Play(play) = phase {
+        if let Phase::Play(mut play) = phase {
+            play.app.end_run();
             shell.sound.summary(&play.app);
             if let Some(file) = &shell.flags.shot {
                 shot(&mut shell.screen, &shell.texture, file)?;

@@ -3,6 +3,7 @@
 pub mod anim;
 pub mod animal;
 pub mod app;
+pub mod autosave;
 pub mod avail;
 pub mod award;
 pub mod behaviour;
