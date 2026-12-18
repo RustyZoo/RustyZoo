@@ -52,6 +52,7 @@ mod notes;
 mod panels;
 mod places;
 mod press;
+mod questions;
 pub(crate) mod text;
 mod touch;
 mod trial;
@@ -61,6 +62,7 @@ pub(crate) use draw::picture_size;
 pub(crate) use draw::{Face, Fonts, Look, bevel, button, checkbox, disc, fit, icon, line, write};
 use panels::{paint_edition, paint_log, paint_questions, paint_update};
 use places::{Shown, height, hit, log_hit, place, spots, update_hit, update_places};
+use questions::{answers, kept_profile, needed, shown_at_start, unanswered, wanted};
 use text::language_name;
 use touch::finger;
 
@@ -85,6 +87,8 @@ pub(crate) const NOTE: Rgb = [70, 50, 28];
 pub(crate) const CREAM: Rgb = [255, 248, 220];
 pub(crate) const LINK: Rgb = [20, 56, 140];
 pub(crate) const RED: Rgb = [150, 30, 20];
+/// The disc and the words of a folder that plays but is limited: a free trial.
+const AMBER: [Rgb; 2] = [[214, 140, 18], [128, 76, 0]];
 pub(crate) const WHITE: Rgb = [255, 255, 255];
 
 /// The settings keys of the two questions, in the order they are shown.
@@ -362,42 +366,6 @@ impl State {
         }
         Ok(())
     }
-}
-
-/// The profile kept in the settings folder `user`: Original when missing or not a profile.
-fn kept_profile(user: Option<&Path>) -> Profile {
-    let setting = user.and_then(|dir| userdir::setting(dir, profile::SECTION, profile::KEY));
-    profile::resolve(None, setting.as_deref())
-}
-
-/// Whether a question asked has no answer.
-fn unanswered(answers: [Option<bool>; 2], asks: [bool; 2]) -> bool {
-    answers
-        .iter()
-        .zip(asks)
-        .any(|(a, asked)| asked && a.is_none())
-}
-
-/// Whether the player keeps the launcher shown at a start (the default) in the settings folder.
-fn shown_at_start(user: Option<&Path>) -> bool {
-    user.and_then(|dir| crash::consent(dir, SHOW))
-        .unwrap_or(true)
-}
-
-/// Whether the launcher's main window shows: `--setup` or Shift always; otherwise not with
-/// `ZT_DATA_DIR` (`env`), and else when the box is ticked (`show`) or something is `needed`.
-fn wanted(setup: bool, env: bool, show: bool, needed: bool) -> bool {
-    setup || (!env && (show || needed))
-}
-
-/// Whether a start needs the launcher: no folder found or a question asked without an answer.
-fn needed(folder: Option<&Path>, answers: [Option<bool>; 2], asks: [bool; 2]) -> bool {
-    folder.is_none() || unanswered(answers, asks)
-}
-
-/// The answers kept in the settings folder `user`.
-fn answers(user: Option<&Path>) -> [Option<bool>; 2] {
-    KEYS.map(|key| user.and_then(|dir| crash::consent(dir, key)))
 }
 
 /// Whether Shift is held at this moment, asked of the system before any window exists: Windows
@@ -820,13 +788,20 @@ fn page(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
     let browsing = look(Hit::Browse);
     let at = place(Hit::Browse, n, extra);
     button(fb, &mut fonts.bold, at, &browse, SAND, INK, browsing);
-    let colour = if state.language.is_some() {
-        LEAF[0]
-    } else {
-        RED
+    let trial = state.language.is_some() && state.data != install::Data::Full;
+    let (colour, ink) = match (state.language.is_some(), trial) {
+        (true, true) => (AMBER[0], AMBER[1]),
+        (true, false) => (LEAF[0], LEAF[2]),
+        _ => (RED, RED),
     };
     disc(fb, 24, 114, 13, colour, colour);
-    if state.language.is_some() {
+    if trial {
+        // An exclamation mark.
+        for x in [30, 31] {
+            line(fb, (x, 117), (x, 121), WHITE);
+            line(fb, (x, 123), (x, 124), WHITE);
+        }
+    } else if state.language.is_some() {
         line(fb, (27, 120), (29, 123), WHITE);
         line(fb, (29, 123), (33, 116), WHITE);
         line(fb, (28, 120), (30, 123), WHITE);
@@ -835,11 +810,6 @@ fn page(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
         line(fb, (27, 117), (33, 123), WHITE);
         line(fb, (33, 117), (27, 123), WHITE);
     }
-    let ink = if state.language.is_some() {
-        LEAF[2]
-    } else {
-        RED
-    };
     let line_text = to_cp1252(&status(state));
     write(
         fb,
