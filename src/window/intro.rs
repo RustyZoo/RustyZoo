@@ -18,7 +18,7 @@ use sdl3::mouse::MouseButton;
 use sdl3::render::Texture;
 use sdl3::video::WindowFlags;
 
-use super::events::focused;
+use super::events::{focused, moves_picture};
 use super::screen::Screen;
 use super::sound::Sound;
 use crate::CliError;
@@ -52,11 +52,7 @@ fn react(event: &Event) -> Reaction {
             win_event: WindowEvent::CloseRequested,
             ..
         } => Reaction::Quit,
-        Event::Window {
-            win_event:
-                WindowEvent::Exposed | WindowEvent::Resized(..) | WindowEvent::PixelSizeChanged(..),
-            ..
-        } => Reaction::Redraw,
+        _ if moves_picture(event) => Reaction::Redraw,
         _ => Reaction::Nothing,
     }
 }
@@ -405,5 +401,12 @@ mod tests {
         assert_eq!(react(&window(WindowEvent::CloseRequested)), Reaction::Quit);
         assert_eq!(react(&window(WindowEvent::Exposed)), Reaction::Redraw);
         assert_eq!(react(&window(WindowEvent::Hidden)), Reaction::Nothing);
+        // A new safe area, which the binding does not name.
+        let safe = sdl3::sys::events::SDL_EVENT_WINDOW_SAFE_AREA_CHANGED;
+        let safe = Event::Unknown {
+            timestamp: 0,
+            type_: safe.into(),
+        };
+        assert_eq!(react(&safe), Reaction::Redraw);
     }
 }

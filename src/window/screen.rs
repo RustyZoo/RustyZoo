@@ -318,21 +318,40 @@ pub(crate) fn area_of(window: &Window, out: (u32, u32)) -> Area {
     if !cfg!(target_os = "ios") {
         return whole;
     }
-    match window.safe_area() {
+    let safe = window
+        .safe_area()
+        .map(|r| (r.x(), r.y(), r.width() as i32, r.height() as i32));
+    let area = match safe {
         Ok(safe) => {
-            let (x, y, w, h) = fullscreen::safe_pixels(
-                (
-                    safe.x(),
-                    safe.y(),
-                    safe.width() as i32,
-                    safe.height() as i32,
-                ),
-                window.size(),
-                out,
-            );
+            let (x, y, w, h) = fullscreen::safe_pixels(safe, window.size(), out);
             Area(x, y, w, h)
         }
         Err(_) => whole,
+    };
+    debug_area(window, out, safe.ok(), area);
+    area
+}
+
+/// With `RUSTYZOO_DEBUG` set, writes what the area was made from each time it changes.
+fn debug_area(window: &Window, out: (u32, u32), safe: Option<(i32, i32, i32, i32)>, area: Area) {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static LAST: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+    if !*ON.get_or_init(|| std::env::var_os("RUSTYZOO_DEBUG").is_some()) {
+        return;
+    }
+    let line = format!(
+        "rustyzoo: debug: window {:?} pixels {:?} output {out:?} safe {safe:?} density {} \
+         scale {} area {area:?}",
+        window.size(),
+        window.size_in_pixels(),
+        window.pixel_density(),
+        window.display_scale(),
+    );
+    if let Ok(mut last) = LAST.lock()
+        && *last != line
+    {
+        eprintln!("{line}");
+        *last = line;
     }
 }
 
