@@ -135,3 +135,16 @@ fn the_helicopter_of_the_full_game_scenario_recovers_a_loose_animal() {
     );
     assert!(matches!(&run.world.units.get(id).unwrap().part, Part::Animal(a) if a.tranq));
 }
+
+#[test]
+fn a_game_built_from_trial_files_holds_the_hire_sex_female() {
+    let dir = crate::fixtures::TempDir::new("trial_hire_from_vfs");
+    dir.write("zoo.ini", b"[resource]\npath=.\n");
+    dir.write("zoodemo.exe", b"");
+    let vfs = crate::vfs::Vfs::open(&dir.0).unwrap();
+    for seed in [0, 2, 3, u32::MAX] {
+        let zoo = (crate::zoo::Zoo::default(), Money::default());
+        let run = Run::from_vfs(&vfs, &[], Catalogue::default(), zoo, seed, Some(false));
+        assert!(!run.sim.hire_male, "seed {seed}");
+    }
+}
