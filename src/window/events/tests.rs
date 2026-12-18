@@ -660,3 +660,53 @@ fn a_hovering_pencil_does_not_fight_a_finger() {
     );
     assert!(state.mouse.is_empty(), "{:?}", state.mouse);
 }
+
+#[test]
+fn a_new_safe_area_scale_or_turn_of_the_display_draws_the_picture_again() {
+    use sdl3::sys::events as sys;
+    let unknown = |t: sys::SDL_EventType| Event::Unknown {
+        timestamp: 0,
+        type_: t.into(),
+    };
+    // The binding has no name for these: they come as unknown events.
+    for t in [
+        sys::SDL_EVENT_WINDOW_SAFE_AREA_CHANGED,
+        sys::SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED,
+        sys::SDL_EVENT_WINDOW_METAL_VIEW_RESIZED,
+    ] {
+        let raw = sys::SDL_Event {
+            window: sys::SDL_WindowEvent {
+                r#type: t,
+                ..Default::default()
+            },
+        };
+        assert!(
+            matches!(Event::from_ll(raw), Event::Unknown { .. }),
+            "{t:?}"
+        );
+        let (mut state, mut commands) = (State::default(), Vec::new());
+        state.note(unknown(t), &mut commands);
+        assert!(state.exposed && commands.is_empty(), "{t:?}");
+    }
+    let turned = Event::from_ll(sys::SDL_Event {
+        display: sys::SDL_DisplayEvent {
+            r#type: sys::SDL_EVENT_DISPLAY_ORIENTATION,
+            ..Default::default()
+        },
+    });
+    assert!(moves_picture(&turned));
+    // Other unknown events and window events draw nothing.
+    assert!(!moves_picture(&unknown(
+        sys::SDL_EVENT_WINDOW_HDR_STATE_CHANGED
+    )));
+    assert!(!moves_picture(&Event::Unknown {
+        timestamp: 0,
+        type_: u32::MAX,
+    }));
+    let focus = Event::Window {
+        timestamp: 0,
+        window_id: 1,
+        win_event: WindowEvent::FocusGained,
+    };
+    assert!(!moves_picture(&focus));
+}
