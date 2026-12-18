@@ -52,6 +52,7 @@ mod notes;
 mod panels;
 mod places;
 mod press;
+mod questions;
 pub(crate) mod text;
 mod touch;
 mod trial;
@@ -61,6 +62,7 @@ pub(crate) use draw::picture_size;
 pub(crate) use draw::{Face, Fonts, Look, bevel, button, checkbox, disc, fit, icon, line, write};
 use panels::{paint_edition, paint_log, paint_questions, paint_update};
 use places::{Shown, height, hit, log_hit, place, spots, update_hit, update_places};
+use questions::{answers, kept_profile, needed, shown_at_start, unanswered, wanted};
 use text::language_name;
 use touch::finger;
 
@@ -364,42 +366,6 @@ impl State {
         }
         Ok(())
     }
-}
-
-/// The profile kept in the settings folder `user`: Original when missing or not a profile.
-fn kept_profile(user: Option<&Path>) -> Profile {
-    let setting = user.and_then(|dir| userdir::setting(dir, profile::SECTION, profile::KEY));
-    profile::resolve(None, setting.as_deref())
-}
-
-/// Whether a question asked has no answer.
-fn unanswered(answers: [Option<bool>; 2], asks: [bool; 2]) -> bool {
-    answers
-        .iter()
-        .zip(asks)
-        .any(|(a, asked)| asked && a.is_none())
-}
-
-/// Whether the player keeps the launcher shown at a start (the default) in the settings folder.
-fn shown_at_start(user: Option<&Path>) -> bool {
-    user.and_then(|dir| crash::consent(dir, SHOW))
-        .unwrap_or(true)
-}
-
-/// Whether the launcher's main window shows: `--setup` or Shift always; otherwise not with
-/// `ZT_DATA_DIR` (`env`), and else when the box is ticked (`show`) or something is `needed`.
-fn wanted(setup: bool, env: bool, show: bool, needed: bool) -> bool {
-    setup || (!env && (show || needed))
-}
-
-/// Whether a start needs the launcher: no folder found or a question asked without an answer.
-fn needed(folder: Option<&Path>, answers: [Option<bool>; 2], asks: [bool; 2]) -> bool {
-    folder.is_none() || unanswered(answers, asks)
-}
-
-/// The answers kept in the settings folder `user`.
-fn answers(user: Option<&Path>) -> [Option<bool>; 2] {
-    KEYS.map(|key| user.and_then(|dir| crash::consent(dir, key)))
 }
 
 /// Whether Shift is held at this moment, asked of the system before any window exists: Windows
