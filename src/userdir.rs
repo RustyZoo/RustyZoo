@@ -108,9 +108,16 @@ fn read(dir: &Path) -> Result<Config, String> {
 /// Writes `bytes` to `path` through `path.tmp` in the same folder: the file is flushed and synced,
 /// then renamed over `path` (which replaces an existing file on Windows too), so a crash or a
 /// power cut leaves the old file or the new one, never half of it. A failure removes the
-/// temporary file and keeps the old one.
+/// temporary file and keeps the old one. A symlink is followed, so the link stays a link, and a
+/// target that is not a regular file (a special file such as the null device) is written through.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     use std::io::Write;
+    let real = std::fs::canonicalize(path);
+    let path = real.as_deref().unwrap_or(path);
+    if std::fs::metadata(path).is_ok_and(|m| !m.is_file()) {
+        let mut file = std::fs::OpenOptions::new().write(true).open(path)?;
+        return file.write_all(bytes);
+    }
     let mut aside = path.as_os_str().to_owned();
     aside.push(".tmp");
     let aside = PathBuf::from(aside);
@@ -161,6 +168,28 @@ mod tests {
         write_atomic(&file, b"new").unwrap();
         assert_eq!(std::fs::read(&file).unwrap(), b"new");
         assert!(!dir.0.join("a.zoo.tmp").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn atomic_write_through_a_symlink_keeps_the_link() {
+        let dir = TempDir::new("atomic-link");
+        let real = dir.0.join("real.zoo");
+        let link = dir.0.join("link.zoo");
+        write_atomic(&real, b"old").unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        write_atomic(&link, b"new").unwrap();
+        assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
+        assert_eq!(std::fs::read(&real).unwrap(), b"new");
+        assert!(!dir.0.join("real.zoo.tmp").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn atomic_write_to_a_special_file_writes_through() {
+        write_atomic(Path::new("/dev/null"), b"new").unwrap();
+        assert!(!Path::new("/dev/null.tmp").exists());
+        assert!(!std::fs::metadata("/dev/null").unwrap().is_file());
     }
 
     #[test]
