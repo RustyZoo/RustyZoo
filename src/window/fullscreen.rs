@@ -115,6 +115,31 @@ pub fn pointer(
     )
 }
 
+/// The rectangle `game` (left, top, width, height in pixels of the game) in points of the window
+/// (`points`), the inverse of [`pointer`]: the smallest whole-point rectangle that holds it, cut at
+/// the window. `None` when nothing of it is in the window.
+pub fn window_rect(
+    game: (i32, i32, i32, i32),
+    points: (u32, u32),
+    out: (u32, u32),
+    rect: (f32, f32, f32, f32),
+    size: (u32, u32),
+) -> Option<(i32, i32, i32, i32)> {
+    let (x, y, w, h) = rect;
+    let axis = |from: i32, len: i32, points: u32, out: u32, at: f32, span: f32, size: u32| {
+        let point =
+            |g: f32| (at + g * span / size.max(1) as f32) * points as f32 / out.max(1) as f32;
+        let a = point(from as f32).floor().clamp(0.0, points as f32);
+        let b = point(from as f32 + len as f32)
+            .ceil()
+            .clamp(a, points as f32);
+        (a as i32, (b - a) as i32)
+    };
+    let (left, width) = axis(game.0, game.2, points.0, out.0, x, w, size.0);
+    let (top, height) = axis(game.1, game.3, points.1, out.1, y, h, size.1);
+    (width > 0 && height > 0).then_some((left, top, width, height))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -338,5 +363,47 @@ mod tests {
         assert_eq!(scaled((799, 599), (800, 600), 1.0), None);
         assert_eq!(scaled((0, 0), (800, 600), 1.75), None);
         assert!(scaled((1600, 1200), (800, 600), 2.0).is_some());
+    }
+
+    #[test]
+    fn a_rectangle_of_the_game_goes_to_points_of_the_window() {
+        // A 1024x768 game on a 1194x834 point window of density 2: the picture is scaled to the
+        // height and centred.
+        let (points, out, size) = ((1194, 834), (2388, 1668), (1024, 768));
+        let rect = fit(out, size);
+        let back = |g: (i32, i32, i32, i32)| window_rect(g, points, out, rect, size);
+        let all = back((0, 0, 1024, 768)).unwrap();
+        assert_eq!((all.1, all.3), (0, 834));
+        assert!(all.0 > 0 && all.0 + all.2 < 1194);
+        // The corners of a rectangle come back through `pointer` to the same game pixels.
+        let g = (300, 500, 200, 100);
+        let (l, t, w, h) = back(g).unwrap();
+        let first = pointer((l as f32 + 0.5, t as f32 + 0.5), points, out, rect, size);
+        let last = pointer(
+            ((l + w) as f32 - 0.5, (t + h) as f32 - 0.5),
+            points,
+            out,
+            rect,
+            size,
+        );
+        assert!(
+            (first.0 - g.0).abs() <= 2 && (first.1 - g.1).abs() <= 2,
+            "{first:?}"
+        );
+        assert!(
+            (last.0 - g.0 - g.2).abs() <= 2 && (last.1 - g.1 - g.3).abs() <= 2,
+            "{last:?}"
+        );
+        // Cut at the window; nothing inside, empty or negative: no rectangle, and no panic.
+        assert_eq!(back((-500, -500, 100, 100)), None);
+        assert_eq!(back((0, 0, 0, 10)), None);
+        assert_eq!(back((0, 0, -5, 10)), None);
+        assert_eq!(back((0, 5000, 10, 10)), None);
+        let huge = back((i32::MIN / 2, i32::MIN / 2, i32::MAX, i32::MAX)).unwrap();
+        assert_eq!((huge.0, huge.1), (0, 0));
+        assert_eq!(
+            window_rect((0, 0, 9, 9), (0, 0), (0, 0), rect, (0, 0)),
+            None
+        );
     }
 }

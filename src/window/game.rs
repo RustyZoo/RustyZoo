@@ -533,7 +533,7 @@ impl Play<'_> {
             None => false,
         };
         commands.clear();
-        self.typing.follow(screen.canvas.window(), &mut self.app);
+        self.typing.follow(screen, &mut self.app);
         #[cfg(not(target_os = "emscripten"))]
         {
             self.start += super::bug_form(

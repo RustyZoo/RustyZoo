@@ -273,6 +273,19 @@ impl Screen {
         }
     }
 
+    /// The rectangle `game` (pixels of the game) in points of the window, for the system's
+    /// on-screen keyboard; `None` when it is not in the window or the output is unknown.
+    pub fn window_area(&self, game: (i32, i32, i32, i32)) -> Option<(i32, i32, i32, i32)> {
+        let out = self.canvas.output_size().ok()?;
+        fullscreen::window_rect(
+            game,
+            self.canvas.window().size(),
+            out,
+            self.rect(out),
+            self.size,
+        )
+    }
+
     /// The pixel of the game under the cursor at `at`, in points of the window.
     pub fn pointer(&self, at: (f32, f32)) -> Result<(i32, i32), CliError> {
         let out = self.canvas.output_size()?;
