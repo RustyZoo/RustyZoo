@@ -266,7 +266,9 @@ impl State {
             .filter(|dir| install::usable(dir))
             .map(|dir| strings::Language::of(dir).number);
         self.data = match self.language {
-            Some(_) => folder.as_deref().map_or(install::Data::Full, install::Data::of),
+            Some(_) => folder
+                .as_deref()
+                .map_or(install::Data::Full, install::Data::of),
             None => install::Data::Full,
         };
         self.folder = folder;

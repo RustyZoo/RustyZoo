@@ -381,10 +381,16 @@ mod tests {
             Data::of(&tree.0.join(name))
         };
         assert_eq!(of("none", &[]), Data::Full);
-        assert_eq!(of("full", &["zoo.exe", "ANIMALS.ZTD", "cfg.ztd"]), Data::Full);
+        assert_eq!(
+            of("full", &["zoo.exe", "ANIMALS.ZTD", "cfg.ztd"]),
+            Data::Full
+        );
         assert_eq!(of("base", &["ZooDemo.exe", "animals.ztd"]), Data::BaseTrial);
         assert_eq!(of("both", &["zoo.exe", "zoodemo.exe"]), Data::Full);
-        assert_eq!(of("expansion", &["ZOO.EXE", "CFG.ZTD"]), Data::ExpansionTrial);
+        assert_eq!(
+            of("expansion", &["ZOO.EXE", "CFG.ZTD"]),
+            Data::ExpansionTrial
+        );
         assert_eq!(of("odd", &["zoo.exe"]), Data::Full);
         assert_eq!(Data::of(&tree.0.join("missing")), Data::Full);
     }

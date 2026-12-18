@@ -45,7 +45,12 @@ fn report() -> Report {
 
 #[test]
 fn the_envelope_holds_an_info_event_and_a_user_report() {
-    let all = items(&envelope(&report(), (&[], install::Data::Full), "abc123", 12.0));
+    let all = items(&envelope(
+        &report(),
+        (&[], install::Data::Full),
+        "abc123",
+        12.0,
+    ));
     assert_eq!(
         all.iter().map(kind).collect::<Vec<_>>(),
         ["event", "user_report"]
@@ -146,12 +151,18 @@ fn a_save_over_the_limit_is_left_out() {
         save: Some(vec![1; SAVE_MAX]),
         ..report()
     };
-    assert_eq!(items(&envelope(&at_limit, (&[], install::Data::Full), "id", 0.0)).len(), 3);
+    assert_eq!(
+        items(&envelope(&at_limit, (&[], install::Data::Full), "id", 0.0)).len(),
+        3
+    );
     let over = Report {
         save: Some(vec![1; SAVE_MAX + 1]),
         ..report()
     };
-    assert_eq!(items(&envelope(&over, (&[], install::Data::Full), "id", 0.0)).len(), 2);
+    assert_eq!(
+        items(&envelope(&over, (&[], install::Data::Full), "id", 0.0)).len(),
+        2
+    );
 }
 
 #[test]

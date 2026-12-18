@@ -109,7 +109,11 @@ fn a_trial_folder_is_said_to_be_a_trial() {
     std::fs::write(game.join("zoodemo.exe"), b"x").unwrap();
     state.set_folder(Some(game.clone()));
     state.french = false;
-    assert!(status(&state).starts_with("Free trial"), "{}", status(&state));
+    assert!(
+        status(&state).starts_with("Free trial"),
+        "{}",
+        status(&state)
+    );
     assert!(status(&state).contains("full game"));
     state.french = true;
     assert!(status(&state).starts_with("Démo gratuite"));
@@ -823,6 +827,7 @@ fn the_french_words_fit_their_buttons_and_lines() {
         &text::STATS_NOTE,
         &text::CRASH_NOTE,
         &text::UPDATE_HINT,
+        &text::TRIAL_NOTE,
     ] {
         for s in tr(t) {
             assert!(fits(&fonts.note, s, line), "{s}");

@@ -368,7 +368,7 @@ pub(super) fn paint_row(
         }
         (Some(_), _) => note(fb, fonts, text::UNPACKING.get(fr), LEAF[2]),
         (None, Some(text)) => note(fb, fonts, text, RED),
-        _ => {}
+        (None, None) => note(fb, fonts, text::TRIAL_NOTE.get(fr), NOTE),
     }
 }
 
