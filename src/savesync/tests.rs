@@ -378,6 +378,15 @@ impl Copier for Fake {
         self.downloads.borrow_mut().push(path.to_path_buf());
     }
 
+    fn versions(&self, path: &Path) -> usize {
+        let name = path.file_name().unwrap().to_string_lossy();
+        self.versions
+            .borrow()
+            .iter()
+            .filter(|v| v.0 == name)
+            .count()
+    }
+
     fn conflicts(&self, path: &Path, to: &Path) -> (usize, io::Result<()>) {
         let name = path.file_name().unwrap().to_string_lossy();
         let mut versions = self.versions.borrow_mut();
@@ -440,7 +449,7 @@ fn sync_keeps_the_conflict_versions_of_a_pulled_save() {
         versions: vec![
             ("A.zoo", "mine", 3600),
             ("A.zoo", "third", 3610),
-            ("B.zoo", "not pulled", 3600),
+            ("Z.zoo", "not synced", 3600),
         ]
         .into(),
         ..Fake::default()
@@ -453,13 +462,38 @@ fn sync_keeps_the_conflict_versions_of_a_pulled_save() {
         scan(&p.l)["A (conflict 1970-01-01 01.00 2).zoo"].mtime,
         3610
     );
-    // Resolved; only the versions of a pulled save are looked at; no hidden file is left.
-    assert_eq!(*fake.versions.borrow(), [("B.zoo", "not pulled", 3600)]);
+    // Resolved; only the versions of a synced save are looked at; no hidden file is left.
+    assert_eq!(*fake.versions.borrow(), [("Z.zoo", "not synced", 3600)]);
     assert_eq!(fs::read_dir(&p.l).unwrap().count(), 4);
     // The next sync pushes them.
     assert!(sync(&p.l, &p.r, &file, &Fake::default()).is_empty());
     assert_eq!(text(&p.r, "A (conflict 1970-01-01 01.00 2).zoo"), "third");
     assert_eq!(scan(&p.r).len(), 4);
+}
+
+#[test]
+fn sync_keeps_the_conflict_versions_of_a_save_it_does_not_pull() {
+    let p = pair();
+    let file = p.l.with_file_name("sync.txt");
+    put(&p.l, "A.zoo", "mine", 1000);
+    put(&p.l, "B.zoo", "b", 1000);
+    put(&p.l, "C.zoo", "c", 1000);
+    assert!(sync(&p.l, &p.r, &file, &Fake::default()).is_empty());
+    // A is unchanged, B is pushed; both have a version left by another device.
+    put(&p.l, "B.zoo", "mine again", 2000);
+    let fake = Fake {
+        versions: vec![("A.zoo", "other a", 60), ("B.zoo", "other b", 120)].into(),
+        ..Fake::default()
+    };
+    assert!(sync(&p.l, &p.r, &file, &fake).is_empty());
+    assert!(fake.versions.borrow().is_empty());
+    assert_eq!(text(&p.l, "A (conflict 1970-01-01 00.01).zoo"), "other a");
+    assert_eq!(text(&p.l, "B (conflict 1970-01-01 00.02).zoo"), "other b");
+    assert_eq!(text(&p.r, "B.zoo"), "mine again");
+    // A save without version gets no hidden file; the kept ones are pushed next time.
+    assert_eq!(fs::read_dir(&p.l).unwrap().count(), 5);
+    assert!(sync(&p.l, &p.r, &file, &Fake::default()).is_empty());
+    assert_eq!(text(&p.r, "A (conflict 1970-01-01 00.01).zoo"), "other a");
 }
 
 #[test]
@@ -631,4 +665,16 @@ fn a_written_save_runs_the_hook() {
     on_save(|| panic!("only the first hook is kept"));
     saved();
     assert!(RUNS.load(Ordering::SeqCst) > before);
+}
+
+#[test]
+fn review_a_version_left_by_an_interrupted_unpulled_sync_is_kept() {
+    let p = pair();
+    let file = p.l.with_file_name("sync.txt");
+    put(&p.l, "A.zoo", "mine", 1000);
+    assert!(sync(&p.l, &p.r, &file, &Fake::default()).is_empty());
+    // Left by a sync killed after the shim resolved A's version, before its rename.
+    put(&p.l, ".A.zoo.version0", "orphan", 60);
+    assert!(sync(&p.l, &p.r, &file, &Fake::default()).is_empty());
+    assert_eq!(text(&p.l, "A (conflict 1970-01-01 00.01).zoo"), "orphan");
 }
