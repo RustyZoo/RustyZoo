@@ -737,6 +737,29 @@ fn the_sex_of_the_first_hire_is_drawn_at_start_up_after_the_first_seeding_only()
 }
 
 #[test]
+fn a_trial_holds_the_hire_sex_female_and_draws_nothing() {
+    use crate::install::Data;
+    for data in [Data::BaseTrial, Data::ExpansionTrial] {
+        for seed in [2, 3, 0, u32::MAX] {
+            let mut s = Sim::for_data(b"", data);
+            s.set_seed(seed);
+            let mut check = Rng::default();
+            check.seed(seed);
+            assert!(!s.hire_male, "{seed}");
+            assert_eq!(s.rng, check, "no draw at start-up");
+            s.hire_male = true;
+            s.draw_hire();
+            assert!(!s.hire_male, "female again after a hire");
+            assert_eq!(s.rng, check, "no draw after a hire");
+        }
+    }
+    // The full game draws: seed 2 gives a man.
+    let mut s = Sim::for_data(b"", Data::Full);
+    s.set_seed(2);
+    assert!(s.hire_male);
+}
+
+#[test]
 fn a_run_gives_the_same_hash_twice_and_another_with_another_seed() {
     let hash = |seed| {
         let mut run = Run::new((b"", b""), own(), world(3), Money::default(), seed);

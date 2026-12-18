@@ -224,7 +224,15 @@ impl Run {
         seed: u32,
         fences: bool,
     ) -> Run {
-        Run::open(files, types, world, money, seed, Some(fences))
+        Run::open(
+            files,
+            types,
+            world,
+            money,
+            seed,
+            Some(fences),
+            crate::install::Data::Full,
+        )
     }
 
     /// A saved game opened as Continue does: the calendar and the zoo status are the file's, and
@@ -236,7 +244,15 @@ impl Run {
         money: Money,
         seed: u32,
     ) -> Run {
-        Run::open(files, types, world, money, seed, None)
+        Run::open(
+            files,
+            types,
+            world,
+            money,
+            seed,
+            None,
+            crate::install::Data::Full,
+        )
     }
 
     /// The game of the files of `vfs` for a zoo read from a map or a saved game, as the window
@@ -260,7 +276,15 @@ impl Run {
         world.set_decay(crate::world::Decay::load(vfs));
         let files = (vfs.ini(), economy);
         let types = (cat, Class::load(vfs));
-        let mut run = Run::open(files, types, world, money, seed, fences);
+        let mut run = Run::open(
+            files,
+            types,
+            world,
+            money,
+            seed,
+            fences,
+            crate::install::Data::of(vfs.root()),
+        );
         run.sim.set_soundscape(Soundscape::load(vfs, None));
         run
     }
@@ -273,8 +297,9 @@ impl Run {
         mut money: Money,
         seed: u32,
         fences: Option<bool>,
+        data: crate::install::Data,
     ) -> Run {
-        let mut sim = Sim::new(ini);
+        let mut sim = Sim::for_data(ini, data);
         sim.set_seed(seed);
         sim.set_economy(economy);
         sim.start_game(world.zoo.tiles.len(), world.zoo.clocks.clone());
