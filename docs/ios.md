@@ -93,6 +93,8 @@ Before the first install:
 
 The bundle identifier `com.rustyzoo.game` must be one your profile allows: if it is not, change `CFBundleIdentifier` in the app's `Info.plist` to the one of the profile before signing. Publishing needs a paid account and the store's rules for an app that needs the player's own copy of a commercial game, which are not settled (#253).
 
+The app's `Info.plist` sets `ITSAppUsesNonExemptEncryption` to `false` (no non-exempt encryption), so App Store Connect skips the export-compliance question.
+
 ## Known limits
 
 On an iPhone the game's buttons are small (see above). A pan moves the view by steps of 64 points, not smoothly. The icon is the 256 and 1024 pixel files of the desktop icon, scaled by the system.
