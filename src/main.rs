@@ -8,6 +8,7 @@ mod cli;
 #[cfg(windows)]
 mod console;
 mod findcmd;
+mod gamecenter;
 mod icloud;
 mod input;
 #[cfg(target_os = "ios")]
@@ -60,6 +61,7 @@ fn start() -> u8 {
     console::attach();
     #[cfg(target_os = "macos")]
     macos::install();
+    gamecenter::start(rustyzoo::userdir::dir().as_deref());
     let mut args: Vec<_> = std::env::args_os().skip(1).collect();
     // `--setup` alone, or a start without arguments with Shift held, reopens the launcher.
     let mut setup = args == ["--setup"] || (args.is_empty() && launcher::shift_held());

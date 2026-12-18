@@ -9,6 +9,7 @@
 //! [`layout`]); on iOS there is no Quit, the folder is a short line and a line says whether iCloud
 //! is on ([`cloud`]). While it is, a "Sync saves with iCloud" box beside the line under the folder
 //! switches the sync of the saves, kept at once in the user settings (`[RustyZoo] icloudSync`).
+//! The Apple store builds add a "Game Center" box left of the privacy link ([`gamecenter`]).
 //!
 //! `rustyzoo --setup`, or Shift held at the start, shows it again whatever the answers, with the
 //! kept answers, the box and the folder in place; Play keeps the changes, closing it keeps nothing.
@@ -47,6 +48,7 @@ mod actions;
 mod cloud;
 mod draw;
 mod focus;
+mod gamecenter;
 pub(crate) mod layout;
 mod notes;
 mod panels;
@@ -128,10 +130,12 @@ enum Hit {
     Decline,
     /// The "Sync saves with iCloud" box.
     Icloud,
+    /// The "Game Center" box.
+    GameCenter,
 }
 
 /// Where each clickable thing is: left, top, right, bottom, inclusive.
-const PLACES: [(Hit, [i32; 4]); 17] = [
+const PLACES: [(Hit, [i32; 4]); 18] = [
     (Hit::Changelog, [W - 124, 18, W - 24, 42]),
     (Hit::Report, [W - 270, 18, W - 130, 42]),
     (Hit::Trial(0), [24, 130, 236, 152]),
@@ -145,6 +149,7 @@ const PLACES: [(Hit, [i32; 4]); 17] = [
     (Hit::Answer(1, true), [24, 246, 74, 258]),
     (Hit::Answer(1, false), [84, 246, 134, 258]),
     (Hit::Privacy, [W - 100, 268, W - 25, 285]),
+    (Hit::GameCenter, [24, 271, 316, 283]),
     (Hit::Quit, [24, 302, 124, 328]),
     (Hit::Show, [150, 299, 330, 311]),
     (Hit::Updates, [150, 317, 330, 329]),
@@ -201,6 +206,8 @@ struct State {
     at_start: bool,
     /// The "Sync saves with iCloud" box, shown while iCloud is on.
     icloud: bool,
+    /// The "Game Center" box, shown by the Apple store builds.
+    game_center: bool,
     /// The newer version offered, while its page is shown.
     offer: Option<update::Offer>,
     /// The notes of the versions newer than this one, wrapped, on the update page.
@@ -237,6 +244,7 @@ impl State {
             updates: None,
             at_start: true,
             icloud: true,
+            game_center: false,
             offer: None,
             notes: None,
             feed_notes: Vec::new(),
@@ -329,6 +337,7 @@ impl State {
             self.report,
         )
         .with_icloud(icloud)
+        .with_game_center(crate::gamecenter::BUILT)
     }
 
     /// Whether the launcher is needed whatever the box says, see [`needed`].
@@ -411,6 +420,7 @@ pub fn start(setup: bool) -> Option<Vec<OsString>> {
     state.updates = update::asked().then(|| update::enabled(user.as_deref()));
     state.at_start = shown_at_start(user.as_deref());
     state.icloud = crate::icloud::enabled(user.as_deref());
+    state.game_center = crate::gamecenter::enabled(user.as_deref());
     state.profile = kept_profile(user.as_deref());
     state.offer = update::pending(user.as_deref());
     state.feed_notes = state
@@ -594,6 +604,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                 Some(Hit::Updates) if state.updates.is_some() => toggle_updates(state, user, setup),
                 Some(Hit::Show) => state.at_start = !state.at_start,
                 Some(Hit::Icloud) => cloud::toggle(state, user),
+                Some(Hit::GameCenter) => gamecenter::toggle(state, user),
                 Some(Hit::Edition(profile)) => state.profile = profile,
                 Some(Hit::Install) if !state.busy => start_install(state, &installed),
                 Some(Hit::Skip | Hit::Later) if !state.busy => {
@@ -829,6 +840,7 @@ fn page(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
     }
 
     paint_questions(fb, fonts, state);
+    gamecenter::paint(fb, fonts, state, &asked);
 
     if asked.shows(Hit::Quit, extra) {
         let quit = to_cp1252(text::QUIT.get(fr));
