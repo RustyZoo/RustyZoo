@@ -85,6 +85,8 @@ pub(crate) const NOTE: Rgb = [70, 50, 28];
 pub(crate) const CREAM: Rgb = [255, 248, 220];
 pub(crate) const LINK: Rgb = [20, 56, 140];
 pub(crate) const RED: Rgb = [150, 30, 20];
+/// The disc and the words of a folder that plays but is limited: a free trial.
+const AMBER: [Rgb; 2] = [[214, 140, 18], [128, 76, 0]];
 pub(crate) const WHITE: Rgb = [255, 255, 255];
 
 /// The settings keys of the two questions, in the order they are shown.
@@ -820,13 +822,20 @@ fn page(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
     let browsing = look(Hit::Browse);
     let at = place(Hit::Browse, n, extra);
     button(fb, &mut fonts.bold, at, &browse, SAND, INK, browsing);
-    let colour = if state.language.is_some() {
-        LEAF[0]
-    } else {
-        RED
+    let trial = state.language.is_some() && state.data != install::Data::Full;
+    let (colour, ink) = match (state.language.is_some(), trial) {
+        (true, true) => (AMBER[0], AMBER[1]),
+        (true, false) => (LEAF[0], LEAF[2]),
+        _ => (RED, RED),
     };
     disc(fb, 24, 114, 13, colour, colour);
-    if state.language.is_some() {
+    if trial {
+        // An exclamation mark.
+        for x in [30, 31] {
+            line(fb, (x, 117), (x, 121), WHITE);
+            line(fb, (x, 123), (x, 124), WHITE);
+        }
+    } else if state.language.is_some() {
         line(fb, (27, 120), (29, 123), WHITE);
         line(fb, (29, 123), (33, 116), WHITE);
         line(fb, (28, 120), (30, 123), WHITE);
@@ -835,11 +844,6 @@ fn page(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
         line(fb, (27, 117), (33, 123), WHITE);
         line(fb, (33, 117), (27, 123), WHITE);
     }
-    let ink = if state.language.is_some() {
-        LEAF[2]
-    } else {
-        RED
-    };
     let line_text = to_cp1252(&status(state));
     write(
         fb,

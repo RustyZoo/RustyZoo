@@ -1134,3 +1134,21 @@ fn a_finger_drag_scrolls_and_its_release_is_no_click() {
     );
     assert_eq!(finger(&mut state, None, at, 10, now), (0, false));
 }
+
+#[test]
+fn a_trial_folder_gets_a_warning_disc_not_the_check() {
+    let tree = Temp::new("launcher-trial-disc");
+    let game = install(&tree);
+    let mut state = State::new(Some(game.clone()), [Some(true); 2], [false; 2]);
+    let dot = |state: &State| {
+        let mut fb = Framebuffer::new(W as u32, height(0, 0) as u32);
+        paint(&mut fb, &mut Fonts::new(), state);
+        <[u8; 3]>::try_from(&fb.pixels[(116 * W as usize + 30) * 4..][..3]).unwrap()
+    };
+    assert_eq!(dot(&state), LEAF[0]);
+    std::fs::write(game.join("zoodemo.exe"), b"x").unwrap();
+    state.set_folder(Some(game));
+    assert_eq!(dot(&state), AMBER[0]);
+    state.set_folder(None);
+    assert_eq!(dot(&state), RED);
+}
