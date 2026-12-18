@@ -1,6 +1,7 @@
 // Lists the player changelog (`changelog/<version>.en.md` with its `.fr.md`) for `src/changelog.rs`
-// to embed; iOS also builds its folder picker and iCloud check; windows also puts the application
-// icon in the .exe (Explorer, taskbar). A missing icon or a changelog file without its pair fails the build.
+// to embed; iOS also builds its folder picker and iCloud check, iOS and the Mac App Store build their
+// Game Center sign-in; windows also puts the application icon in the .exe (Explorer, taskbar). A
+// missing icon or a changelog file without its pair fails the build.
 use std::{env, fs, path::Path};
 
 fn main() {
@@ -60,6 +61,17 @@ fn main() {
         for framework in ["AppKit", "Foundation"] {
             println!("cargo:rustc-link-lib=framework={framework}");
         }
+    }
+    // Game Center sign-in (src/gamecenter.rs): only iOS and the Mac App Store build (feature `store`)
+    // build the shim and link GameKit.
+    println!("cargo:rerun-if-changed=apple/gamecenter.m");
+    let os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    if os == "ios" || (os == "macos" && env::var_os("CARGO_FEATURE_STORE").is_some()) {
+        cc::Build::new()
+            .file("apple/gamecenter.m")
+            .flag("-fobjc-arc")
+            .compile("gamecenter");
+        println!("cargo:rustc-link-lib=framework=GameKit");
     }
     #[cfg(windows)]
     embed_resource::compile_for_everything("rustyzoo.rc", embed_resource::NONE)

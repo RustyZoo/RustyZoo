@@ -90,8 +90,10 @@ mod tests {
         // A long alias is cut; every line fits beside the privacy link, in both languages.
         let long = signed(&"W".repeat(64));
         assert!(said(true, &long).ends_with("WW..."));
-        let [privacy, ..] = place(Hit::Privacy, 0, 0);
-        assert!(r < privacy && r <= W - 24);
+        for french in [false, true] {
+            let privacy = fonts.note.width(&to_cp1252(text::PRIVACY.get(french)));
+            assert!(r + 8 <= W - 25 - privacy, "{french}");
+        }
         for french in [false, true] {
             for status in [
                 Status::Checking,

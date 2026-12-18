@@ -9,6 +9,7 @@
 //! [`layout`]); on iOS there is no Quit, the folder is a short line and a line says whether iCloud
 //! is on ([`cloud`]). While it is, a "Sync saves with iCloud" box beside the line under the folder
 //! switches the sync of the saves, kept at once in the user settings (`[RustyZoo] icloudSync`).
+//! The Apple store builds add a "Game Center" box left of the privacy link ([`gamecenter`]).
 //!
 //! `rustyzoo --setup`, or Shift held at the start, shows it again whatever the answers, with the
 //! kept answers, the box and the folder in place; Play keeps the changes, closing it keeps nothing.
@@ -148,7 +149,7 @@ const PLACES: [(Hit, [i32; 4]); 18] = [
     (Hit::Answer(1, true), [24, 246, 74, 258]),
     (Hit::Answer(1, false), [84, 246, 134, 258]),
     (Hit::Privacy, [W - 100, 268, W - 25, 285]),
-    (Hit::GameCenter, [24, 271, 360, 283]),
+    (Hit::GameCenter, [24, 271, 316, 283]),
     (Hit::Quit, [24, 302, 124, 328]),
     (Hit::Show, [150, 299, 330, 311]),
     (Hit::Updates, [150, 317, 330, 329]),
