@@ -16,6 +16,8 @@ pub(super) struct Shown {
     quit: bool,
     /// iCloud is on: its box is there, beside the line of a game found.
     icloud: bool,
+    /// The "Game Center" box is there: an Apple store build.
+    game_center: bool,
 }
 
 impl std::ops::Deref for Shown {
@@ -34,12 +36,21 @@ impl Shown {
             report,
             quit: !cfg!(target_os = "ios"),
             icloud: false,
+            game_center: false,
         }
     }
 
     /// The page with the iCloud box there or not.
     pub(super) fn with_icloud(self, icloud: bool) -> Self {
         Self { icloud, ..self }
+    }
+
+    /// The page with the "Game Center" box there or not.
+    pub(super) fn with_game_center(self, game_center: bool) -> Self {
+        Self {
+            game_center,
+            ..self
+        }
     }
 
     /// The page as an iOS app shows it.
@@ -67,6 +78,7 @@ impl Shown {
             Hit::Report => self.report,
             Hit::Quit => self.quit,
             Hit::Icloud => self.icloud && !self.trials,
+            Hit::GameCenter => self.game_center,
             _ => true,
         }
     }
@@ -86,7 +98,7 @@ pub(super) fn place(hit: Hit, n: usize, extra: i32) -> [i32; 4] {
         .map_or([0; 4], |p| p.1);
     let up = if matches!(
         hit,
-        Hit::Privacy | Hit::Quit | Hit::Play | Hit::Updates | Hit::Show
+        Hit::Privacy | Hit::GameCenter | Hit::Quit | Hit::Play | Hit::Updates | Hit::Show
     ) {
         H - height(n, extra)
     } else {

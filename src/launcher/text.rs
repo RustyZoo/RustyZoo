@@ -72,6 +72,12 @@ table! {
     ICLOUD_OFFLINE = "iCloud: offline, will retry", "iCloud : hors ligne, nouvel essai plus tard";
     ICLOUD_FAILED = "iCloud: sync failed, will retry", "iCloud : échec de la synchro, nouvel essai plus tard";
     ICLOUD_SYNC = "Sync saves with iCloud", "Synchroniser avec iCloud";
+    GAME_CENTER = "Game Center", "Game Center";
+    GAME_CENTER_CHECKING = "Game Center: signing in", "Game Center : connexion";
+    GAME_CENTER_SIGNED = "Game Center: signed in", "Game Center : connecté";
+    GAME_CENTER_AS = "Game Center: signed in as {}", "Game Center : connecté en tant que {}";
+    GAME_CENTER_NOT_SIGNED = "Game Center: not signed in", "Game Center : non connecté";
+    GAME_CENTER_FAILED = "Game Center: unavailable", "Game Center : indisponible";
     FOUND = "Zoo Tycoon found ({})", "Zoo Tycoon trouvé ({})";
     TRIAL_NOTE = "Free trials: a few animals and maps. Not the full game.", "Démos gratuites : peu d'animaux et de cartes. Pas le jeu complet.";
     TRIAL_FOUND = "Free trial: limited animals and maps. Browse to pick the full game.", "Démo gratuite : animaux et cartes limités. Parcourir pour le jeu complet.";
