@@ -1,13 +1,17 @@
 //! The enhanced profile's autosaves and crash recovery. While a zoo is played, it is saved at a
 //! month end every `[RustyZoo] autosaveMonths` months of the game (1 when missing, never when 0 or
 //! less) into `Autosave` in the saved games folder, as `<zoo name> YYYY-MM-DD HH.MM.zoo` in local
-//! time; only the newest [`KEEP`] of a zoo name stay, and those files are the only ones this
-//! removes. A marker file in the settings folder says a game is being played: it is written when
-//! one starts and removed at a return to the menu or a clean exit, so one found at the start means
-//! the last run ended badly, and the main menu then offers the newest autosave. The iCloud sync
-//! mirrors only the files at the top of the saved games folder: neither is synced.
+//! time; only the newest [`KEEP`] of a zoo name stay, the one just written always among them, and
+//! those files are the only ones this removes. A marker file of each process in the settings
+//! folder says a game is being played: it is written, and locked, when one starts and removed at a
+//! return to the menu or a clean exit. The system frees the lock when a process ends, so a marker
+//! that nobody holds means that run ended badly, and the main menu then offers the newest
+//! autosave; one held by another running game is not stale. The iCloud sync mirrors only the
+//! files at the top of the saved games folder: neither is synced.
 
+use std::fs::File;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use crate::config::Config;
 use crate::timing::ini_whole;
@@ -16,7 +20,7 @@ use crate::timing::ini_whole;
 pub const KEY: &str = "autosaveMonths";
 /// The folder of the autosaves, in the saved games folder.
 pub const FOLDER: &str = "Autosave";
-/// The marker of a game being played, in the settings folder.
+/// The start of the name of the marker of a game being played, in the settings folder.
 const MARKER: &str = "playing";
 /// How many autosaves of a zoo name are kept.
 pub const KEEP: usize = 3;
@@ -30,7 +34,10 @@ pub(crate) struct Autosave {
     /// Month ends since the last autosave or the start of the game.
     months: u32,
     pub(crate) folder: PathBuf,
-    marker: PathBuf,
+    /// The settings folder, where the markers are.
+    user: PathBuf,
+    /// The marker of this run and its open file, which holds the lock, while a game is played.
+    marker: Option<(PathBuf, File)>,
     playing: bool,
     /// The local date and time as `YYYY-MM-DD HH.MM`, or `None` when the system does not say.
     pub(crate) clock: fn() -> Option<String>,
@@ -48,14 +55,18 @@ impl Autosave {
         saved: &Path,
         clock: fn() -> Option<String>,
     ) -> Autosave {
-        let marker = user.join(MARKER);
         let folder = saved.join(FOLDER);
-        let recover = marker.is_file().then(|| newest(&folder)).flatten();
+        let recover = if stale(user).is_empty() {
+            None
+        } else {
+            newest(&folder)
+        };
         Autosave {
             every: months(ini),
             months: 0,
             folder,
-            marker,
+            user: user.to_path_buf(),
+            marker: None,
             playing: false,
             clock,
             recover,
@@ -85,19 +96,61 @@ impl Autosave {
         (self.playing, self.months) = (on, 0);
         let done = if on {
             self.recover = None;
-            let dir = self.marker.parent().unwrap_or(Path::new("."));
-            std::fs::create_dir_all(dir).and_then(|()| std::fs::write(&self.marker, b""))
+            self.mark()
         } else {
-            match std::fs::remove_file(&self.marker) {
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-                done => done,
-            }
+            // Removed before the lock is released, so no start sees it stale in between.
+            self.marker
+                .take()
+                .map_or(Ok(()), |(path, _file)| match std::fs::remove_file(&path) {
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                    done => done,
+                })
         };
         if let Err(e) = done {
-            crate::logln!("rustyzoo: warning: {}: {e}", self.marker.display());
+            crate::logln!("rustyzoo: warning: {}: {e}", self.user.display());
         }
         true
     }
+}
+
+impl Autosave {
+    /// Removes the stale markers, then writes and locks the marker of this run.
+    fn mark(&mut self) -> std::io::Result<()> {
+        static RUNS: AtomicU32 = AtomicU32::new(0);
+        std::fs::create_dir_all(&self.user)?;
+        for old in stale(&self.user) {
+            let _ = std::fs::remove_file(old);
+        }
+        let id = format!(
+            "{}-{}",
+            std::process::id(),
+            RUNS.fetch_add(1, Ordering::Relaxed)
+        );
+        let path = self.user.join(format!("{MARKER}-{id}"));
+        // Locked under a name no start looks at, then renamed: the marker is never seen unlocked.
+        let temp = self.user.join(format!(".{MARKER}-{id}.tmp"));
+        let file = File::create(&temp)?;
+        let done = file
+            .try_lock()
+            .map_err(std::io::Error::other)
+            .and_then(|()| std::fs::rename(&temp, &path));
+        if let Err(e) = done {
+            let _ = std::fs::remove_file(&temp);
+            return Err(e);
+        }
+        self.marker = Some((path, file));
+        Ok(())
+    }
+}
+
+/// The markers in `user` that no running game holds: the runs that ended badly.
+fn stale(user: &Path) -> Vec<PathBuf> {
+    let entries = std::fs::read_dir(user).into_iter().flatten().flatten();
+    let marks = entries.filter(|e| e.file_name().to_string_lossy().starts_with(MARKER));
+    let marks = marks.map(|e| e.path()).filter(|p| p.is_file());
+    marks
+        .filter(|p| File::open(p).is_ok_and(|f| f.try_lock_shared().is_ok()))
+        .collect()
 }
 
 /// `[RustyZoo] autosaveMonths` of `ini`: 1 when missing or not a number, 0 (never) for 0 or less.
@@ -147,19 +200,30 @@ fn slots(folder: &Path) -> Vec<(String, String, String)> {
     found.collect()
 }
 
-/// The newest autosave of `folder`, of any zoo, by its stamp.
+/// The autosave of `folder`, of any zoo, written last (the stamp breaks a tie): the clock may
+/// have gone back, so the stamp alone can name an older file.
 fn newest(folder: &Path) -> Option<PathBuf> {
-    let newest = slots(folder).into_iter().max_by(|a, b| a.1.cmp(&b.1));
+    let written = |file: &str| {
+        let meta = std::fs::metadata(folder.join(file));
+        meta.and_then(|m| m.modified())
+            .unwrap_or(std::time::UNIX_EPOCH)
+    };
+    let newest = slots(folder)
+        .into_iter()
+        .max_by_key(|(_, stamp, file)| (written(file), stamp.clone()));
     newest.map(|(_, _, file)| folder.join(file))
 }
 
-/// Removes the autosaves of the zoo `zoo` in `folder` but the newest [`KEEP`]; no other file. A
-/// file that cannot be removed is a warning.
-pub(crate) fn prune(folder: &Path, zoo: &str) {
+/// Removes the autosaves of the zoo `zoo` in `folder` but the file `written`, just written, and the
+/// newest [`KEEP`] - 1 others; no other file. A file that cannot be removed is a warning.
+pub(crate) fn prune(folder: &Path, zoo: &str, written: &str) {
     let zoo = clean(zoo);
-    let mut own: Vec<_> = slots(folder).into_iter().filter(|s| s.0 == zoo).collect();
+    let mut own: Vec<_> = slots(folder)
+        .into_iter()
+        .filter(|s| s.0 == zoo && s.2 != written)
+        .collect();
     own.sort_by(|a, b| b.1.cmp(&a.1));
-    for (_, _, file) in own.into_iter().skip(KEEP) {
+    for (_, _, file) in own.into_iter().skip(KEEP - 1) {
         let path = folder.join(file);
         if let Err(e) = std::fs::remove_file(&path) {
             crate::logln!("rustyzoo: warning: {}: {e}", path.display());

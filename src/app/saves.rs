@@ -391,12 +391,13 @@ impl App<'_> {
         let Some(stamp) = (auto.clock)() else {
             return crate::logln!("rustyzoo: warning: autosave: no local time");
         };
-        let path = folder.join(autosave::file_name(&zoo, &stamp));
+        let file = autosave::file_name(&zoo, &stamp);
+        let path = folder.join(&file);
         let written = std::fs::create_dir_all(&folder)
             .map_err(|e| e.to_string())
             .and_then(|()| self.write_zoo(&path));
         match written {
-            Ok(()) => autosave::prune(&folder, &zoo),
+            Ok(()) => autosave::prune(&folder, &zoo, &file),
             Err(why) => crate::logln!("rustyzoo: warning: autosave {}: {why}", path.display()),
         }
     }
