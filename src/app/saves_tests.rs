@@ -639,9 +639,10 @@ fn an_enhanced_game_autosaves_at_month_ends_with_a_marker_and_the_faithful_one_n
             let (user, saved) = (files.0.join("user"), files.0.join("Saved Games"));
             app.enable_autosave(profile, (Some(user.clone()), Some(saved.clone())), clock);
             let (marker, folder) = (user.join("playing"), saved.join("Autosave"));
+            let markers = || user.read_dir().map_or(0, Iterator::count);
             let mut now = started(app);
             now = pass(app, now, &[]);
-            assert_eq!(marker.is_file(), on);
+            assert_eq!(markers(), usize::from(on));
             let autosaves = || folder.read_dir().map_or(0, Iterator::count);
             assert_eq!(autosaves(), 0, "no month ended yet");
             for _ in 0..5 {
@@ -664,7 +665,7 @@ fn an_enhanced_game_autosaves_at_month_ends_with_a_marker_and_the_faithful_one_n
             // Back to the menu: the marker goes.
             now = pass(app, now, &key(Key::Escape));
             now = pass(app, now, &key(Key::N));
-            assert!(app.camera().is_none() && !marker.exists());
+            assert!(app.camera().is_none() && markers() == 0);
             // A run that ended while playing left the marker: the newest autosave is offered,
             // and resuming it starts the game and writes the marker again.
             std::fs::create_dir_all(&user).unwrap();
@@ -673,12 +674,12 @@ fn an_enhanced_game_autosaves_at_month_ends_with_a_marker_and_the_faithful_one_n
             app.resume_autosave();
             assert_eq!(app.camera().is_some(), on);
             now = pass(app, now, &[]);
-            assert!(marker.is_file());
+            assert_eq!(markers(), 1);
             // A clean exit removes it; the faithful profile never touches it.
             app.quit_now();
             pass(app, now, &[]);
             app.end_run();
-            assert_eq!(marker.exists(), !on);
+            assert_eq!(markers(), usize::from(!on));
             assert_eq!(saved.exists(), on);
         });
     }
