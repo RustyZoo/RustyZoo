@@ -125,12 +125,7 @@ fn the_interval_counts_month_ends_and_0_or_less_never_saves() {
 fn the_marker_lives_while_a_game_is_played_and_a_left_one_offers_the_newest_autosave() {
     let user = TempDir::absent("autosave-marker");
     let saved = user.0.join("Saved Games");
-    let markers = || {
-        names(&user.0)
-            .iter()
-            .filter(|n| n.starts_with(MARKER))
-            .count()
-    };
+    let markers = || markers(&user.0);
     let mut a = Autosave::new(&Config::default(), &user.0, &saved, NOON);
     assert_eq!(a.recover, None);
     assert!(a.playing(true) && markers() == 1);
@@ -181,13 +176,7 @@ fn a_marker_held_by_another_running_game_is_not_stale_and_stays_when_this_one_en
     assert_eq!(second.recover, None);
     second.playing(true);
     second.playing(false);
-    assert_eq!(
-        names(&user.0)
-            .iter()
-            .filter(|n| n.starts_with(MARKER))
-            .count(),
-        1
-    );
+    assert_eq!(markers(&user.0), 1);
     // The first one ends badly: its marker stays, nobody holds it, and the next start offers.
     drop(first);
     let third = new();
