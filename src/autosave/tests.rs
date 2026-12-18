@@ -17,6 +17,19 @@ fn names(dir: &Path) -> Vec<String> {
     names
 }
 
+/// Writes `file` with the one modified time every test file shares: the stamp alone then decides,
+/// whatever the file clock of the host.
+fn write_same_time(file: &Path, text: &[u8]) {
+    std::fs::write(file, text).unwrap();
+    let when = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+    File::options()
+        .write(true)
+        .open(file)
+        .unwrap()
+        .set_modified(when)
+        .unwrap();
+}
+
 fn markers(dir: &Path) -> usize {
     names(dir).iter().filter(|n| n.starts_with(MARKER)).count()
 }
@@ -51,7 +64,7 @@ fn pruning_keeps_the_newest_three_of_the_zoo_and_removes_nothing_else() {
     let dir = TempDir::new("autosave-prune");
     let days = ["01", "02", "03", "04", "05"];
     for day in days {
-        std::fs::write(dir.0.join(format!("Zoo A 2026-01-{day} 10.00.zoo")), b"a").unwrap();
+        write_same_time(&dir.0.join(format!("Zoo A 2026-01-{day} 10.00.zoo")), b"a");
     }
     let others = [
         "Zoo B 2026-01-01 10.00.zoo",
@@ -60,7 +73,7 @@ fn pruning_keeps_the_newest_three_of_the_zoo_and_removes_nothing_else() {
         "Zoo A 2025-01-01 10.00.zoo.tmp",
     ];
     for other in others {
-        std::fs::write(dir.0.join(other), b"o").unwrap();
+        write_same_time(&dir.0.join(other), b"o");
     }
     // A folder with the name of an old autosave is not a file to remove.
     std::fs::create_dir(dir.0.join("Zoo A 2020-01-01 10.00.zoo")).unwrap();
@@ -140,7 +153,7 @@ fn the_marker_lives_while_a_game_is_played_and_a_left_one_offers_the_newest_auto
     let folder = saved.join(FOLDER);
     std::fs::create_dir_all(&folder).unwrap();
     for file in ["B 2026-03-01 08.00.zoo", "A 2026-02-01 09.00.zoo", "C.zoo"] {
-        std::fs::write(folder.join(file), b"z").unwrap();
+        write_same_time(&folder.join(file), b"z");
     }
     let mut a = Autosave::new(&Config::default(), &user.0, &saved, NOON);
     assert_eq!(markers(), 1);
