@@ -2,12 +2,14 @@
 """RustyZoo app icon: hand-placed pixel art, native 16, 24 and 32 grids.
 
     python3 build.py   # writes png/, rustyzoo.ico and the layers of AppIcon.icon
+    and AppIconDebug.icon
 
 Nearest neighbour only: every larger size is an integer upscale of a native grid.
 """
 import pathlib
+import shutil
 
-from PIL import Image
+from PIL import Image, ImageChops, ImageFilter
 
 OUT = pathlib.Path(__file__).resolve().parent
 
@@ -136,6 +138,34 @@ def layers(s32):
     return bg, fg
 
 
+FONT = {'D': '110101101101110', 'E': '111100110100111', 'V': '101101101101010'}  # 3x5, row by row
+
+
+def debug_layers(s32):
+    """Dev-build layers: blueprint gradient with a grid, the gate as a one-pixel outline, a DEV badge."""
+    bg = Image.new('RGBA', (1024, 1024))
+    for y in range(32):
+        bg.paste((20 + y, 60 + 2 * y, 130 + 3 * y, 255), (0, y * 32, 1024, y * 32 + 32))
+    for i in range(0, 1024, 64):
+        bg.paste((200, 225, 255, 255), (i, 0, i + 4, 1024))
+        bg.paste((200, 225, 255, 255), (0, i, 1024, i + 4))
+    a = Image.new('L', (1024, 1024))
+    a.paste(up(s32, 20).getchannel('A'), (192, 192))
+    fg = Image.new('RGBA', (1024, 1024))
+    ring = ImageChops.subtract(a.filter(ImageFilter.MaxFilter(41)), a)  # 41 = one native pixel (20) each side
+    g = Image.new('L', (1024, 1024))
+    g.paste(up(s32, 20).convert('L').point(lambda v: 100 if v > 60 else 0), (192, 192))  # ghost of the art, dark lines left out
+    fg.paste((255, 255, 255, 255), (0, 0), g)
+    fg.paste((255, 255, 255, 255), (0, 0), ring)
+    fg.paste(rgb(PAL['O']) + (255,), (382, 864, 642, 1004))
+    for n, ch in enumerate('DEV'):
+        for i, bit in enumerate(FONT[ch]):
+            if bit == '1':
+                x, y = 402 + (n * 4 + i % 3) * 20, 884 + i // 3 * 20
+                fg.paste(rgb(PAL['k']) + (255,), (x, y, x + 20, y + 20))
+    return bg, fg
+
+
 def main():
     ex = sizes(sprite(GATE16), sprite(GATE24), sprite(GATE32))
     (OUT / 'png').mkdir(exist_ok=True)
@@ -146,6 +176,11 @@ def main():
     bg, fg = layers(sprite(GATE32))
     bg.save(OUT / 'AppIcon.icon' / 'Assets' / 'background.png', optimize=True)
     fg.save(OUT / 'AppIcon.icon' / 'Assets' / 'foreground.png', optimize=True)
+    dbg = OUT / 'AppIconDebug.icon'
+    (dbg / 'Assets').mkdir(parents=True, exist_ok=True)
+    shutil.copy(OUT / 'AppIcon.icon' / 'icon.json', dbg / 'icon.json')
+    for name, im in zip(('background', 'foreground'), debug_layers(sprite(GATE32))):
+        im.save(dbg / 'Assets' / f'{name}.png', optimize=True)
 
 
 if __name__ == '__main__':
