@@ -228,12 +228,20 @@ pub(crate) struct Sim {
     /// The sex of the staff the Hire panel lists: drawn at the start of the program, after the
     /// first seeding, and after every hire (unit placing 4.3).
     pub hire_male: bool,
+    /// The install is a free trial: the hire sex is held at female and never drawn (unit placing
+    /// 4.3.1).
+    trial: bool,
 }
 
 impl Sim {
     /// The managers at the start of the program: the `[AI]` keys read once, the generator
     /// seeded from the wall clock (the first seeding of main loop 9.2).
     pub(crate) fn new(ini: &[u8]) -> Sim {
+        Sim::for_data(ini, crate::install::Data::Full)
+    }
+
+    /// The managers at the start of the program on the data `data`.
+    pub(crate) fn for_data(ini: &[u8], data: crate::install::Data) -> Sim {
         let mut sim = Sim {
             ai: Ai::from_ini(ini),
             rng: Rng::default(),
@@ -269,6 +277,7 @@ impl Sim {
             calls: Calls::default(),
             real_day: crate::timing::utc_day,
             hire_male: false,
+            trial: data != crate::install::Data::Full,
         };
         sim.reseed();
         sim.draw_hire();
@@ -310,8 +319,12 @@ impl Sim {
     }
 
     /// Draws the sex of the next hire from the generator: bit 16 of the state set is male (unit
-    /// placing 4.3), the lowest bit of the number.
+    /// placing 4.3), the lowest bit of the number. A trial draws nothing and stays female (4.3.1).
     pub(crate) fn draw_hire(&mut self) {
+        if self.trial {
+            self.hire_male = false;
+            return;
+        }
         self.hire_male = self.rng.rand() & 1 == 1;
     }
 

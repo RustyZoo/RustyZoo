@@ -411,7 +411,10 @@ impl<'a> App<'a> {
         settings: Settings,
     ) -> Result<App<'a>, RenderError> {
         check_size(&[0, 0, i64::from(size.0), i64::from(size.1)])?;
-        let mut sim = Sim::new(renderer.vfs().ini());
+        let mut sim = Sim::for_data(
+            renderer.vfs().ini(),
+            crate::install::Data::of(renderer.vfs().root()),
+        );
         match renderer.vfs().read("economy.cfg") {
             Ok(economy) => sim.set_economy(&economy),
             Err(why) => {

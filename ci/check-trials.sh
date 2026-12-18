@@ -1604,8 +1604,8 @@ save_load() { # save_load <map>
   echo "$(wc -c <"$d/a.zoo" | tr -d ' '),$(grep -c warning "$d/err"),$h"
   rm -rf "$d"
 }
-check base-trial "102822,0,f54d0238eb42c107" "save_load maps/default.zoo"
-check expansion-trial "109491,0,87d9eb6923bf74f5" "save_load maps/sm_aqua.zoo"
+check base-trial "102822,0,7dc7eb7bf9feb464" "save_load maps/default.zoo"
+check expansion-trial "109491,0,52bf97abaf28d022" "save_load maps/sm_aqua.zoo"
 # scn19 holds entities of types the trial lacks: the file is shorter than the map.
 check expansion-trial 227408,0 "save_load maps/scn19.zoo | cut -d, -f1,2"
 
