@@ -25,6 +25,28 @@ impl Tr {
     }
 }
 
+/// The name of the language number `lcid`, by its primary language.
+pub(crate) fn language_name(lcid: u32, french: bool) -> String {
+    let name = match lcid & 0x3ff {
+        0x04 => LANG_CHINESE,
+        0x06 => LANG_DANISH,
+        0x07 => LANG_GERMAN,
+        0x09 => LANG_ENGLISH,
+        0x0a => LANG_SPANISH,
+        0x0c => LANG_FRENCH,
+        0x10 => LANG_ITALIAN,
+        0x11 => LANG_JAPANESE,
+        0x12 => LANG_KOREAN,
+        0x13 => LANG_DUTCH,
+        0x14 => LANG_NORWEGIAN,
+        0x15 => LANG_POLISH,
+        0x16 => LANG_PORTUGUESE,
+        0x1d => LANG_SWEDISH,
+        _ => return LANG_OTHER.fill(french, &[&lcid.to_string()]),
+    };
+    name.get(french).into()
+}
+
 macro_rules! table {
     ($($name:ident = $en:literal, $fr:literal;)*) => {
         $(pub(crate) const $name: Tr = Tr($en, $fr);)*
@@ -44,6 +66,12 @@ table! {
     ICLOUD_CHECKING = "iCloud: checking", "iCloud : vérification";
     ICLOUD_NO_ACCOUNT = "iCloud: off, sign in in Settings", "iCloud : désactivé, connectez-vous dans Réglages";
     ICLOUD_NO_CONTAINER = "iCloud: off, not available to this app", "iCloud : désactivé, indisponible pour cette app";
+    ICLOUD_SYNC_OFF = "iCloud: sync off", "iCloud : synchro désactivée";
+    ICLOUD_FULL = "iCloud full", "iCloud plein";
+    ICLOUD_DEVICE_FULL = "iCloud: device storage full", "iCloud : stockage de l'appareil plein";
+    ICLOUD_OFFLINE = "iCloud: offline, will retry", "iCloud : hors ligne, nouvel essai plus tard";
+    ICLOUD_FAILED = "iCloud: sync failed, will retry", "iCloud : échec de la synchro, nouvel essai plus tard";
+    ICLOUD_SYNC = "Sync saves with iCloud", "Synchroniser avec iCloud";
     FOUND = "Zoo Tycoon found ({})", "Zoo Tycoon trouvé ({})";
     NOT_AN_INSTALL = "This folder holds no Zoo Tycoon install", "Ce dossier ne contient pas d'installation de Zoo Tycoon";
     NOT_FOUND = "Zoo Tycoon not found: choose its folder", "Zoo Tycoon introuvable : choisissez son dossier";
