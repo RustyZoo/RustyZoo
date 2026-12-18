@@ -166,7 +166,7 @@ mod tests {
     #[test]
     fn every_string_has_both_languages_with_the_same_holes() {
         // Words that are the same in both languages.
-        let same = ["ORIGINAL", "OK_BUTTON", "APP_STORE"];
+        let same = ["ORIGINAL", "OK_BUTTON", "APP_STORE", "GAME_CENTER"];
         assert!(ALL.len() > 50);
         for (name, tr) in ALL {
             let (en, fr) = (tr.get(false), tr.get(true));
