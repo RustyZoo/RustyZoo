@@ -201,3 +201,42 @@ fn pruning_keeps_the_autosave_just_written_even_when_its_stamp_is_the_oldest() {
         ]
     );
 }
+
+#[test]
+fn recovery_offers_the_most_recently_modified_autosave_after_the_clock_went_back() {
+    let dir = TempDir::new("autosave-newest-mtime");
+    let at = |name: &str, ago: u64| {
+        let file = File::create(dir.0.join(name)).unwrap();
+        file.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(ago))
+            .unwrap();
+    };
+    at("Zoo 2026-10-25 12.00.zoo", 3600);
+    at("Zoo 2026-10-25 10.30.zoo", 0);
+    assert_eq!(newest(&dir.0), Some(dir.0.join("Zoo 2026-10-25 10.30.zoo")));
+    // Same modification time: the stamp decides.
+    at("Zoo 2026-10-25 10.30.zoo", 3600);
+    let when = std::fs::metadata(dir.0.join("Zoo 2026-10-25 12.00.zoo"))
+        .unwrap()
+        .modified()
+        .unwrap();
+    File::options()
+        .write(true)
+        .open(dir.0.join("Zoo 2026-10-25 10.30.zoo"))
+        .unwrap()
+        .set_modified(when)
+        .unwrap();
+    assert_eq!(newest(&dir.0), Some(dir.0.join("Zoo 2026-10-25 12.00.zoo")));
+}
+
+#[test]
+fn the_marker_is_created_locked_and_leaves_no_temporary_file() {
+    let user = TempDir::absent("autosave-marker-temp");
+    let mut a = Autosave::new(&Config::default(), &user.0, &user.0.join("S"), NOON);
+    a.playing(true);
+    let all = names(&user.0);
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert!(all[0].starts_with(MARKER));
+    assert!(stale(&user.0).is_empty());
+    a.playing(false);
+    assert!(names(&user.0).is_empty());
+}

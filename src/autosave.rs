@@ -98,13 +98,13 @@ impl Autosave {
             self.recover = None;
             self.mark()
         } else {
-            self.marker.take().map_or(Ok(()), |(path, file)| {
-                drop(file);
-                match std::fs::remove_file(&path) {
+            // Removed before the lock is released, so no start sees it stale in between.
+            self.marker
+                .take()
+                .map_or(Ok(()), |(path, _file)| match std::fs::remove_file(&path) {
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
                     done => done,
-                }
-            })
+                })
         };
         if let Err(e) = done {
             crate::logln!("rustyzoo: warning: {}: {e}", self.user.display());
@@ -121,14 +121,23 @@ impl Autosave {
         for old in stale(&self.user) {
             let _ = std::fs::remove_file(old);
         }
-        let name = format!(
-            "{MARKER}-{}-{}",
+        let id = format!(
+            "{}-{}",
             std::process::id(),
             RUNS.fetch_add(1, Ordering::Relaxed)
         );
-        let path = self.user.join(name);
-        let file = File::create(&path)?;
-        file.try_lock().map_err(std::io::Error::other)?;
+        let path = self.user.join(format!("{MARKER}-{id}"));
+        // Locked under a name no start looks at, then renamed: the marker is never seen unlocked.
+        let temp = self.user.join(format!(".{MARKER}-{id}.tmp"));
+        let file = File::create(&temp)?;
+        let done = file
+            .try_lock()
+            .map_err(std::io::Error::other)
+            .and_then(|()| std::fs::rename(&temp, &path));
+        if let Err(e) = done {
+            let _ = std::fs::remove_file(&temp);
+            return Err(e);
+        }
         self.marker = Some((path, file));
         Ok(())
     }
@@ -191,9 +200,17 @@ fn slots(folder: &Path) -> Vec<(String, String, String)> {
     found.collect()
 }
 
-/// The newest autosave of `folder`, of any zoo, by its stamp.
+/// The autosave of `folder`, of any zoo, written last (the stamp breaks a tie): the clock may
+/// have gone back, so the stamp alone can name an older file.
 fn newest(folder: &Path) -> Option<PathBuf> {
-    let newest = slots(folder).into_iter().max_by(|a, b| a.1.cmp(&b.1));
+    let written = |file: &str| {
+        let meta = std::fs::metadata(folder.join(file));
+        meta.and_then(|m| m.modified())
+            .unwrap_or(std::time::UNIX_EPOCH)
+    };
+    let newest = slots(folder)
+        .into_iter()
+        .max_by_key(|(_, stamp, file)| (written(file), stamp.clone()));
     newest.map(|(_, _, file)| folder.join(file))
 }
 
