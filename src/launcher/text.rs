@@ -73,6 +73,7 @@ table! {
     ICLOUD_FAILED = "iCloud: sync failed, will retry", "iCloud : échec de la synchro, nouvel essai plus tard";
     ICLOUD_SYNC = "Sync saves with iCloud", "Synchroniser avec iCloud";
     FOUND = "Zoo Tycoon found ({})", "Zoo Tycoon trouvé ({})";
+    TRIAL_FOUND = "Free trial: limited animals and maps. Browse to pick the full game.", "Démo gratuite : animaux et cartes limités. Parcourir pour le jeu complet.";
     NOT_AN_INSTALL = "This folder holds no Zoo Tycoon install", "Ce dossier ne contient pas d'installation de Zoo Tycoon";
     NOT_FOUND = "Zoo Tycoon not found: choose its folder", "Zoo Tycoon introuvable : choisissez son dossier";
     GAME_VERSION = "Game version", "Version du jeu";
@@ -103,8 +104,8 @@ table! {
     APP_STORE = "App Store", "App Store";
     PAGE_HINT = "This install does not update itself: get the new version from its page.", "Cette installation ne se met pas à jour seule : prenez la nouvelle version sur sa page.";
     BACK = "Back", "Retour";
-    GET_TRIAL = "Get the {} trial", "Obtenir la démo {}";
-    USE_TRIAL = "Use the {} trial", "Utiliser la démo {}";
+    GET_TRIAL = "Get the limited {} trial", "Obtenir la démo limitée {}";
+    USE_TRIAL = "Use the limited {} trial", "Utiliser la démo limitée {}";
     CHECKING = "Checking the download...", "Vérification du téléchargement...";
     MEGABYTES = "{} of {} MB", "{} sur {} Mo";
     UNPACKING = "Unpacking the trial, please wait...", "Extraction de la démo, veuillez patienter...";

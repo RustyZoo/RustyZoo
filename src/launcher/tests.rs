@@ -100,6 +100,29 @@ fn a_question_not_asked_neither_shows_nor_waits() {
 }
 
 #[test]
+fn a_trial_folder_is_said_to_be_a_trial() {
+    let tree = Temp::new("launcher-trial");
+    let game = install(&tree);
+    let mut state = State::new(Some(game.clone()), [None, None], [true, true]);
+    state.french = false;
+    assert_eq!(status(&state), "Zoo Tycoon found (English)");
+    std::fs::write(game.join("zoodemo.exe"), b"x").unwrap();
+    state.set_folder(Some(game.clone()));
+    state.french = false;
+    assert!(status(&state).starts_with("Free trial"), "{}", status(&state));
+    assert!(status(&state).contains("full game"));
+    state.french = true;
+    assert!(status(&state).starts_with("Démo gratuite"));
+    // A trial is still a game to play: only the words change.
+    assert!(state.language.is_some());
+    // A folder that is not an install, or none, is never said to be a trial.
+    state.set_folder(Some(tree.0.join("missing")));
+    assert!(!status(&state).contains("trial") && !status(&state).contains("Démo"));
+    state.set_folder(None);
+    assert!(!status(&state).contains("trial") && !status(&state).contains("Démo"));
+}
+
+#[test]
 fn play_needs_a_folder_that_opens_and_both_answers() {
     let tree = Temp::new("launcher-play");
     let game = install(&tree);
@@ -823,6 +846,8 @@ fn the_french_words_fit_their_buttons_and_lines() {
         assert!(fits(&fonts.bold, &title, W - 200), "{title}");
         let found = text::FOUND.fill(french, &[&language_name(0x16, french)]);
         assert!(fits(&fonts.body, &found, W - 66), "{found}");
+        let trial = text::TRIAL_FOUND.get(french);
+        assert!(fits(&fonts.body, trial, W - 66), "{trial}");
     }
 }
 

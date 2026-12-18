@@ -180,6 +180,8 @@ struct State {
     folder: Option<PathBuf>,
     /// The language number of the install in `folder`, when the engine can open it.
     language: Option<u32>,
+    /// Whether the files in `folder` are the full game or a free trial.
+    data: install::Data,
     /// Whether the launcher and its notes are in French: the game is, or (no game found) the system is.
     french: bool,
     /// What the mouse does to the buttons.
@@ -222,6 +224,7 @@ impl State {
         let mut state = State {
             folder: None,
             language: None,
+            data: install::Data::Full,
             french: false,
             pointer: press::Pointer::default(),
             answers,
@@ -262,6 +265,10 @@ impl State {
             .as_deref()
             .filter(|dir| install::usable(dir))
             .map(|dir| strings::Language::of(dir).number);
+        self.data = match self.language {
+            Some(_) => folder.as_deref().map_or(install::Data::Full, install::Data::of),
+            None => install::Data::Full,
+        };
         self.folder = folder;
         self.french = changelog::french(self.language, changelog::system_locale().as_deref());
     }
@@ -722,6 +729,7 @@ fn folder_line(folder: Option<&Path>, french: bool, short: bool) -> String {
 fn status(state: &State) -> String {
     let fr = state.french;
     match (state.language, &state.folder) {
+        (Some(_), _) if state.data != install::Data::Full => text::TRIAL_FOUND.get(fr).into(),
         (Some(lcid), _) => text::FOUND.fill(fr, &[&language_name(lcid, fr)]),
         (None, Some(_)) => text::NOT_AN_INSTALL.get(fr).into(),
         (None, None) => text::NOT_FOUND.get(fr).into(),

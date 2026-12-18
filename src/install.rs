@@ -38,6 +38,40 @@ pub fn usable(dir: &Path) -> bool {
     Vfs::open(dir).is_ok()
 }
 
+/// Which data an install folder holds: the full game or one of the two free trials.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Data {
+    #[default]
+    Full,
+    BaseTrial,
+    ExpansionTrial,
+}
+
+impl Data {
+    /// The data in `dir`, by its files: the base trial has `zoodemo.exe` and no `zoo.exe`; the
+    /// expansion trial has `zoo.exe` and `cfg.ztd` but not the `animals.ztd` of the full game.
+    pub fn of(dir: &Path) -> Data {
+        let names: Vec<String> = children(dir)
+            .filter_map(|f| Some(f.file_name()?.to_str()?.to_ascii_lowercase()))
+            .collect();
+        let has = |name: &str| names.iter().any(|n| n == name);
+        match (has("zoo.exe"), has("zoodemo.exe")) {
+            (false, true) => Data::BaseTrial,
+            (true, _) if has("cfg.ztd") && !has("animals.ztd") => Data::ExpansionTrial,
+            _ => Data::Full,
+        }
+    }
+
+    /// The value of the `data` line of a bug report.
+    pub fn tag(self) -> &'static str {
+        match self {
+            Data::Full => "full",
+            Data::BaseTrial => "base trial",
+            Data::ExpansionTrial => "expansion trial",
+        }
+    }
+}
+
 /// Whether the game reads the file at `path` (relative to the game folder, `/` between folders,
 /// any letter case): what an import of the folder copies (the web build). Everything is, as the
 /// folder itself is in the resource path, but documents, Windows Media videos, the DirectX setup,
@@ -335,6 +369,24 @@ mod tests {
             },
             registry,
         )
+    }
+
+    #[test]
+    fn the_data_is_told_by_the_files() {
+        let tree = TempDir::new("install-data");
+        let of = |name: &str, files: &[&str]| {
+            for f in files {
+                tree.write(&format!("{name}/{f}"), b"x");
+            }
+            Data::of(&tree.0.join(name))
+        };
+        assert_eq!(of("none", &[]), Data::Full);
+        assert_eq!(of("full", &["zoo.exe", "ANIMALS.ZTD", "cfg.ztd"]), Data::Full);
+        assert_eq!(of("base", &["ZooDemo.exe", "animals.ztd"]), Data::BaseTrial);
+        assert_eq!(of("both", &["zoo.exe", "zoodemo.exe"]), Data::Full);
+        assert_eq!(of("expansion", &["ZOO.EXE", "CFG.ZTD"]), Data::ExpansionTrial);
+        assert_eq!(of("odd", &["zoo.exe"]), Data::Full);
+        assert_eq!(Data::of(&tree.0.join("missing")), Data::Full);
     }
 
     #[test]

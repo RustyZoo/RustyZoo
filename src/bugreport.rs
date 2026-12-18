@@ -90,8 +90,14 @@ pub(crate) fn attach_save(out: &mut Vec<u8>, save: &[u8]) {
     attachment(out, "zoo.zoo", "application/octet-stream", save);
 }
 
-/// The envelope of `report`, with the paths of `roots` left out of every text.
-pub fn envelope(report: &Report, roots: &[String], event_id: &str, now: f64) -> Vec<u8> {
+/// The envelope of `report`, with the paths of `roots` left out of every text, and the kind of
+/// game data in use as a tag.
+pub fn envelope(
+    report: &Report,
+    (roots, data): (&[String], install::Data),
+    event_id: &str,
+    now: f64,
+) -> Vec<u8> {
     let clean = |s: &str| strip_paths(s, roots);
     let (text, email) = (
         strip_paths_in_text(report.text.trim(), roots),
@@ -123,6 +129,7 @@ pub fn envelope(report: &Report, roots: &[String], event_id: &str, now: f64) -> 
                 ("version", Json::text(version)),
                 ("system", Json::text(system)),
                 ("build", Json::text(build)),
+                ("data", Json::text(data.tag())),
             ]),
         ),
         ("user", user),
@@ -165,7 +172,13 @@ fn prepare(report: &Report, install: &Path) -> Result<(crash::Dsn, String, Vec<u
     }
     let dsn = server().ok_or("Reports are off in this build.")?;
     let id = crash::event_id();
-    let body = envelope(report, &crash::private_roots(install), &id, crash::now());
+    let roots = crash::private_roots(install);
+    let body = envelope(
+        report,
+        (&roots, install::Data::of(install)),
+        &id,
+        crash::now(),
+    );
     Ok((dsn, id, body))
 }
 
