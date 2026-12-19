@@ -591,6 +591,7 @@ fn run(
         crate::window::dialog_size_on(display.as_ref(), (W as u32 * scale, H as u32 * scale));
     let french = bugreport::french(install);
     let title = text::FORM_TITLE.get(french);
+    crate::window::landscape_only();
     let mut window = match modal::child(video, parent, title, size) {
         Ok(window) => window,
         Err(e) => {

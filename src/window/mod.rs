@@ -57,7 +57,7 @@ use crate::CliError;
 use crate::boot::Booted;
 use crate::probe;
 use cursor::Cursors;
-pub(crate) use display::{Saved, pick as pick_display, place};
+pub(crate) use display::{Saved, landscape_only, pick as pick_display, place};
 use events::{State, focused, maximised};
 use screen::Screen;
 pub(crate) use screen::{area_of, icon_pixels, set_icon};
