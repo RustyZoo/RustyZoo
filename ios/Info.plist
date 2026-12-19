@@ -6,6 +6,8 @@
 	<string>RustyZoo</string>
 	<key>CFBundleDisplayName</key>
 	<string>RustyZoo</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.rustyzoo.game</string>
 	<key>CFBundleExecutable</key>
@@ -24,6 +26,12 @@
 	</array>
 	<key>MinimumOSVersion</key>
 	<string>14.0</string>
+	<key>LSRequiresIPhoneOS</key>
+	<true/>
+	<key>UIRequiredDeviceCapabilities</key>
+	<array>
+		<string>arm64</string>
+	</array>
 	<key>UIDeviceFamily</key>
 	<array>
 		<integer>1</integer>
@@ -37,8 +45,20 @@
 			<string>AppIcon</string>
 			<key>CFBundleIconFiles</key>
 			<array>
-				<string>icon-256.png</string>
-				<string>icon-1024.png</string>
+				<string>AppIcon60x60</string>
+			</array>
+		</dict>
+	</dict>
+	<key>CFBundleIcons~ipad</key>
+	<dict>
+		<key>CFBundlePrimaryIcon</key>
+		<dict>
+			<key>CFBundleIconName</key>
+			<string>AppIcon</string>
+			<key>CFBundleIconFiles</key>
+			<array>
+				<string>AppIcon60x60</string>
+				<string>AppIcon76x76</string>
 			</array>
 		</dict>
 	</dict>
@@ -69,6 +89,8 @@
 	<true/>
 	<key>GCSupportsControllerUserInteraction</key>
 	<true/>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>RustyZoo uses Bluetooth only to find game controllers.</string>
 	<key>GCSupportedGameControllers</key>
 	<array>
 		<dict>

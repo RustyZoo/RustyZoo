@@ -144,6 +144,10 @@ def main():
     ico = [16, 24, 32, 48, 64, 128, 256]
     ex[256].save(OUT / 'rustyzoo.ico', sizes=[(n, n) for n in ico], append_images=[ex[n] for n in ico])
     bg, fg = layers(sprite(GATE32))
+    # The iPhone and iPad icons older iOS reads (the store wants them): the layers flattened, opaque.
+    flat = Image.alpha_composite(bg, fg).convert('RGB')
+    for n in (120, 152):
+        flat.resize((n, n), Image.LANCZOS).save(OUT / 'png' / f'ios-{n}.png', optimize=True)
     bg.save(OUT / 'AppIcon.icon' / 'Assets' / 'background.png', optimize=True)
     fg.save(OUT / 'AppIcon.icon' / 'Assets' / 'foreground.png', optimize=True)
 
