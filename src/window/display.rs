@@ -92,10 +92,28 @@ pub fn centered(id: u32) -> Option<i32> {
 /// Centres a new window on `display` where a window can be placed; the system decides without
 /// one.
 pub fn place(builder: &mut WindowBuilder, display: Option<&Display>) {
+    landscape_only();
     match display.and_then(|d| centered(d.to_ll().0)) {
         Some(at) => builder.position(at, at),
         None => builder.position_centered(),
     };
+}
+
+/// The orientations SDL may assume for a window, as the iOS app declares them (Info.plist):
+/// landscape only. Left to itself SDL guesses them from the shape of the window, and when it
+/// guesses portrait too, its on-screen keyboard code takes a landscape window for a portrait one
+/// and resizes the view to that. The `SDL_ORIENTATIONS` environment variable still wins.
+fn orientations(ios: bool) -> Option<&'static str> {
+    ios.then_some("LandscapeLeft LandscapeRight")
+}
+
+/// Sets [`orientations`] before a window is made; a refusal only warns.
+pub(crate) fn landscape_only() {
+    if let Some(list) = orientations(cfg!(target_os = "ios"))
+        && !sdl3::hint::set("SDL_ORIENTATIONS", list)
+    {
+        rustyzoo::logln!("rustyzoo: warning: the window orientations are not set");
+    }
 }
 
 /// The usable area of `display`, or none when the system does not say.
@@ -154,6 +172,14 @@ pub fn remember(display: &Display) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_ios_window_is_landscape_only_and_other_systems_are_left_alone() {
+        let ios = orientations(true).unwrap_or_default();
+        assert!(ios.contains("LandscapeLeft") && ios.contains("LandscapeRight"));
+        assert!(!ios.contains("Portrait"));
+        assert_eq!(orientations(false), None);
+    }
 
     fn shown(ids: &[u32]) -> Vec<Shown> {
         ids.iter()

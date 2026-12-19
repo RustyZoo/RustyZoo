@@ -64,7 +64,7 @@ pub(super) struct Typing {
     screen_keyboard: bool,
     on: bool,
     /// The text input area last given to SDL, in points of the window.
-    area: Option<(i32, i32, i32, i32)>,
+    area: Option<Rect>,
 }
 
 impl Typing {
@@ -105,20 +105,27 @@ impl Typing {
             }
             self.on = field;
         }
-        if cfg!(target_os = "ios") && field {
-            let area = focus.and_then(|g| screen.window_area(g));
-            if area != self.area {
-                self.area = area;
-                set_text_input_area(window, area);
-            }
-        } else {
-            self.area = None;
+        let want = focus
+            .filter(|_| cfg!(target_os = "ios"))
+            .and_then(|g| screen.window_area(g));
+        if let Some(area) = area_change(&mut self.area, want) {
+            set_text_input_area(window, area);
         }
     }
 }
 
+/// A rectangle in points of the window: left, top, width and height.
+type Rect = (i32, i32, i32, i32);
+
+/// What to tell SDL when the text input area should be `want` and `sent` is the one it holds:
+/// nothing when they are the same, else the new one (`None`: no area, which clears it, so that
+/// the next field does not lift the picture by the one before). `sent` is updated.
+fn area_change(sent: &mut Option<Rect>, want: Option<Rect>) -> Option<Option<Rect>> {
+    (std::mem::replace(sent, want) != want).then_some(want)
+}
+
 /// Tells SDL where the text field is (`None`: nowhere); a refusal is a warning.
-fn set_text_input_area(window: &Window, area: Option<(i32, i32, i32, i32)>) {
+fn set_text_input_area(window: &Window, area: Option<Rect>) {
     let rect = area.map(|(x, y, w, h)| SDL_Rect { x, y, w, h });
     let at = rect.as_ref().map_or(std::ptr::null(), std::ptr::from_ref);
     // SAFETY: the window is open and `at` is null or points to `rect` for the whole call.
@@ -133,6 +140,27 @@ fn set_text_input_area(window: &Window, area: Option<(i32, i32, i32, i32)>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_text_input_area_is_sent_once_and_cleared_when_the_field_goes() {
+        let a = (10, 20, 300, 200);
+        let mut sent = None;
+        // No field: nothing to send.
+        assert_eq!(area_change(&mut sent, None), None);
+        // A field: its area, once.
+        assert_eq!(area_change(&mut sent, Some(a)), Some(Some(a)));
+        assert_eq!(area_change(&mut sent, Some(a)), None);
+        // Another field moves it.
+        let b = (0, 0, 0, 0);
+        assert_eq!(area_change(&mut sent, Some(b)), Some(Some(b)));
+        // The field goes (or is outside the window): the area is cleared, once.
+        assert_eq!(area_change(&mut sent, None), Some(None));
+        assert_eq!(area_change(&mut sent, None), None);
+        // Odd values are passed on as they are.
+        let odd = (-5, i32::MAX, i32::MIN, -1);
+        assert_eq!(area_change(&mut sent, Some(odd)), Some(Some(odd)));
+        assert_eq!(sent, Some(odd));
+    }
 
     #[test]
     fn the_original_profile_keeps_typing_on() {
