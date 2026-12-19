@@ -710,3 +710,32 @@ fn a_new_safe_area_scale_or_turn_of_the_display_draws_the_picture_again() {
     };
     assert!(!moves_picture(&focus));
 }
+
+#[test]
+fn a_hidden_keyboard_and_a_tap_are_noted_until_read() {
+    use sdl3::sys::events as sys;
+    let hidden = Event::Unknown {
+        timestamp: 0,
+        type_: sys::SDL_EVENT_SCREEN_KEYBOARD_HIDDEN.into(),
+    };
+    let shown = Event::Unknown {
+        timestamp: 0,
+        type_: sys::SDL_EVENT_SCREEN_KEYBOARD_SHOWN.into(),
+    };
+    let (mut state, mut commands) = (State::default(), Vec::new());
+    state.note(shown, &mut commands);
+    assert!(!state.keyboard_hidden && !state.tapped);
+    state.note(hidden, &mut commands);
+    assert!(state.keyboard_hidden && !state.tapped);
+    let down = Event::MouseButtonDown {
+        timestamp: 0,
+        window_id: 1,
+        which: 0,
+        mouse_btn: MouseButton::Left,
+        clicks: 1,
+        x: 0.0,
+        y: 0.0,
+    };
+    state.note(down, &mut commands);
+    assert!(state.tapped);
+}

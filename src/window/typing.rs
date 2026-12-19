@@ -63,6 +63,9 @@ fn keyboard_on_demand(
 pub(super) struct Typing {
     screen_keyboard: bool,
     on: bool,
+    /// The player hid the keyboard with its own key while the field kept the focus: it comes back
+    /// on the next tap.
+    hidden: bool,
     /// The text input area last given to SDL, in points of the window.
     area: Option<Rect>,
 }
@@ -82,6 +85,7 @@ impl Typing {
         Typing {
             screen_keyboard,
             on,
+            hidden: false,
             area: None,
         }
     }
@@ -89,21 +93,26 @@ impl Typing {
     /// Shows the on-screen keyboard while a text field of the game has the focus, hides it after.
     /// On iOS the system lifts the picture by what the keyboard covers of the text input area:
     /// that area is the dialog of the field, so all of it stays in view.
-    pub(super) fn follow(&mut self, screen: &Screen, app: &mut rustyzoo::app::App) {
+    /// `closed`: the system hid the keyboard; `tapped`: a finger or a button came down.
+    pub(super) fn follow(
+        &mut self,
+        screen: &Screen,
+        app: &mut rustyzoo::app::App,
+        (closed, tapped): (bool, bool),
+    ) {
         let window = screen.canvas.window();
         let focus = app.interface().and_then(|ui| ui.text_focus_area());
         let field = focus.is_some();
         if !self.screen_keyboard {
             return;
         }
-        if field != self.on {
-            if field {
+        if let Some(start) = self.step(field, closed, tapped) {
+            if start {
                 start_text_input(window);
             } else {
                 // SAFETY: the window is open.
                 unsafe { SDL_StopTextInput(window.raw()) };
             }
-            self.on = field;
         }
         let want = focus
             .filter(|_| cfg!(target_os = "ios"))
@@ -111,6 +120,23 @@ impl Typing {
         if let Some(area) = area_change(&mut self.area, want) {
             set_text_input_area(window, area);
         }
+    }
+}
+
+impl Typing {
+    /// What to tell SDL when a text field has (`field`) or lacks the focus: start or stop text
+    /// input, or nothing. A keyboard hidden by the system (`closed`) stops text input, and a field
+    /// that keeps the focus starts it again on the next tap (`tapped`) only: SDL starts it only
+    /// from the stopped state, and the keyboard must not come back on its own.
+    fn step(&mut self, field: bool, closed: bool, tapped: bool) -> Option<bool> {
+        if closed && self.on {
+            (self.on, self.hidden) = (false, field);
+            return Some(false);
+        }
+        self.hidden &= field;
+        let want = field && (!self.hidden || tapped);
+        self.hidden &= !want;
+        (want != std::mem::replace(&mut self.on, want)).then_some(want)
     }
 }
 
@@ -160,6 +186,33 @@ mod tests {
         let odd = (-5, i32::MAX, i32::MIN, -1);
         assert_eq!(area_change(&mut sent, Some(odd)), Some(Some(odd)));
         assert_eq!(sent, Some(odd));
+    }
+
+    #[test]
+    fn a_keyboard_hidden_by_its_own_key_comes_back_on_the_next_tap() {
+        let mut t = Typing {
+            screen_keyboard: true,
+            on: false,
+            hidden: false,
+            area: None,
+        };
+        // A field gets the focus: the keyboard starts, once.
+        assert_eq!(t.step(true, false, false), Some(true));
+        assert_eq!(t.step(true, false, false), None);
+        // The player hides it: text input stops, and stays stopped while nothing is tapped.
+        assert_eq!(t.step(true, true, false), Some(false));
+        assert_eq!(t.step(true, false, false), None);
+        // A tap on the field starts it again, once.
+        assert_eq!(t.step(true, false, true), Some(true));
+        assert_eq!(t.step(true, false, true), None);
+        // Hidden again, then the field goes: nothing starts at the next tap on the map.
+        assert_eq!(t.step(true, true, false), Some(false));
+        assert_eq!(t.step(false, false, false), None);
+        assert_eq!(t.step(false, false, true), None);
+        // A keyboard that was not up needs no stop, and a hide with no field leaves it off.
+        assert_eq!(t.step(false, true, false), None);
+        assert_eq!(t.step(true, false, false), Some(true));
+        assert_eq!(t.step(false, false, false), Some(false));
     }
 
     #[test]

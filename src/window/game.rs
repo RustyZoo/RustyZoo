@@ -533,7 +533,8 @@ impl Play<'_> {
             None => false,
         };
         commands.clear();
-        self.typing.follow(screen, &mut self.app);
+        let keys = (take(&mut state.keyboard_hidden), take(&mut state.tapped));
+        self.typing.follow(screen, &mut self.app, keys);
         #[cfg(not(target_os = "emscripten"))]
         {
             self.start += super::bug_form(

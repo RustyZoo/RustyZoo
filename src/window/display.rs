@@ -111,6 +111,7 @@ fn orientations(ios: bool) -> Option<&'static str> {
 pub(crate) fn landscape_only() {
     if let Some(list) = orientations(cfg!(target_os = "ios"))
         && !sdl3::hint::set("SDL_ORIENTATIONS", list)
+        && std::env::var_os("SDL_ORIENTATIONS").is_none()
     {
         rustyzoo::logln!("rustyzoo: warning: the window orientations are not set");
     }
