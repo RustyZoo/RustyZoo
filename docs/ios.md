@@ -97,4 +97,4 @@ The app's `Info.plist` sets `ITSAppUsesNonExemptEncryption` to `false` (no non-e
 
 ## Known limits
 
-On an iPhone the game's buttons are small (see above). A pan moves the view by steps of 64 points, not smoothly. The icon is the 256 and 1024 pixel files of the desktop icon, scaled by the system.
+On an iPhone the game's buttons are small (see above). A pan moves the view by steps of 64 points, not smoothly. The icon is the compiled `AppIcon.icon` (`Assets.car`) with the 120 and 152 pixel PNGs older systems and the store read. The device build is ready for a store upload except for signing: SDL is built without its camera (no camera purpose string), the bundle declares its Bluetooth use (game controllers) and its `UserDefaults` use, and carries the keys and `PkgInfo` Xcode writes.

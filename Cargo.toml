@@ -35,6 +35,11 @@ ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 libc = "0.2"
 
+# The iOS build leaves SDL's camera out (the game never uses it): the app then links no camera API
+# and needs no camera purpose string. Cargo unifies the feature into the SDL build of that target.
+[target.'cfg(target_os = "ios")'.dependencies]
+sdl3-sys = { version = "0.7", default-features = false, features = ["no-sdl-camera"] }
+
 [dev-dependencies]
 # Writes the small archives that the tests need.
 zip = { version = "9.0.2", default-features = false, features = ["deflate-flate2-zlib-rs"] }

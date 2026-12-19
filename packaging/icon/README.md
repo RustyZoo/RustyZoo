@@ -1,5 +1,5 @@
 The pixel grids in `build.py` are the source of the icon; everything else here is generated.
-`python3 build.py` (needs Pillow) regenerates every file in `png/`, `rustyzoo.ico` and the two layers in `AppIcon.icon/Assets/`.
+`python3 build.py` (needs Pillow) regenerates every file in `png/`, `rustyzoo.ico` and the two layers in `AppIcon.icon/Assets/`, and the flattened `png/ios-120.png` and `png/ios-152.png` (the iPhone and iPad icons of the iOS bundle, which `ios/build.sh` copies as `AppIcon60x60@2x.png` and `AppIcon76x76@2x~ipad.png`).
 
 `AppIcon.icon` is the Icon Composer icon of macOS 26 and iOS 26 (`CFBundleIconName` `AppIcon`): a two-tone background
 layer and the gate on top. `car/` holds it compiled by `actool`, committed because CI and Linux have no Xcode; the
