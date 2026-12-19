@@ -515,6 +515,23 @@ fn a_click_focuses_a_field_and_types_with_its_limits() {
 }
 
 #[test]
+fn a_press_on_the_field_that_has_the_focus_is_noted_until_read() {
+    let mut ui = interface("pressed");
+    // The press that gives the focus is not one: the keyboard comes with the focus.
+    click(&mut ui, 55, 5);
+    assert!(!ui.field_pressed());
+    // Another press on the field that has it is, and is read once.
+    click(&mut ui, 55, 5);
+    assert!(ui.field_pressed());
+    assert!(!ui.field_pressed());
+    // One on a list, or on the other field (it gets the focus), is not.
+    click(&mut ui, 5, 5);
+    assert!(!ui.field_pressed());
+    click(&mut ui, 55, 25);
+    assert!(!ui.field_pressed());
+}
+
+#[test]
 fn a_numeric_field_takes_digits_only() {
     let mut ui = interface("numeric");
     click(&mut ui, 55, 25);

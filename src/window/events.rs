@@ -108,8 +108,6 @@ pub struct State {
     /// The on-screen keyboard was hidden (with its own hide key, or by the game), until the game
     /// reads it.
     pub keyboard_hidden: bool,
-    /// A finger or a mouse button came down since the game last read it.
-    pub tapped: bool,
 }
 
 /// A finger event as a [`Finger`], its position in points of a window of size `points`. A finger
@@ -235,10 +233,6 @@ impl State {
             commands.push(Command::Shift(on));
         }
         self.keyboard_hidden |= keyboard_hidden(&event);
-        self.tapped |= matches!(
-            event,
-            Event::FingerDown { .. } | Event::MouseButtonDown { .. }
-        );
         self.toggle |= input::alt_enter(&event);
         self.alternate ^= input::ctrl_c(&event);
         if self.interface {

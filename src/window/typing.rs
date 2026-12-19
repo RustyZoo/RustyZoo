@@ -93,15 +93,11 @@ impl Typing {
     /// Shows the on-screen keyboard while a text field of the game has the focus, hides it after.
     /// On iOS the system lifts the picture by what the keyboard covers of the text input area:
     /// that area is the dialog of the field, so all of it stays in view.
-    /// `closed`: the system hid the keyboard; `tapped`: a finger or a button came down.
-    pub(super) fn follow(
-        &mut self,
-        screen: &Screen,
-        app: &mut rustyzoo::app::App,
-        (closed, tapped): (bool, bool),
-    ) {
+    /// `closed`: the system hid the keyboard. A tap on the focused field brings it back.
+    pub(super) fn follow(&mut self, screen: &Screen, app: &mut rustyzoo::app::App, closed: bool) {
         let window = screen.canvas.window();
         let focus = app.interface().and_then(|ui| ui.text_focus_area());
+        let tapped = app.interface().is_some_and(|ui| ui.field_pressed());
         let field = focus.is_some();
         if !self.screen_keyboard {
             return;
@@ -126,8 +122,10 @@ impl Typing {
 impl Typing {
     /// What to tell SDL when a text field has (`field`) or lacks the focus: start or stop text
     /// input, or nothing. A keyboard hidden by the system (`closed`) stops text input, and a field
-    /// that keeps the focus starts it again on the next tap (`tapped`) only: SDL starts it only
-    /// from the stopped state, and the keyboard must not come back on its own.
+    /// that keeps the focus starts it again when a press lands on it (`tapped`) only: SDL starts it
+    /// only from the stopped state, and the keyboard must not come back on its own. It starts
+    /// after the press was applied: the system lifts the picture then, and a finger that goes up
+    /// after that would land elsewhere.
     fn step(&mut self, field: bool, closed: bool, tapped: bool) -> Option<bool> {
         if closed && self.on {
             (self.on, self.hidden) = (false, field);
