@@ -67,7 +67,11 @@ fn start() -> u8 {
     let mut setup = args == ["--setup"] || (args.is_empty() && launcher::shift_held());
     let mut back = false;
     loop {
-        let kept = if args == ["--setup"] { Vec::new() } else { args.clone() };
+        let kept = if args == ["--setup"] {
+            Vec::new()
+        } else {
+            args.clone()
+        };
         let (code, quit) = play(args, setup, back);
         // The settings entry of the game shows the launcher, which Cancel leaves for the same run.
         back = launcher::take_reopen();

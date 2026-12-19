@@ -89,7 +89,7 @@ impl App<'_> {
                     };
                     self.ask(kind);
                 }
-                SETTINGS_MENU_BUTTON if self.game.is_none() => self.ask(Asked::Settings),
+                SETTINGS_MENU_BUTTON if self.game.is_none() => self.proceed(Asked::Settings),
                 SETTINGS_GAME_BUTTON if self.game.is_some() => self.ask(Asked::Settings),
                 REPORT_BUTTON if self.game.is_some() => {
                     self.report_bug(crate::bugreport::unavailable());

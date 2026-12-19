@@ -883,7 +883,11 @@ fn page(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
     } else {
         (GREY, [210, 210, 195], Look::Rest)
     };
-    let go = if state.back { text::RESTART } else { text::PLAY };
+    let go = if state.back {
+        text::RESTART
+    } else {
+        text::PLAY
+    };
     let (label, at) = (to_cp1252(go.get(fr)), place(Hit::Play, n, extra));
     button(fb, &mut fonts.play, at, &label, colours, ink, play);
 }

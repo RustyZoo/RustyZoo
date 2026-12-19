@@ -735,8 +735,10 @@ mod log;
 mod main_buttons;
 mod minimap_bar;
 mod options;
-mod settings_entry;
 mod paint;
+mod settings_entry;
+#[cfg(test)]
+mod settings_entry_tests;
 mod view_buttons;
 pub use paint::{frame_hash, frame_hashes};
 #[cfg(test)]

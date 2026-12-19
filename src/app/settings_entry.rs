@@ -6,7 +6,7 @@
 use super::*;
 
 /// The label of the entry and its tooltip, in English and French.
-const TEXT: (&str, &str) = ("RustyZoo Settings", "Réglages de RustyZoo");
+pub(super) const TEXT: (&str, &str) = ("RustyZoo Settings", "Réglages de RustyZoo");
 const TIP: (&str, &str) = (
     "Game folder, game version, updates and reports",
     "Dossier du jeu, version du jeu, mises à jour et rapports",
@@ -26,7 +26,11 @@ impl App<'_> {
         let (id, above, step) = if self.game.is_none() {
             (SETTINGS_MENU_BUTTON, [RESUME_BUTTON, menu::EXIT], MENU_STEP)
         } else {
-            (SETTINGS_GAME_BUTTON, [REPORT_BUTTON, EXIT_BUTTON], GAME_STEP)
+            (
+                SETTINGS_GAME_BUTTON,
+                [REPORT_BUTTON, EXIT_BUTTON],
+                GAME_STEP,
+            )
         };
         let Some(ui) = self.ui.as_mut().filter(|ui| ui.text(id).is_none()) else {
             return;
