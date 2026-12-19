@@ -1,6 +1,6 @@
 # iOS build (iPad and iPhone)
 
-An early build of RustyZoo for the iPad and the iPhone (one app for both, landscape only), to try in the Xcode simulator, or on a device once signed with one's own developer account. The app holds no game files: at the first start the player picks the folder of their own copy of the game (in the Files app) and the app copies the files the game reads into its own storage, once. The game files never leave the iPad. It is not signed and not on the App Store or TestFlight.
+An early build of RustyZoo for the iPad and the iPhone (one app for both, landscape only), to try in the Xcode simulator, or on a device once signed with one's own developer account. The app holds no game files: at the first start the player picks the folder of their own copy of the game (in the Files app) and the app copies the files the game reads into its own storage, once. The game files never leave the iPad. It is not signed and not on the App Store or TestFlight. The app needs iOS 15 or later.
 
 ## Building for the simulator
 
