@@ -1152,3 +1152,25 @@ fn a_trial_folder_gets_a_warning_disc_not_the_check() {
     state.set_folder(None);
     assert_eq!(dot(&state), RED);
 }
+
+#[test]
+fn tmp_shot() {
+    let dir = std::env::var("SHOT_DIR").unwrap_or_default();
+    if dir.is_empty() {
+        return;
+    }
+    let game = std::path::PathBuf::from(std::env::var("SHOT_GAME").unwrap());
+    for french in [false, true] {
+        let mut state = State::new(Some(game.clone()), [Some(true); 2], [true, true]);
+        state.updates = Some(true);
+        state.profile = Profile::Enhanced;
+        state.back = std::env::var("SHOT_BACK").is_ok();
+        state.row |= state.back;
+        state.french = french;
+        let mut fonts = Fonts::new();
+        let fb = drawn(&mut fonts, &state);
+        let name = format!("{dir}/launcher-{}.png", if french { "fr" } else { "en" });
+        let file = std::fs::File::create(name).unwrap();
+        rustyzoo::sprite::write_png(&fb, file).unwrap();
+    }
+}

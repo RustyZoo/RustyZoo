@@ -297,6 +297,8 @@ pub struct App<'a> {
     fullscreen: bool,
     /// F8 or the options window's button asked for the bug report form and the shell has not shown it yet.
     report_wanted: bool,
+    /// The "RustyZoo settings" entry was used and the shell has not reopened the launcher yet.
+    settings_wanted: bool,
     /// The question that is open and what it leads to.
     asked: Option<Asked>,
     /// The menu is not shown yet ([`App::held_menu`]).
@@ -352,6 +354,8 @@ enum Asked {
     Tank,
     /// The restart notice of the options window: its answer deselects the Options button.
     Restart,
+    /// The "RustyZoo settings" entry: the game ends for the launcher.
+    Settings,
 }
 
 impl<'a> App<'a> {
@@ -469,6 +473,7 @@ impl<'a> App<'a> {
             settings,
             fullscreen: false,
             report_wanted: false,
+            settings_wanted: false,
             asked: None,
             warned: false,
             unopened: false,
@@ -730,6 +735,7 @@ mod log;
 mod main_buttons;
 mod minimap_bar;
 mod options;
+mod settings_entry;
 mod paint;
 mod view_buttons;
 pub use paint::{frame_hash, frame_hashes};

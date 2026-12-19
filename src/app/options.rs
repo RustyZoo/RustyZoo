@@ -320,11 +320,12 @@ impl App<'_> {
     /// The window shown or hidden since the last look (16.1), and a change of mode or display.
     pub(super) fn options_pass(&mut self) {
         self.options_start();
+        if self.game.is_some() && self.options.follows {
+            self.report_button();
+        }
+        self.settings_entry();
         if self.game.is_none() {
             return;
-        }
-        if self.options.follows {
-            self.report_button();
         }
         let Some(ui) = self.ui.as_mut() else { return };
         let shown = ui.shown(OPTIONS_PANEL);

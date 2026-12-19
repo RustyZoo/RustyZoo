@@ -18,6 +18,9 @@ pub(super) struct Shown {
     icloud: bool,
     /// The "Game Center" box is there: an Apple store build.
     game_center: bool,
+    /// Opened from the game: Cancel and the trial buttons are there, whatever the platform and
+    /// the folder.
+    back: bool,
 }
 
 impl std::ops::Deref for Shown {
@@ -37,7 +40,13 @@ impl Shown {
             quit: !cfg!(target_os = "ios"),
             icloud: false,
             game_center: false,
+            back: false,
         }
+    }
+
+    /// The page opened from the game (`back`) or not.
+    pub(super) fn with_back(self, back: bool) -> Self {
+        Self { back, ..self }
     }
 
     /// The page with the iCloud box there or not.
@@ -73,10 +82,10 @@ impl Shown {
         match hit {
             Hit::Answer(slot, _) => slot < self.len(),
             Hit::Privacy => !self.is_empty(),
-            Hit::Trial(_) => self.trials && extra != 0,
+            Hit::Trial(_) => (self.trials || self.back) && extra != 0,
             Hit::Updates => self.updates,
             Hit::Report => self.report,
-            Hit::Quit => self.quit,
+            Hit::Quit => self.quit || self.back,
             Hit::Icloud => self.icloud && !self.trials,
             Hit::GameCenter => self.game_center,
             _ => true,

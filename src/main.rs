@@ -65,13 +65,20 @@ fn start() -> u8 {
     let mut args: Vec<_> = std::env::args_os().skip(1).collect();
     // `--setup` alone, or a start without arguments with Shift held, reopens the launcher.
     let mut setup = args == ["--setup"] || (args.is_empty() && launcher::shift_held());
+    let mut back = false;
     loop {
-        let (code, quit) = play(args, setup);
-        if !again(cfg!(target_os = "ios"), quit) {
+        let kept = if args == ["--setup"] { Vec::new() } else { args.clone() };
+        let (code, quit) = play(args, setup, back);
+        // The settings entry of the game shows the launcher, which Cancel leaves for the same run.
+        back = launcher::take_reopen();
+        if back {
+            (args, setup) = (kept, true);
+        } else if again(cfg!(target_os = "ios"), quit) {
+            // The launcher shows even when it is not shown at the start.
+            (args, setup) = (Vec::new(), true);
+        } else {
             return code;
         }
-        // The launcher shows even when it is not shown at the start.
-        (args, setup) = (Vec::new(), true);
     }
 }
 
@@ -84,11 +91,13 @@ fn again(ios: bool, quit: bool) -> bool {
 
 /// One run: the launcher (with `setup`, or without arguments) then the command; the exit code, and
 /// whether the launcher was quit.
-fn play(args: Vec<OsString>, setup: bool) -> (u8, bool) {
+fn play(args: Vec<OsString>, setup: bool, back: bool) -> (u8, bool) {
     let boxed = setup || in_a_box(&args);
     let args = if boxed {
-        match launcher::start(setup) {
+        match launcher::start(setup, back) {
             Some(args) => args,
+            // Cancel: the game starts again as it did.
+            None if back => args,
             None => return (0, true),
         }
     } else {
