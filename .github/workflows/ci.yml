@@ -720,6 +720,8 @@ jobs:
           path: target/ios/RustyZoo.app
           if-no-files-found: error
       - run: ios/build.sh device target/ios-device
+      # The store wants a camera purpose string for any camera API: SDL is built without its camera.
+      - run: '! nm -u target/ios-device/RustyZoo.app/rustyzoo | grep -q AVCaptureDevice'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rustyzoo-ios-device

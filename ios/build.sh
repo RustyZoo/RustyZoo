@@ -23,9 +23,8 @@ rm -rf "$app"
 mkdir -p "$app"
 cp "target/$target/release/rustyzoo" "$app/rustyzoo"
 sed -e "s/@VERSION@/$version/g" -e "s/@PLATFORM@/$platform/" ios/Info.plist > "$app/Info.plist"
-# The icon files are copied, never resampled (the system scales them).
+# The icon files are copied (icon-256 is the saved game icon; the 120 and 152 pixel ones are the app icon).
 cp packaging/icon/png/rustyzoo-256.png "$app/icon-256.png"
-cp packaging/icon/png/rustyzoo-1024.png "$app/icon-1024.png"
 cp packaging/icon/png/ios-120.png "$app/AppIcon60x60@2x.png"
 cp packaging/icon/png/ios-152.png "$app/AppIcon76x76@2x~ipad.png"
 cp packaging/icon/car/ios/Assets.car "$app/"
