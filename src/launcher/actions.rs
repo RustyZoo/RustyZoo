@@ -2,6 +2,7 @@
 //! the new version), the bug report form, the policy page and the folder picker.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use rustyzoo::{crash, update};
@@ -11,6 +12,19 @@ use super::State;
 #[cfg(not(target_os = "emscripten"))]
 use super::layout;
 use super::layout::Layout;
+
+/// Set by a game that ended to show the settings: the launcher opens again (see [`start`]).
+static REOPEN: AtomicBool = AtomicBool::new(false);
+
+/// The game that just ended asks for the launcher, opened as the settings of RustyZoo.
+pub fn reopen() {
+    REOPEN.store(true, Ordering::Relaxed);
+}
+
+/// Whether the game that ended asked for the launcher, once.
+pub fn take_reopen() -> bool {
+    REOPEN.swap(false, Ordering::Relaxed)
+}
 
 /// Installs the offered version in a thread, which leaves its result in `slot`; an offer with a
 /// page opens it in the browser instead (a failure is a warning).

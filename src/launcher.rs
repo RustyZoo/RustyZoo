@@ -31,7 +31,6 @@
 use std::error::Error;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use rustyzoo::profile::{self, Profile};
@@ -60,6 +59,7 @@ pub(crate) mod text;
 mod touch;
 mod trial;
 use actions::{Picked, browse, open_policy, report, start_install};
+pub use actions::{reopen, take_reopen};
 #[cfg(test)]
 pub(crate) use draw::picture_size;
 pub(crate) use draw::{Face, Fonts, Look, bevel, button, checkbox, disc, fit, icon, line, write};
@@ -406,19 +406,6 @@ pub fn shift_held() -> bool {
     }
     #[cfg(not(any(windows, target_os = "macos")))]
     false
-}
-
-/// Set by a game that ended to show the settings: the launcher opens again (see [`start`]).
-static REOPEN: AtomicBool = AtomicBool::new(false);
-
-/// The game that just ended asks for the launcher, opened as the settings of RustyZoo.
-pub fn reopen() {
-    REOPEN.store(true, Ordering::Relaxed);
-}
-
-/// Whether the game that ended asked for the launcher, once.
-pub fn take_reopen() -> bool {
-    REOPEN.swap(false, Ordering::Relaxed)
 }
 
 /// The arguments a start without arguments goes on with: none when the launcher is switched off
