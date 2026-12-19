@@ -47,6 +47,20 @@ fn the_map_view_is_shown_and_has_the_keys_until_another_element_has_the_focus() 
 }
 
 #[test]
+fn the_keyboard_area_is_the_dialog_of_the_focused_field() {
+    let mut ui = interface("area", ROOT);
+    assert_eq!(ui.text_focus_area(), None);
+    ui.show(4);
+    let field = ui.tree.find(4).unwrap();
+    ui.tree.elements[field].state |= FOCUSED;
+    // The layout around the field, not the field.
+    assert_eq!(ui.text_focus_area(), Some((0, 0, 64, 48)));
+    assert_ne!(ui.text_focus_area(), Some(ui.tree.rect(field)));
+    ui.tree.elements[field].state |= HIDDEN;
+    assert_eq!(ui.text_focus_area(), None, "hidden");
+}
+
+#[test]
 fn only_a_shown_text_field_with_the_focus_wants_typing() {
     let mut ui = interface("typing", ROOT);
     assert!(!ui.text_focus());

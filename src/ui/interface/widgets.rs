@@ -464,9 +464,24 @@ impl Interface {
     /// Whether a shown text field has the keyboard focus: what a typed character goes to, and
     /// when a system with an on-screen keyboard shows it.
     pub fn text_focus(&self) -> bool {
-        (self.tree.elements.iter()).any(|e| {
+        self.focused_field().is_some()
+    }
+
+    /// The shown text field that has the focus.
+    fn focused_field(&self) -> Option<usize> {
+        (self.tree.elements.iter()).position(|e| {
             matches!(e.kind, Kind::EditableText(_)) && e.state & (FOCUSED | HIDDEN) == FOCUSED
         })
+    }
+
+    /// The rectangle (left, top, width, height, in pixels of the game) of the dialog that holds the
+    /// focused text field: the layout around it, else the field itself. A system with an on-screen
+    /// keyboard keeps all of it in view.
+    pub fn text_focus_area(&self) -> Option<(i32, i32, i32, i32)> {
+        let field = self.focused_field()?;
+        let layout = (self.tree.elements[field].parent)
+            .filter(|&p| matches!(self.tree.elements[p].kind, Kind::Layout));
+        Some(self.tree.rect(layout.unwrap_or(field)))
     }
 
     /// Takes the keyboard focus from the element `id`, if it has it.

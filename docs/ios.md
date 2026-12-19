@@ -43,7 +43,7 @@ The iOS app and the Mac App Store build (feature `store`) can sign the player in
 - The Apple Pencil acts at its tip: tap is a left click, held still half a second is a right click, moving drags with the left button down. SDL's own mouse and touch events for the pen are turned off (`SDL_PEN_MOUSE_EVENTS`, `SDL_PEN_TOUCH_EVENTS`) so that it gives one click and never counts as a finger; a palm that rests while the Pencil is down does nothing. A Pencil that hovers over the screen (an iPad with Pencil hover) moves the pointer like a mouse, so the held tool's ghost, the cursor and the highlights follow it; they go when it leaves its range. The Pencil never pans. Once it has been used, the fingers only navigate (pan, pinch, twist, tap): the Pencil draws. On a computer a pen tablet stays a mouse.
 - The mouse and the trackpad of an iPad work as on a computer, except the scroll at the edge of the screen.
 - In the launcher, a finger drag up or down scrolls the Changelog, the notes, the license and the trial list by rows, as the mouse wheel does; a drag is not a click.
-- The keyboard shows only while a text field of the game has the focus.
+- The keyboard shows only while a text field of the game has the focus. The picture is lifted by what the keyboard covers of the dialog that holds the field (SDL lifts the view by what the keyboard covers of the text input area, which the game sets to that dialog's rectangle), so the whole dialog, its list and its buttons stay in view.
 - Use the Enhanced game version (launcher): the game takes the size of the screen. It stays inside the safe area (rounded corners, the home bar); the rest of the screen is black.
 - The window is always the whole screen, landscape.
 

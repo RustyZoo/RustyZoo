@@ -6,15 +6,18 @@
 use sdl3::sys::keyboard::{
     SDL_CAPITALIZE_NONE, SDL_HasScreenKeyboardSupport, SDL_PROP_TEXTINPUT_AUTOCORRECT_BOOLEAN,
     SDL_PROP_TEXTINPUT_CAPITALIZATION_NUMBER, SDL_PROP_TEXTINPUT_MULTILINE_BOOLEAN,
-    SDL_PROP_TEXTINPUT_TYPE_NUMBER, SDL_StartTextInputWithProperties, SDL_StopTextInput,
-    SDL_TEXTINPUT_TYPE_TEXT,
+    SDL_PROP_TEXTINPUT_TYPE_NUMBER, SDL_SetTextInputArea, SDL_StartTextInputWithProperties,
+    SDL_StopTextInput, SDL_TEXTINPUT_TYPE_TEXT,
 };
 use sdl3::sys::properties::{
     SDL_CreateProperties, SDL_DestroyProperties, SDL_SetBooleanProperty, SDL_SetNumberProperty,
 };
+use sdl3::sys::rect::SDL_Rect;
 use sdl3::video::Window;
 
 use rustyzoo::profile::Profile;
+
+use super::screen::Screen;
 
 /// Starts text input in `window`: plain text on one line, no correction. A refusal is a warning.
 pub(crate) fn start_text_input(window: &Window) {
@@ -60,6 +63,8 @@ fn keyboard_on_demand(
 pub(super) struct Typing {
     screen_keyboard: bool,
     on: bool,
+    /// The text input area last given to SDL, in points of the window.
+    area: Option<(i32, i32, i32, i32)>,
 }
 
 impl Typing {
@@ -77,22 +82,51 @@ impl Typing {
         Typing {
             screen_keyboard,
             on,
+            area: None,
         }
     }
 
     /// Shows the on-screen keyboard while a text field of the game has the focus, hides it after.
-    pub(super) fn follow(&mut self, window: &Window, app: &mut rustyzoo::app::App) {
-        let field = app.interface().is_some_and(|ui| ui.text_focus());
-        if !self.screen_keyboard || field == self.on {
+    /// On iOS the system lifts the picture by what the keyboard covers of the text input area:
+    /// that area is the dialog of the field, so all of it stays in view.
+    pub(super) fn follow(&mut self, screen: &Screen, app: &mut rustyzoo::app::App) {
+        let window = screen.canvas.window();
+        let focus = app.interface().and_then(|ui| ui.text_focus_area());
+        let field = focus.is_some();
+        if !self.screen_keyboard {
             return;
         }
-        if field {
-            start_text_input(window);
-        } else {
-            // SAFETY: the window is open.
-            unsafe { SDL_StopTextInput(window.raw()) };
+        if field != self.on {
+            if field {
+                start_text_input(window);
+            } else {
+                // SAFETY: the window is open.
+                unsafe { SDL_StopTextInput(window.raw()) };
+            }
+            self.on = field;
         }
-        self.on = field;
+        if cfg!(target_os = "ios") && field {
+            let area = focus.and_then(|g| screen.window_area(g));
+            if area != self.area {
+                self.area = area;
+                set_text_input_area(window, area);
+            }
+        } else {
+            self.area = None;
+        }
+    }
+}
+
+/// Tells SDL where the text field is (`None`: nowhere); a refusal is a warning.
+fn set_text_input_area(window: &Window, area: Option<(i32, i32, i32, i32)>) {
+    let rect = area.map(|(x, y, w, h)| SDL_Rect { x, y, w, h });
+    let at = rect.as_ref().map_or(std::ptr::null(), std::ptr::from_ref);
+    // SAFETY: the window is open and `at` is null or points to `rect` for the whole call.
+    if !unsafe { SDL_SetTextInputArea(window.raw(), at, 0) } {
+        rustyzoo::logln!(
+            "rustyzoo: warning: no text input area: {}",
+            sdl3::get_error()
+        );
     }
 }
 
