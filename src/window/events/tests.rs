@@ -710,3 +710,17 @@ fn a_new_safe_area_scale_or_turn_of_the_display_draws_the_picture_again() {
     };
     assert!(!moves_picture(&focus));
 }
+
+#[test]
+fn a_hidden_keyboard_is_noted_until_read() {
+    use sdl3::sys::events as sys;
+    let event = |type_: sys::SDL_EventType| Event::Unknown {
+        timestamp: 0,
+        type_: type_.into(),
+    };
+    let (mut state, mut commands) = (State::default(), Vec::new());
+    state.note(event(sys::SDL_EVENT_SCREEN_KEYBOARD_SHOWN), &mut commands);
+    assert!(!state.keyboard_hidden);
+    state.note(event(sys::SDL_EVENT_SCREEN_KEYBOARD_HIDDEN), &mut commands);
+    assert!(state.keyboard_hidden);
+}

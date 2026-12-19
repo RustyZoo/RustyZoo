@@ -33,6 +33,8 @@ pub(super) struct Input {
     pub(super) bar_repeat: Option<(usize, Part, u64)>,
     /// Where in its thumb a press on a scroll bar's thumb was.
     pub(super) grab: i32,
+    /// A press landed on a text field that already had the focus, until [`Interface::field_pressed`].
+    field_pressed: bool,
 }
 
 impl Interface {
@@ -181,6 +183,12 @@ impl Interface {
         self.event(format!("hover {id}"));
     }
 
+    /// Whether a press landed on the text field that already had the focus since the last call:
+    /// a tap on it, which asks for the keyboard again after the player hid it.
+    pub fn field_pressed(&mut self) -> bool {
+        std::mem::take(&mut self.input.field_pressed)
+    }
+
     fn down(&mut self) -> bool {
         let at = self.input.pointer;
         if self.input.capture.is_some() {
@@ -214,7 +222,10 @@ impl Interface {
                 match self.tree.elements[t].kind {
                     Kind::ScrollBar(_) => self.bar_down(t, at),
                     Kind::ListBox(_) => self.list_down(t, at),
-                    Kind::EditableText(_) => self.field_down(t, at, gained),
+                    Kind::EditableText(_) => {
+                        self.input.field_pressed |= !gained;
+                        self.field_down(t, at, gained)
+                    }
                     _ => {}
                 }
             }

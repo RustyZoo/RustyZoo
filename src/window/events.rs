@@ -49,6 +49,12 @@ pub fn moves_picture(event: &Event) -> bool {
     }
 }
 
+/// Whether `event` tells that the on-screen keyboard was hidden. The binding does not name it.
+pub fn keyboard_hidden(event: &Event) -> bool {
+    matches!(event, Event::Unknown { type_, .. }
+        if *type_ == u32::from(sdl3::sys::events::SDL_EVENT_SCREEN_KEYBOARD_HIDDEN))
+}
+
 /// Whether the maximise button of the title bar was pressed on a windowed game, from the flags
 /// of the window (read, like [`asleep`]): the game then goes to full screen (input 3.4).
 pub fn maximised(flags: WindowFlags, fullscreen: bool) -> bool {
@@ -99,6 +105,9 @@ pub struct State {
     pub pen: bool,
     /// The size of the window in points, which the finger positions (0 to 1) are scaled by.
     pub points: (f32, f32),
+    /// The on-screen keyboard was hidden (with its own hide key, or by the game), until the game
+    /// reads it.
+    pub keyboard_hidden: bool,
 }
 
 /// A finger event as a [`Finger`], its position in points of a window of size `points`. A finger
@@ -223,6 +232,7 @@ impl State {
         if let Some(on) = input::shift(&event).filter(|_| self.interface) {
             commands.push(Command::Shift(on));
         }
+        self.keyboard_hidden |= keyboard_hidden(&event);
         self.toggle |= input::alt_enter(&event);
         self.alternate ^= input::ctrl_c(&event);
         if self.interface {
