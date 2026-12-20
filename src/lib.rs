@@ -57,6 +57,9 @@ pub mod staff;
 pub mod startup;
 pub mod stats;
 pub mod status;
+// The web build has no sockets and no random numbers.
+#[cfg(not(target_os = "emscripten"))]
+pub mod stream;
 pub mod streamer;
 pub mod strings;
 pub mod terrain;

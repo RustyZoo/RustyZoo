@@ -3,9 +3,6 @@
 use super::main_buttons::{ROTATE_CCW, ROTATE_CW, ZOOM_IN, ZOOM_OUT};
 use super::*;
 
-/// The most characters of an outside name: the limit of the game's name fields.
-const NAME_LIMIT: usize = 17;
-
 impl App<'_> {
     pub(super) fn apply(&mut self, command: Command) {
         let command = if command == Command::Back {
