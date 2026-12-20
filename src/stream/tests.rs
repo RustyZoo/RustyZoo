@@ -194,3 +194,65 @@ fn the_token_is_kept_in_the_folder() {
     assert_eq!(second.len(), 32);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn a_slow_client_holds_neither_the_others_nor_the_end() {
+    let stream = start();
+    let mut slow = TcpStream::connect(("127.0.0.1", stream.port)).unwrap();
+    slow.write_all(b"G").unwrap();
+    let auth = format!("Authorization: Bearer {TOKEN}\n");
+    let started = std::time::Instant::now();
+    assert!(ask(stream.port, &post(&auth), BOB).contains("202"));
+    drop(stream);
+    assert!(
+        started.elapsed() < Duration::from_secs(1),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
+#[test]
+fn the_feeds_of_gone_clients_are_closed() {
+    let stream = start();
+    let head =
+        format!("GET /events HTTP/1.1\nHost: 127.0.0.1:PORT\nAuthorization: Bearer {TOKEN}\n");
+    let feed = || {
+        let mut feed = TcpStream::connect(("127.0.0.1", stream.port)).unwrap();
+        let head = head
+            .replace("PORT", &stream.port.to_string())
+            .replace('\n', "\r\n");
+        write!(feed, "{head}\r\n").unwrap();
+        let mut line = String::new();
+        BufReader::new(&feed).read_line(&mut line).unwrap();
+        (feed, line)
+    };
+    for _ in 0..3 * MAX_FEEDS {
+        assert!(feed().1.contains("200"));
+    }
+    // The client of the last one went too.
+    let gone = std::time::Instant::now();
+    while stream.watched() {
+        assert!(gone.elapsed() < Duration::from_secs(5));
+        std::thread::yield_now();
+    }
+    let kept: Vec<_> = (0..MAX_FEEDS).map(|_| feed()).collect();
+    assert!(kept.iter().all(|f| f.1.contains("200")));
+    assert!(feed().1.contains("503"));
+    assert!(stream.watched());
+}
+
+#[cfg(unix)]
+#[test]
+fn the_token_file_is_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("rustyzoo-stream-mode-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(TOKEN_FILE), "short").unwrap();
+    token(&dir).unwrap();
+    let mode = std::fs::metadata(dir.join(TOKEN_FILE))
+        .unwrap()
+        .permissions()
+        .mode();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(mode & 0o777, 0o600, "{mode:o}");
+}

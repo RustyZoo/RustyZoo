@@ -16,7 +16,7 @@
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -33,6 +33,9 @@ pub const TOKEN_FILE: &str = "stream-token.txt";
 /// The longest request head and body read.
 const HEAD_LIMIT: u64 = 8192;
 const BODY_LIMIT: usize = 4096;
+/// The most requests read at a time (each on its own thread) and the most feeds open.
+const MAX_CLIENTS: usize = 16;
+const MAX_FEEDS: usize = 8;
 /// The log lines (without their pass) that are events.
 const EVENTS: [&str; 5] = [
     "animal escape ",
@@ -102,7 +105,15 @@ pub fn token(dir: &Path) -> io::Result<String> {
     ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut bytes)
         .map_err(|_| io::Error::other("no random numbers"))?;
     let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-    crate::userdir::write_atomic(&path, format!("{token}\n").as_bytes())?;
+    // Made anew, readable by its owner only on Unix.
+    let _ = std::fs::remove_file(&path);
+    let mut file = std::fs::OpenOptions::new();
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut file, 0o600);
+    file.write(true)
+        .create_new(true)
+        .open(&path)?
+        .write_all(format!("{token}\n").as_bytes())?;
     Ok(token)
 }
 
@@ -113,12 +124,13 @@ impl Stream {
         let port = listener.local_addr()?.port();
         let (sender, intents) = channel();
         let feeds = Arc::new(Mutex::new(Vec::new()));
-        let server = Server {
+        let server = Arc::new(Server {
             host: format!("127.0.0.1:{port}"),
             token,
             sender,
             feeds: feeds.clone(),
-        };
+            clients: AtomicUsize::new(0),
+        });
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = stop.clone();
         let thread = std::thread::Builder::new()
@@ -128,7 +140,7 @@ impl Stream {
                     if stopped.load(Ordering::Relaxed) {
                         break;
                     }
-                    let _ = server.answer(client);
+                    server.spawn(client);
                 }
             })?;
         Ok(Stream {
@@ -145,9 +157,12 @@ impl Stream {
         self.intents.try_iter().collect()
     }
 
-    /// Whether a feed is open.
+    /// Whether a feed is open; the feeds whose client has gone are closed.
     pub fn watched(&self) -> bool {
-        self.feeds.lock().is_ok_and(|f| !f.is_empty())
+        self.feeds.lock().is_ok_and(|mut feeds| {
+            prune(&mut feeds);
+            !feeds.is_empty()
+        })
     }
 
     /// Writes the events among the log `lines` to the open feeds; a feed that cannot take them at
@@ -160,6 +175,16 @@ impl Stream {
     }
 }
 
+/// Closes the feeds whose client has gone (a read of the nonblocking socket finds its end).
+fn prune(feeds: &mut Vec<TcpStream>) {
+    feeds.retain(|feed| match feed.peek(&mut [0]) {
+        Ok(n) => n > 0,
+        Err(e) => e.kind() == io::ErrorKind::WouldBlock,
+    });
+}
+
+/// The server thread is woken and waited for (it reads no request itself), so the port is free
+/// again for the next game of the run; the requests being read end on their own.
 impl Drop for Stream {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
@@ -196,9 +221,28 @@ struct Server {
     token: String,
     sender: Sender<Command>,
     feeds: Arc<Mutex<Vec<TcpStream>>>,
+    /// The requests being read.
+    clients: AtomicUsize,
 }
 
 impl Server {
+    /// Answers `client` on a thread of its own, unless [`MAX_CLIENTS`] are being read: then it is
+    /// closed.
+    fn spawn(self: &Arc<Self>, client: TcpStream) {
+        if self.clients.fetch_add(1, Ordering::Relaxed) >= MAX_CLIENTS {
+            self.clients.fetch_sub(1, Ordering::Relaxed);
+            return;
+        }
+        let server = self.clone();
+        let spawned = std::thread::Builder::new().spawn(move || {
+            let _ = server.answer(client);
+            server.clients.fetch_sub(1, Ordering::Relaxed);
+        });
+        if spawned.is_err() {
+            self.clients.fetch_sub(1, Ordering::Relaxed);
+        }
+    }
+
     /// Reads one request of `client` and answers it.
     fn answer(&self, client: TcpStream) -> io::Result<()> {
         client.set_read_timeout(Some(Duration::from_secs(2)))?;
@@ -233,13 +277,21 @@ impl Server {
         } else if !auth.is_some_and(|a| same(a.as_bytes(), self.token.as_bytes())) {
             "401 Unauthorized"
         } else if request == "GET /events" {
-            let mut feed = client.try_clone()?;
-            feed.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nConnection: close\r\n\r\n")?;
+            let feed = client.try_clone()?;
             feed.set_nonblocking(true)?;
-            if let Ok(mut feeds) = self.feeds.lock() {
+            let mut feeds = self
+                .feeds
+                .lock()
+                .map_err(|_| io::Error::other("poisoned"))?;
+            prune(&mut feeds);
+            if feeds.len() < MAX_FEEDS {
+                // Kept before the answer, so a client that reads it is fed.
                 feeds.push(feed);
+                drop(feeds);
+                let mut client = client;
+                return client.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nConnection: close\r\n\r\n");
             }
-            return Ok(());
+            "503 Service Unavailable"
         } else if request == "POST /intent" {
             match (length <= BODY_LIMIT).then(|| intent(&body)).flatten() {
                 Some(command) => {
