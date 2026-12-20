@@ -17,26 +17,26 @@ const MENU_STEP: i32 = 40;
 const GAME_STEP: i32 = 31;
 
 impl App<'_> {
-    /// Adds the entry to the main menu or to the options window (once each), under the last of
-    /// the buttons the enhanced profile put there. The web page has no launcher: no entry.
+    /// Adds the entry to the main menu or to the options window (once each): under Exit (the
+    /// recovery button goes under it) or under the enhanced profile's report button. The web page
+    /// has no launcher: no entry.
     pub(super) fn settings_entry(&mut self) {
         if cfg!(target_os = "emscripten") {
             return;
         }
         let (id, above, step) = if self.game.is_none() {
-            (SETTINGS_MENU_BUTTON, [RESUME_BUTTON, menu::EXIT], MENU_STEP)
+            (SETTINGS_MENU_BUTTON, &[menu::EXIT][..], MENU_STEP)
         } else {
             (
                 SETTINGS_GAME_BUTTON,
-                [REPORT_BUTTON, EXIT_BUTTON],
+                &[REPORT_BUTTON, EXIT_BUTTON][..],
                 GAME_STEP,
             )
         };
         let Some(ui) = self.ui.as_mut().filter(|ui| ui.text(id).is_none()) else {
             return;
         };
-        // The enhanced profile's buttons come first: the entry goes under the last that is there.
-        let above = above.into_iter().find(|&b| ui.text(b).is_some());
+        let above = above.iter().copied().find(|&b| ui.text(b).is_some());
         let fr = crate::bugreport::french(self.renderer.vfs().root());
         let text = to_cp1252(if fr { TEXT.1 } else { TEXT.0 });
         let size = (self.frame.width as i32, self.frame.height as i32);

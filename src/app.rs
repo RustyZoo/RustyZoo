@@ -405,6 +405,8 @@ impl<'a> App<'a> {
         app.menu_held = true;
         app.music = music;
         app.options_start();
+        // The entry is there before the first picture and the start-up's boxes.
+        app.settings_entry();
         Ok(app)
     }
 
