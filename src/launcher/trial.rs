@@ -308,12 +308,13 @@ pub(super) fn hit(x: i32, y: i32, n: usize, extra: i32) -> Option<Hit> {
         })
 }
 
-/// The two buttons, the bar and the note of the trial row (the row starts at `y` 130).
+/// The two buttons, the bar and the note of the trial row (the row starts at `y` 130). `failed` is
+/// the line of the last failure, as it is to be shown.
 pub(super) fn paint_row(
     fb: &mut Framebuffer,
     fonts: &mut Fonts,
     (flow, pointer): (&Flow, &Pointer),
-    n: usize,
+    (n, failed): (usize, Option<&str>),
 ) {
     let busy = flow.working.is_some();
     let fr = flow.french;
@@ -345,7 +346,7 @@ pub(super) fn paint_row(
             Justify::Left,
         );
     };
-    match (flow.working, &flow.note) {
+    match (flow.working, failed) {
         (Some((i, false)), _) => {
             let size = TRIALS[i].size.max(1);
             let got = flow.progress.load(Ordering::Relaxed).min(size);

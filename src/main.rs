@@ -97,6 +97,7 @@ fn again(ios: bool, quit: bool) -> bool {
 /// whether the launcher was quit.
 fn play(args: Vec<OsString>, setup: bool, back: bool) -> (u8, bool) {
     let boxed = setup || in_a_box(&args);
+    rustyzoo::streamer::load();
     let args = if boxed {
         match launcher::start(setup, back) {
             Some(args) => args,
@@ -107,6 +108,9 @@ fn play(args: Vec<OsString>, setup: bool, back: bool) -> (u8, bool) {
     } else {
         args
     };
+    // The launcher may have changed the box.
+    rustyzoo::streamer::load();
+    let install = rustyzoo::streamer::install_of(&args);
     let code = match cli::run(args) {
         Ok(()) => 0,
         Err(CliError::Usage) => {
@@ -117,7 +121,7 @@ fn play(args: Vec<OsString>, setup: bool, back: bool) -> (u8, bool) {
         Err(CliError::Failed(err)) => {
             let _ = writeln!(io::stderr(), "rustyzoo: {err}");
             if boxed {
-                show_box(&err.to_string());
+                show_box(&rustyzoo::streamer::hide(&err.to_string(), &install));
             }
             1
         }

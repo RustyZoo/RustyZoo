@@ -134,6 +134,7 @@ impl App<'_> {
         let jpeg = ini_whole(&ini, "UI", "useJPEG").is_none_or(|n| n != 0);
         let quality =
             ini_whole(&ini, "UI", "JPEGQuality").unwrap_or(crate::snapshot::DEFAULT_QUALITY);
+        let french = crate::bugreport::french(self.renderer.vfs().root());
         let name = self
             .ui
             .as_ref()
@@ -149,11 +150,15 @@ impl App<'_> {
             .and_then(|dir| crate::snapshot::write(&dir, image, jpeg, quality));
         let Some(ui) = &mut self.ui else { return };
         let text = match written {
-            Ok(path) => expand(
-                &Plain,
-                &ui.string(WRITTEN),
-                &[Arg::Text(&path.to_string_lossy())],
-            ),
+            Ok(path) => {
+                // Streamer mode keeps the folder of the player off the message line.
+                let shown = if crate::streamer::on() {
+                    crate::streamer::hidden(french).into()
+                } else {
+                    path.to_string_lossy()
+                };
+                expand(&Plain, &ui.string(WRITTEN), &[Arg::Text(&shown)])
+            }
             Err(why) => {
                 crate::logln!("rustyzoo: warning: snapshot: {why}");
                 ui.string(FAILED)
