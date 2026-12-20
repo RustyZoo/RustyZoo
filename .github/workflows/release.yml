@@ -5,7 +5,8 @@ name: Release
 # A package job publishes nothing. On a tag the last job (feed) signs the update feed and uploads it
 # with the update files and the 5 full package archives to the release of the tag (see CONTRIBUTING.md).
 # No game or trial data goes into a package.
-# The mas job builds the Mac App Store package and uploads it to App Store Connect (see its comment).
+# The mas and ios-store jobs build the Mac App Store package and the iOS App Store ipa and upload them
+# to App Store Connect (see their comments).
 on:
   push:
     tags: ['v*']
@@ -584,6 +585,116 @@ jobs:
         run: |
           security delete-keychain "$KEYCHAIN" || true
           rm -rf "$RUNNER_TEMP"/*.p12 "$RUNNER_TEMP/rustyzoo.provisionprofile" ~/.appstoreconnect/private_keys
+
+  # The iOS App Store build (docs/ios.md): ios/build.sh signs the device app with the Apple
+  # Distribution identity of the mas job and the profile (the `store` build, with the notices), packs the .ipa (with the symbols of its
+  # dSYM), and altool validates and uploads it. It needs MAS_APP_P12, MAS_P12_PASSWORD, IOS_PROFILE
+  # (base64 of the "RustyZoo iOS App Store" profile), ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (base64)
+  # and APPLE_TEAM_ID; without one it ends green. CFBundleVersion is <run number>.<run attempt>, so
+  # a rerun is greater than the last upload of the same version.
+  ios-store:
+    name: iOS App Store
+    runs-on: macos-15
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      MAS_APP_P12: ${{ secrets.MAS_APP_P12 }}
+      MAS_P12_PASSWORD: ${{ secrets.MAS_P12_PASSWORD }}
+      IOS_PROFILE: ${{ secrets.IOS_PROFILE }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    steps:
+      - name: Check the store secrets
+        id: secrets
+        run: |
+          if [ -n "$MAS_APP_P12" ] && [ -n "$MAS_P12_PASSWORD" ] && [ -n "$IOS_PROFILE" ] \
+            && [ -n "$ASC_KEY_ID" ] && [ -n "$ASC_ISSUER_ID" ] && [ -n "$ASC_KEY_P8" ] && [ -n "$TEAM_ID" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice title=iOS App Store::secrets missing, nothing is built"
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.secrets.outputs.enabled == 'true'
+        with:
+          persist-credentials: false
+
+      - name: Check the tag
+        if: steps.secrets.outputs.enabled == 'true'
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          [ -n "$version" ] || { echo "no version in Cargo.toml"; exit 1; }
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error title=Tag::the tag $GITHUB_REF_NAME is not v$version (Cargo.toml)"
+            exit 1
+          fi
+
+      - name: Install the Rust toolchain from rust-toolchain.toml
+        if: steps.secrets.outputs.enabled == 'true'
+        run: rustup toolchain install --profile minimal --target aarch64-apple-ios
+
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        if: steps.secrets.outputs.enabled == 'true'
+        with:
+          tool: cargo-about@0.9.3
+      - name: Generate the third-party notices
+        if: steps.secrets.outputs.enabled == 'true'
+        run: |
+          cargo fetch --locked
+          mkdir -p target
+          cargo about generate --offline --locked --no-default-features --features store -o target/THIRD-PARTY-NOTICES.txt packaging/notices/about.hbs
+          [ -s target/THIRD-PARTY-NOTICES.txt ]
+
+      - name: Import the certificate and the profile
+        id: keychain
+        if: steps.secrets.outputs.enabled == 'true'
+        run: |
+          umask 077
+          kc=$RUNNER_TEMP/rustyzoo-ios.keychain-db
+          echo "KEYCHAIN=$kc" >> "$GITHUB_ENV"
+          pw=$(openssl rand -hex 24)
+          security create-keychain -p "$pw" "$kc"
+          security set-keychain-settings -lut 3600 "$kc"
+          security unlock-keychain -p "$pw" "$kc"
+          printf '%s' "$MAS_APP_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$MAS_P12_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$pw" "$kc" > /dev/null
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          list=$(security find-identity -v "$kc")
+          app=$(sed -n "s/^ *[0-9]*) \([0-9A-F]\{40\}\) \"Apple Distribution:.*($TEAM_ID)\"\$/\1/p" <<< "$list" | head -n 1)
+          [ -n "$app" ] || { echo "::error title=Signing::no Apple Distribution identity for the team"; exit 1; }
+          printf '%s' "$IOS_PROFILE" | base64 --decode > "$RUNNER_TEMP/rustyzoo-ios.mobileprovision"
+          echo "app=$app" >> "$GITHUB_OUTPUT"
+
+      - name: Build the signed ipa
+        if: steps.secrets.outputs.enabled == 'true'
+        run: |
+          umask 022
+          BUILD="${{ github.run_number }}.${{ github.run_attempt }}" IDENTITY="${{ steps.keychain.outputs.app }}" \
+            PROFILE="$RUNNER_TEMP/rustyzoo-ios.mobileprovision" ios/build.sh device target/ios-store
+          [ -s target/ios-store/RustyZoo.ipa ]
+
+      - name: Validate and upload the ipa
+        if: steps.secrets.outputs.enabled == 'true'
+        run: |
+          umask 077
+          # altool reads AuthKey_<id>.p8 from this folder.
+          mkdir -p ~/.appstoreconnect/private_keys
+          printf '%s' "$ASC_KEY_P8" | base64 --decode > ~/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8
+          auth=(--type ios --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID")
+          xcrun altool --validate-app -f target/ios-store/RustyZoo.ipa "${auth[@]}"
+          xcrun altool --upload-app -f target/ios-store/RustyZoo.ipa "${auth[@]}"
+
+      - name: Delete the keychain and the key
+        if: always() && steps.keychain.outcome != 'skipped'
+        run: |
+          security delete-keychain "$KEYCHAIN" || true
+          rm -rf "$RUNNER_TEMP"/*.p12 "$RUNNER_TEMP/rustyzoo-ios.mobileprovision" ~/.appstoreconnect/private_keys
 
   # Only on a tag. Without the repository variable RUSTYZOO_UPDATE_KEY or the secret RUSTYZOO_FEED_KEY
   # (the PEM private key) it signs nothing and ends green. The release is made as a draft when the

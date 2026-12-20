@@ -813,7 +813,11 @@ fn the_french_words_fit_their_buttons_and_lines() {
         }
     }
     // The labels of the boxes stay inside the place that takes the click.
-    for (t, hit) in [(&text::UPDATES, Hit::Updates), (&text::SHOW, Hit::Show)] {
+    for (t, hit) in [
+        (&text::UPDATES, Hit::Updates),
+        (&text::SHOW, Hit::Show),
+        (&text::STREAMER, Hit::Streamer),
+    ] {
         for s in tr(t) {
             assert!(fits(&fonts.body, s, button_of(hit) - 20), "{s}");
         }
@@ -821,6 +825,10 @@ fn the_french_words_fit_their_buttons_and_lines() {
     let [l, _, r, _] = update_places(0, 0)[3].1;
     for s in tr(&text::UPDATES) {
         assert!(fits(&fonts.body, s, r - l - 20), "{s}");
+    }
+    for french in [false, true] {
+        let hidden = streamer::hidden(french);
+        assert!(fits(&fonts.body, hidden, 330), "{hidden}");
     }
     // One line between the margins of the panel.
     let line = W - 48;
@@ -1196,4 +1204,86 @@ fn the_game_asks_for_the_launcher_once() {
     super::reopen();
     assert!(super::take_reopen());
     assert!(!super::take_reopen(), "once");
+}
+
+#[test]
+fn the_streamer_box_is_kept_with_the_other_choices_and_off_by_default() {
+    let tree = Temp::new("launcher-streamer-keep");
+    let user = tree.0.join("user");
+    std::fs::create_dir_all(&user).unwrap();
+    let mut state = State::new(Some(install(&tree)), [Some(true); 2], [true, true]);
+    assert!(!state.streamer && !streamer::enabled(Some(&user)));
+    state.save(&user).unwrap();
+    assert!(
+        userdir::setting(&user, "RustyZoo", streamer::KEY).is_none(),
+        "a start that never touched the box leaves it unwritten"
+    );
+    state.streamer = true;
+    state.save(&user).unwrap();
+    assert!(streamer::enabled(Some(&user)));
+    state.streamer = false;
+    state.save(&user).unwrap();
+    assert!(!streamer::enabled(Some(&user)));
+    assert_eq!(
+        userdir::setting(&user, "RustyZoo", streamer::KEY).as_deref(),
+        Some("0")
+    );
+}
+
+#[test]
+fn a_click_on_the_streamer_box_lands_on_it_and_no_other_place_covers_it() {
+    for n in 0..=2 {
+        let shown = Shown::new((0..n).collect(), true, false, true);
+        let [l, t, r, b] = place(Hit::Streamer, n, 0);
+        for (x, y) in [(l, t), (r, b), (l + 5, (t + b) / 2)] {
+            assert_eq!(hit(x, y, &shown, 0), Some(Hit::Streamer), "{n}");
+        }
+        for &(other, _) in PLACES.iter().filter(|p| p.0 != Hit::Streamer) {
+            let [ol, ot, or, ob] = place(other, n, 0);
+            assert!(or < l || ol > r || ob < t || ot > b, "{other:?} overlaps");
+        }
+    }
+}
+
+#[test]
+fn in_streamer_mode_the_launcher_draws_no_folder_and_no_path() {
+    let (one, two) = (
+        Temp::new("launcher-hide-one"),
+        Temp::new("launcher-hide-two"),
+    );
+    let (a, b) = (install(&one), install(&two));
+    let mut fonts = Fonts::new();
+    let save = std::env::temp_dir().join("me").join("x.zoo");
+    let mut shot = |game: &Path, on: bool| {
+        let mut state = State::new(Some(game.to_path_buf()), [Some(true); 2], [true, true]);
+        state.streamer = on;
+        state.trials.note = Some(format!("failed: {}/zoo.ini", game.display()));
+        let hidden = (
+            state.folder_text(),
+            state
+                .shown(&format!("cannot open {}: gone", save.display()))
+                .into_owned(),
+        );
+        (drawn(&mut fonts, &state).pixels, hidden)
+    };
+    // Off: the folders are drawn, so the pictures differ and the path is as it is.
+    let (pa, (fa, na)) = shot(&a, false);
+    let (pb, _) = shot(&b, false);
+    assert_ne!(pa, pb);
+    assert_eq!(fa, a.display().to_string());
+    assert!(na.contains(&save.display().to_string()), "{na}");
+    // On: nothing tells one folder from the other, in both languages.
+    let (pa, (fa, na)) = shot(&a, true);
+    let (pb, _) = shot(&b, true);
+    assert_eq!(pa, pb);
+    assert_eq!(fa, streamer::hidden(false));
+    assert!(!na.contains("x.zoo") && na.contains("gone"), "{na}");
+    let mut fr = State::new(Some(a), [Some(true); 2], [true, true]);
+    fr.streamer = true;
+    fr.french = true;
+    assert_eq!(fr.folder_text(), streamer::hidden(true));
+    // No folder at all stays an empty field.
+    let mut none = State::new(None, [Some(true); 2], [true, true]);
+    none.streamer = true;
+    assert_eq!(none.folder_text(), "");
 }

@@ -256,3 +256,16 @@ fn the_token_file_is_private() {
     std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!(mode & 0o777, 0o600, "{mode:o}");
 }
+
+#[test]
+fn streamer_mode_hides_the_folder_of_the_token() {
+    let dir = Path::new("some").join("user folder");
+    assert_eq!(
+        token_place(&dir, false),
+        dir.join(TOKEN_FILE).display().to_string()
+    );
+    assert_eq!(
+        token_place(&dir, true),
+        "stream-token.txt of the user folder"
+    );
+}

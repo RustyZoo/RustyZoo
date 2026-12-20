@@ -58,6 +58,7 @@ pub mod startup;
 pub mod stats;
 pub mod status;
 pub mod stream;
+pub mod streamer;
 pub mod strings;
 pub mod terrain;
 pub mod text;

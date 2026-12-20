@@ -64,17 +64,22 @@ pub fn open(profile: Profile, dir: Option<&Path>) -> Option<Stream> {
     let started = token(dir).and_then(|token| Stream::start(port, token));
     match started {
         Ok(stream) => {
-            let file = dir.join(TOKEN_FILE);
-            println!(
-                "stream API on http://127.0.0.1:{port}, token in {}",
-                file.display()
-            );
+            let place = token_place(dir, crate::streamer::on());
+            println!("stream API on http://127.0.0.1:{port}, token in {place}");
             Some(stream)
         }
         Err(e) => {
             crate::logln!("rustyzoo: warning: no stream API on port {port}: {e}");
             None
         }
+    }
+}
+
+/// Where the token is, told without the user folder's path in streamer mode (`hidden`).
+fn token_place(dir: &Path, hidden: bool) -> String {
+    match hidden {
+        true => format!("{TOKEN_FILE} of the user folder"),
+        false => dir.join(TOKEN_FILE).display().to_string(),
     }
 }
 

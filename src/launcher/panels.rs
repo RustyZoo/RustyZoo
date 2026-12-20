@@ -113,12 +113,12 @@ pub(super) fn paint_update(
         Justify::Left,
     );
     let (text, colour) = match (&state.note, state.busy) {
-        (_, true) => (text::INSTALLING.get(fr), LEAF[2]),
-        (Some(note), _) => (note.as_str(), RED),
-        _ if offer.page.is_some() => (text::PAGE_HINT.get(fr), NOTE),
-        _ => (text::UPDATE_HINT.get(fr), NOTE),
+        (_, true) => (text::INSTALLING.get(fr).into(), LEAF[2]),
+        (Some(note), _) => (state.shown(note), RED),
+        _ if offer.page.is_some() => (text::PAGE_HINT.get(fr).into(), NOTE),
+        _ => (text::UPDATE_HINT.get(fr).into(), NOTE),
     };
-    let shown = fit(&fonts.note, text, W - 48);
+    let shown = fit(&fonts.note, &text, W - 48);
     write(
         fb,
         (&mut fonts.note, 24, W, 90),
