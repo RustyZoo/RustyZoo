@@ -1,9 +1,9 @@
 name: Release
 
 # Builds the package of every system as workflow artefacts (on Linux a tarball, an AppImage and a
-# Flatpak bundle).
+# Flatpak bundle) and the web build (a zip).
 # A package job publishes nothing. On a tag the last job (feed) signs the update feed and uploads it
-# with the update files and the 5 full package archives to the release of the tag (see CONTRIBUTING.md).
+# with the update files, the 5 full package archives and the web zip to the release of the tag (see CONTRIBUTING.md).
 # No game or trial data goes into a package.
 # The mas and ios-store jobs build the Mac App Store package and the iOS App Store ipa and upload them
 # to App Store Connect (see their comments).
@@ -696,13 +696,96 @@ jobs:
           security delete-keychain "$KEYCHAIN" || true
           rm -rf "$RUNNER_TEMP"/*.p12 "$RUNNER_TEMP/rustyzoo-ios.mobileprovision" ~/.appstoreconnect/private_keys
 
+  # The web build (docs/web.md), played at https://rustyzoo.com/play/: no game files, the player drops
+  # their own folder. The zip holds the files of target/web at its root (relative URLs only, so any
+  # sub-path serves it) and the licence notices. The website takes the zip from the release. Emscripten
+  # is pinned as in ci.yml (keep the two equal). A failed web job does not stop the feed.
+  web:
+    name: web
+    needs: changelog
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      EMSDK_VERSION: 7.0.5
+      EMSDK_COMMIT: 5ae2b4675db7bf3f066f9b2c74f6e45837e2c0dd
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read the version
+        id: version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          [ -n "$version" ] || { echo "no version in Cargo.toml"; exit 1; }
+          echo "version=$version" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Install the Rust toolchain from rust-toolchain.toml
+        run: rustup toolchain install --profile minimal
+      - run: rustup target add wasm32-unknown-emscripten
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/emsdk
+          key: emsdk-${{ env.EMSDK_VERSION }}-${{ env.EMSDK_COMMIT }}
+      - name: Install Emscripten
+        run: |
+          if [ ! -x ~/emsdk/emsdk ]; then
+            git init -q ~/emsdk
+            git -C ~/emsdk fetch -q --depth 1 https://github.com/emscripten-core/emsdk "$EMSDK_COMMIT"
+            git -C ~/emsdk checkout -q FETCH_HEAD
+            ~/emsdk/emsdk install "$EMSDK_VERSION"
+          fi
+          ~/emsdk/emsdk activate "$EMSDK_VERSION"
+
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-about@0.9.3
+      - name: Generate the third-party notices
+        run: |
+          cargo fetch --locked
+          mkdir -p target
+          cargo about generate --offline --locked -o target/THIRD-PARTY-NOTICES.txt packaging/notices/about.hbs
+          [ -s target/THIRD-PARTY-NOTICES.txt ]
+
+      # RUSTYZOO_CRASH_DSN (the workflow env) makes the F8 bug report work in the page.
+      - name: Build the web version
+        run: |
+          source ~/emsdk/emsdk_env.sh
+          web/build.sh
+
+      - name: Zip the page
+        id: package
+        run: |
+          v="${{ steps.version.outputs.version }}"
+          cp target/THIRD-PARTY-NOTICES.txt LICENSE LICENSE-EXCEPTION target/web/
+          mkdir -p dist
+          (cd target/web && zip -qr -X "$GITHUB_WORKSPACE/dist/rustyzoo-$v-web.zip" .)
+          unzip -l "dist/rustyzoo-$v-web.zip"
+          # The page sits at the root of the zip, and nothing in it names an absolute path of the site.
+          unzip -Z1 "dist/rustyzoo-$v-web.zip" | grep -x index.html > /dev/null
+          if unzip -p "dist/rustyzoo-$v-web.zip" index.html | grep -E '(src|href)="/' > /dev/null; then
+            echo "::error title=Web::index.html names an absolute path"
+            exit 1
+          fi
+          echo "files=dist/rustyzoo-$v-web.zip" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web
+          path: ${{ steps.package.outputs.files }}
+          if-no-files-found: error
+
   # Only on a tag. Without the repository variable RUSTYZOO_UPDATE_KEY or the secret RUSTYZOO_FEED_KEY
   # (the PEM private key) it signs nothing and ends green. The release is made as a draft when the
   # tag has none; the owner publishes it.
   feed:
     name: update feed
-    needs: [package, flatpak]
-    # The Flatpak bundles are a bonus: a failed flatpak job does not stop the feed.
+    needs: [package, flatpak, web]
+    # The Flatpak bundles and the web zip are a bonus: a failed flatpak or web job does not stop the feed.
     if: github.ref_type == 'tag' && !cancelled() && needs.package.result == 'success'
     runs-on: ubuntu-22.04
     timeout-minutes: 15
@@ -790,4 +873,10 @@ jobs:
               echo "::warning title=Release::no Flatpak bundle for $a"
             fi
           done
+          # The web build, which the website plays at /play/ (not in the feed).
+          if f=$(ls art/*/"rustyzoo-$v-web.zip" 2>/dev/null); then
+            files+=("$f")
+          else
+            echo "::warning title=Release::no web build"
+          fi
           gh release upload "$tag" --repo "$GITHUB_REPOSITORY" --clobber "${files[@]}" feed.json feed.sig
