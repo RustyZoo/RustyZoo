@@ -565,15 +565,7 @@ impl<'a> App<'a> {
             if self.quit {
                 return None;
             }
-            // An outside event needs the enhanced profile, and a text the log reads back as it.
-            if matches!(command, Command::External(_))
-                && (!self.options.external || command.to_string().parse() != Ok(command))
-            {
-                crate::logln!("rustyzoo: warning: {command:?} refused");
-                continue;
-            }
-            self.applied.push(command);
-            self.apply(command);
+            self.take(command);
         }
         if self.quit {
             return None;

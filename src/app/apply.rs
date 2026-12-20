@@ -160,6 +160,19 @@ impl App<'_> {
         self.main_pressed();
     }
 
+    /// Logs and applies `command` in the pass, unless it is refused with a warning: an outside
+    /// event needs the enhanced profile, and a text the log reads back as it.
+    pub(super) fn take(&mut self, command: Command) {
+        if matches!(command, Command::External(_))
+            && (!self.options.external || command.to_string().parse() != Ok(command))
+        {
+            crate::logln!("rustyzoo: warning: {command:?} refused");
+            return;
+        }
+        self.applied.push(command);
+        self.apply(command);
+    }
+
     /// The commands that act on the game as a whole, before the interface and the map see them:
     /// closing, the escape key, saving and loading, awards. Gives whether the command is done (a
     /// full screen change is noted and goes on to the camera).
