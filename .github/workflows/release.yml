@@ -591,7 +591,7 @@ jobs:
   # dSYM), and altool validates and uploads it. It needs MAS_APP_P12, MAS_P12_PASSWORD, IOS_PROFILE
   # (base64 of the "RustyZoo iOS App Store" profile), ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (base64)
   # and APPLE_TEAM_ID; without one it ends green. CFBundleVersion is <run number>.<run attempt>, so
-  # a rerun is greater than the last upload of the same version. The dSYM is kept as an artifact.
+  # a rerun is greater than the last upload of the same version.
   ios-store:
     name: iOS App Store
     runs-on: macos-15
@@ -689,13 +689,6 @@ jobs:
           auth=(--type ios --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID")
           xcrun altool --validate-app -f target/ios-store/RustyZoo.ipa "${auth[@]}"
           xcrun altool --upload-app -f target/ios-store/RustyZoo.ipa "${auth[@]}"
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.secrets.outputs.enabled == 'true'
-        with:
-          name: rustyzoo-ios-dsym
-          path: target/ios-store/RustyZoo.app.dSYM
-          if-no-files-found: error
 
       - name: Delete the keychain and the key
         if: always() && steps.keychain.outcome != 'skipped'
