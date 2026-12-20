@@ -1253,13 +1253,16 @@ fn in_streamer_mode_the_launcher_draws_no_folder_and_no_path() {
     );
     let (a, b) = (install(&one), install(&two));
     let mut fonts = Fonts::new();
+    let save = std::env::temp_dir().join("me").join("x.zoo");
     let mut shot = |game: &Path, on: bool| {
         let mut state = State::new(Some(game.to_path_buf()), [Some(true); 2], [true, true]);
         state.streamer = on;
         state.trials.note = Some(format!("failed: {}/zoo.ini", game.display()));
         let hidden = (
             state.folder_text(),
-            state.shown("cannot open /home/me/x.zoo: gone"),
+            state
+                .shown(&format!("cannot open {}: gone", save.display()))
+                .into_owned(),
         );
         (drawn(&mut fonts, &state).pixels, hidden)
     };
@@ -1268,13 +1271,13 @@ fn in_streamer_mode_the_launcher_draws_no_folder_and_no_path() {
     let (pb, _) = shot(&b, false);
     assert_ne!(pa, pb);
     assert_eq!(fa, a.display().to_string());
-    assert!(na.contains("/home/me"));
+    assert!(na.contains(&save.display().to_string()), "{na}");
     // On: nothing tells one folder from the other, in both languages.
     let (pa, (fa, na)) = shot(&a, true);
     let (pb, _) = shot(&b, true);
     assert_eq!(pa, pb);
     assert_eq!(fa, streamer::hidden(false));
-    assert!(!na.contains("/home/me") && na.contains("gone"), "{na}");
+    assert!(!na.contains("x.zoo") && na.contains("gone"), "{na}");
     let mut fr = State::new(Some(a), [Some(true); 2], [true, true]);
     fr.streamer = true;
     fr.french = true;

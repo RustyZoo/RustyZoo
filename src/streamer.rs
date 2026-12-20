@@ -108,14 +108,20 @@ mod tests {
 
     #[test]
     fn the_game_folder_of_a_run_is_hidden_even_outside_the_home() {
-        let args: Vec<std::ffi::OsString> = ["run", "--data", "/mnt/games/Zoo Tycoon", "a.zoo"]
-            .map(Into::into)
-            .into();
+        // A folder of another drive, not under the home: one in the temporary folder.
+        let game = std::env::temp_dir().join("other drive").join("Zoo Tycoon");
+        let args: Vec<std::ffi::OsString> = vec![
+            "run".into(),
+            "--data".into(),
+            game.clone().into(),
+            "a.zoo".into(),
+        ];
         let install = install_of(&args);
-        assert_eq!(install, Path::new("/mnt/games/Zoo Tycoon"));
-        let shown = hide_if(true, "cannot use /mnt/games/Zoo Tycoon/x.ztd", &install);
+        assert_eq!(install, game);
+        let text = format!("cannot use {}", game.join("x.ztd").display());
+        let shown = hide_if(true, &text, &install);
         assert!(
-            !shown.contains("games") && !shown.contains("x.ztd"),
+            !shown.contains("other drive") && !shown.contains("x.ztd"),
             "{shown}"
         );
         // `--data` last, without a folder: not a folder.
@@ -125,17 +131,23 @@ mod tests {
 
     #[test]
     fn a_path_is_left_out_only_while_the_mode_is_on() {
-        let game = Path::new("/mnt/games/Zoo Tycoon");
-        let text = "cannot open /home/someone/zoo/a.zoo: gone, nor /mnt/games/Zoo Tycoon/zoo.ini";
+        let base = std::env::temp_dir();
+        let game = base.join("games").join("Zoo Tycoon");
+        let save = base.join("someone").join("zoo").join("a.zoo");
+        let text = format!(
+            "cannot open {}: gone, nor {}",
+            save.display(),
+            game.join("zoo.ini").display()
+        );
         set(false);
-        assert_eq!(hide(text, game), text);
+        assert_eq!(hide(&text, &game), text);
         set(true);
-        let shown = hide(text, game);
+        let shown = hide(&text, &game);
         for secret in ["someone", "games", "zoo.ini", "Tycoon"] {
             assert!(!shown.contains(secret), "{shown}");
         }
         assert!(shown.contains("gone"), "{shown}");
-        assert_eq!(hide("", game), "");
+        assert_eq!(hide("", &game), "");
         set(false);
     }
 }

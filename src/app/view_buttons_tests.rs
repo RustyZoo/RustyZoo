@@ -318,8 +318,8 @@ fn in_streamer_mode_the_message_line_hides_the_snapshot_path_and_the_picture_is_
         assert!(shots.join("Zoo001.jpg").exists());
         assert_eq!(snap_text(s), "saved in (hidden)");
         // The questions of the game leave a path out too.
-        s.app
-            .say("not loaded: /home/someone/Saved Games/a.zoo: gone");
+        let file = std::env::temp_dir().join("someone").join("a.zoo");
+        s.app.say(&format!("not loaded: {}: gone", file.display()));
         let said = s.app.menu_events.last().unwrap().clone();
         assert!(!said.contains("someone") && said.contains("gone"), "{said}");
     });
