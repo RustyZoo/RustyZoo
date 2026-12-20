@@ -59,6 +59,7 @@ pub(crate) mod text;
 mod touch;
 mod trial;
 use actions::{Picked, browse, open_policy, report, start_install};
+pub use actions::{reopen, take_reopen};
 #[cfg(test)]
 pub(crate) use draw::picture_size;
 pub(crate) use draw::{Face, Fonts, Look, bevel, button, checkbox, disc, fit, icon, line, write};
@@ -228,6 +229,8 @@ struct State {
     /// What the gamepad's focus is on, once a gamepad was used and until the mouse moves.
     focus: Option<Hit>,
     stick: focus::Stick,
+    /// Opened from the game (see [`start`]).
+    back: bool,
 }
 
 impl State {
@@ -256,6 +259,7 @@ impl State {
             report: rustyzoo::bugreport::unavailable().is_none(),
             focus: None,
             stick: focus::Stick::default(),
+            back: false,
         };
         state.set_folder(folder);
         state.row = state.language.is_none();
@@ -338,6 +342,7 @@ impl State {
         )
         .with_icloud(icloud)
         .with_game_center(crate::gamecenter::BUILT)
+        .with_back(self.back)
     }
 
     /// Whether the launcher is needed whatever the box says, see [`needed`].
@@ -406,8 +411,10 @@ pub fn shift_held() -> bool {
 /// The arguments a start without arguments goes on with: none when the launcher is switched off
 /// and not needed, or cannot be shown (a warning), `--data <folder>` after Play; `None` after Quit or an update.
 /// With `setup` (`--setup`, or Shift at the start) the launcher always shows, with the answers
-/// and the folder already kept, even with `ZT_DATA_DIR` set.
-pub fn start(setup: bool) -> Option<Vec<OsString>> {
+/// and the folder already kept, even with `ZT_DATA_DIR` set. With `back` (the settings entry of the
+/// game) it also offers the trial buttons beside the folder found, Cancel in place of Quit and
+/// Restart in place of Play, and no update page.
+pub fn start(setup: bool, back: bool) -> Option<Vec<OsString>> {
     let env = std::env::var_os("ZT_DATA_DIR").is_some_and(|dir| !dir.is_empty());
     if !setup && env {
         return Some(Vec::new());
@@ -422,7 +429,10 @@ pub fn start(setup: bool) -> Option<Vec<OsString>> {
     state.icloud = crate::icloud::enabled(user.as_deref());
     state.game_center = crate::gamecenter::enabled(user.as_deref());
     state.profile = kept_profile(user.as_deref());
-    state.offer = update::pending(user.as_deref());
+    state.back = back;
+    state.row |= back;
+    // The page of a new version belongs to a start, not to the settings of a game.
+    state.offer = update::pending(user.as_deref()).filter(|_| !back);
     state.feed_notes = state
         .offer
         .iter()
@@ -594,7 +604,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                         return Ok(false);
                     }
                 }
-                Some(Hit::Trial(i)) if state.language.is_none() => {
+                Some(Hit::Trial(i)) if state.language.is_none() || state.back => {
                     if let Some(dir) = state.trials.click(i) {
                         state.set_folder(Some(dir));
                     }
@@ -843,7 +853,7 @@ fn page(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
     gamecenter::paint(fb, fonts, state, &asked);
 
     if asked.shows(Hit::Quit, extra) {
-        let quit = to_cp1252(text::QUIT.get(fr));
+        let quit = to_cp1252(if state.back { text::CANCEL } else { text::QUIT }.get(fr));
         let at = place(Hit::Quit, n, extra);
         button(fb, &mut fonts.bold, at, &quit, SAND, INK, look(Hit::Quit));
     }
@@ -860,7 +870,12 @@ fn page(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
     } else {
         (GREY, [210, 210, 195], Look::Rest)
     };
-    let (label, at) = (to_cp1252(text::PLAY.get(fr)), place(Hit::Play, n, extra));
+    let go = if state.back {
+        text::RESTART
+    } else {
+        text::PLAY
+    };
+    let (label, at) = (to_cp1252(go.get(fr)), place(Hit::Play, n, extra));
     button(fb, &mut fonts.play, at, &label, colours, ink, play);
 }
 

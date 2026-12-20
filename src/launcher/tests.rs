@@ -772,6 +772,7 @@ fn the_french_words_fit_their_buttons_and_lines() {
         (&text::FORM_TITLE, Hit::Report),
         (&text::BROWSE, Hit::Browse),
         (&text::QUIT, Hit::Quit),
+        (&text::CANCEL, Hit::Quit),
     ];
     for (t, hit) in main {
         for s in tr(t) {
@@ -780,6 +781,7 @@ fn the_french_words_fit_their_buttons_and_lines() {
     }
     for s in tr(&text::PLAY)
         .into_iter()
+        .chain(tr(&text::RESTART))
         .chain(tr(&text::INSTALL))
         .chain(tr(&text::ACCEPT))
     {
@@ -1151,4 +1153,47 @@ fn a_trial_folder_gets_a_warning_disc_not_the_check() {
     assert_eq!(dot(&state), AMBER[0]);
     state.set_folder(None);
     assert_eq!(dot(&state), RED);
+}
+
+#[test]
+fn the_settings_page_of_a_game_has_cancel_the_trial_buttons_and_restart() {
+    let extra = trial::ROW;
+    let with_game = || Shown::new(vec![0, 1], true, false, true);
+    // A folder that opens: no trial buttons, and no Quit on iOS.
+    let plain = with_game();
+    let [l, t, ..] = place(Hit::Trial(0), 2, extra);
+    assert!(!plain.shows(Hit::Trial(0), extra));
+    assert_eq!(hit(l + 5, t + 5, &plain, extra), None);
+    assert!(!with_game().on_ios().shows(Hit::Quit, extra));
+    // Opened from the game, both are there, and the click and the focus land on them.
+    let back = with_game().on_ios().with_back(true);
+    assert!(back.shows(Hit::Trial(0), extra) && back.shows(Hit::Quit, extra));
+    assert_eq!(hit(l + 5, t + 5, &back, extra), Some(Hit::Trial(0)));
+    let mut state = tests_state(true, [true; 2]);
+    state.back = true;
+    state.row = true;
+    assert!(state.asked().shows(Hit::Trial(1), state.extra()));
+    assert!(state.asked().shows(Hit::Quit, state.extra()));
+    let spots = spots(&state, &state.asked(), state.extra());
+    assert!(spots.iter().any(|p| p.0 == Hit::Trial(0)) && spots.iter().any(|p| p.0 == Hit::Quit));
+    // The page says Cancel and Restart where the start says Quit and Play, in both languages.
+    let mut fonts = Fonts::new();
+    for french in [false, true] {
+        state.french = french;
+        state.back = false;
+        let start = drawn(&mut fonts, &state).pixels;
+        state.back = true;
+        assert_ne!(start, drawn(&mut fonts, &state).pixels);
+    }
+    for t in [&text::CANCEL, &text::RESTART] {
+        assert_ne!(t.get(false), t.get(true));
+    }
+}
+
+#[test]
+fn the_game_asks_for_the_launcher_once() {
+    assert!(!super::take_reopen());
+    super::reopen();
+    assert!(super::take_reopen());
+    assert!(!super::take_reopen(), "once");
 }

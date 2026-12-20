@@ -9,7 +9,11 @@
 use std::path::{Path, PathBuf};
 
 use super::exhibits::{NAME_DIALOG, NAME_FIELD};
-use super::{Action, App, Asked, Buttons, OPTIONS_PANEL, QUESTION, RESUME_BUTTON, SAVE_BUTTON};
+use super::settings_entry::TIGHT_STEP;
+use super::{
+    Action, App, Asked, Buttons, OPTIONS_PANEL, QUESTION, RESUME_BUTTON, SAVE_BUTTON,
+    SETTINGS_MENU_BUTTON,
+};
 use crate::autosave::{self, Autosave};
 use crate::build::Build;
 use crate::menu::{self, FREEFORM_LAYOUT, SAVED_LIST};
@@ -351,8 +355,14 @@ impl App<'_> {
         let fr = crate::bugreport::french(self.renderer.vfs().root());
         let text = to_cp1252(if fr { RESUME_TEXT.1 } else { RESUME_TEXT.0 });
         let size = (self.frame.width as i32, self.frame.height as i32);
+        // Both rows fit above the bottom of the menu: the entry moves up to a tight step.
+        let tight = self.tighten_settings_entry();
+        let (above, step) = match tight {
+            true => (SETTINGS_MENU_BUTTON, TIGHT_STEP),
+            false => (menu::EXIT, RESUME_STEP),
+        };
         if let Some(ui) = &mut self.ui
-            && ui.add_button_below(menu::EXIT, RESUME_BUTTON, &text, RESUME_STEP)
+            && ui.add_button_below(above, RESUME_BUTTON, &text, step)
         {
             ui.set_tip(RESUME_BUTTON, tip);
             ui.resize(size.0, size.1);
