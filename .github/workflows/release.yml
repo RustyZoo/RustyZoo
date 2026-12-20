@@ -587,7 +587,7 @@ jobs:
           rm -rf "$RUNNER_TEMP"/*.p12 "$RUNNER_TEMP/rustyzoo.provisionprofile" ~/.appstoreconnect/private_keys
 
   # The iOS App Store build (docs/ios.md): ios/build.sh signs the device app with the Apple
-  # Distribution identity of the mas job and the profile, packs the .ipa (with the symbols of its
+  # Distribution identity of the mas job and the profile (the `store` build, with the notices), packs the .ipa (with the symbols of its
   # dSYM), and altool validates and uploads it. It needs MAS_APP_P12, MAS_P12_PASSWORD, IOS_PROFILE
   # (base64 of the "RustyZoo iOS App Store" profile), ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (base64)
   # and APPLE_TEAM_ID; without one it ends green. CFBundleVersion is <run number>.<run attempt>, so
@@ -636,6 +636,18 @@ jobs:
       - name: Install the Rust toolchain from rust-toolchain.toml
         if: steps.secrets.outputs.enabled == 'true'
         run: rustup toolchain install --profile minimal --target aarch64-apple-ios
+
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        if: steps.secrets.outputs.enabled == 'true'
+        with:
+          tool: cargo-about@0.9.3
+      - name: Generate the third-party notices
+        if: steps.secrets.outputs.enabled == 'true'
+        run: |
+          cargo fetch --locked
+          mkdir -p target
+          cargo about generate --offline --locked --no-default-features --features store -o target/THIRD-PARTY-NOTICES.txt packaging/notices/about.hbs
+          [ -s target/THIRD-PARTY-NOTICES.txt ]
 
       - name: Import the certificate and the profile
         id: keychain

@@ -5,7 +5,8 @@
 # Usage: ios/build.sh [sim|device] [out-dir]. See docs/ios.md. Also writes <out-dir>/RustyZoo.app.dSYM.
 # Environment: BUILD is CFBundleVersion (default: the version). `device` with IDENTITY (a signing
 # identity hash) and PROFILE (an App Store provisioning profile) also signs the app and packs
-# <out-dir>/RustyZoo.ipa (with the symbols package of the dSYM) for `altool --type ios`.
+# <out-dir>/RustyZoo.ipa (with the symbols package of the dSYM) for `altool --type ios`: the `store`
+# build, with target/THIRD-PARTY-NOTICES.txt in the app.
 set -eu
 cd "$(dirname "$0")/.."
 kind=${1:-sim}
@@ -22,7 +23,11 @@ export IPHONEOS_DEPLOYMENT_TARGET
 # Line tables only, so that the dSYM can name files and lines (the binary only gets a debug map).
 : "${CARGO_PROFILE_RELEASE_DEBUG:=line-tables-only}"
 export CARGO_PROFILE_RELEASE_DEBUG
-cargo build --release --target "$target" --bin rustyzoo
+# The store ipa is the `store` build, as the Mac App Store one (App Store updates, store defaults).
+features=
+[ -z "${IDENTITY:-}" ] || features="--no-default-features --features store"
+# shellcheck disable=SC2086
+cargo build --release --target "$target" --bin rustyzoo $features
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 app=$out/RustyZoo.app
 rm -rf "$app"
@@ -38,6 +43,8 @@ cp packaging/icon/png/ios-152.png "$app/AppIcon76x76@2x~ipad.png"
 cp packaging/icon/car/ios/Assets.car "$app/"
 printf 'APPL????' > "$app/PkgInfo"
 cp LICENSE LICENSE-EXCEPTION "$app/"
+# The store ipa also carries the third-party notices (release.yml makes them with cargo-about).
+[ -z "${IDENTITY:-}" ] || cp target/THIRD-PARTY-NOTICES.txt "$app/"
 cp ios/PrivacyInfo.xcprivacy "$app/PrivacyInfo.xcprivacy"
 plutil -lint "$app/Info.plist" "$app/PrivacyInfo.xcprivacy" ios/RustyZoo.entitlements
 if [ -n "${IDENTITY:-}" ]; then
