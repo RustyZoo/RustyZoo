@@ -3,6 +3,9 @@
 use super::main_buttons::{ROTATE_CCW, ROTATE_CW, ZOOM_IN, ZOOM_OUT};
 use super::*;
 
+/// The most characters of an outside name: the limit of the game's name fields.
+const NAME_LIMIT: usize = 17;
+
 impl App<'_> {
     pub(super) fn apply(&mut self, command: Command) {
         let command = if command == Command::Back {
@@ -160,6 +163,21 @@ impl App<'_> {
         self.main_pressed();
     }
 
+    /// Logs and applies `command` in the pass, unless it is refused with a warning: an outside
+    /// event needs the enhanced profile, a text the log reads back as it and a name that fits the
+    /// game's name fields.
+    pub(super) fn take(&mut self, command: Command) {
+        let long = matches!(command, Command::External(External::Name(_, n)) if n.chars().count() > NAME_LIMIT);
+        if matches!(command, Command::External(_))
+            && (!self.options.external || long || command.to_string().parse() != Ok(command))
+        {
+            crate::logln!("rustyzoo: warning: {command:?} refused");
+            return;
+        }
+        self.applied.push(command);
+        self.apply(command);
+    }
+
     /// The commands that act on the game as a whole, before the interface and the map see them:
     /// closing, the escape key, saving and loading, awards. Gives whether the command is done (a
     /// full screen change is noted and goes on to the camera).
@@ -211,6 +229,16 @@ impl App<'_> {
             Command::Award(id) => {
                 if let Some(game) = &mut self.game {
                     crate::award::add(&mut game.world.zoo.awards, id);
+                }
+            }
+            Command::External(External::Name(id, name)) => {
+                if let Some(game) = &mut self.game
+                    && let Some(at) = game.world.find(id)
+                    && matches!(&*game.world.zoo.entities[at].class, "guests" | "animals")
+                {
+                    game.world.rename_entity(at, &crate::text::to_cp1252(name));
+                    game.guest.reselect();
+                    game.animal.reselect();
                 }
             }
             Command::Month => {

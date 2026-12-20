@@ -70,7 +70,7 @@ macro_rules! playing {
     };
 }
 
-pub use command::{Command, Key, Mouse};
+pub use command::{Command, External, Key, Mouse};
 pub use options::OPTIONS_BUTTON;
 pub use told::UnitSound;
 
@@ -565,8 +565,7 @@ impl<'a> App<'a> {
             if self.quit {
                 return None;
             }
-            self.applied.push(command);
-            self.apply(command);
+            self.take(command);
         }
         if self.quit {
             return None;
@@ -794,6 +793,9 @@ mod tests;
 
 #[cfg(test)]
 mod replay_tests;
+
+#[cfg(test)]
+mod external_tests;
 
 #[cfg(test)]
 mod first_run_tests;

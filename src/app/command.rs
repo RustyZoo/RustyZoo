@@ -98,6 +98,7 @@ pub enum Mouse {
 /// from 800x600 to 8192 (anything else is refused with a `menu size refused W H` log line).
 /// A window reads `fullscreen` in a script as a request to switch, and makes the command itself
 /// when the window has switched, so a log replays it.
+/// `external ...` is an [`External`] command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
     /// One key-down message of a scroll key: the direction on each axis, -1, 0 or 1.
@@ -155,6 +156,18 @@ pub enum Command {
     Scenario(&'static str),
     /// `size W H`: the game takes this size (at least 800x600), the way a resolution button asks.
     Size(i32, i32),
+    /// An outside event (not in the original), applied only in the enhanced profile.
+    External(External),
+}
+
+/// What comes from outside the game (a viewer, a vote), decided outside the simulation. It is
+/// written to the log at its pass like any command, so a replay reads it from there and never
+/// from the outside source. The faithful profile refuses it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum External {
+    /// `external name ID TEXT`: the guest or the animal with this id takes the name (the text
+    /// runs to the end of the line), when it holds a visible character.
+    Name(u32, &'static str),
 }
 
 impl fmt::Display for Command {
@@ -200,6 +213,7 @@ impl fmt::Display for Command {
             Command::Open(file) => write!(f, "open {file}"),
             Command::Scenario(file) => write!(f, "scenario {file}"),
             Command::Size(w, h) => write!(f, "size {w} {h}"),
+            Command::External(External::Name(id, name)) => write!(f, "external name {id} {name}"),
         }
     }
 }
@@ -220,6 +234,19 @@ impl FromStr for Command {
             ["back"] => Command::Back,
             ["size", w, h] => Command::Size(number(w)?, number(h)?),
             ["press", id] => Command::Press(number(id)?),
+            ["external", "name", id, _, ..] => {
+                let id = id.parse().map_err(|_| format!("not an id: {id:?}"))?;
+                // The name: the text after the id, to the end of the line.
+                let mut name = text.trim();
+                for _ in 0..3 {
+                    name = name.split_once(char::is_whitespace).map_or("", |r| r.1);
+                    name = name.trim_start();
+                }
+                if name.chars().any(char::is_control) {
+                    return Err(format!("a name takes no control character: {text:?}"));
+                }
+                Command::External(External::Name(id, Box::leak(name.into())))
+            }
             ["save", ..] => Command::Save(file("save")?),
             ["load", ..] => Command::Load(file("load")?),
             ["open", ..] => Command::Open(file("open")?),
