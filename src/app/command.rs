@@ -243,7 +243,7 @@ impl FromStr for Command {
                     name = name.trim_start();
                 }
                 if name.chars().any(char::is_control) {
-                    return Err(format!("a name has no control character: {text:?}"));
+                    return Err(format!("a name takes no control character: {text:?}"));
                 }
                 Command::External(External::Name(id, Box::leak(name.into())))
             }
