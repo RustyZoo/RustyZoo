@@ -48,6 +48,10 @@ impl App<'_> {
         {
             ui.set_tip(id, (if fr { TIP.1 } else { TIP.0 }).to_string());
             ui.resize(size.0, size.1);
+            // The label holds on one line in any language, the original buttons stay where they are.
+            if ui.widen_to_text(id) {
+                ui.resize(size.0, size.1);
+            }
         }
     }
 

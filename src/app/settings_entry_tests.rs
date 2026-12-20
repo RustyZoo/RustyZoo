@@ -64,14 +64,16 @@ fn the_options_window_entry_asks_first_whether_to_save() {
 }
 
 /// The main menu of an 800 x 600 window with Exit where the original has it (282, 525, 236 x 23).
-fn with_full_menu(name: &str, body: impl FnOnce(&mut App, &std::path::Path)) {
+fn with_full_menu(name: &str, exit_width: i32, body: impl FnOnce(&mut App, &std::path::Path)) {
     use crate::fixtures::Install;
     use crate::ui::interface::Interface;
     let root = "[LayoutInfo]\nid=1\nx=0\ny=0\ndx=whole\ndy=whole\n\
         [a]\ntype=ZTMapView\nid=7000\ndx=whole\ndy=whole\n\
         [b]\ntype=UILayout\nlayout=ui/startup.lyt\n";
-    let menu = "[LayoutInfo]\nid=26\nlayer=1\nx=0\ny=0\ndx=whole\ndy=whole\nstate=1\n\
-        [y]\ntype=UIButton\nid=7116\nx=282\ny=525\ndx=236\ndy=23\ncolorasicon=1\n";
+    let menu = &format!(
+        "[LayoutInfo]\nid=26\nlayer=1\nx=0\ny=0\ndx=whole\ndy=whole\nstate=1\n\
+        [y]\ntype=UIButton\nid=7116\nx=282\ny=525\ndx={exit_width}\ndy=23\ncolorasicon=1\n"
+    );
     let files = Install::new(
         &format!("app-settings-{name}"),
         &[
@@ -107,7 +109,7 @@ fn with_full_menu(name: &str, body: impl FnOnce(&mut App, &std::path::Path)) {
 /// Exit and without overlapping it or each other.
 #[test]
 fn the_entry_and_the_recovery_button_both_fit_the_bottom_of_the_menu() {
-    with_full_menu("fit", |app, dir| {
+    with_full_menu("fit", 236, |app, dir| {
         let rect = |app: &mut App, id| {
             let ui = app.interface().unwrap();
             ui.tree.rect(ui.tree.find(id).unwrap())
@@ -139,4 +141,27 @@ fn the_entry_and_the_recovery_button_both_fit_the_bottom_of_the_menu() {
         }
         assert!(entry.1 + entry.3 <= resume.1, "{entry:?} {resume:?}");
     });
+}
+
+/// A button too narrow for the label is widened to hold it, about its middle; the original button
+/// stays as it is.
+#[test]
+fn the_entry_is_as_wide_as_its_label() {
+    for exit_width in [40, 119, 236] {
+        with_full_menu(&format!("wide{exit_width}"), exit_width, |app, _| {
+            let ui = app.interface().unwrap();
+            let rect = |ui: &mut Interface, id| ui.tree.rect(ui.tree.find(id).unwrap());
+            let exit = rect(ui, menu::EXIT);
+            let entry = rect(ui, SETTINGS_MENU_BUTTON);
+            assert_eq!(exit, (282, 525, exit_width, 23));
+            let text = ui.text(SETTINGS_MENU_BUTTON).unwrap();
+            let i = ui.tree.find(SETTINGS_MENU_BUTTON).unwrap();
+            let e = ui.tree.elements[i].clone();
+            let need = ui.text_width(&e, &text) + 2 * e.x_border;
+            assert!(need > 0 && entry.2 >= need, "{entry:?} needs {need}");
+            // Centred on Exit, at most a pixel off.
+            let (a, b) = (exit.0 + exit.2 / 2, entry.0 + entry.2 / 2);
+            assert!((a - b).abs() <= 1, "{exit:?} {entry:?}");
+        });
+    }
 }
