@@ -15,6 +15,9 @@ const TIP: (&str, &str) = (
 /// the button above it in the options window.
 const MENU_STEP: i32 = 40;
 const GAME_STEP: i32 = 31;
+/// The step of the two rows under Exit when the recovery button is there too (one button high,
+/// plus a pixel): both stay inside an 800 x 600 menu, whose Exit row ends at 548.
+pub(super) const TIGHT_STEP: i32 = 24;
 
 impl App<'_> {
     /// Adds the entry to the main menu or to the options window (once each): under Exit (the
@@ -46,6 +49,17 @@ impl App<'_> {
             ui.set_tip(id, (if fr { TIP.1 } else { TIP.0 }).to_string());
             ui.resize(size.0, size.1);
         }
+    }
+
+    /// Moves the entry of the main menu up to [`TIGHT_STEP`] below Exit, for the recovery button
+    /// that goes under it. Whether the entry is there.
+    pub(super) fn tighten_settings_entry(&mut self) -> bool {
+        let Some(ui) = &mut self.ui else { return false };
+        let Some(i) = ui.tree.find(SETTINGS_MENU_BUTTON) else {
+            return false;
+        };
+        ui.tree.elements[i].y = crate::ui::layout::Pos::Num(TIGHT_STEP);
+        true
     }
 
     /// Whether the entry was used since the last look, once: the shell shows the launcher.

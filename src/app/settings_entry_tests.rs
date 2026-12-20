@@ -62,3 +62,81 @@ fn the_options_window_entry_asks_first_whether_to_save() {
         assert!(app.quit() && app.take_settings_request());
     });
 }
+
+/// The main menu of an 800 x 600 window with Exit where the original has it (282, 525, 236 x 23).
+fn with_full_menu(name: &str, body: impl FnOnce(&mut App, &std::path::Path)) {
+    use crate::fixtures::Install;
+    use crate::ui::interface::Interface;
+    let root = "[LayoutInfo]\nid=1\nx=0\ny=0\ndx=whole\ndy=whole\n\
+        [a]\ntype=ZTMapView\nid=7000\ndx=whole\ndy=whole\n\
+        [b]\ntype=UILayout\nlayout=ui/startup.lyt\n";
+    let menu = "[LayoutInfo]\nid=26\nlayer=1\nx=0\ny=0\ndx=whole\ndy=whole\nstate=1\n\
+        [y]\ntype=UIButton\nid=7116\nx=282\ny=525\ndx=236\ndy=23\ncolorasicon=1\n";
+    let files = Install::new(
+        &format!("app-settings-{name}"),
+        &[
+            ("ui/root.lyt", root.as_bytes().to_vec()),
+            ("ui/startup.lyt", menu.as_bytes().to_vec()),
+        ],
+    );
+    let mut tree =
+        crate::ui::layout::Tree::load(&crate::vfs::Vfs::open(&files.0).unwrap(), "ui/root.lyt", 0);
+    tree.resolve(800, 600, |_| 12);
+    let ui = Interface::new(tree, Box::new(super::tests::NoTexts));
+    let menu = crate::menu::Menu::new(Default::default(), &files.0, None, None, 0);
+    let install = crate::render::tests::cache_install(
+        &format!("app-settings-game-{name}"),
+        crate::render::tests::frame_file(),
+    );
+    let vfs = crate::vfs::Vfs::open(&install.0).unwrap();
+    let catalogue = crate::entity::Catalogue::load(&vfs).unwrap();
+    let mut app = App::menu(
+        crate::render::MapRenderer::new(&vfs, &catalogue),
+        crate::camera::Settings::default(),
+        crate::timing::Timers::new(66, 16, 200),
+        (800, 600),
+        ui,
+        menu,
+        None,
+    )
+    .unwrap();
+    body(&mut app, &files.0);
+}
+
+/// The entry and the recovery button of the enhanced profile both fit in an 800 x 600 menu, under
+/// Exit and without overlapping it or each other.
+#[test]
+fn the_entry_and_the_recovery_button_both_fit_the_bottom_of_the_menu() {
+    with_full_menu("fit", |app, dir| {
+        let rect = |app: &mut App, id| {
+            let ui = app.interface().unwrap();
+            ui.tree.rect(ui.tree.find(id).unwrap())
+        };
+        let exit = rect(app, menu::EXIT);
+        let alone = rect(app, SETTINGS_MENU_BUTTON);
+        assert!(
+            alone.1 >= exit.1 + exit.3 && alone.1 + alone.3 <= 600,
+            "{alone:?}"
+        );
+        // A run that ended badly left a marker and an autosave.
+        let (user, saved) = (dir.join("user"), dir.join("saved"));
+        std::fs::create_dir_all(saved.join("Autosave")).unwrap();
+        std::fs::write(saved.join("Autosave/Zoo 2026-01-01 00.00.zoo"), b"x").unwrap();
+        std::fs::create_dir_all(&user).unwrap();
+        std::fs::write(user.join("playing"), b"").unwrap();
+        let clock = || Some("2026-01-01 00.00".to_string());
+        app.enable_autosave(
+            crate::profile::Profile::Enhanced,
+            (Some(user), Some(saved)),
+            clock,
+        );
+        app.pass(0, &[]);
+        let entry = rect(app, SETTINGS_MENU_BUTTON);
+        let resume = rect(app, RESUME_BUTTON);
+        assert!(resume.3 > 0, "the recovery button is there");
+        for r in [entry, resume] {
+            assert!(r.1 >= exit.1 + exit.3 && r.1 + r.3 <= 600, "{r:?} {exit:?}");
+        }
+        assert!(entry.1 + entry.3 <= resume.1, "{entry:?} {resume:?}");
+    });
+}
