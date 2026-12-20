@@ -95,6 +95,12 @@ The bundle identifier `com.rustyzoo.game` must be one your profile allows: if it
 
 The app's `Info.plist` sets `ITSAppUsesNonExemptEncryption` to `false` (no non-exempt encryption), so App Store Connect skips the export-compliance question.
 
+## App Store upload
+
+`ios/build.sh` also writes `RustyZoo.app.dSYM` next to the app (the release build keeps line tables for it). With `IDENTITY` (an Apple Distribution identity) and `PROFILE` (the App Store provisioning profile) set, `ios/build.sh device` builds the `store` feature (as the Mac App Store build), puts `target/THIRD-PARTY-NOTICES.txt` in the app, signs it as above and packs `RustyZoo.ipa`, with `Symbols/<UUID>.symbols` made from the dSYM, and `BUILD` sets `CFBundleVersion` (the version by default).
+
+The job `ios-store` of `release.yml` (on a tag, or run by hand) does it with the keychain steps of the Mac App Store job, then validates and uploads the ipa with `altool --type ios`. It uses the secrets `MAS_APP_P12`, `MAS_P12_PASSWORD`, `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8` and `APPLE_TEAM_ID` of that job, plus `IOS_PROFILE`: the base64 of the "RustyZoo iOS App Store" profile (`base64 -i RustyZoo_iOS_App_Store.mobileprovision`). Without one of them it ends green with a notice. `CFBundleVersion` is `<run number>.<run attempt>`: a build of a version already uploaded by hand with a greater build number (such as `2026.12.1902`) needs `BUILD` raised, or a new version.
+
 ## Known limits
 
 On an iPhone the game's buttons are small (see above). A pan moves the view by steps of 64 points, not smoothly. The icon is the compiled `AppIcon.icon` (`Assets.car`) with the 120 and 152 pixel PNGs older systems and the store read. The device build is ready for a store upload except for signing: SDL is built without its camera (no camera purpose string), the bundle declares its Bluetooth use (game controllers) and its `UserDefaults` use, and carries the keys and `PkgInfo` Xcode writes.
