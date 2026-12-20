@@ -74,8 +74,8 @@ fn flow(tree: &Temp) -> Flow {
 fn a_click_downloads_then_shows_the_license_and_only_accept_extracts() {
     let tree = Temp::new("trial-accept");
     let mut flow = flow(&tree);
-    assert_eq!(flow.label(0), "Get Zoo Tycoon trial (limited)");
-    assert_eq!(flow.label(1), "Get Marine Mania trial (limited)");
+    assert_eq!(flow.label(0), "Get the Zoo Tycoon trial (limited)");
+    assert_eq!(flow.label(1), "Get the Marine Mania trial (limited)");
     assert_eq!(flow.click(0), None);
     assert_eq!(flow.working, Some((0, false)));
     assert_eq!(settle(&mut flow), None);
@@ -122,7 +122,7 @@ fn decline_extracts_nothing_and_the_choice_can_be_made_again() {
     // Accept with no license does nothing.
     flow.accept();
     assert!(flow.working.is_none());
-    assert_eq!(flow.label(1), "Get Marine Mania trial (limited)");
+    assert_eq!(flow.label(1), "Get the Marine Mania trial (limited)");
     flow.click(0);
     settle(&mut flow);
     assert_eq!(flow.license.as_ref().map(|l| l.trial), Some(0));
@@ -162,7 +162,7 @@ fn a_trial_already_extracted_is_used_not_downloaded() {
     // A folder the engine cannot open is not used.
     std::fs::create_dir_all(trials.join("base-trial")).unwrap();
     let mut flow = Flow::new(STUBS, Some(trials.clone()));
-    assert_eq!(flow.label(0), "Get Zoo Tycoon trial (limited)");
+    assert_eq!(flow.label(0), "Get the Zoo Tycoon trial (limited)");
     assert_eq!(flow.label(1), "Use the Marine Mania trial");
     assert_eq!(flow.click(1), Some(trials.join("expansion-trial")));
     assert!(flow.working.is_none() && !trials.join("download").exists());
@@ -406,10 +406,10 @@ fn the_buttons_and_notes_of_the_flow_follow_the_language() {
     assert_eq!(none.click(0), None);
     assert_eq!(
         none.note.as_deref(),
-        Some("The system gives no user folder to put the trial in.")
+        Some("The system has no user folder for the trial.")
     );
     none.french = true;
-    assert_eq!(none.label(1), "Obtenir Marine Mania (limitée)");
+    assert_eq!(none.label(1), "Obtenir la démo Marine Mania (limitée)");
     assert_eq!(none.click(0), None);
     assert!(
         none.note
@@ -418,7 +418,7 @@ fn the_buttons_and_notes_of_the_flow_follow_the_language() {
     );
     let mut kept = flow(&tree);
     kept.french = true;
-    assert_eq!(kept.label(0), "Obtenir Zoo Tycoon (limitée)");
+    assert_eq!(kept.label(0), "Obtenir la démo Zoo Tycoon (limitée)");
 }
 
 #[test]
