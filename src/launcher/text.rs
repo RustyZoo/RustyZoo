@@ -80,7 +80,7 @@ table! {
     GAME_CENTER_FAILED = "Game Center: unavailable", "Game Center : indisponible";
     FOUND = "Zoo Tycoon found ({})", "Zoo Tycoon trouvé ({})";
     TRIAL_NOTE = "Free trials have only a few animals and maps.", "Les démos gratuites ont peu d'animaux et de cartes.";
-    TRIAL_FOUND = "Free trial with fewer animals and maps. Browse to pick the full game.", "Démo gratuite avec moins d'animaux et de cartes. Parcourir pour choisir le jeu complet.";
+    TRIAL_FOUND = "Free trial with fewer animals and maps. Browse to pick the full game.", "Démo gratuite : moins d'animaux et de cartes. Parcourir pour le jeu complet.";
     NOT_AN_INSTALL = "No Zoo Tycoon install in this folder", "Aucune installation de Zoo Tycoon dans ce dossier";
     NOT_FOUND = "Zoo Tycoon not found. Choose its folder.", "Zoo Tycoon introuvable. Choisissez son dossier.";
     GAME_VERSION = "Game version", "Version du jeu";
@@ -114,7 +114,7 @@ table! {
     APP_STORE = "App Store", "App Store";
     PAGE_HINT = "This install does not update itself. Get the new version from its page.", "Cette installation ne se met pas à jour seule. Prenez la nouvelle version sur sa page.";
     BACK = "Back", "Retour";
-    GET_TRIAL = "Get the {} trial (limited)", "Obtenir la démo {} (limitée)";
+    GET_TRIAL = "Get {} trial (limited)", "Obtenir {} (limitée)";
     USE_TRIAL = "Use the {} trial", "Utiliser la démo {}";
     CHECKING = "Checking the download...", "Vérification du téléchargement...";
     MEGABYTES = "{} of {} MB", "{} sur {} Mo";

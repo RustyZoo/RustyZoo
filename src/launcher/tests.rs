@@ -138,11 +138,11 @@ fn play_needs_a_folder_that_opens_and_both_answers() {
     assert!(!state.playable());
     // The system language decides without a game folder: the words are checked in both.
     state.french = false;
-    assert_eq!(status(&state), "This folder holds no Zoo Tycoon install");
+    assert_eq!(status(&state), "No Zoo Tycoon install in this folder");
     state.french = true;
     assert_eq!(
         status(&state),
-        "Ce dossier ne contient pas d'installation de Zoo Tycoon"
+        "Aucune installation de Zoo Tycoon dans ce dossier"
     );
     state.set_folder(Some(game.clone()));
     assert!(state.playable());

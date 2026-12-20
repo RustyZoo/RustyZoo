@@ -96,7 +96,7 @@ mod tests {
         }
         let said = |fault| words(&ready, true, fault).unwrap().get(false);
         assert_eq!(said(None), "iCloud: on");
-        assert_eq!(said(Some(Fault::Full)), "iCloud full");
+        assert_eq!(said(Some(Fault::Full)), "iCloud: storage full");
         assert_eq!(said(Some(Fault::DeviceFull)), "iCloud: device storage full");
         assert_eq!(said(Some(Fault::Offline)), "iCloud: offline, will retry");
         assert_eq!(said(Some(Fault::Failed)), "iCloud: sync failed, will retry");
