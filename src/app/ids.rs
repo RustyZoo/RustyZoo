@@ -30,6 +30,9 @@ pub(super) const REPORT_BUTTON: i32 = 1_500_000_001;
 /// The button of the enhanced profile under Exit of the main menu that opens the newest autosave
 /// after a run that ended badly.
 pub(super) const RESUME_BUTTON: i32 = 1_500_000_002;
+/// The "RustyZoo settings" entries, under Exit of the main menu and under Exit Game.
+pub(super) const SETTINGS_MENU_BUTTON: i32 = 1_500_000_003;
+pub(super) const SETTINGS_GAME_BUTTON: i32 = 1_500_000_004;
 /// The questions: save before starting a new zoo, before exiting.
 pub(super) const ASK_LEAVE: i32 = 153;
 pub(super) const ASK_EXIT: i32 = 151;

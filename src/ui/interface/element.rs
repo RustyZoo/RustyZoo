@@ -1,7 +1,7 @@
 //! What the scenarios do to elements by id: disable, hide, and read a row of a list.
 
 use super::Interface;
-use crate::ui::layout::{DISABLED, HIDDEN, Kind, LOCKED, NEVER_SHOWN, Pos, SELECTED};
+use crate::ui::layout::{DISABLED, Dim, HIDDEN, Kind, LOCKED, NEVER_SHOWN, Pos, SELECTED};
 
 impl Interface {
     /// Adds a button `id` with the look of the button `template`, `step` pixels below it, in its
@@ -31,6 +31,42 @@ impl Interface {
         (e.action, e.target) = (0, 0);
         self.dirty = true;
         true
+    }
+
+    /// Widens the button `id` (one added by [`Interface::add_button_below`], resolved) to hold its
+    /// text on one line, about its middle: the others are not moved. Whether it
+    /// changed; the caller resolves the tree again.
+    pub(crate) fn widen_to_text(&mut self, id: i32) -> bool {
+        let Interface {
+            tree,
+            painter,
+            strings,
+            ..
+        } = self;
+        let Some(i) = tree.find(id) else { return false };
+        let e = &mut tree.elements[i];
+        let (Some(text), Some(placed)) = (e.text.clone(), e.placed) else {
+            return false;
+        };
+        let need = painter.text_width(e, &*strings, &text) + 2 * e.x_border + 4;
+        let more = need - placed.dx;
+        if more <= 0 {
+            return false;
+        }
+        // A negative number counts from the far edge of the button above, which has the width
+        // the copy had: that puts the new button's middle under the old middle.
+        (e.dx, e.x) = (Dim::Num(need), Pos::Num(-(placed.dx + need) / 2));
+        self.dirty = true;
+        true
+    }
+
+    /// The width of `text` in the font of the element `e`.
+    #[cfg(test)]
+    pub(crate) fn text_width(&mut self, e: &crate::ui::layout::Element, text: &[u8]) -> i32 {
+        let Interface {
+            painter, strings, ..
+        } = self;
+        painter.text_width(e, &*strings, text)
     }
 
     /// The ordinary disable (`off`) or enable of the element `id`; whether it changed. Enabling a

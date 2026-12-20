@@ -70,7 +70,7 @@ macro_rules! playing {
     };
 }
 
-pub use command::{Command, Key, Mouse};
+pub use command::{Command, External, Key, Mouse};
 pub use options::OPTIONS_BUTTON;
 pub use told::UnitSound;
 
@@ -297,6 +297,8 @@ pub struct App<'a> {
     fullscreen: bool,
     /// F8 or the options window's button asked for the bug report form and the shell has not shown it yet.
     report_wanted: bool,
+    /// The "RustyZoo settings" entry was used and the shell has not reopened the launcher yet.
+    settings_wanted: bool,
     /// The question that is open and what it leads to.
     asked: Option<Asked>,
     /// The menu is not shown yet ([`App::held_menu`]).
@@ -352,6 +354,8 @@ enum Asked {
     Tank,
     /// The restart notice of the options window: its answer deselects the Options button.
     Restart,
+    /// The "RustyZoo settings" entry: the game ends for the launcher.
+    Settings,
 }
 
 impl<'a> App<'a> {
@@ -401,6 +405,8 @@ impl<'a> App<'a> {
         app.menu_held = true;
         app.music = music;
         app.options_start();
+        // The entry is there before the first picture and the start-up's boxes.
+        app.settings_entry();
         Ok(app)
     }
 
@@ -469,6 +475,7 @@ impl<'a> App<'a> {
             settings,
             fullscreen: false,
             report_wanted: false,
+            settings_wanted: false,
             asked: None,
             warned: false,
             unopened: false,
@@ -558,8 +565,7 @@ impl<'a> App<'a> {
             if self.quit {
                 return None;
             }
-            self.applied.push(command);
-            self.apply(command);
+            self.take(command);
         }
         if self.quit {
             return None;
@@ -731,6 +737,9 @@ mod main_buttons;
 mod minimap_bar;
 mod options;
 mod paint;
+mod settings_entry;
+#[cfg(test)]
+mod settings_entry_tests;
 mod view_buttons;
 pub use paint::{frame_hash, frame_hashes};
 #[cfg(test)]
@@ -784,6 +793,9 @@ mod tests;
 
 #[cfg(test)]
 mod replay_tests;
+
+#[cfg(test)]
+mod external_tests;
 
 #[cfg(test)]
 mod first_run_tests;

@@ -96,8 +96,11 @@ table! {
     PRIVACY = "Privacy policy", "Politique de confidentialité";
     QUIT = "Quit", "Quitter";
     PLAY = "Play", "Jouer";
+    CANCEL = "Cancel", "Annuler";
+    RESTART = "Restart", "Relancer";
     UPDATES = "Check for updates", "Chercher les mises à jour";
     SHOW = "Show this window at start", "Afficher au démarrage";
+    STREAMER = "Streamer mode", "Mode streamer";
     UPDATE_TITLE = "RustyZoo {} is available (you have {})", "RustyZoo {} est disponible (vous avez {})";
     INSTALLING = "Downloading and installing, please wait...", "Téléchargement et installation, veuillez patienter...";
     UPDATE_HINT = "Nothing is downloaded until you choose Install.", "Rien n'est téléchargé avant que vous choisissiez Installer.";

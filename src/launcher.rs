@@ -37,7 +37,7 @@ use rustyzoo::profile::{self, Profile};
 use std::time::Instant;
 
 use rustyzoo::text::{Font, Justify, to_cp1252};
-use rustyzoo::{Framebuffer, changelog, crash, install, stats, strings, update, userdir};
+use rustyzoo::{Framebuffer, changelog, crash, install, stats, streamer, strings, update, userdir};
 use sdl3::EventPump;
 use sdl3::event::{Event, WindowEvent};
 use sdl3::mouse::MouseButton;
@@ -50,6 +50,7 @@ mod draw;
 mod focus;
 mod gamecenter;
 pub(crate) mod layout;
+mod lines;
 mod notes;
 mod panels;
 mod places;
@@ -59,12 +60,16 @@ pub(crate) mod text;
 mod touch;
 mod trial;
 use actions::{Picked, browse, open_policy, report, start_install};
+pub use actions::{reopen, take_reopen};
 #[cfg(test)]
 pub(crate) use draw::picture_size;
 pub(crate) use draw::{Face, Fonts, Look, bevel, button, checkbox, disc, fit, icon, line, write};
+pub use lines::shift_held;
+use lines::{folder_line, status};
 use panels::{paint_edition, paint_log, paint_questions, paint_update};
 use places::{Shown, height, hit, log_hit, place, spots, update_hit, update_places};
 use questions::{answers, kept_profile, needed, shown_at_start, unanswered, wanted};
+#[cfg(test)]
 use text::language_name;
 use touch::finger;
 
@@ -132,10 +137,12 @@ enum Hit {
     Icloud,
     /// The "Game Center" box.
     GameCenter,
+    /// The "Streamer mode" box.
+    Streamer,
 }
 
 /// Where each clickable thing is: left, top, right, bottom, inclusive.
-const PLACES: [(Hit, [i32; 4]); 18] = [
+const PLACES: [(Hit, [i32; 4]); 19] = [
     (Hit::Changelog, [W - 124, 18, W - 24, 42]),
     (Hit::Report, [W - 270, 18, W - 130, 42]),
     (Hit::Trial(0), [24, 130, 236, 152]),
@@ -151,8 +158,9 @@ const PLACES: [(Hit, [i32; 4]); 18] = [
     (Hit::Privacy, [W - 100, 268, W - 25, 285]),
     (Hit::GameCenter, [24, 271, 316, 283]),
     (Hit::Quit, [24, 302, 124, 328]),
-    (Hit::Show, [150, 299, 330, 311]),
-    (Hit::Updates, [150, 317, 330, 329]),
+    (Hit::Show, [150, 294, 330, 306]),
+    (Hit::Streamer, [150, 308, 330, 320]),
+    (Hit::Updates, [150, 322, 330, 334]),
     (Hit::Play, [W - 145, 300, W - 25, 330]),
 ];
 
@@ -204,6 +212,8 @@ struct State {
     updates: Option<bool>,
     /// The "Show this window at start" box.
     at_start: bool,
+    /// The "Streamer mode" box: the paths are left out of what the launcher and the game show.
+    streamer: bool,
     /// The "Sync saves with iCloud" box, shown while iCloud is on.
     icloud: bool,
     /// The "Game Center" box, shown by the Apple store builds.
@@ -228,6 +238,8 @@ struct State {
     /// What the gamepad's focus is on, once a gamepad was used and until the mouse moves.
     focus: Option<Hit>,
     stick: focus::Stick,
+    /// Opened from the game (see [`start`]).
+    back: bool,
 }
 
 impl State {
@@ -243,6 +255,7 @@ impl State {
             asks,
             updates: None,
             at_start: true,
+            streamer: false,
             icloud: true,
             game_center: false,
             offer: None,
@@ -256,6 +269,7 @@ impl State {
             report: rustyzoo::bugreport::unavailable().is_none(),
             focus: None,
             stick: focus::Stick::default(),
+            back: false,
         };
         state.set_folder(folder);
         state.row = state.language.is_none();
@@ -285,6 +299,20 @@ impl State {
         };
         self.folder = folder;
         self.french = changelog::french(self.language, changelog::system_locale().as_deref());
+    }
+
+    /// `text` as the launcher shows it: without any path in streamer mode.
+    fn shown<'a>(&self, text: &'a str) -> std::borrow::Cow<'a, str> {
+        let install = self.folder.as_deref().unwrap_or(Path::new(""));
+        streamer::hide_if(self.streamer, text, install)
+    }
+
+    /// What the folder field shows: the path, or the neutral text in streamer mode.
+    fn folder_text(&self) -> String {
+        match (&self.folder, self.streamer) {
+            (Some(_), true) => streamer::hidden(self.french).into(),
+            (folder, _) => folder_line(folder.as_deref(), self.french, cfg!(target_os = "ios")),
+        }
     }
 
     /// Wraps the notes of the update page once, when the offer has just arrived.
@@ -338,6 +366,7 @@ impl State {
         )
         .with_icloud(icloud)
         .with_game_center(crate::gamecenter::BUILT)
+        .with_back(self.back)
     }
 
     /// Whether the launcher is needed whatever the box says, see [`needed`].
@@ -373,41 +402,20 @@ impl State {
         if self.at_start != shown_at_start(Some(user)) {
             crash::keep(user, SHOW, self.at_start)?;
         }
+        if self.streamer != streamer::enabled(Some(user)) {
+            streamer::keep(user, self.streamer)?;
+        }
         Ok(())
     }
-}
-
-/// Whether Shift is held at this moment, asked of the system before any window exists: Windows
-/// and macOS tell it; Linux has no way that works on both X11 and Wayland, so `--setup` is the
-/// way there.
-pub fn shift_held() -> bool {
-    #[cfg(windows)]
-    {
-        #[link(name = "user32")]
-        unsafe extern "system" {
-            fn GetAsyncKeyState(key: i32) -> i16;
-        }
-        // The high bit: down now (VK_SHIFT is 0x10).
-        unsafe { GetAsyncKeyState(0x10) < 0 }
-    }
-    #[cfg(target_os = "macos")]
-    {
-        #[link(name = "CoreGraphics", kind = "framework")]
-        unsafe extern "C" {
-            fn CGEventSourceFlagsState(state: i32) -> u64;
-        }
-        // The combined session state, and the Shift flag of a key event.
-        unsafe { CGEventSourceFlagsState(0) & 0x2_0000 != 0 }
-    }
-    #[cfg(not(any(windows, target_os = "macos")))]
-    false
 }
 
 /// The arguments a start without arguments goes on with: none when the launcher is switched off
 /// and not needed, or cannot be shown (a warning), `--data <folder>` after Play; `None` after Quit or an update.
 /// With `setup` (`--setup`, or Shift at the start) the launcher always shows, with the answers
-/// and the folder already kept, even with `ZT_DATA_DIR` set.
-pub fn start(setup: bool) -> Option<Vec<OsString>> {
+/// and the folder already kept, even with `ZT_DATA_DIR` set. With `back` (the settings entry of the
+/// game) it also offers the trial buttons beside the folder found, Cancel in place of Quit and
+/// Restart in place of Play, and no update page.
+pub fn start(setup: bool, back: bool) -> Option<Vec<OsString>> {
     let env = std::env::var_os("ZT_DATA_DIR").is_some_and(|dir| !dir.is_empty());
     if !setup && env {
         return Some(Vec::new());
@@ -419,10 +427,14 @@ pub fn start(setup: bool) -> Option<Vec<OsString>> {
     state.trials = trial::Flow::new(trial::REAL, rustyzoo::trials::fetch::folder());
     state.updates = update::asked().then(|| update::enabled(user.as_deref()));
     state.at_start = shown_at_start(user.as_deref());
+    state.streamer = streamer::enabled(user.as_deref());
     state.icloud = crate::icloud::enabled(user.as_deref());
     state.game_center = crate::gamecenter::enabled(user.as_deref());
     state.profile = kept_profile(user.as_deref());
-    state.offer = update::pending(user.as_deref());
+    state.back = back;
+    state.row |= back;
+    // The page of a new version belongs to a start, not to the settings of a game.
+    state.offer = update::pending(user.as_deref()).filter(|_| !back);
     state.feed_notes = state
         .offer
         .iter()
@@ -594,7 +606,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                         return Ok(false);
                     }
                 }
-                Some(Hit::Trial(i)) if state.language.is_none() => {
+                Some(Hit::Trial(i)) if state.language.is_none() || state.back => {
                     if let Some(dir) = state.trials.click(i) {
                         state.set_folder(Some(dir));
                     }
@@ -603,6 +615,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                 Some(Hit::Decline) => state.trials.decline(),
                 Some(Hit::Updates) if state.updates.is_some() => toggle_updates(state, user, setup),
                 Some(Hit::Show) => state.at_start = !state.at_start,
+                Some(Hit::Streamer) => state.streamer = !state.streamer,
                 Some(Hit::Icloud) => cloud::toggle(state, user),
                 Some(Hit::GameCenter) => gamecenter::toggle(state, user),
                 Some(Hit::Edition(profile)) => state.profile = profile,
@@ -696,27 +709,6 @@ fn mouse(
     None
 }
 
-/// What the folder field shows: the path, or on iOS (`short`) where the path is the long one of
-/// the app's container, a line that says the files are in the app.
-fn folder_line(folder: Option<&Path>, french: bool, short: bool) -> String {
-    match (folder, short) {
-        (Some(_), true) => text::IN_APP.get(french).into(),
-        (Some(dir), false) => dir.display().to_string(),
-        (None, _) => String::new(),
-    }
-}
-
-/// The line under the folder: whether it holds the game.
-fn status(state: &State) -> String {
-    let fr = state.french;
-    match (state.language, &state.folder) {
-        (Some(_), _) if state.data != install::Data::Full => text::TRIAL_FOUND.get(fr).into(),
-        (Some(lcid), _) => text::FOUND.fill(fr, &[&language_name(lcid, fr)]),
-        (None, Some(_)) => text::NOT_AN_INSTALL.get(fr).into(),
-        (None, None) => text::NOT_FOUND.get(fr).into(),
-    }
-}
-
 fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
     page(fb, fonts, state);
     let places = spots(state, &state.asked(), state.extra());
@@ -786,8 +778,7 @@ fn page(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
     );
     cloud::paint(fb, fonts, state, &asked);
     bevel(fb, [24, 86, 370, 108], [FIELD, SAND[2], SAND[1]], 2);
-    let folder = folder_line(state.folder.as_deref(), fr, cfg!(target_os = "ios"));
-    let shown = fit(&fonts.body, &folder, 330);
+    let shown = fit(&fonts.body, &state.folder_text(), 330);
     write(
         fb,
         (&mut fonts.body, 32, 370, 97),
@@ -830,7 +821,13 @@ fn page(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
         Justify::Left,
     );
     if asked.shows(Hit::Trial(0), extra) {
-        trial::paint_row(fb, fonts, (&state.trials, &state.pointer), n);
+        let note = state.trials.note.as_deref().map(|n| state.shown(n));
+        trial::paint_row(
+            fb,
+            fonts,
+            (&state.trials, &state.pointer),
+            (n, note.as_deref()),
+        );
     }
     paint_edition(fb, fonts, state);
     if n > 0 {
@@ -843,7 +840,7 @@ fn page(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
     gamecenter::paint(fb, fonts, state, &asked);
 
     if asked.shows(Hit::Quit, extra) {
-        let quit = to_cp1252(text::QUIT.get(fr));
+        let quit = to_cp1252(if state.back { text::CANCEL } else { text::QUIT }.get(fr));
         let at = place(Hit::Quit, n, extra);
         button(fb, &mut fonts.bold, at, &quit, SAND, INK, look(Hit::Quit));
     }
@@ -855,12 +852,20 @@ fn page(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
     let label = to_cp1252(text::SHOW.get(fr));
     let at = place(Hit::Show, n, extra);
     checkbox(fb, fonts, at, (&label, state.at_start, CREAM));
+    let label = to_cp1252(text::STREAMER.get(fr));
+    let at = place(Hit::Streamer, n, extra);
+    checkbox(fb, fonts, at, (&label, state.streamer, CREAM));
     let (colours, ink, play) = if state.playable() {
         (LEAF, CREAM, look(Hit::Play))
     } else {
         (GREY, [210, 210, 195], Look::Rest)
     };
-    let (label, at) = (to_cp1252(text::PLAY.get(fr)), place(Hit::Play, n, extra));
+    let go = if state.back {
+        text::RESTART
+    } else {
+        text::PLAY
+    };
+    let (label, at) = (to_cp1252(go.get(fr)), place(Hit::Play, n, extra));
     button(fb, &mut fonts.play, at, &label, colours, ink, play);
 }
 

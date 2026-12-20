@@ -8,6 +8,8 @@ use crate::panel::facts::SPECIES;
 impl App<'_> {
     /// Tells the player something in a question box with an OK button.
     pub(super) fn say(&mut self, text: &str) {
+        let text = crate::streamer::hide(text, self.renderer.vfs().root());
+        let text = text.as_ref();
         self.menu_events.push(format!("message {text}"));
         if let Some(ui) = &mut self.ui {
             ui.ask(QUESTION, &to_cp1252(text), Buttons::OK);
@@ -19,6 +21,7 @@ impl App<'_> {
         let (id, name) = match kind {
             Asked::Leave => (ASK_LEAVE, "leave"),
             Asked::Exit => (ASK_EXIT, "exit"),
+            Asked::Settings => (ASK_EXIT, "settings"),
             Asked::Load => (ASK_LOAD, "load"),
             // The bulldozer and the tanks ask their own questions.
             Asked::Sweep | Asked::Tank | Asked::Restart => return,
@@ -77,6 +80,10 @@ impl App<'_> {
     pub(super) fn proceed(&mut self, kind: Asked) {
         match kind {
             Asked::Sweep | Asked::Tank | Asked::Restart => {}
+            Asked::Settings => {
+                self.menu_events.push("game settings".to_string());
+                (self.settings_wanted, self.quit) = (true, true);
+            }
             Asked::Leave => self.stop_game(),
             Asked::Load => self.open_list(),
             Asked::Exit => {

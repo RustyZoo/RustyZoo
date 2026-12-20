@@ -114,6 +114,8 @@ pub(crate) struct Options {
     pub(super) in_map: bool,
     /// The original's bugs are fixed (the enhanced profile's `fix_original_bugs`).
     pub(super) fixes: bool,
+    /// Outside events are applied (the enhanced profile's `external_commands`).
+    pub(super) external: bool,
     /// The `mouseScrollY` the ini had at the start, before the faithful start copies the
     /// horizontal step over it.
     scroll_y: i32,
@@ -140,6 +142,7 @@ impl Options {
             follows: false,
             in_map: false,
             fixes: false,
+            external: false,
             scroll_y: 32,
             scale: String::new(),
             scale_request: None,
@@ -320,11 +323,12 @@ impl App<'_> {
     /// The window shown or hidden since the last look (16.1), and a change of mode or display.
     pub(super) fn options_pass(&mut self) {
         self.options_start();
+        if self.game.is_some() && self.options.follows {
+            self.report_button();
+        }
+        self.settings_entry();
         if self.game.is_none() {
             return;
-        }
-        if self.options.follows {
-            self.report_button();
         }
         let Some(ui) = self.ui.as_mut() else { return };
         let shown = ui.shown(OPTIONS_PANEL);
@@ -480,6 +484,12 @@ impl App<'_> {
         if let Some(game) = &mut self.game {
             game.camera.set_inside(&game.world.zoo, on);
         }
+    }
+
+    /// The `external_commands` switch: the commands of the outside world are applied, else
+    /// refused with a warning and left out of the log.
+    pub fn external_commands(&mut self, on: bool) {
+        self.options.external = on;
     }
 
     /// The `fix_original_bugs` switch (see [`World::fixes`]), in the open game and in the next ones.

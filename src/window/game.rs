@@ -340,6 +340,10 @@ impl<'v> Game<'v> {
         }
         if let Phase::Play(mut play) = phase {
             play.app.end_run();
+            // A scripted run never shows the launcher.
+            if play.app.take_settings_request() && !shell.scripted {
+                crate::launcher::reopen();
+            }
             shell.sound.summary(&play.app);
             if let Some(file) = &shell.flags.shot {
                 shot(&mut shell.screen, &shell.texture, file)?;
