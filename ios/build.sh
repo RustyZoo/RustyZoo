@@ -12,9 +12,9 @@ case $kind in
   device) target=aarch64-apple-ios; platform=iPhoneOS ;;
   *) echo "usage: ios/build.sh [sim|device] [out-dir]" >&2; exit 2 ;;
 esac
-# rustc targets iOS 10 by default while SDL is built for 14 (ios.cmake): the link then misses
+# rustc targets iOS 10 by default while SDL is built for 15 (ios.cmake): the link then misses
 # ___chkstk_darwin. Set here, not in .cargo/config.toml: it would also reach the macOS host build.
-: "${IPHONEOS_DEPLOYMENT_TARGET:=14.0}"
+: "${IPHONEOS_DEPLOYMENT_TARGET:=15.0}"
 export IPHONEOS_DEPLOYMENT_TARGET
 cargo build --release --target "$target" --bin rustyzoo
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
