@@ -6,7 +6,7 @@
 use super::*;
 
 /// The label of the entry and its tooltip, in English and French.
-pub(super) const TEXT: (&str, &str) = ("RustyZoo Settings", "Réglages RustyZoo");
+pub(super) const TEXT: (&str, &str) = ("RustyZoo", "RustyZoo");
 const TIP: (&str, &str) = (
     "Game folder, game version, updates and reports",
     "Dossier du jeu, version du jeu, mises à jour et rapports",

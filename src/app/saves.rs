@@ -36,7 +36,7 @@ const EXTENSION: &str = ".zoo";
 const REPLACE_TEXT: &str = "The file already exists. Replace it?";
 /// The label of the recovery button, in English and French, and how far below Exit it sits (the
 /// distance between Credits and Exit).
-const RESUME_TEXT: (&str, &str) = ("Resume last autosave", "Reprendre la sauvegarde auto");
+pub(super) const RESUME_TEXT: (&str, &str) = ("Resume last autosave", "Reprendre l'autosauvegarde");
 const RESUME_STEP: i32 = 40;
 
 /// The save dialog being open: the folder of the file and what follows a successful save (the

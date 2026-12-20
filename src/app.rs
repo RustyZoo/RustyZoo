@@ -739,6 +739,8 @@ mod options;
 mod paint;
 mod settings_entry;
 #[cfg(test)]
+mod label_fit_tests;
+#[cfg(test)]
 mod settings_entry_tests;
 mod view_buttons;
 pub use paint::{frame_hash, frame_hashes};
