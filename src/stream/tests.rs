@@ -6,8 +6,10 @@ pub(crate) const TOKEN: &str = "0123456789abcdef0123456789abcdef";
 pub(crate) fn ask(port: u16, head: &str, body: &str) -> String {
     let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
     let length = format!("Content-Length: {}\r\n", body.len());
-    let head = head.replace("PORT", &port.to_string()).replace('\n', "\r\n");
-    write!(client, "{head}\r\n{length}\r\n{body}").unwrap();
+    let head = head
+        .replace("PORT", &port.to_string())
+        .replace('\n', "\r\n");
+    write!(client, "{head}{length}\r\n{body}").unwrap();
     let mut answer = String::new();
     client.read_to_string(&mut answer).unwrap();
     answer.lines().next().unwrap_or("").to_string()
@@ -32,11 +34,17 @@ fn a_request_without_the_token_or_from_a_page_is_refused() {
     for (head, status) in [
         (post(""), "401"),
         (post("Authorization: Bearer 0123\n"), "401"),
-        (post(&format!("Authorization: Bearer {}\n", &TOKEN[1..])), "401"),
+        (
+            post(&format!("Authorization: Bearer {}\n", &TOKEN[1..])),
+            "401",
+        ),
         (post(&format!("Authorization: Bearer {TOKEN}0\n")), "401"),
         (post(&format!("Authorization: {TOKEN}\n")), "401"),
         (post(&format!("{auth}Origin: null\n")), "403"),
-        (post(&format!("{auth}Origin: http://127.0.0.1:{port}\n")), "403"),
+        (
+            post(&format!("{auth}Origin: http://127.0.0.1:{port}\n")),
+            "403",
+        ),
         (
             format!("POST /intent HTTP/1.1\nHost: localhost:PORT\n{auth}"),
             "403",
@@ -66,15 +74,24 @@ fn a_request_without_the_token_or_from_a_page_is_refused() {
 fn an_intent_names_with_a_clean_text() {
     let name = |id, text| Some(Command::External(External::Name(id, text)));
     for (body, command) in [
-        (r#"{"intent":"name","id":0,"text":" Ann\nSmith\u0007 "}"#, name(0, "AnnSmith")),
-        (r#"{"intent":"name","id":4294967295,"text":"Leo Seventeen 17c"}"#, name(u32::MAX, "Leo Seventeen 17c")),
+        (
+            r#"{"intent":"name","id":0,"text":" Ann\nSmith\u0007 "}"#,
+            name(0, "AnnSmith"),
+        ),
+        (
+            r#"{"intent":"name","id":4294967295,"text":"Leo Seventeen 17c"}"#,
+            name(u32::MAX, "Leo Seventeen 17c"),
+        ),
         (r#"{"intent":"name","id":-1,"text":"Bob"}"#, None),
         (r#"{"intent":"name","id":4294967296,"text":"Bob"}"#, None),
         (r#"{"intent":"name","id":1.5,"text":"Bob"}"#, None),
         (r#"{"intent":"name","text":"Bob"}"#, None),
         (r#"{"intent":"name","id":1}"#, None),
         (r#"{"intent":"name","id":1,"text":"\n "}"#, None),
-        (r#"{"intent":"name","id":1,"text":"Bob Eighteen chars"}"#, None),
+        (
+            r#"{"intent":"name","id":1,"text":"Bob Eighteen chars"}"#,
+            None,
+        ),
         (r#"{"intent":"vote","id":1,"text":"Bob"}"#, None),
         ("name 1 Bob", None),
         ("", None),
@@ -87,7 +104,10 @@ fn an_intent_names_with_a_clean_text() {
 fn the_feed_gives_the_events_of_the_log() {
     let stream = start();
     let auth = format!("Authorization: Bearer {TOKEN}\r\n");
-    let head = format!("GET /events HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n{auth}\r\n", stream.port);
+    let head = format!(
+        "GET /events HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n{auth}\r\n",
+        stream.port
+    );
     let mut feed = TcpStream::connect(("127.0.0.1", stream.port)).unwrap();
     feed.write_all(head.as_bytes()).unwrap();
     while !stream.watched() {
@@ -138,8 +158,16 @@ fn the_api_is_off_by_default() {
     std::fs::create_dir_all(&dir).unwrap();
     assert!(open(Profile::Enhanced, Some(&dir)).is_none());
     assert!(open(Profile::Enhanced, None).is_none());
-    let free = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    std::fs::write(dir.join("zoo.ini"), format!("[RustyZoo]\nstreamApi={free}\n")).unwrap();
+    let free = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    std::fs::write(
+        dir.join("zoo.ini"),
+        format!("[RustyZoo]\nstreamApi={free}\n"),
+    )
+    .unwrap();
     assert!(open(Profile::Faithful, Some(&dir)).is_none());
     assert!(!dir.join(TOKEN_FILE).exists());
     let stream = open(Profile::Enhanced, Some(&dir)).unwrap();
@@ -147,6 +175,9 @@ fn the_api_is_off_by_default() {
     assert!(dir.join(TOKEN_FILE).exists());
     // The port is taken: a warning, no server.
     assert!(open(Profile::Enhanced, Some(&dir)).is_none());
+    // A server that is dropped frees its port for the next game.
+    drop(stream);
+    assert!(open(Profile::Enhanced, Some(&dir)).is_some());
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

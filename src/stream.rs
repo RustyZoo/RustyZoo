@@ -16,8 +16,10 @@
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::Duration;
 
 use crate::app::{Command, External, NAME_LIMIT};
@@ -45,6 +47,10 @@ pub struct Stream {
     pub port: u16,
     intents: Receiver<Command>,
     feeds: Arc<Mutex<Vec<TcpStream>>>,
+    /// Set by `drop`, which then wakes the thread and waits for it, so the port is free again for
+    /// the next game of the run.
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
 }
 
 /// The server of the settings in the user folder `dir`, in a profile with `external_commands`;
@@ -56,7 +62,10 @@ pub fn open(profile: Profile, dir: Option<&Path>) -> Option<Stream> {
     match started {
         Ok(stream) => {
             let file = dir.join(TOKEN_FILE);
-            println!("stream API on http://127.0.0.1:{port}, token in {}", file.display());
+            println!(
+                "stream API on http://127.0.0.1:{port}, token in {}",
+                file.display()
+            );
             Some(stream)
         }
         Err(e) => {
@@ -73,7 +82,9 @@ pub fn port(value: Option<&str>) -> Option<u16> {
     match value.parse::<u16>() {
         Ok(port) => (port > 0).then_some(port),
         Err(_) => {
-            crate::logln!("rustyzoo: warning: {KEY}={value:?} is not a port, the stream API is off");
+            crate::logln!(
+                "rustyzoo: warning: {KEY}={value:?} is not a port, the stream API is off"
+            );
             None
         }
     }
@@ -108,10 +119,15 @@ impl Stream {
             sender,
             feeds: feeds.clone(),
         };
-        std::thread::Builder::new()
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = stop.clone();
+        let thread = std::thread::Builder::new()
             .name("stream api".into())
             .spawn(move || {
                 for client in listener.incoming().flatten() {
+                    if stopped.load(Ordering::Relaxed) {
+                        break;
+                    }
                     let _ = server.answer(client);
                 }
             })?;
@@ -119,6 +135,8 @@ impl Stream {
             port,
             intents,
             feeds,
+            stop,
+            thread: Some(thread),
         })
     }
 
@@ -138,6 +156,20 @@ impl Stream {
         let text: String = lines.iter().filter_map(|l| event(l)).collect();
         if let (false, Ok(mut feeds)) = (text.is_empty(), self.feeds.lock()) {
             feeds.retain_mut(|feed| feed.write_all(text.as_bytes()).is_ok());
+        }
+    }
+}
+
+impl Drop for Stream {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Ok(mut feeds) = self.feeds.lock() {
+            feeds.clear();
+        }
+        if TcpStream::connect(("127.0.0.1", self.port)).is_ok()
+            && let Some(thread) = self.thread.take()
+        {
+            let _ = thread.join();
         }
     }
 }
@@ -193,6 +225,9 @@ impl Server {
                 _ => {}
             }
         }
+        // The body is read whatever the answer, so that the client is not cut off.
+        let mut body = vec![0; length.min(BODY_LIMIT + 1)];
+        reader.read_exact(&mut body)?;
         let status = if origin || host.as_deref() != Some(&self.host) {
             "403 Forbidden"
         } else if !auth.is_some_and(|a| same(a.as_bytes(), self.token.as_bytes())) {
@@ -206,8 +241,6 @@ impl Server {
             }
             return Ok(());
         } else if request == "POST /intent" {
-            let mut body = vec![0; length.min(BODY_LIMIT + 1)];
-            reader.read_exact(&mut body)?;
             match (length <= BODY_LIMIT).then(|| intent(&body)).flatten() {
                 Some(command) => {
                     let _ = self.sender.send(command);
@@ -239,8 +272,14 @@ fn intent(body: &[u8]) -> Option<Command> {
         return None;
     }
     let id = value.get("id")?.as_f64()?;
-    let id = (id.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(&id)).then_some(id as u32)?;
-    let text: String = value.get("text")?.as_str()?.chars().filter(|c| !c.is_control()).collect();
+    let id =
+        (id.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(&id)).then_some(id as u32)?;
+    let text: String = value
+        .get("text")?
+        .as_str()?
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect();
     let text = text.trim();
     let fits = !text.is_empty() && text.chars().count() <= NAME_LIMIT;
     fits.then(|| Command::External(External::Name(id, Box::leak(text.into()))))
