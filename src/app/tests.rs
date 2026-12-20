@@ -871,7 +871,7 @@ fn a_click_on_exit_ends_the_game_and_a_click_on_another_button_does_not() {
         };
         app.pass(20, &click(25, 5));
         assert!(!app.quit());
-        app.pass(40, &click(40, 40));
+        app.pass(40, &click(60, 30));
         assert!(!app.quit());
         // The pass of the click is the last: it logs the click and what the menu made of it.
         assert!(app.pass(60, &click(5, 5)).is_none());
