@@ -243,6 +243,7 @@ fn make_app<'c>(
         }
         app.view_in_map(flags.profile.on("view_in_map") == Some(true));
         app.fix_original_bugs(flags.profile.on("fix_original_bugs") == Some(true));
+        app.external_commands(flags.profile.on("external_commands") == Some(true));
         // A player's window only: a script, log, picture or seed run replays the same everywhere.
         let player = flags.script.is_empty()
             && (flags.log.is_none() && flags.shot.is_none() && flags.seed.is_none());
