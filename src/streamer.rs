@@ -57,6 +57,21 @@ pub fn hide_if<'a>(on: bool, text: &'a str, install: &Path) -> Cow<'a, str> {
     }
 }
 
+/// The game folder of a run with `args`: the one after `--data`, else `ZT_DATA_DIR`, else the one
+/// found; empty when there is none.
+pub fn install_of(args: &[std::ffi::OsString]) -> std::path::PathBuf {
+    let given = args
+        .windows(2)
+        .find(|w| w[0] == "--data")
+        .map(|w| w[1].clone());
+    let env = std::env::var_os("ZT_DATA_DIR").filter(|d| !d.is_empty());
+    given
+        .or(env)
+        .map(Into::into)
+        .or_else(crate::install::find)
+        .unwrap_or_default()
+}
+
 /// [`hide_if`] with the mode of this run.
 pub fn hide<'a>(text: &'a str, install: &Path) -> Cow<'a, str> {
     hide_if(on(), text, install)
@@ -89,6 +104,23 @@ mod tests {
             assert_eq!(enabled(Some(&dir)), on, "{value:?}");
         }
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_game_folder_of_a_run_is_hidden_even_outside_the_home() {
+        let args: Vec<std::ffi::OsString> = ["run", "--data", "/mnt/games/Zoo Tycoon", "a.zoo"]
+            .map(Into::into)
+            .into();
+        let install = install_of(&args);
+        assert_eq!(install, Path::new("/mnt/games/Zoo Tycoon"));
+        let shown = hide_if(true, "cannot use /mnt/games/Zoo Tycoon/x.ztd", &install);
+        assert!(
+            !shown.contains("games") && !shown.contains("x.ztd"),
+            "{shown}"
+        );
+        // `--data` last, without a folder: not a folder.
+        let bare: Vec<std::ffi::OsString> = vec!["--data".into()];
+        assert_ne!(install_of(&bare), Path::new("--data"));
     }
 
     #[test]

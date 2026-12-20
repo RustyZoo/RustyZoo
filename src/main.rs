@@ -26,7 +26,6 @@ mod window;
 
 use std::ffi::OsString;
 use std::io::{self, Write};
-use std::path::Path;
 use std::process::ExitCode;
 
 use sdl3::messagebox::{
@@ -111,6 +110,7 @@ fn play(args: Vec<OsString>, setup: bool, back: bool) -> (u8, bool) {
     };
     // The launcher may have changed the box.
     rustyzoo::streamer::load();
+    let install = rustyzoo::streamer::install_of(&args);
     let code = match cli::run(args) {
         Ok(()) => 0,
         Err(CliError::Usage) => {
@@ -121,7 +121,7 @@ fn play(args: Vec<OsString>, setup: bool, back: bool) -> (u8, bool) {
         Err(CliError::Failed(err)) => {
             let _ = writeln!(io::stderr(), "rustyzoo: {err}");
             if boxed {
-                show_box(&rustyzoo::streamer::hide(&err.to_string(), Path::new("")));
+                show_box(&rustyzoo::streamer::hide(&err.to_string(), &install));
             }
             1
         }
