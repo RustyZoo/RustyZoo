@@ -445,6 +445,7 @@ fn apply_profile(app: &mut App, profile: Profile, flag: Option<crate::window::Ui
     }
     app.view_in_map(profile.on("view_in_map") == Some(true));
     app.fix_original_bugs(profile.on("fix_original_bugs") == Some(true));
+    app.external_commands(profile.on("external_commands") == Some(true));
 }
 
 /// Plays the intro movies on the passes of the clock, until the end of each or a command that

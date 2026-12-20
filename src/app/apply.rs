@@ -213,6 +213,16 @@ impl App<'_> {
                     crate::award::add(&mut game.world.zoo.awards, id);
                 }
             }
+            Command::External(External::Name(id, name)) => {
+                if let Some(game) = &mut self.game
+                    && let Some(at) = game.world.find(id)
+                    && matches!(&*game.world.zoo.entities[at].class, "guests" | "animals")
+                {
+                    game.world.rename_entity(at, &crate::text::to_cp1252(name));
+                    game.guest.reselect();
+                    game.animal.reselect();
+                }
+            }
             Command::Month => {
                 if self.game.is_some() {
                     self.sim.skip_to_month_end();

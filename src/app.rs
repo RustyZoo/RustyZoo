@@ -70,7 +70,7 @@ macro_rules! playing {
     };
 }
 
-pub use command::{Command, Key, Mouse};
+pub use command::{Command, External, Key, Mouse};
 pub use options::OPTIONS_BUTTON;
 pub use told::UnitSound;
 
@@ -564,6 +564,10 @@ impl<'a> App<'a> {
         for &command in commands {
             if self.quit {
                 return None;
+            }
+            if matches!(command, Command::External(_)) && !self.options.external {
+                crate::logln!("rustyzoo: warning: {command}: refused outside the enhanced profile");
+                continue;
             }
             self.applied.push(command);
             self.apply(command);
