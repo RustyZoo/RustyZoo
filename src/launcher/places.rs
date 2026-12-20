@@ -107,7 +107,13 @@ pub(super) fn place(hit: Hit, n: usize, extra: i32) -> [i32; 4] {
         .map_or([0; 4], |p| p.1);
     let up = if matches!(
         hit,
-        Hit::Privacy | Hit::GameCenter | Hit::Quit | Hit::Play | Hit::Updates | Hit::Show
+        Hit::Privacy
+            | Hit::GameCenter
+            | Hit::Quit
+            | Hit::Play
+            | Hit::Updates
+            | Hit::Show
+            | Hit::Streamer
     ) {
         H - height(n, extra)
     } else {

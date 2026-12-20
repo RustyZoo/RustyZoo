@@ -100,6 +100,7 @@ table! {
     RESTART = "Restart", "Relancer";
     UPDATES = "Check for updates", "Chercher les mises à jour";
     SHOW = "Show this window at start", "Afficher au démarrage";
+    STREAMER = "Streamer mode: hide paths", "Mode streamer : masquer les chemins";
     UPDATE_TITLE = "RustyZoo {} is available (you have {})", "RustyZoo {} est disponible (vous avez {})";
     INSTALLING = "Downloading and installing, please wait...", "Téléchargement et installation, veuillez patienter...";
     UPDATE_HINT = "Nothing is downloaded until you choose Install.", "Rien n'est téléchargé avant que vous choisissiez Installer.";

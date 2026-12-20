@@ -1,0 +1,109 @@
+//! Streamer mode: a setting (`[RustyZoo] streamerMode`, a box of the launcher) that keeps the game
+//! folder, the user name and the paths of the player's files off the screen: the launcher, the
+//! message line of a snapshot, the questions of the game and the error boxes show a neutral text
+//! in their place. Off by default, and then nothing changes. The setting is read once per run
+//! ([`load`]), before the first window.
+
+use std::borrow::Cow;
+use std::cell::Cell;
+use std::path::Path;
+
+use crate::{crash, userdir};
+
+/// The settings key of the box.
+pub const KEY: &str = "streamerMode";
+
+thread_local! {
+    static ON: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether the settings folder `user` keeps streamer mode on.
+pub fn enabled(user: Option<&Path>) -> bool {
+    user.and_then(|dir| crash::consent(dir, KEY))
+        .unwrap_or(false)
+}
+
+/// Keeps the choice in the settings folder `user`.
+pub fn keep(user: &Path, on: bool) -> Result<(), String> {
+    crash::keep(user, KEY, on)
+}
+
+/// Switches the mode for this run.
+pub fn set(on: bool) {
+    ON.set(on);
+}
+
+/// Reads the setting of the user folder and applies it.
+pub fn load() {
+    set(enabled(userdir::dir().as_deref()));
+}
+
+/// Whether the mode is on for this run.
+pub fn on() -> bool {
+    ON.get()
+}
+
+/// What stands in the place of a path that is kept off the screen.
+pub fn hidden(french: bool) -> &'static str {
+    if french { "(masqué)" } else { "(hidden)" }
+}
+
+/// `text` without any path (`<path>`) when `on`, else as it is. `install` is the game folder.
+pub fn hide_if<'a>(on: bool, text: &'a str, install: &Path) -> Cow<'a, str> {
+    if on {
+        Cow::Owned(crash::strip_paths(text, &crash::private_roots(install)))
+    } else {
+        Cow::Borrowed(text)
+    }
+}
+
+/// [`hide_if`] with the mode of this run.
+pub fn hide<'a>(text: &'a str, install: &Path) -> Cow<'a, str> {
+    hide_if(on(), text, install)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_mode_is_off_without_a_setting_and_follows_the_setting() {
+        let dir = std::env::temp_dir().join(format!("rustyzoo-streamer-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(!enabled(None));
+        assert!(!enabled(Some(&dir)));
+        keep(&dir, true).unwrap();
+        assert!(enabled(Some(&dir)));
+        keep(&dir, false).unwrap();
+        assert!(!enabled(Some(&dir)));
+        // A number is a flag; anything else is no answer, so off.
+        for (value, on) in [
+            ("0", false),
+            ("-3", true),
+            ("99999999999999999999", true),
+            ("huge", false),
+            ("", false),
+        ] {
+            userdir::save(&dir, "RustyZoo", KEY, value).unwrap();
+            assert_eq!(enabled(Some(&dir)), on, "{value:?}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_path_is_left_out_only_while_the_mode_is_on() {
+        let game = Path::new("/mnt/games/Zoo Tycoon");
+        let text = "cannot open /home/someone/zoo/a.zoo: gone, nor /mnt/games/Zoo Tycoon/zoo.ini";
+        set(false);
+        assert_eq!(hide(text, game), text);
+        set(true);
+        let shown = hide(text, game);
+        for secret in ["someone", "games", "zoo.ini", "Tycoon"] {
+            assert!(!shown.contains(secret), "{shown}");
+        }
+        assert!(shown.contains("gone"), "{shown}");
+        assert_eq!(hide("", game), "");
+        set(false);
+    }
+}

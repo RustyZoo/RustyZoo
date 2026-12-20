@@ -8,6 +8,8 @@ use crate::panel::facts::SPECIES;
 impl App<'_> {
     /// Tells the player something in a question box with an OK button.
     pub(super) fn say(&mut self, text: &str) {
+        let text = crate::streamer::hide(text, self.renderer.vfs().root());
+        let text = text.as_ref();
         self.menu_events.push(format!("message {text}"));
         if let Some(ui) = &mut self.ui {
             ui.ask(QUESTION, &to_cp1252(text), Buttons::OK);
