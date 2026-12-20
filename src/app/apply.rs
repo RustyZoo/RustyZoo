@@ -3,6 +3,9 @@
 use super::main_buttons::{ROTATE_CCW, ROTATE_CW, ZOOM_IN, ZOOM_OUT};
 use super::*;
 
+/// The most characters of an outside name: the limit of the game's name fields.
+const NAME_LIMIT: usize = 17;
+
 impl App<'_> {
     pub(super) fn apply(&mut self, command: Command) {
         let command = if command == Command::Back {
@@ -161,10 +164,12 @@ impl App<'_> {
     }
 
     /// Logs and applies `command` in the pass, unless it is refused with a warning: an outside
-    /// event needs the enhanced profile, and a text the log reads back as it.
+    /// event needs the enhanced profile, a text the log reads back as it and a name that fits the
+    /// game's name fields.
     pub(super) fn take(&mut self, command: Command) {
+        let long = matches!(command, Command::External(External::Name(_, n)) if n.chars().count() > NAME_LIMIT);
         if matches!(command, Command::External(_))
-            && (!self.options.external || command.to_string().parse() != Ok(command))
+            && (!self.options.external || long || command.to_string().parse() != Ok(command))
         {
             crate::logln!("rustyzoo: warning: {command:?} refused");
             return;

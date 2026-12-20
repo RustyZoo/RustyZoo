@@ -62,12 +62,22 @@ fn an_enhanced_run_with_external_commands_replays_to_the_same_state() {
         // Nothing has the id, or the name has no visible character: nothing changes.
         (4, name(0, "Zero")),
         (4, name(u32::MAX, "Huge")),
-        (4, name(2, "é")),
+        (4, name(2, "é")), // The longest name the game's fields take.
+        (5, name(2, "Leo Seventeen 17c")),
     ];
-    // A text the log would not read back as it is refused, and left out of the log.
-    let refused = [" Bob", "Bob ", "Bob\nEve", "\u{a0}", ""].map(|t| (5, name(1, t)));
+    // A text the log would not read back as it, or a name over 17 characters, is refused and
+    // left out of the log.
+    let refused = [
+        " Bob",
+        "Bob ",
+        "Bob\nEve",
+        "\u{a0}",
+        "",
+        "Bob Eighteen chars",
+    ];
+    let refused = refused.map(|t| (5, name(1, t)));
     let (log, hash, names) = run("external-run", true, &[&script[..], &refused].concat());
-    assert_eq!(names, ["Ann Smith", "Leo"]);
+    assert_eq!(names, ["Ann Smith", "Leo Seventeen 17c"]);
     assert!(log.contains(&"pass 1 t=70 external name 1 Ann Smith".to_string()));
     let replayed = read_back(&log);
     assert_eq!(replayed, script);
