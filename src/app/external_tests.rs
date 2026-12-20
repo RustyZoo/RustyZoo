@@ -124,3 +124,18 @@ fn an_external_name_reads_back_from_its_text() {
         assert!(bad.parse::<Command>().is_err(), "{bad:?}");
     }
 }
+
+#[test]
+fn an_intent_of_the_stream_api_replays_from_the_log() {
+    use crate::stream::tests::{TOKEN, ask, post, start};
+    let stream = start();
+    let auth = format!("Authorization: Bearer {TOKEN}\n");
+    let body = r#"{"intent":"name","id":1,"text":"Ann\nSmith"}"#;
+    assert!(ask(stream.port, &post(&auth), body).contains("202"));
+    let script: Vec<_> = stream.intents().into_iter().map(|c| (1, c)).collect();
+    let (log, hash, names) = run("stream-run", true, &script);
+    assert_eq!(names[0], "AnnSmith");
+    assert!(log.contains(&"pass 1 t=70 external name 1 AnnSmith".to_string()));
+    let (_, replay_hash, replay_names) = run("stream-replay", true, &read_back(&log));
+    assert_eq!((replay_hash, replay_names), (hash, names));
+}

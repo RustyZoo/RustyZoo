@@ -160,6 +160,9 @@ pub enum Command {
     External(External),
 }
 
+/// The most characters of an outside name: the limit of the game's name fields.
+pub const NAME_LIMIT: usize = 17;
+
 /// What comes from outside the game (a viewer, a vote), decided outside the simulation. It is
 /// written to the log at its pass like any command, so a replay reads it from there and never
 /// from the outside source. The faithful profile refuses it.

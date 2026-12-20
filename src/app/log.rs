@@ -82,7 +82,7 @@ impl App<'_> {
 
     /// [`App::log_lines`] with the text of the frame hash given by `hash` (called once at most):
     /// a caller that hashes in a thread puts a placeholder there.
-    pub(crate) fn log_lines_with(
+    pub fn log_lines_with(
         &self,
         pass: u64,
         now: u64,

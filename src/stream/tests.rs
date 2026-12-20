@@ -1,0 +1,165 @@
+use super::*;
+
+pub(crate) const TOKEN: &str = "0123456789abcdef0123456789abcdef";
+
+/// Sends the raw request `head` (its lines without the blank one) and `body`; the answer's status.
+pub(crate) fn ask(port: u16, head: &str, body: &str) -> String {
+    let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let length = format!("Content-Length: {}\r\n", body.len());
+    let head = head.replace("PORT", &port.to_string()).replace('\n', "\r\n");
+    write!(client, "{head}\r\n{length}\r\n{body}").unwrap();
+    let mut answer = String::new();
+    client.read_to_string(&mut answer).unwrap();
+    answer.lines().next().unwrap_or("").to_string()
+}
+
+/// A good intent request, with `extra` header lines.
+pub(crate) fn post(extra: &str) -> String {
+    format!("POST /intent HTTP/1.1\nHost: 127.0.0.1:PORT\n{extra}")
+}
+
+pub(crate) fn start() -> Stream {
+    Stream::start(0, TOKEN.into()).unwrap()
+}
+
+const BOB: &str = r#"{"intent":"name","id":7,"text":"Bob"}"#;
+
+#[test]
+fn a_request_without_the_token_or_from_a_page_is_refused() {
+    let stream = start();
+    let port = stream.port;
+    let auth = format!("Authorization: Bearer {TOKEN}\n");
+    for (head, status) in [
+        (post(""), "401"),
+        (post("Authorization: Bearer 0123\n"), "401"),
+        (post(&format!("Authorization: Bearer {}\n", &TOKEN[1..])), "401"),
+        (post(&format!("Authorization: Bearer {TOKEN}0\n")), "401"),
+        (post(&format!("Authorization: {TOKEN}\n")), "401"),
+        (post(&format!("{auth}Origin: null\n")), "403"),
+        (post(&format!("{auth}Origin: http://127.0.0.1:{port}\n")), "403"),
+        (
+            format!("POST /intent HTTP/1.1\nHost: localhost:PORT\n{auth}"),
+            "403",
+        ),
+        (
+            format!("POST /intent HTTP/1.1\nHost: 0.0.0.0:PORT\n{auth}"),
+            "403",
+        ),
+        (
+            format!("POST /intent HTTP/1.1\nHost: 127.0.0.1\n{auth}"),
+            "403",
+        ),
+        (format!("POST /intent HTTP/1.1\n{auth}"), "403"),
+    ] {
+        let answer = ask(port, &head, BOB);
+        assert!(answer.contains(status), "{head:?}: {answer}");
+    }
+    assert_eq!(stream.intents(), []);
+    assert!(ask(port, &post(&auth), BOB).contains("202"));
+    assert_eq!(
+        stream.intents(),
+        [Command::External(External::Name(7, "Bob"))]
+    );
+}
+
+#[test]
+fn an_intent_names_with_a_clean_text() {
+    let name = |id, text| Some(Command::External(External::Name(id, text)));
+    for (body, command) in [
+        (r#"{"intent":"name","id":0,"text":" Ann\nSmith\u0007 "}"#, name(0, "AnnSmith")),
+        (r#"{"intent":"name","id":4294967295,"text":"Leo Seventeen 17c"}"#, name(u32::MAX, "Leo Seventeen 17c")),
+        (r#"{"intent":"name","id":-1,"text":"Bob"}"#, None),
+        (r#"{"intent":"name","id":4294967296,"text":"Bob"}"#, None),
+        (r#"{"intent":"name","id":1.5,"text":"Bob"}"#, None),
+        (r#"{"intent":"name","text":"Bob"}"#, None),
+        (r#"{"intent":"name","id":1}"#, None),
+        (r#"{"intent":"name","id":1,"text":"\n "}"#, None),
+        (r#"{"intent":"name","id":1,"text":"Bob Eighteen chars"}"#, None),
+        (r#"{"intent":"vote","id":1,"text":"Bob"}"#, None),
+        ("name 1 Bob", None),
+        ("", None),
+    ] {
+        assert_eq!(intent(body.as_bytes()), command, "{body}");
+    }
+}
+
+#[test]
+fn the_feed_gives_the_events_of_the_log() {
+    let stream = start();
+    let auth = format!("Authorization: Bearer {TOKEN}\r\n");
+    let head = format!("GET /events HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n{auth}\r\n", stream.port);
+    let mut feed = TcpStream::connect(("127.0.0.1", stream.port)).unwrap();
+    feed.write_all(head.as_bytes()).unwrap();
+    while !stream.watched() {
+        std::thread::yield_now();
+    }
+    stream.publish(&[
+        "pass 3 t=210 animal escape 5".into(),
+        "pass 3 t=210 animal likes 5".into(),
+        "pass 4 t=280 sim donation 12".into(),
+        "pass 9 t=630 sim scenario end won".into(),
+        "pass 9 t=630 external name 1 \"Al\"".into(),
+    ]);
+    feed.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let mut feed = BufReader::new(feed);
+    let mut lines: Vec<String> = Vec::new();
+    while lines.len() < 8 {
+        let mut line = String::new();
+        feed.read_line(&mut line).unwrap();
+        lines.push(line);
+    }
+    assert!(lines[0].starts_with("HTTP/1.1 200"), "{lines:?}");
+    let body = lines[lines.len() - 4..].concat();
+    assert_eq!(
+        body,
+        concat!(
+            "{\"pass\":3,\"t\":210,\"event\":\"animal escape 5\"}\n",
+            "{\"pass\":4,\"t\":280,\"event\":\"sim donation 12\"}\n",
+            "{\"pass\":9,\"t\":630,\"event\":\"sim scenario end won\"}\n",
+            "{\"pass\":9,\"t\":630,\"event\":\"external name 1 \\\"Al\\\"\"}\n",
+        )
+    );
+}
+
+#[test]
+fn the_api_is_off_without_a_port() {
+    assert_eq!(port(None), None);
+    assert_eq!(port(Some("0")), None);
+    assert_eq!(port(Some("")), None);
+    assert_eq!(port(Some("-1")), None);
+    assert_eq!(port(Some("65536")), None);
+    assert_eq!(port(Some("99999999999999999999")), None);
+    assert_eq!(port(Some(" 8090 ")), Some(8090));
+}
+
+#[test]
+fn the_api_is_off_by_default() {
+    let dir = std::env::temp_dir().join(format!("rustyzoo-stream-open-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    assert!(open(Profile::Enhanced, Some(&dir)).is_none());
+    assert!(open(Profile::Enhanced, None).is_none());
+    let free = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    std::fs::write(dir.join("zoo.ini"), format!("[RustyZoo]\nstreamApi={free}\n")).unwrap();
+    assert!(open(Profile::Faithful, Some(&dir)).is_none());
+    assert!(!dir.join(TOKEN_FILE).exists());
+    let stream = open(Profile::Enhanced, Some(&dir)).unwrap();
+    assert_eq!(stream.port, free);
+    assert!(dir.join(TOKEN_FILE).exists());
+    // The port is taken: a warning, no server.
+    assert!(open(Profile::Enhanced, Some(&dir)).is_none());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn the_token_is_kept_in_the_folder() {
+    let dir = std::env::temp_dir().join(format!("rustyzoo-stream-token-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let first = token(&dir).unwrap();
+    assert_eq!(first.len(), 32);
+    assert_eq!(token(&dir).unwrap(), first);
+    std::fs::write(dir.join(TOKEN_FILE), "short").unwrap();
+    let second = token(&dir).unwrap();
+    assert_ne!(second, first);
+    assert_eq!(second.len(), 32);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
