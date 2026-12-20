@@ -307,6 +307,33 @@ fn the_snapshot_button_and_ctrl_p_write_the_next_numbered_picture_and_say_so() {
 }
 
 #[test]
+fn in_streamer_mode_the_message_line_hides_the_snapshot_path_and_the_picture_is_still_written() {
+    let dir = TempDir::new("view-snap-streamer");
+    let shots = dir.0.join("shots");
+    TEST_FOLDER.with(|f| *f.borrow_mut() = Some(shots.clone()));
+    crate::streamer::set(true);
+    play("view-snap-streamer", "", |s| {
+        stock(s);
+        s.pass(&click_on(SNAPSHOT));
+        assert!(shots.join("Zoo001.jpg").exists());
+        assert_eq!(snap_text(s), "saved in (hidden)");
+        // The questions of the game leave a path out too.
+        s.app
+            .say("not loaded: /home/someone/Saved Games/a.zoo: gone");
+        let said = s.app.menu_events.last().unwrap().clone();
+        assert!(!said.contains("someone") && said.contains("gone"), "{said}");
+    });
+    // The box cleared: the path is on the line again.
+    crate::streamer::set(false);
+    play("view-snap-streamer-off", "", |s| {
+        stock(s);
+        s.pass(&click_on(SNAPSHOT));
+        let line = snap_text(s);
+        assert!(line.contains("Zoo00") && !line.contains("hidden"), "{line}");
+    });
+}
+
+#[test]
 fn a_snapshot_that_cannot_be_written_says_so_and_the_game_goes_on() {
     let dir = TempDir::new("view-snap-fail");
     std::fs::write(dir.0.join("blocker"), b"x").unwrap();

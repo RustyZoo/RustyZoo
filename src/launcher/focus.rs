@@ -337,8 +337,10 @@ mod tests {
         assert_eq!(state.focus, Some(Hit::Play));
         // A box acts at once.
         assert_eq!(pad(&mut state, button(Button::DPadUp)), None);
+        assert_eq!(state.focus, Some(Hit::Streamer));
+        assert_eq!(pad(&mut state, button(Button::South)), Some(Hit::Streamer));
+        assert_eq!(pad(&mut state, button(Button::DPadUp)), None);
         assert_eq!(state.focus, Some(Hit::Show));
-        assert_eq!(pad(&mut state, button(Button::South)), Some(Hit::Show));
         // A button is pressed for a moment, then acts.
         state.focus = Some(Hit::Quit);
         assert_eq!(pad(&mut state, button(Button::South)), None);
