@@ -565,8 +565,11 @@ impl<'a> App<'a> {
             if self.quit {
                 return None;
             }
-            if matches!(command, Command::External(_)) && !self.options.external {
-                crate::logln!("rustyzoo: warning: {command}: refused outside the enhanced profile");
+            // An outside event needs the enhanced profile, and a text the log reads back as it.
+            if matches!(command, Command::External(_))
+                && (!self.options.external || command.to_string().parse() != Ok(command))
+            {
+                crate::logln!("rustyzoo: warning: {command:?} refused");
                 continue;
             }
             self.applied.push(command);
@@ -798,6 +801,9 @@ mod tests;
 
 #[cfg(test)]
 mod replay_tests;
+
+#[cfg(test)]
+mod external_tests;
 
 #[cfg(test)]
 mod first_run_tests;

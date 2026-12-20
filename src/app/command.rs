@@ -236,9 +236,15 @@ impl FromStr for Command {
             ["press", id] => Command::Press(number(id)?),
             ["external", "name", id, _, ..] => {
                 let id = id.parse().map_err(|_| format!("not an id: {id:?}"))?;
-                let rest = text.trim().strip_prefix("external").unwrap_or("").trim_start();
-                let rest = rest.strip_prefix("name").unwrap_or("").trim_start();
-                let name = rest.split_once(char::is_whitespace).map_or("", |r| r.1.trim());
+                // The name: the text after the id, to the end of the line.
+                let mut name = text.trim();
+                for _ in 0..3 {
+                    name = name.split_once(char::is_whitespace).map_or("", |r| r.1);
+                    name = name.trim_start();
+                }
+                if name.chars().any(char::is_control) {
+                    return Err(format!("a name has no control character: {text:?}"));
+                }
                 Command::External(External::Name(id, Box::leak(name.into())))
             }
             ["save", ..] => Command::Save(file("save")?),
