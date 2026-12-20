@@ -140,7 +140,8 @@ struct Shell<'v> {
     script: Script,
     commands: Vec<Command>,
     log: Option<BufWriter<File>>,
-    /// The stream API of the enhanced profile, when the settings turn it on.
+    /// The stream API of the enhanced profile, when the settings turn it on (not on the web page).
+    #[cfg(not(target_os = "emscripten"))]
     stream: Option<rustyzoo::stream::Stream>,
     pass: u64,
     pad: Option<Pad>,
@@ -214,6 +215,7 @@ impl<'v> Game<'v> {
         let log = open_log(flags.log.as_deref(), size, flags.profile)?;
         // The gamepads are opened before the intro movies, which they can skip.
         let pad = open_pad(&sdl, ini, &screen, flags.profile, scripted);
+        #[cfg(not(target_os = "emscripten"))]
         let stream = rustyzoo::stream::open(flags.profile, rustyzoo::userdir::dir().as_deref());
         let mut shell = Shell {
             vfs,
@@ -226,6 +228,7 @@ impl<'v> Game<'v> {
             script,
             commands,
             log,
+            #[cfg(not(target_os = "emscripten"))]
             stream,
             pass: 0,
             pad,
@@ -461,6 +464,7 @@ impl Play<'_> {
             commands,
             script,
             log,
+            #[cfg(not(target_os = "emscripten"))]
             stream,
             pass,
             sound,
@@ -533,6 +537,7 @@ impl Play<'_> {
             self.app.set_alternate_cursors(state.alternate);
         }
         self.seen_alternate.set(state.alternate);
+        #[cfg(not(target_os = "emscripten"))]
         if let Some(stream) = stream {
             commands.extend(stream.intents());
         }
@@ -570,6 +575,7 @@ impl Play<'_> {
         }
         (cursors.borrow_mut()).show_at(self.app.cursor(), state.alternate, screen.draw_scale());
         sound_and_log(sound, vfs, &self.app, log, (*pass, now))?;
+        #[cfg(not(target_os = "emscripten"))]
         if let Some(stream) = stream.as_ref().filter(|s| s.watched()) {
             stream.publish(&self.app.log_lines_with(*pass, now, |_| String::new()));
         }

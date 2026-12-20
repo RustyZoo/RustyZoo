@@ -125,6 +125,7 @@ fn an_external_name_reads_back_from_its_text() {
     }
 }
 
+#[cfg(not(target_os = "emscripten"))]
 #[test]
 fn an_intent_of_the_stream_api_replays_from_the_log() {
     use crate::stream::tests::{TOKEN, ask, post, start};
