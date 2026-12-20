@@ -202,7 +202,8 @@
     READY: ["Your game files are ready", "Vos fichiers de jeu sont prêts"],
     KEPT: ["({} files, {} MB)", "({} fichiers, {} Mo)"],
     FORGET_FILES: ["Forget my files", "Oublier mes fichiers"],
-    SERVED: ["The game files are read from this site.", "Les fichiers du jeu sont lus depuis ce site."],
+    SERVED: ["The game files are read over the network, from the address in the link.", "Les fichiers du jeu sont lus sur le réseau, à l'adresse du lien."],
+    LOCAL_SERVED: ["The page asks that address only for the parts of the game files it needs, and nothing else leaves this device except a bug report you choose to send (F8). Your saved games go in a folder of your disk that you choose, and your settings stay in this browser.", "La page ne demande à cette adresse que les parties des fichiers du jeu dont elle a besoin, et rien d'autre ne quitte cet appareil, sauf un rapport de bogue que vous choisissez d'envoyer (F8). Vos parties vont dans un dossier de votre disque que vous choisissez, et vos réglages restent dans ce navigateur."],
     LOCAL: ["Your files stay on this device: the game files you choose are copied into this browser's storage, and nothing leaves this device except a bug report you choose to send (F8). Your saved games go in a folder of your disk that you choose, and your settings stay in this browser.", "Vos fichiers restent sur cet appareil : les fichiers du jeu choisis sont copiés dans le stockage de ce navigateur, et rien ne quitte cet appareil, sauf un rapport de bogue que vous choisissez d'envoyer (F8). Vos parties vont dans un dossier de votre disque que vous choisissez, et vos réglages restent dans ce navigateur."],
     FORGET_SETTINGS: ["Forget my settings", "Oublier mes réglages"],
     STAGE_DOWNLOAD: ["Downloading the game files...", "Téléchargement des fichiers du jeu..."],
@@ -248,13 +249,14 @@
 
   function show() {
     document.documentElement.lang = french ? 'fr' : 'en';
+    $('local').dataset.t = served ? 'LOCAL_SERVED' : 'LOCAL';
     for (const el of document.querySelectorAll('[data-t]')) el.textContent = tr(el.dataset.t);
     for (const b of document.querySelectorAll('[data-lang]')) b.setAttribute('aria-pressed', String((b.dataset.lang === 'fr') === french));
     for (const a of document.querySelectorAll('[data-page]')) a.href = PAGES[a.dataset.page][+french];
     $('browser').hidden = usable;
     $('served').hidden = !served;
     $('game-lang').hidden = !langs;
-    for (const id of ['folder-title', 'local']) $(id).hidden = !!served;
+    $('folder-title').hidden = !!served;
     $('drop').hidden = !!state.kept || state.busy || !!served;
     $('ready').hidden = !state.kept || state.busy || !!served;
     $('forget-files').hidden = !!served;

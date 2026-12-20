@@ -29,6 +29,8 @@ The web build uses its own profile, `web-release` (`Cargo.toml`: the release pro
 
 CI builds the web version (the job `web`, Emscripten pinned) but never runs it.
 
+Each release ships the web build as `rustyzoo-<version>-web.zip` (the job `web` of `release.yml`: the files of `target/web` at the root of the zip, the licence notices, the bug report address of the release builds, no game files). The page uses relative URLs only, so any folder of a site serves it; the website plays it at https://rustyzoo.com/play/. Served as it is, it needs no cross-origin isolation headers (no SharedArrayBuffer, no threads) and its only requirement is `application/wasm` for `rustyzoo.wasm` (the page instantiates it while streaming). The plain page fetches nothing but its own files; `?files=` is a test mode that the player opts in with the link.
+
 ## How it works
 
 - The same program as the native one, built with Emscripten. SDL3, built from source as elsewhere, draws in a WebGL canvas, plays through Web Audio and reads the mouse and keyboard. Its Emscripten audio makes a ScriptProcessorNode; `web/audio.js`, loaded before the engine, replaces that node by an AudioWorklet (below).
