@@ -6,7 +6,7 @@
 # Environment: BUILD is CFBundleVersion (default: the version). `device` with IDENTITY (a signing
 # identity hash) and PROFILE (an App Store provisioning profile) also signs the app and packs
 # <out-dir>/RustyZoo.ipa (with the symbols package of the dSYM) for `altool --type ios`: the `store`
-# build, with target/THIRD-PARTY-NOTICES.txt in the app.
+# build, with target/THIRD-PARTY-NOTICES.txt in the app, explicit App Store entitlements and the DT* keys.
 set -eu
 cd "$(dirname "$0")/.."
 kind=${1:-sim}
@@ -50,19 +50,24 @@ plutil -lint "$app/Info.plist" "$app/PrivacyInfo.xcprivacy" ios/RustyZoo.entitle
 if [ -n "${IDENTITY:-}" ]; then
   [ "$kind" = device ] && [ -n "${PROFILE:-}" ] || { echo "IDENTITY needs the device build and PROFILE" >&2; exit 2; }
   cp "$PROFILE" "$app/embedded.mobileprovision"
-  # The entitlements are the profile's, with the iCloud values of this app when the profile allows
-  # them and Game Center only when it has it (see docs/ios.md).
+  # The App Store entitlements are explicit (the profile's own carry wildcards and development
+  # values the store refuses): the app's iCloud and Game Center keys, plus the team ones.
   security cms -D -i "$PROFILE" > "$out/profile.plist"
-  /usr/libexec/PlistBuddy -x -c 'Print :Entitlements' "$out/profile.plist" > "$out/entitlements.plist"
-  key() { /usr/libexec/PlistBuddy -c "Print :com.apple.developer.$1" "$out/entitlements.plist" 2>/dev/null || true; }
-  services=$(key icloud-services); containers=$(key icloud-container-identifiers); games=$(key game-center)
-  for k in icloud-container-identifiers ubiquity-container-identifiers icloud-services; do
-    /usr/libexec/PlistBuddy -c "Delete :com.apple.developer.$k" "$out/entitlements.plist" 2>/dev/null || true
-  done
-  if echo "$services" | grep -qxE ' *(CloudDocuments|\*)' && echo "$containers" | grep -qxE ' *(iCloud\.com\.rustyzoo\.game|iCloud\.\*|\*)'; then
-    /usr/libexec/PlistBuddy -c 'Merge ios/RustyZoo.entitlements' "$out/entitlements.plist"
-  fi
-  [ -n "$games" ] || /usr/libexec/PlistBuddy -c 'Delete :com.apple.developer.game-center' "$out/entitlements.plist" 2>/dev/null || true
+  team=$(plutil -extract TeamIdentifier.0 raw -o - "$out/profile.plist")
+  [ -n "$team" ] || { echo "no team in the profile" >&2; exit 2; }
+  cp ios/RustyZoo.entitlements "$out/entitlements.plist"
+  /usr/libexec/PlistBuddy -c "Add :application-identifier string $team.com.rustyzoo.game" \
+    -c "Add :com.apple.developer.team-identifier string $team" \
+    -c 'Add :com.apple.developer.icloud-container-environment string Production' \
+    -c 'Add :get-task-allow bool false' "$out/entitlements.plist"
+  # The keys Xcode adds to Info.plist, from the toolchain (the store refuses an app without them).
+  sdk=$(xcrun --sdk iphoneos --show-sdk-version); sdkbuild=$(xcrun --sdk iphoneos --show-sdk-build-version)
+  xcode=$(xcodebuild -version | sed -n 's/^Xcode //p'); xcbuild=$(xcodebuild -version | sed -n 's/^Build version //p')
+  put() { /usr/libexec/PlistBuddy -c "Add :$1 string $2" "$app/Info.plist"; }
+  put DTPlatformName iphoneos; put DTPlatformVersion "$sdk"; put DTPlatformBuild "$sdkbuild"
+  put DTSDKName "iphoneos$sdk"; put DTSDKBuild "$sdkbuild"
+  put DTXcode "$(echo "$xcode" | awk -F. '{printf "%02d%d%d", $1, $2, $3}')"; put DTXcodeBuild "$xcbuild"
+  put DTCompiler com.apple.compilers.llvm.clang.1_0; put BuildMachineOSBuild "$(sw_vers -buildVersion)"
   codesign --force --sign "$IDENTITY" --entitlements "$out/entitlements.plist" "$app"
   rm -rf "$out/ipa" "$out/RustyZoo.ipa"
   mkdir -p "$out/ipa/Payload" "$out/ipa/Symbols"
