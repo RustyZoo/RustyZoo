@@ -586,15 +586,15 @@ jobs:
           security delete-keychain "$KEYCHAIN" || true
           rm -rf "$RUNNER_TEMP"/*.p12 "$RUNNER_TEMP/rustyzoo.provisionprofile" ~/.appstoreconnect/private_keys
 
-  # The iOS App Store build (docs/ios.md): ios/build.sh signs the device app with the Apple
-  # Distribution identity of the mas job and the profile (the `store` build, with the notices), packs the .ipa (with the symbols of its
+  # The iOS App Store build (docs/ios.md), on Xcode 26 (the store needs the iOS 26 SDK): ios/build.sh signs the device app with the Apple
+  # Distribution identity of the mas job, explicit entitlements and the profile (the `store` build, with the notices), packs the .ipa (with the symbols of its
   # dSYM), and altool validates and uploads it. It needs MAS_APP_P12, MAS_P12_PASSWORD, IOS_PROFILE
   # (base64 of the "RustyZoo iOS App Store" profile), ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (base64)
   # and APPLE_TEAM_ID; without one it ends green. CFBundleVersion is <run number>.<run attempt>, so
   # a rerun is greater than the last upload of the same version.
   ios-store:
     name: iOS App Store
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 60
     defaults:
       run:
@@ -632,6 +632,13 @@ jobs:
             echo "::error title=Tag::the tag $GITHUB_REF_NAME is not v$version (Cargo.toml)"
             exit 1
           fi
+
+      # The store takes uploads built with the iOS 26 SDK or later (Xcode 26).
+      - name: Check the iOS 26 SDK
+        if: steps.secrets.outputs.enabled == 'true'
+        run: |
+          sdk=$(xcrun --sdk iphoneos --show-sdk-version)
+          [ "${sdk%%.*}" -ge 26 ] || { echo "::error title=Xcode::iOS SDK $sdk, the App Store needs 26 or later (Xcode 26)"; exit 1; }
 
       - name: Install the Rust toolchain from rust-toolchain.toml
         if: steps.secrets.outputs.enabled == 'true'
