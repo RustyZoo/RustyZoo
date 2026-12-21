@@ -38,7 +38,7 @@ pub const BUTTON: (&str, &str) = ("Report a bug", "Signaler un bug");
 /// The tooltip of the button in the game (English, French).
 pub const BUTTON_TIP: (&str, &str) = (
     "Send a bug report to the RustyZoo team",
-    "Envoyer un rapport de bogue à l'équipe RustyZoo",
+    "Envoyer un rapport de bug à l'équipe RustyZoo",
 );
 
 /// Whether the game's language, else the system's, is French, as the launcher says.

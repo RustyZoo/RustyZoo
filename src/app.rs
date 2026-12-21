@@ -732,6 +732,8 @@ mod help;
 mod history;
 mod ids;
 mod kinds;
+#[cfg(test)]
+mod label_fit_tests;
 mod log;
 mod main_buttons;
 mod minimap_bar;
