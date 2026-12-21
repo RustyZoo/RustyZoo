@@ -5,8 +5,10 @@
 
 use super::*;
 
-/// The label of the entry and its tooltip, in English and French.
-pub(super) const TEXT: (&str, &str) = ("RustyZoo", "RustyZoo");
+/// The label of the entry and its tooltip, in English and French; the options window's button is
+/// only 119 pixels wide, so its label is shorter.
+pub(super) const TEXT: (&str, &str) = ("RustyZoo Settings", "Réglages RustyZoo");
+pub(super) const GAME_TEXT: (&str, &str) = ("RustyZoo", "RustyZoo");
 const TIP: (&str, &str) = (
     "Game folder, game version, updates and reports",
     "Dossier du jeu, version du jeu, mises à jour et rapports",
@@ -41,7 +43,8 @@ impl App<'_> {
         };
         let above = above.iter().copied().find(|&b| ui.text(b).is_some());
         let fr = crate::bugreport::french(self.renderer.vfs().root());
-        let text = to_cp1252(if fr { TEXT.1 } else { TEXT.0 });
+        let words = if self.game.is_none() { TEXT } else { GAME_TEXT };
+        let text = to_cp1252(if fr { words.1 } else { words.0 });
         let size = (self.frame.width as i32, self.frame.height as i32);
         if let Some(above) = above
             && ui.add_button_below(above, id, &text, step)

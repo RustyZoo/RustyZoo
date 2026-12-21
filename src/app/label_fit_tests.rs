@@ -38,7 +38,7 @@ fn the_labels_of_the_added_buttons_fit_their_art() {
     assert!(dirs[0].is_some(), "ZT_DATA_DIR is not set");
     let added = [
         (menu::EXIT, settings_entry::TEXT),
-        (EXIT_BUTTON, settings_entry::TEXT),
+        (EXIT_BUTTON, settings_entry::GAME_TEXT),
         (menu::EXIT, saves::RESUME_TEXT),
         (EXIT_BUTTON, crate::bugreport::BUTTON),
     ];

@@ -11,7 +11,8 @@ fn label(app: &mut App, id: i32) -> Option<String> {
 }
 
 fn words(label: &str) -> bool {
-    label == super::settings_entry::TEXT.0 || label == super::settings_entry::TEXT.1
+    use super::settings_entry::{GAME_TEXT, TEXT};
+    [TEXT.0, TEXT.1, GAME_TEXT.0, GAME_TEXT.1].contains(&label)
 }
 
 #[test]

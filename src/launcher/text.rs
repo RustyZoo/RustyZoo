@@ -139,7 +139,7 @@ table! {
     LANG_PORTUGUESE = "Portuguese", "portugais";
     LANG_SWEDISH = "Swedish", "suédois";
     LANG_OTHER = "language {}", "langue {}";
-    FORM_TITLE = "Report a bug", "Signaler un bogue";
+    FORM_TITLE = "Report a bug", "Signaler un bug";
     FORM_WHAT = "What happened? (required)", "Que s'est-il passé ? (obligatoire)";
     FORM_EMAIL = "Email (optional, only to answer you)", "E-mail (facultatif, seulement pour vous répondre)";
     FORM_LOG = "Attach the log (the last warnings the game printed)", "Joindre le journal (les derniers avertissements du jeu)";

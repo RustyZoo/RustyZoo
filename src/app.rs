@@ -732,14 +732,14 @@ mod help;
 mod history;
 mod ids;
 mod kinds;
+#[cfg(test)]
+mod label_fit_tests;
 mod log;
 mod main_buttons;
 mod minimap_bar;
 mod options;
 mod paint;
 mod settings_entry;
-#[cfg(test)]
-mod label_fit_tests;
 #[cfg(test)]
 mod settings_entry_tests;
 mod view_buttons;
