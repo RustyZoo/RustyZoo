@@ -406,7 +406,7 @@ fn the_buttons_and_notes_of_the_flow_follow_the_language() {
     assert_eq!(none.click(0), None);
     assert_eq!(
         none.note.as_deref(),
-        Some("The system gives no user folder to put the trial in.")
+        Some("The system has no user folder for the trial.")
     );
     none.french = true;
     assert_eq!(none.label(1), "Obtenir Marine Mania (limitée)");

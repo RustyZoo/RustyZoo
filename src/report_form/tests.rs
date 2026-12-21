@@ -240,8 +240,8 @@ fn the_form_warns_that_the_text_may_be_public_in_a_line_that_fits() {
         let notice = NOTES.map(|n| n.get(french)).join(" ");
         let words = if french {
             [
-                "GitHub public",
-                "n'y mettez aucune donnée personnelle",
+                "public sur GitHub",
+                "pas de donnée personnelle",
                 "jamais publié",
             ]
         } else {
