@@ -374,7 +374,7 @@ Stream overlay: the same server has a page for OBS or another streaming program,
 
 1. Turn the stream API on (`streamApi=PORT`) and start the game: it writes the page's address to `overlay-url.txt` in the user folder and prints where that file is (without the folder in streamer mode).
 2. In OBS, add a Browser source, paste the address from that file as its URL, and give the source the size of your canvas (1920 x 1080): the text follows the width.
-3. Start the game before OBS, or press the source's "Refresh" button once it runs. After that the page comes back by itself when the game starts again, and is empty while the game is closed.
+3. Start the game before OBS, or press "Refresh cache of current page" in the source's properties once it runs. After that the page comes back by itself when the game starts again, and is empty while the game is closed.
 
 The address ends with a key of its own, 32 random hex digits. It opens the overlay only: it cannot send an intent or read `/events`, and the bots' token does not open the overlay. Still, keep the address off the screen. Delete the file for a new key; a new port keeps the key. Its addresses are `GET /overlay?key=KEY` (the page), `GET /overlay.css?key=KEY` and `GET /overlay/events?key=KEY` (server-sent events `zoo` and `card`), with the same `Host` and `Origin` rules as above, 401 for a wrong key. At most 4 overlays are open at a time (then 503), apart from the 8 feeds of the bots. The page gets names only: never a viewer's id, nor a request that waits for the streamer.
 

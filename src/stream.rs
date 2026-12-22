@@ -124,7 +124,7 @@ pub struct Stream {
 }
 
 /// The server of the settings in the user folder `dir`, in a profile with `external_commands`;
-/// none when it is off, and a warning when it cannot start. The overlay is in French or in English.
+/// none when it is off, and a warning when it cannot start. The overlay is in French or English.
 pub fn open(profile: Profile, dir: Option<&Path>, french: bool) -> Option<Stream> {
     let dir = dir?;
     // Opened whatever the settings say: the old rows of the list go at every start.
@@ -328,11 +328,8 @@ impl Stream {
     /// Shows the last pass of `app` and its log `lines` on the open overlays.
     pub fn show(&self, app: &App, lines: &[String]) {
         if self.overlays.lock().is_ok_and(|o| !o.is_empty()) {
-            let zoo = overlay::zoo(app, self.french);
-            self.tell(
-                &zoo,
-                &overlay::cards(app, lines, &self.viewers.given, self.french),
-            );
+            let cards = overlay::cards(app, lines, &self.viewers.given, self.french);
+            self.tell(&overlay::zoo(app, self.french), &cards);
         }
     }
 
