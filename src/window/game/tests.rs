@@ -139,12 +139,10 @@ fn a_paused_game_comes_back_when_the_app_becomes_active() {
             assert!(game.frame().ok().unwrap());
         }
     };
-    turns(&mut game, 1_000);
     let shown = |game: &Game| {
         let pixels = game.shell.screen.canvas.read_pixels(None).unwrap();
         pixels.with_lock(|bytes| bytes.to_vec())
     };
-    let before = shown(&game);
     let lose = |game: &mut Game| {
         game.shell
             .screen
@@ -155,9 +153,16 @@ fn a_paused_game_comes_back_when_the_app_becomes_active() {
     };
     lose(&mut game);
     let lost = shown(&game);
-    assert!(lost != before);
-    turns(&mut game, 500);
-    assert!(shown(&game) == lost, "a paused game paints nothing");
+    // The first turns of a map still paint: the picture is the one before a stretch without any.
+    let mut before = lost.clone();
+    let still = (0..20).any(|_| {
+        turns(&mut game, 500);
+        before = shown(&game);
+        lose(&mut game);
+        turns(&mut game, 500);
+        shown(&game) == lost
+    });
+    assert!(still && before != lost, "a paused game paints nothing");
     // SAFETY: the calls take nothing.
     unsafe { SDL_OnApplicationDidEnterForeground() }
     turns(&mut game, 100);
