@@ -78,7 +78,7 @@ SDL3 is used only there, built from source and linked statically.
 - `ios/` (not a module): the Info.plist, the folder picker (Objective-C) and the build script of the iOS app (docs/ios.md); `ios.rs` is its entry and its import of the game folder.
 - `apple/` (not a module): the Objective-C of the macOS menu bar (Help menu, Check for Updates); `macos.rs` is its words and the check behind the item. Also the Game Center sign-in of the iOS and Mac App Store builds; `gamecenter` holds its switch and answer.
 - `mcp`: a Model Context Protocol server over stdio that drives a `sim::drive::Run`; a development aid.
-- `stream`: the local stream API of the enhanced profile: an HTTP server on the loopback address that hands intents to the main loop and streams the event log lines.
+- `stream`: the local stream API of the enhanced profile: an HTTP server on the loopback address that hands intents to the main loop and streams the event log lines. It decides everything about the viewers outside the simulation: the filter of outside names (`names`), the limits and the private list of viewer guests (`viewers`); the game sees only logged `external` commands.
 - `fixtures`: helpers shared by the unit tests.
 
 ## Data flow

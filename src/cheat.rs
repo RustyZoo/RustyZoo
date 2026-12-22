@@ -505,6 +505,12 @@ impl Cheats {
         row.map(|e| e.cheat)
     }
 
+    /// Whether `text` is the text of a cheat, whatever its class and condition.
+    pub(crate) fn has_text(&self, text: &str) -> bool {
+        let hash = hash(text);
+        self.table.iter().any(|e| e.hash == hash)
+    }
+
     /// Adds a row after the others.
     #[cfg(test)]
     pub(crate) fn push(&mut self, class: Subject, text: &str, cheat: Cheat) {

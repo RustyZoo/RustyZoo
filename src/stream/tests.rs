@@ -1,4 +1,5 @@
 use super::*;
+use crate::fixtures::TempDir;
 
 pub(crate) const TOKEN: &str = "0123456789abcdef0123456789abcdef";
 
@@ -20,8 +21,19 @@ pub(crate) fn post(extra: &str) -> String {
     format!("POST /intent HTTP/1.1\nHost: 127.0.0.1:PORT\n{extra}")
 }
 
+/// A server whose user folder is `dir`.
+pub(crate) fn start_in(dir: &Path) -> Stream {
+    Stream::start(0, TOKEN.into(), Viewers::open(dir, now())).unwrap()
+}
+
+/// A server without a user folder.
 pub(crate) fn start() -> Stream {
-    Stream::start(0, TOKEN.into()).unwrap()
+    start_in(&TempDir::absent("stream").0)
+}
+
+/// The intents received since the last call.
+fn intents(stream: &Stream) -> Vec<Intent> {
+    stream.intents.try_iter().collect()
 }
 
 const BOB: &str = r#"{"intent":"name","id":7,"text":"Bob"}"#;
@@ -62,17 +74,14 @@ fn a_request_without_the_token_or_from_a_page_is_refused() {
         let answer = ask(port, &head, BOB);
         assert!(answer.contains(status), "{head:?}: {answer}");
     }
-    assert_eq!(stream.intents(), []);
+    assert_eq!(intents(&stream), []);
     assert!(ask(port, &post(&auth), BOB).contains("202"));
-    assert_eq!(
-        stream.intents(),
-        [Command::External(External::Name(7, "Bob"))]
-    );
+    assert_eq!(intents(&stream), [Intent::Name(7, "Bob".into())]);
 }
 
 #[test]
 fn an_intent_names_with_a_clean_text() {
-    let name = |id, text| Some(Command::External(External::Name(id, text)));
+    let name = |id, text: &str| Some(Intent::Name(id, text.into()));
     for (body, command) in [
         (
             r#"{"intent":"name","id":0,"text":" Ann\nSmith\u0007 "}"#,
@@ -96,8 +105,38 @@ fn an_intent_names_with_a_clean_text() {
         ("name 1 Bob", None),
         ("", None),
     ] {
-        assert_eq!(intent(body.as_bytes()), command, "{body}");
+        assert_eq!(intent(body.as_bytes(), Path::new("")), command, "{body}");
     }
+}
+
+#[test]
+fn an_intent_about_a_viewer_needs_an_id_and_a_name_of_no_bot() {
+    let ann = || Some(Intent::Join("12".into(), "Ann".into()));
+    let long = |n| format!(r#"{{"intent":"forget","viewer":"{}"}}"#, "x".repeat(n));
+    for (body, wanted) in [
+        (r#"{"intent":"join","viewer":"12","text":"Ann"}"#, ann()),
+        (
+            r#"{"intent":"join","viewer":" 12 ","text":" Ann\n"}"#,
+            ann(),
+        ),
+        (r#"{"intent":"join","viewer":12,"text":"Ann"}"#, None),
+        (r#"{"intent":"join","viewer":" ","text":"Ann"}"#, None),
+        (r#"{"intent":"join","viewer":"1\n2","text":"Ann"}"#, None),
+        (r#"{"intent":"join","text":"Ann"}"#, None),
+        (r#"{"intent":"join","viewer":"12"}"#, None),
+        (r#"{"intent":"join","viewer":"12","text":"é"}"#, None),
+        (r#"{"intent":"join","viewer":"12","text":"nightBOT"}"#, None),
+        (
+            r#"{"intent":"join","viewer":"nightbot","text":"Ann"}"#,
+            None,
+        ),
+        (r#"{"intent":"forget"}"#, None),
+        (r#"{"intent":"restore"}"#, Some(Intent::Restore)),
+    ] {
+        assert_eq!(intent(body.as_bytes(), Path::new("")), wanted, "{body}");
+    }
+    assert!(intent(long(VIEWER_LIMIT).as_bytes(), Path::new("")).is_some());
+    assert!(intent(long(VIEWER_LIMIT + 1).as_bytes(), Path::new("")).is_none());
 }
 
 #[test]

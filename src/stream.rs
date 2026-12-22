@@ -4,8 +4,11 @@
 //! (`Authorization: Bearer TOKEN`), a `Host` of `127.0.0.1:PORT` and no `Origin`, so a web page
 //! cannot drive it.
 //!
-//! - `POST /intent` with `{"intent":"name","id":ID,"text":TEXT}`: the `external name` command,
-//!   which the game takes or refuses at its next pass, and logs (control characters are stripped).
+//! - `POST /intent` asks for one thing ([`Intent`]): `{"intent":"name","id":ID,"text":TEXT}`,
+//!   `{"intent":"join","viewer":ID,"text":NAME}`, `{"intent":"forget","viewer":ID}` or
+//!   `{"intent":"restore"}`. Every name passes one filter ([`names`]), the viewers have limits
+//!   ([`viewers`]), and what is left is an `external` command that the game takes or refuses at
+//!   its next pass, and logs.
 //! - `GET /events`: the events as JSON lines `{"pass":N,"t":MS,"event":LINE}`, `LINE` a log line
 //!   without its pass: `animal escape`, `animal birth`, `sim donation`, `sim scenario end` and
 //!   `external`.
@@ -15,16 +18,22 @@
 
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use crate::app::{Command, External, NAME_LIMIT};
+use crate::app::{App, Command};
+use crate::cheat::Cheats;
 use crate::mcp::json::{self, Json};
 use crate::profile::{self, Profile};
+
+pub mod names;
+pub mod viewers;
+
+use viewers::Viewers;
 
 /// The setting that names the port, under `[RustyZoo]`.
 pub const KEY: &str = "streamApi";
@@ -45,10 +54,27 @@ const EVENTS: [&str; 5] = [
     "external ",
 ];
 
+/// The longest id of a viewer.
+const VIEWER_LIMIT: usize = 64;
+
+/// What a bot asks for, its names filtered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Intent {
+    /// The guest or the animal with this id takes the name.
+    Name(u32, String),
+    /// The viewer (an id the bot always gives them) comes in as a guest with the name.
+    Join(String, String),
+    /// The viewer's guests get their own names back, and the list forgets the viewer.
+    Forget(String),
+    /// The same for every viewer.
+    Restore,
+}
+
 /// A running server.
 pub struct Stream {
     pub port: u16,
-    intents: Receiver<Command>,
+    intents: Receiver<Intent>,
+    viewers: Viewers,
     feeds: Arc<Mutex<Vec<TcpStream>>>,
     /// Set by `drop`, which then wakes the thread and waits for it, so the port is free again for
     /// the next game of the run.
@@ -59,9 +85,14 @@ pub struct Stream {
 /// The server of the settings in the user folder `dir`, in a profile with `external_commands`;
 /// none when it is off, and a warning when it cannot start.
 pub fn open(profile: Profile, dir: Option<&Path>) -> Option<Stream> {
-    let dir = dir.filter(|_| profile.on("external_commands") == Some(true))?;
+    let dir = dir?;
+    // Opened whatever the settings say: the old rows of the list go at every start.
+    let viewers = Viewers::open(dir, now());
+    if profile.on("external_commands") != Some(true) {
+        return None;
+    }
     let port = port(crate::userdir::setting(dir, profile::SECTION, KEY).as_deref())?;
-    let started = token(dir).and_then(|token| Stream::start(port, token));
+    let started = token(dir).and_then(|token| Stream::start(port, token, viewers));
     match started {
         Ok(stream) => {
             let place = token_place(dir, crate::streamer::on());
@@ -110,21 +141,36 @@ pub fn token(dir: &Path) -> io::Result<String> {
     ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut bytes)
         .map_err(|_| io::Error::other("no random numbers"))?;
     let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-    // Made anew, readable by its owner only on Unix.
-    let _ = std::fs::remove_file(&path);
+    write_private(&path, &format!("{token}\n"))?;
+    Ok(token)
+}
+
+/// Writes `text` to `path` through a new file, readable by its owner only on Unix, that takes its
+/// place: a failure leaves the old file.
+fn write_private(path: &Path, text: &str) -> io::Result<()> {
+    let aside = path.with_extension("new");
+    let _ = std::fs::remove_file(&aside);
     let mut file = std::fs::OpenOptions::new();
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut file, 0o600);
-    file.write(true)
-        .create_new(true)
-        .open(&path)?
-        .write_all(format!("{token}\n").as_bytes())?;
-    Ok(token)
+    let mut file = file.write(true).create_new(true).open(&aside)?;
+    let done = file.write_all(text.as_bytes());
+    drop(file);
+    let done = done.and_then(|()| std::fs::rename(&aside, path));
+    if done.is_err() {
+        let _ = std::fs::remove_file(&aside);
+    }
+    done
+}
+
+/// The time now, in whole seconds since 1970.
+fn now() -> u64 {
+    crate::crash::now() as u64
 }
 
 impl Stream {
     /// Listens on `127.0.0.1:port` (0: any free port) for requests with `token`.
-    pub fn start(port: u16, token: String) -> io::Result<Stream> {
+    pub fn start(port: u16, token: String, viewers: Viewers) -> io::Result<Stream> {
         let listener = TcpListener::bind(("127.0.0.1", port))?;
         let port = listener.local_addr()?.port();
         let (sender, intents) = channel();
@@ -132,6 +178,7 @@ impl Stream {
         let server = Arc::new(Server {
             host: format!("127.0.0.1:{port}"),
             token,
+            dir: viewers.dir().into(),
             sender,
             feeds: feeds.clone(),
             clients: AtomicUsize::new(0),
@@ -151,15 +198,28 @@ impl Stream {
         Ok(Stream {
             port,
             intents,
+            viewers,
             feeds,
             stop,
             thread: Some(thread),
         })
     }
 
-    /// The intents received since the last call.
-    pub fn intents(&self) -> Vec<Command> {
-        self.intents.try_iter().collect()
+    /// The commands of the next intent received that is not refused, for the start of the pass
+    /// that comes: it was decided on the zoo as it is now. The others wait for their pass.
+    pub fn commands(&mut self, app: &App) -> Vec<Command> {
+        while let Ok(intent) = self.intents.try_recv() {
+            let commands = self.viewers.decide(intent, &app.guest_names(), now());
+            if !commands.is_empty() {
+                return commands;
+            }
+        }
+        Vec::new()
+    }
+
+    /// Notes what the pass made of them.
+    pub fn passed(&mut self, app: &mut App) {
+        self.viewers.note(app.take_joined(), now());
     }
 
     /// Whether a feed is open; the feeds whose client has gone are closed.
@@ -224,7 +284,9 @@ fn event(line: &str) -> Option<String> {
 struct Server {
     host: String,
     token: String,
-    sender: Sender<Command>,
+    /// The user folder.
+    dir: PathBuf,
+    sender: Sender<Intent>,
     feeds: Arc<Mutex<Vec<TcpStream>>>,
     /// The requests being read.
     clients: AtomicUsize,
@@ -298,9 +360,12 @@ impl Server {
             }
             "503 Service Unavailable"
         } else if request == "POST /intent" {
-            match (length <= BODY_LIMIT).then(|| intent(&body)).flatten() {
-                Some(command) => {
-                    let _ = self.sender.send(command);
+            match (length <= BODY_LIMIT)
+                .then(|| intent(&body, &self.dir))
+                .flatten()
+            {
+                Some(intent) => {
+                    let _ = self.sender.send(intent);
                     "202 Accepted"
                 }
                 None => "400 Bad Request",
@@ -321,25 +386,33 @@ fn same(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0, |d, (x, y)| d | (x ^ y)) == 0
 }
 
-/// The command of the intent `body`: a name without its control characters or the spaces around
-/// it, of at most [`NAME_LIMIT`] characters.
-fn intent(body: &[u8]) -> Option<Command> {
+/// The number `value` as an id, if it is one.
+fn whole(value: &Json) -> Option<u32> {
+    let id = value.as_f64()?;
+    (id.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(&id)).then_some(id as u32)
+}
+
+/// The intent of the request `body`, if it is one and its name passes the filter with the
+/// blocklist of the user folder `dir`.
+fn intent(body: &[u8], dir: &Path) -> Option<Intent> {
     let value = json::parse(std::str::from_utf8(body).ok()?).ok()?;
-    if value.get("intent")?.as_str()? != "name" {
-        return None;
+    let name = || names::fit(value.get("text")?.as_str()?, dir, &Cheats::default());
+    let viewer = || {
+        let id = value.get("viewer")?.as_str()?.trim();
+        let fits = !id.is_empty() && id.chars().count() <= VIEWER_LIMIT;
+        (fits && !id.contains(char::is_control)).then(|| id.to_string())
+    };
+    match value.get("intent")?.as_str()? {
+        "name" => Some(Intent::Name(whole(value.get("id")?)?, name()?)),
+        "join" => {
+            let (viewer, name) = (viewer()?, name()?);
+            let bot = names::is_bot(&viewer) || names::is_bot(&name);
+            (!bot).then_some(Intent::Join(viewer, name))
+        }
+        "forget" => Some(Intent::Forget(viewer()?)),
+        "restore" => Some(Intent::Restore),
+        _ => None,
     }
-    let id = value.get("id")?.as_f64()?;
-    let id =
-        (id.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(&id)).then_some(id as u32)?;
-    let text: String = value
-        .get("text")?
-        .as_str()?
-        .chars()
-        .filter(|c| !c.is_control())
-        .collect();
-    let text = text.trim();
-    let fits = !text.is_empty() && text.chars().count() <= NAME_LIMIT;
-    fits.then(|| Command::External(External::Name(id, Box::leak(text.into()))))
 }
 
 #[cfg(test)]

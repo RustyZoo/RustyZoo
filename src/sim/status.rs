@@ -36,23 +36,12 @@ impl Sim {
                 .units
                 .cheat
                 .rating_points(self.marketing.benefit(world.fixes));
-            if let Some(advice) = self.status.new_guest_check(occupied, bonus, &mut self.rng) {
-                let s = &self.status;
-                let arrival = guest::Arrival {
-                    price: s.price,
-                    multiple: s.settings.admission_multiple,
-                    guests: s.sums.guests,
-                    max_guests: self.ai.max_guests,
-                    date: self.calendar.date(),
-                    reset: self.ai.guest_reset_interval,
-                    real_halloween: (self.real_day)() == (10, 31),
-                };
-                if guest::arrive(world, cat, &mut self.rng, money, &arrival) {
-                    self.arrived = true;
-                    created(self, world);
-                    if advice {
-                        self.status.advise(&mut self.messages, &mut self.lines);
-                    }
+            if let Some(advice) = self.status.new_guest_check(occupied, bonus, &mut self.rng)
+                && self.guest_arrives(world, cat, money, created).is_some()
+            {
+                self.arrived = true;
+                if advice {
+                    self.status.advise(&mut self.messages, &mut self.lines);
                 }
             }
         }
@@ -72,5 +61,29 @@ impl Sim {
         let (say, log) = (&mut self.messages, &mut self.lines);
         self.status.donation(&mut self.rng, money, say, log);
         self.status.bars(step)
+    }
+
+    /// A guest comes in at the entrance, if the zoo can take one ([`guest::arrive`]), and `created`
+    /// runs once it is in the world; its id.
+    pub(crate) fn guest_arrives(
+        &mut self,
+        world: &mut World,
+        cat: &Catalogue,
+        money: &mut Money,
+        created: &mut dyn FnMut(&mut Sim, &mut World),
+    ) -> Option<u32> {
+        let s = &self.status;
+        let arrival = guest::Arrival {
+            price: s.price,
+            multiple: s.settings.admission_multiple,
+            guests: s.sums.guests,
+            max_guests: self.ai.max_guests,
+            date: self.calendar.date(),
+            reset: self.ai.guest_reset_interval,
+            real_halloween: (self.real_day)() == (10, 31),
+        };
+        let id = guest::arrive(world, cat, &mut self.rng, money, &arrival)?;
+        created(self, world);
+        Some(id)
     }
 }

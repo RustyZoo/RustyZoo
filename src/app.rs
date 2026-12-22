@@ -252,6 +252,8 @@ pub struct App<'a> {
     stale: Option<Vec<[i32; 4]>>,
     /// What the last pass did: the commands it applied and the timers it fired.
     applied: Vec<Command>,
+    /// The guest of the last `external join` and the name it had, until the shell takes it.
+    joined: Option<(u32, String)>,
     fired: Pass,
     /// Whether the last pass painted a frame.
     drew: bool,
@@ -452,6 +454,7 @@ impl<'a> App<'a> {
             painted: None,
             stale: None,
             applied: Vec::new(),
+            joined: None,
             fired: IDLE,
             drew: false,
             ui_events: Vec::new(),
@@ -725,6 +728,7 @@ mod cheat_guest;
 mod cheat_staff;
 mod command;
 mod exhibits;
+mod external;
 mod facts;
 mod gates;
 mod guest_panel;

@@ -573,15 +573,15 @@ pub(crate) fn arrive_all(world: &mut World, date: Date) {
 }
 
 /// Creates a guest at the zoo entrance (guests 3.2), the draws in the original's order, and books
-/// its admission. Whether one was made: not with the last sums at the limit, without an entrance
-/// tile or without a guest type.
+/// its admission. The id of the guest: none is made, and nothing drawn, with the last sums at the
+/// limit, without an entrance tile or without a guest type.
 pub(crate) fn arrive(
     world: &mut World,
     cat: &Catalogue,
     rng: &mut Rng,
     money: &mut Money,
     a: &Arrival,
-) -> bool {
+) -> Option<u32> {
     let (ex, ey) = world.zoo.entrance;
     let entrance = match (ex, ey) {
         (0, 0) => None,
@@ -592,7 +592,7 @@ pub(crate) fn arrive(
     };
     let types: Vec<&EntityType> = cat.types.iter().filter(|t| t.class == "guests").collect();
     let (Some(tile), false) = (entrance, types.is_empty() || a.guests >= a.max_guests) else {
-        return false;
+        return None;
     };
     let ty = types[rng.pick(types.len() as u32) as usize];
     let mut guest = Guest::create(&Keys::of(ty), ty, &favourites(cat), a.date, a.reset, rng);
@@ -639,9 +639,7 @@ pub(crate) fn arrive(
         rubbleable: false,
     };
     let child = guest.child;
-    let Some(id) = world.unrecorded(|w| w.add(entity, Some(shape))) else {
-        return false;
-    };
+    let id = world.unrecorded(|w| w.add(entity, Some(shape)))?;
     if let Some(unit) = world.units.get_mut(id) {
         unit.part = Part::Guest(guest);
         unit.started = true;
@@ -655,5 +653,5 @@ pub(crate) fn arrive(
     money.count(money::GUESTS_CREATED);
     let who = if child { "child" } else { "adult" };
     world.units.guest_note(format!("add {id} {who}"));
-    true
+    Some(id)
 }

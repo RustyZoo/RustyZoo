@@ -171,6 +171,9 @@ pub enum External {
     /// `external name ID TEXT`: the guest or the animal with this id takes the name (the text
     /// runs to the end of the line), when it holds a visible character.
     Name(u32, &'static str),
+    /// `external join TEXT`: a guest comes in at the entrance as the game's own arrivals do and
+    /// takes the name.
+    Join(&'static str),
 }
 
 impl fmt::Display for Command {
@@ -217,8 +220,23 @@ impl fmt::Display for Command {
             Command::Scenario(file) => write!(f, "scenario {file}"),
             Command::Size(w, h) => write!(f, "size {w} {h}"),
             Command::External(External::Name(id, name)) => write!(f, "external name {id} {name}"),
+            Command::External(External::Join(name)) => write!(f, "external join {name}"),
         }
     }
+}
+
+/// The name of an `external` command: the text after its first `words` words, to the end of the
+/// line.
+fn name_after(words: usize, text: &str) -> Result<&'static str, String> {
+    let mut name = text.trim();
+    for _ in 0..words {
+        name = name.split_once(char::is_whitespace).map_or("", |r| r.1);
+        name = name.trim_start();
+    }
+    if name.chars().any(char::is_control) {
+        return Err(format!("a name takes no control character: {text:?}"));
+    }
+    Ok(Box::leak(name.into()))
 }
 
 impl FromStr for Command {
@@ -239,17 +257,9 @@ impl FromStr for Command {
             ["press", id] => Command::Press(number(id)?),
             ["external", "name", id, _, ..] => {
                 let id = id.parse().map_err(|_| format!("not an id: {id:?}"))?;
-                // The name: the text after the id, to the end of the line.
-                let mut name = text.trim();
-                for _ in 0..3 {
-                    name = name.split_once(char::is_whitespace).map_or("", |r| r.1);
-                    name = name.trim_start();
-                }
-                if name.chars().any(char::is_control) {
-                    return Err(format!("a name takes no control character: {text:?}"));
-                }
-                Command::External(External::Name(id, Box::leak(name.into())))
+                Command::External(External::Name(id, name_after(3, text)?))
             }
+            ["external", "join", _, ..] => Command::External(External::Join(name_after(2, text)?)),
             ["save", ..] => Command::Save(file("save")?),
             ["load", ..] => Command::Load(file("load")?),
             ["open", ..] => Command::Open(file("open")?),
