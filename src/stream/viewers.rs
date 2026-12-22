@@ -1,36 +1,45 @@
 //! What is decided about the viewers before a command reaches the game, and the list of the guests
-//! that carry their names, `viewers.json` in the user folder (its owner's only on Unix). A row
-//! holds the viewer's id, the name, the guest with its own name and the date, and goes after
-//! [`KEPT`]. The list is told nowhere else: no save, log, report or statistic reads it.
+//! and animals that carry their names, `viewers.json` in the user folder (its owner's only on
+//! Unix). A row holds the viewer's id, the name, the guest or the animal with its own name and the
+//! date, and goes after [`KEPT`]. The list is told nowhere else: no save, log, report or statistic
+//! reads it. What became of a request goes to the event feed only.
 //!
-//! Ids are not unique across zoos and saved games, so a row counts only while the guest with its id
+//! Ids are not unique across zoos and saved games, so a row counts only while the unit with its id
 //! carries its name ([`Viewers::living`]).
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use super::Intent;
-use crate::app::{Command, External, NAME_LIMIT};
+use super::{Intent, Request};
+use crate::app::{Command, External, Kind, NAME_LIMIT, Names};
 use crate::mcp::json::{self, Json};
 use crate::{profile, userdir};
 
 pub const LIST_FILE: &str = "viewers.json";
-/// The settings under `[RustyZoo]`: the most viewer guests in the zoo, and the seconds before a
-/// viewer may join again.
+/// The settings under `[RustyZoo]`: the most viewer guests in the zoo, the seconds before a
+/// viewer may join again or have another animal, and whether (not 0) the streamer must accept each
+/// request.
 pub const CAP: (&str, u32) = ("viewerGuests", 50);
 pub const COOLDOWN: (&str, u32) = ("viewerCooldown", 300);
+pub const APPROVAL: (&str, u32) = ("viewerApproval", 0);
 /// The seconds between two joins, whoever they are.
 const PAUSE: u64 = 5;
+/// The most requests that wait for the streamer, and the most that wait for an animal.
+const QUEUE: usize = 100;
+/// The seconds a request waits for the streamer.
+const PATIENCE: u64 = 300;
 /// The seconds a row is kept: 30 days.
 const KEPT: u64 = 30 * 24 * 60 * 60;
+/// The refusal that only the pause between two joins gives.
+const PAUSED: &str = "pause";
 
-/// A guest that was given a viewer's name.
+/// A guest or an animal that was given a viewer's name.
 #[derive(Debug, Clone, PartialEq)]
 struct Row {
     viewer: String,
     name: String,
-    guest: u32,
-    /// The guest's own name.
+    kind: Kind,
+    id: u32,
+    /// The unit's own name.
     original: String,
     /// Seconds since 1970.
     date: u64,
@@ -42,12 +51,20 @@ pub struct Viewers {
     dir: PathBuf,
     /// Oldest first.
     rows: Vec<Row>,
-    /// The joins that a cooldown still counts, oldest first; kept in memory only.
-    recent: Vec<(String, u64)>,
-    /// The viewer and the name of the join handed to the game.
-    asked: Option<(String, String)>,
+    /// The names given that a cooldown still counts, oldest first; kept in memory only, like all
+    /// that follows.
+    recent: Vec<(Kind, String, u64)>,
+    /// The join handed to the game.
+    asked: Option<Request>,
+    /// The requests that wait for the streamer, and since when.
+    pending: Vec<(Request, u64)>,
+    /// Those that wait for an animal, first come first.
+    waiting: Vec<Request>,
+    /// The lines for the feed since the last [`Viewers::take_told`].
+    told: String,
     cap: u32,
     cooldown: u64,
+    approval: bool,
 }
 
 impl Viewers {
@@ -58,8 +75,12 @@ impl Viewers {
             rows: Vec::new(),
             recent: Vec::new(),
             asked: None,
+            pending: Vec::new(),
+            waiting: Vec::new(),
+            told: String::new(),
             cap: number(dir, CAP),
             cooldown: number(dir, COOLDOWN).into(),
+            approval: number(dir, APPROVAL) != 0,
         };
         match std::fs::read_to_string(dir.join(LIST_FILE)) {
             Ok(text) => match rows(&text) {
@@ -77,88 +98,212 @@ impl Viewers {
         &self.dir
     }
 
-    /// The commands that carry out `intent`, none when it is refused. `guests` are the names of the
-    /// guests in the zoo by id. The game must apply them before anything else changes the zoo.
-    pub(super) fn decide(
-        &mut self,
-        intent: Intent,
-        guests: &HashMap<u32, String>,
-        now: u64,
-    ) -> Vec<Command> {
-        self.expire(now);
+    /// The commands that carry out `intent`, none when it is refused or waits. `zoo` holds the
+    /// names in the zoo. The game must apply them before anything else changes the zoo.
+    pub(super) fn decide(&mut self, intent: Intent, zoo: &Names, now: u64) -> Vec<Command> {
+        let numbered = |v: &Viewers, n| v.pending.iter().position(|p| p.0.number == n);
         match intent {
-            Intent::Name(id, name) => vec![rename(id, name)],
-            Intent::Join(viewer, name) => {
-                let living = self.living(guests);
-                let here = living.iter().any(|r| r.viewer == viewer);
-                let full = living.len() >= self.cap as usize;
-                let since = |r: &(String, u64)| now.abs_diff(r.1);
-                let soon = self.recent.last().is_some_and(|r| since(r) < PAUSE)
-                    || (self.recent.iter()).any(|r| r.0 == viewer && since(r) < self.cooldown);
-                if here || full || soon {
-                    return Vec::new();
+            Intent::Name(id, name) => return vec![rename(id, name)],
+            Intent::Forget(viewer) => return self.give_back(|v| v == viewer, zoo),
+            Intent::Restore => return self.give_back(|_| true, zoo),
+            Intent::Ask(request) => {
+                let full = self.approval && self.pending.len() >= QUEUE;
+                let why = self.limit(&request, zoo, now);
+                if let Some(why) = why.or(full.then_some("full")) {
+                    self.tell(&request, "refused", Some(why));
+                } else if self.approval {
+                    self.tell(&request, "approval", None);
+                    self.pending.push((request, now));
+                } else {
+                    return self.grant(request);
                 }
-                self.asked = Some((viewer, name.clone()));
-                vec![Command::External(External::Join(Box::leak(name.into())))]
             }
-            Intent::Forget(viewer) => self.give_back(|r| r.viewer == viewer, guests),
-            Intent::Restore => self.give_back(|_| true, guests),
+            Intent::Accept(n) => {
+                if let Some(at) = numbered(self, n) {
+                    let (request, date) = self.pending.remove(at);
+                    match self.limit(&request, zoo, now) {
+                        None => return self.grant(request),
+                        // It is over in a moment: the streamer may accept it again.
+                        Some(PAUSED) => {
+                            self.tell(&request, "approval", Some(PAUSED));
+                            self.pending.insert(at, (request, date));
+                        }
+                        why => self.tell(&request, "refused", why),
+                    }
+                }
+            }
+            Intent::Refuse(n) => {
+                if let Some(at) = numbered(self, n) {
+                    let request = self.pending.remove(at).0;
+                    self.tell(&request, "refused", Some("streamer"));
+                }
+            }
         }
+        Vec::new()
+    }
+
+    /// Why the viewer cannot have what `request` asks for now, if so.
+    fn limit(&self, request: &Request, zoo: &Names, now: u64) -> Option<&'static str> {
+        let (kind, viewer) = (request.kind, &request.viewer);
+        let mut queued = self.pending.iter().map(|p| &p.0).chain(&self.waiting);
+        let full = match kind {
+            Kind::Guest => {
+                let guests = self.living(zoo).iter().filter(|r| r.kind == kind).count();
+                guests >= self.cap as usize
+            }
+            Kind::Animal => self.waiting.len() >= QUEUE,
+        };
+        let within = |r: &(Kind, String, u64), time| r.0 == kind && now.abs_diff(r.2) < time;
+        let mut recent = self.recent.iter();
+        if self.lives(kind, viewer, zoo) {
+            Some("here")
+        } else if queued.any(|r| r.kind == kind && r.viewer == *viewer) {
+            Some("asked")
+        } else if full {
+            Some("full")
+        } else if recent.any(|r| r.1 == *viewer && within(r, self.cooldown)) {
+            Some("cooldown")
+        } else {
+            let paused = kind == Kind::Guest && self.recent.iter().any(|r| within(r, PAUSE));
+            paused.then_some(PAUSED)
+        }
+    }
+
+    /// Hands a join to the game, or puts the viewer on the list for an animal.
+    fn grant(&mut self, request: Request) -> Vec<Command> {
+        match request.kind {
+            Kind::Guest => {
+                let name = Box::leak(request.name.clone().into());
+                self.asked = Some(request);
+                vec![Command::External(External::Join(name))]
+            }
+            Kind::Animal => {
+                self.tell(&request, "waiting", None);
+                self.waiting.push(request);
+                Vec::new()
+            }
+        }
+    }
+
+    /// The commands that give the `newborns` (ids) the names that wait, first come first. A viewer
+    /// who has an animal by now, in a zoo loaded since, leaves the list without one.
+    pub(super) fn christen(&mut self, newborns: &[u32], zoo: &Names, now: u64) -> Vec<Command> {
+        let mut commands = Vec::new();
+        for &id in newborns {
+            let Some(own) = zoo.get(&(Kind::Animal, id)) else {
+                continue;
+            };
+            while !self.waiting.is_empty() {
+                let request = self.waiting.remove(0);
+                if self.lives(Kind::Animal, &request.viewer, zoo) {
+                    self.tell(&request, "refused", Some("here"));
+                    continue;
+                }
+                commands.push(rename(id, request.name.clone()));
+                self.given(request, id, own, now);
+                break;
+            }
+        }
+        commands
     }
 
     /// Notes what came of the join handed to the game: the guest `joined` and its own name, or
     /// none when the zoo could not take it, which starts no cooldown.
     pub(super) fn note(&mut self, joined: Option<(u32, String)>, now: u64) {
-        let (Some((viewer, name)), Some((guest, original))) = (self.asked.take(), joined) else {
-            return;
-        };
-        self.recent.push((viewer.clone(), now));
+        match (self.asked.take(), joined) {
+            (Some(request), Some((guest, own))) => self.given(request, guest, &own, now),
+            (Some(request), None) => self.tell(&request, "refused", Some("zoo")),
+            (None, _) => {}
+        }
+    }
+
+    /// The unit `id`, whose own name is `own`, has the name of `request`.
+    fn given(&mut self, request: Request, id: u32, own: &str, now: u64) {
+        self.tell(&request, "taken", None);
+        let Request {
+            kind, viewer, name, ..
+        } = request;
+        self.recent.push((kind, viewer.clone(), now));
         // As long as a name the game takes back.
-        let original: String = original.chars().take(NAME_LIMIT).collect();
+        let original: String = own.chars().take(NAME_LIMIT).collect();
         self.rows.push(Row {
             viewer,
             name,
-            guest,
+            kind,
+            id,
             original: original.trim().into(),
             date: now,
         });
         self.save();
     }
 
-    /// The rows whose guest is in the zoo with the viewer's name, one per guest: the newest.
-    fn living(&self, guests: &HashMap<u32, String>) -> Vec<&Row> {
+    /// A line for the feed: `request` is now in this state.
+    fn tell(&mut self, request: &Request, state: &str, why: Option<&str>) {
+        let mut fields = vec![
+            ("request".into(), Json::Num(request.number.into())),
+            ("intent".into(), Json::text(intent(request.kind))),
+            ("viewer".into(), Json::text(&*request.viewer)),
+            ("name".into(), Json::text(&*request.name)),
+            ("state".into(), Json::text(state)),
+        ];
+        fields.extend(why.map(|why| ("why".into(), Json::text(why))));
+        self.told += &format!("{}\n", Json::Obj(fields));
+    }
+
+    /// The JSON lines for the feed since the last call.
+    pub(super) fn take_told(&mut self) -> String {
+        std::mem::take(&mut self.told)
+    }
+
+    /// The rows whose unit is in the zoo with the viewer's name, one per unit: the newest.
+    fn living(&self, zoo: &Names) -> Vec<&Row> {
         let mut living: Vec<&Row> = Vec::new();
         for row in self.rows.iter().rev() {
-            if guests.get(&row.guest) == Some(&row.name)
-                && living.iter().all(|r| r.guest != row.guest)
-            {
+            let unit = (row.kind, row.id);
+            if zoo.get(&unit) == Some(&row.name) && living.iter().all(|r| (r.kind, r.id) != unit) {
                 living.push(row);
             }
         }
         living
     }
 
-    /// Clears the rows `of` picks; the commands that give their guests their own names back.
-    fn give_back(
-        &mut self,
-        of: impl Fn(&Row) -> bool,
-        guests: &HashMap<u32, String>,
-    ) -> Vec<Command> {
-        let mut living = self.living(guests);
-        living.retain(|r| of(r));
-        let give = |r: &&Row| rename(r.guest, r.original.clone());
+    /// Whether the viewer has a living unit of this kind.
+    fn lives(&self, kind: Kind, viewer: &str, zoo: &Names) -> bool {
+        let living = self.living(zoo);
+        living.iter().any(|r| r.kind == kind && r.viewer == viewer)
+    }
+
+    /// Clears the rows and the requests of the viewers `of` picks; the commands that give their
+    /// units their own names back.
+    fn give_back(&mut self, of: impl Fn(&str) -> bool, zoo: &Names) -> Vec<Command> {
+        let mut living = self.living(zoo);
+        living.retain(|r| of(&r.viewer));
+        let give = |r: &&Row| rename(r.id, r.original.clone());
         let back = living.iter().map(give).collect();
+        let gone: Vec<Request> = (self.pending.extract_if(.., |p| of(&p.0.viewer)))
+            .map(|p| p.0)
+            .chain(self.waiting.extract_if(.., |r| of(&r.viewer)))
+            .collect();
+        for request in &gone {
+            self.tell(request, "refused", Some("forgotten"));
+        }
         let before = self.rows.len();
-        self.rows.retain(|r| !of(r));
+        self.rows.retain(|r| !of(&r.viewer));
         if self.rows.len() < before {
             self.save();
         }
         back
     }
 
-    fn expire(&mut self, now: u64) {
+    /// Drops what is too old: rows, cooldowns and requests the streamer did not answer.
+    pub(super) fn expire(&mut self, now: u64) {
         let longest = self.cooldown.max(PAUSE);
-        self.recent.retain(|r| now.abs_diff(r.1) < longest);
+        self.recent.retain(|r| now.abs_diff(r.2) < longest);
+        let old = |p: &mut (Request, u64)| now.abs_diff(p.1) >= PATIENCE;
+        let gone: Vec<_> = self.pending.extract_if(.., old).collect();
+        for (request, _) in &gone {
+            self.tell(request, "expired", None);
+        }
         let before = self.rows.len();
         self.rows.retain(|r| now.abs_diff(r.date) < KEPT);
         if self.rows.len() < before {
@@ -171,7 +316,7 @@ impl Viewers {
             Json::obj([
                 ("viewer", Json::text(&*r.viewer)),
                 ("name", Json::text(&*r.name)),
-                ("guest", Json::Num(r.guest.into())),
+                (unit_key(r.kind), Json::Num(r.id.into())),
                 ("original", Json::text(&*r.original)),
                 ("date", Json::Num(r.date as f64)),
             ])
@@ -180,6 +325,22 @@ impl Viewers {
         if let Err(e) = super::write_private(&self.dir.join(LIST_FILE), &text) {
             crate::logln!("rustyzoo: warning: cannot write {LIST_FILE}: {e}");
         }
+    }
+}
+
+/// The intent that asks for a unit of this kind.
+fn intent(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Guest => "join",
+        Kind::Animal => "animal",
+    }
+}
+
+/// The key of the unit's id in a row of the file.
+fn unit_key(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Guest => "guest",
+        Kind::Animal => "animal",
     }
 }
 
@@ -194,10 +355,13 @@ fn rows(text: &str) -> Option<Vec<Row>> {
     };
     let row = |r: &Json| {
         let text = |key| Some(r.get(key)?.as_str()?.to_string());
+        let unit = |kind| Some((kind, r.get(unit_key(kind))?));
+        let (kind, id) = unit(Kind::Guest).or_else(|| unit(Kind::Animal))?;
         Some(Row {
             viewer: text("viewer")?,
             name: text("name")?,
-            guest: super::whole(r.get("guest")?)?,
+            kind,
+            id: super::whole(id)?,
             original: text("original")?,
             date: r.get("date")?.as_f64()? as u64,
         })

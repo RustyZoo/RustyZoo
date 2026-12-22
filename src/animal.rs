@@ -77,7 +77,7 @@ pub mod life;
 pub mod rampage;
 pub mod tank;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use check::{bored, captivity, habitat, other, shelter, social, zap};
 pub use class::Class;

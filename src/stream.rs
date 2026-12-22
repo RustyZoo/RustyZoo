@@ -5,13 +5,16 @@
 //! cannot drive it.
 //!
 //! - `POST /intent` asks for one thing ([`Intent`]): `{"intent":"name","id":ID,"text":TEXT}`,
-//!   `{"intent":"join","viewer":ID,"text":NAME}`, `{"intent":"forget","viewer":ID}` or
-//!   `{"intent":"restore"}`. Every name passes one filter ([`names`]), the viewers have limits
-//!   ([`viewers`]), and what is left is an `external` command that the game takes or refuses at
-//!   its next pass, and logs.
+//!   `{"intent":"join","viewer":ID,"text":NAME}`, `{"intent":"animal","viewer":ID,"text":NAME}`,
+//!   `{"intent":"accept","request":N}`, `{"intent":"refuse","request":N}`,
+//!   `{"intent":"forget","viewer":ID}` or `{"intent":"restore"}`. Every name passes one filter
+//!   ([`names`]), the viewers have limits ([`viewers`]), and what is left is an `external` command
+//!   that the game takes or refuses at its next pass, and logs. A `join` or an `animal` is
+//!   answered with its number, `{"request":N}`.
 //! - `GET /events`: the events as JSON lines `{"pass":N,"t":MS,"event":LINE}`, `LINE` a log line
 //!   without its pass: `animal escape`, `animal birth`, `sim donation`, `sim scenario end` and
-//!   `external`.
+//!   `external`; and what became of the viewers' requests, `{"request":N,"intent":"join",
+//!   "viewer":ID,"name":NAME,"state":STATE}`, which are in no log.
 //!
 //! The server thread never touches the game: the intents go to the main loop through a channel,
 //! which writes the events to the open feeds without blocking.
@@ -19,13 +22,13 @@
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use crate::app::{App, Command};
+use crate::app::{App, Command, Kind};
 use crate::cheat::Cheats;
 use crate::mcp::json::{self, Json};
 use crate::profile::{self, Profile};
@@ -62,12 +65,26 @@ const VIEWER_LIMIT: usize = 64;
 pub enum Intent {
     /// The guest or the animal with this id takes the name.
     Name(u32, String),
-    /// The viewer (an id the bot always gives them) comes in as a guest with the name.
-    Join(String, String),
-    /// The viewer's guests get their own names back, and the list forgets the viewer.
+    /// A viewer wants a guest or an animal of their name.
+    Ask(Request),
+    /// The streamer accepts or refuses the request with this number.
+    Accept(u32),
+    Refuse(u32),
+    /// The viewer's units get their own names back, and the lists forget the viewer.
     Forget(String),
     /// The same for every viewer.
     Restore,
+}
+
+/// What a viewer asks for: a guest who comes in, or the next newborn animal, with their name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Request {
+    /// The number the server gave it.
+    pub number: u32,
+    pub kind: Kind,
+    /// An id the bot always gives this viewer.
+    pub viewer: String,
+    pub name: String,
 }
 
 /// A running server.
@@ -182,6 +199,8 @@ impl Stream {
             sender,
             feeds: feeds.clone(),
             clients: AtomicUsize::new(0),
+            // From the time of the start: an answer meant for an earlier run finds no request.
+            next: AtomicU32::new(now() as u32),
         });
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = stop.clone();
@@ -205,11 +224,19 @@ impl Stream {
         })
     }
 
-    /// The commands of the next intent received that is not refused, for the start of the pass
-    /// that comes: it was decided on the zoo as it is now. The others wait for their pass.
+    /// The commands for the start of the pass that comes, decided on the zoo as it is now: the
+    /// names of the animals the last pass brought, else those of the next intent received that is
+    /// not refused. The others wait for their pass.
     pub fn commands(&mut self, app: &App) -> Vec<Command> {
+        self.viewers.expire(now());
+        if !app.newborns().is_empty() {
+            let commands = (self.viewers).christen(app.newborns(), &app.unit_names(), now());
+            if !commands.is_empty() {
+                return commands;
+            }
+        }
         while let Ok(intent) = self.intents.try_recv() {
-            let commands = self.viewers.decide(intent, &app.guest_names(), now());
+            let commands = self.viewers.decide(intent, &app.unit_names(), now());
             if !commands.is_empty() {
                 return commands;
             }
@@ -217,9 +244,11 @@ impl Stream {
         Vec::new()
     }
 
-    /// Notes what the pass made of them.
+    /// Notes what the pass made of them, and tells the open feeds what became of the requests.
     pub fn passed(&mut self, app: &mut App) {
         self.viewers.note(app.take_joined(), now());
+        let told = self.viewers.take_told();
+        self.feed(&told);
     }
 
     /// Whether a feed is open; the feeds whose client has gone are closed.
@@ -230,10 +259,13 @@ impl Stream {
         })
     }
 
-    /// Writes the events among the log `lines` to the open feeds; a feed that cannot take them at
-    /// once is closed.
+    /// Writes the events among the log `lines` to the open feeds.
     pub fn publish(&self, lines: &[String]) {
-        let text: String = lines.iter().filter_map(|l| event(l)).collect();
+        self.feed(&lines.iter().filter_map(|l| event(l)).collect::<String>());
+    }
+
+    /// Writes `text` to the open feeds; one that cannot take it at once is closed.
+    fn feed(&self, text: &str) {
         if let (false, Ok(mut feeds)) = (text.is_empty(), self.feeds.lock()) {
             feeds.retain_mut(|feed| feed.write_all(text.as_bytes()).is_ok());
         }
@@ -290,6 +322,8 @@ struct Server {
     feeds: Arc<Mutex<Vec<TcpStream>>>,
     /// The requests being read.
     clients: AtomicUsize,
+    /// The number of the next [`Request`].
+    next: AtomicU32,
 }
 
 impl Server {
@@ -339,6 +373,7 @@ impl Server {
         // The body is read whatever the answer, so that the client is not cut off.
         let mut body = vec![0; length.min(BODY_LIMIT + 1)];
         reader.read_exact(&mut body)?;
+        let mut answer = String::new();
         let status = if origin || host.as_deref() != Some(&self.host) {
             "403 Forbidden"
         } else if !auth.is_some_and(|a| same(a.as_bytes(), self.token.as_bytes())) {
@@ -364,7 +399,11 @@ impl Server {
                 .then(|| intent(&body, &self.dir))
                 .flatten()
             {
-                Some(intent) => {
+                Some(mut intent) => {
+                    if let Intent::Ask(request) = &mut intent {
+                        request.number = self.next.fetch_add(1, Ordering::Relaxed);
+                        answer = format!("{{\"request\":{}}}", request.number);
+                    }
                     let _ = self.sender.send(intent);
                     "202 Accepted"
                 }
@@ -376,7 +415,8 @@ impl Server {
         let mut client = client;
         write!(
             client,
-            "HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+            answer.len()
         )
     }
 }
@@ -393,22 +433,32 @@ fn whole(value: &Json) -> Option<u32> {
 }
 
 /// The intent of the request `body`, if it is one and its name passes the filter with the
-/// blocklist of the user folder `dir`.
+/// blocklist of the user folder `dir`. A request has the number 0.
 fn intent(body: &[u8], dir: &Path) -> Option<Intent> {
     let value = json::parse(std::str::from_utf8(body).ok()?).ok()?;
-    let name = || names::fit(value.get("text")?.as_str()?, dir, &Cheats::default());
+    let text = || value.get("text")?.as_str();
     let viewer = || {
         let id = value.get("viewer")?.as_str()?.trim();
         let fits = !id.is_empty() && id.chars().count() <= VIEWER_LIMIT;
         (fits && !id.contains(char::is_control)).then(|| id.to_string())
     };
+    let ask = |kind| {
+        Some(Intent::Ask(Request {
+            number: 0,
+            kind,
+            viewer: viewer().filter(|v| !names::is_bot(v))?,
+            name: names::fit_viewer(text()?, dir, &Cheats::default())?,
+        }))
+    };
     match value.get("intent")?.as_str()? {
-        "name" => Some(Intent::Name(whole(value.get("id")?)?, name()?)),
-        "join" => {
-            let (viewer, name) = (viewer()?, name()?);
-            let bot = names::is_bot(&viewer) || names::is_bot(&name);
-            (!bot).then_some(Intent::Join(viewer, name))
+        "name" => {
+            let name = names::fit(text()?, dir, &Cheats::default())?;
+            Some(Intent::Name(whole(value.get("id")?)?, name))
         }
+        "join" => ask(Kind::Guest),
+        "animal" => ask(Kind::Animal),
+        "accept" => Some(Intent::Accept(whole(value.get("request")?)?)),
+        "refuse" => Some(Intent::Refuse(whole(value.get("request")?)?)),
         "forget" => Some(Intent::Forget(viewer()?)),
         "restore" => Some(Intent::Restore),
         _ => None,

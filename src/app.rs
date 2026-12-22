@@ -71,6 +71,7 @@ macro_rules! playing {
 }
 
 pub use command::{Command, External, Key, Mouse, NAME_LIMIT};
+pub use external::{Kind, Names};
 pub use options::OPTIONS_BUTTON;
 pub use told::UnitSound;
 
@@ -557,6 +558,7 @@ impl<'a> App<'a> {
     fn run_pass(&mut self, now: u64, commands: &[Command]) -> Option<&Framebuffer> {
         (self.applied, self.fired, self.drew) = (Vec::new(), IDLE, false);
         self.lines.begin_pass();
+        (self.game.iter_mut()).for_each(|g| g.world.units.newborns.clear());
         (self.ui_events, self.ui_sounds, self.ui_actions) = (Vec::new(), Vec::new(), Vec::new());
         self.acted = 0;
         self.busy = false;

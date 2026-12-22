@@ -422,7 +422,7 @@ fn an_egg_counts_down_while_it_keeps_its_health_and_hatches_inside_an_exhibit() 
 }
 
 // A pen of zebras that breed: the types of the three subtypes share their keys.
-fn breeders(keys: &str) -> Catalogue {
+pub(crate) fn breeders(keys: &str) -> Catalogue {
     let mut cat = Catalogue::default();
     let text = format!(
         "[Characteristics/Integers]\n{keys}\ncInitialHappiness=100\ncHabitatPreference=60\n\
@@ -448,7 +448,7 @@ fn breeders(keys: &str) -> Catalogue {
 }
 
 /// The first pen of [`pens`] with these animals in it, `(id, subtype)` each, on tile (2, 2).
-fn pen(animals: &[(u32, &str)]) -> World {
+pub(crate) fn pen(animals: &[(u32, &str)]) -> World {
     pens_with(|n, _| match n {
         0 => (animals.iter())
             .map(|&(id, sub)| entity("animals", sub, (2, 2), 0, id))

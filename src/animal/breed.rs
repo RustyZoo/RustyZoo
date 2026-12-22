@@ -501,6 +501,7 @@ fn put(
         *slot = unit;
     }
     world.mark_rating(t);
+    world.units.newborns.push(id);
     let line = match egg {
         true => format!("egg {father} {id} {tx},{ty_}"),
         false => format!("birth {father} {id} {sub} {tx},{ty_}"),

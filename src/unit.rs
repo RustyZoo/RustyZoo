@@ -496,6 +496,9 @@ pub struct Units {
     pub escapes: Vec<u32>,
     /// An escape check found an animal loose this step: the status dates the escape (animals 11.1).
     pub loose: bool,
+    /// The animals (ids) born, laid as an egg or adopted since the pass of the app began; not
+    /// saved, and the game itself never reads it.
+    pub newborns: Vec<u32>,
 }
 
 impl Default for Units {
@@ -554,6 +557,7 @@ impl Default for Units {
             cheers: Vec::new(),
             escapes: Vec::new(),
             loose: false,
+            newborns: Vec::new(),
         }
     }
 }

@@ -174,6 +174,7 @@ fn with_staff(name: &str, sexes: &[&str], test: impl FnOnce(&mut App)) {
         cash: 2000.0,
         ..Money::default()
     });
+    app.set_seed(1);
     app.pass(0, &[]);
     test(&mut app);
 }

@@ -37,21 +37,34 @@ const BOTS: [&str; 7] = [
 /// characters, a visible one, no text of `cheats` and no blocked word. `dir` is the user folder; a
 /// blocklist that is there but cannot be read lets no name in.
 pub(super) fn fit(text: &str, dir: &Path, cheats: &Cheats) -> Option<String> {
+    let name = clean(text);
+    (name.chars().count() <= NAME_LIMIT && allowed(&name, dir, cheats)).then_some(name)
+}
+
+/// As [`fit`] for the name of a viewer, which is not of a bot either: a longer name is cut, and
+/// both the whole and what is left must be allowed.
+pub(super) fn fit_viewer(text: &str, dir: &Path, cheats: &Cheats) -> Option<String> {
+    let whole = clean(text);
+    let cut = clean(&whole.chars().take(NAME_LIMIT).collect::<String>());
+    let fits = |name: &str| !is_bot(name) && allowed(name, dir, cheats);
+    (fits(&whole) && fits(&cut)).then_some(cut)
+}
+
+/// `text` without its control characters, what Windows-1252 lacks and the spaces around it.
+fn clean(text: &str) -> String {
     let kept = text.chars().filter(|&c| !c.is_control() && in_cp1252(c));
-    let name: String = kept.collect();
-    let name = name.trim();
-    if name.chars().count() > NAME_LIMIT
-        || !visible(1033, &to_cp1252(name))
-        || cheats.has_text(name)
-    {
-        return None;
+    kept.collect::<String>().trim().into()
+}
+
+/// Whether the game may show `name`, whatever its length.
+fn allowed(name: &str, dir: &Path, cheats: &Cheats) -> bool {
+    if !visible(1033, &to_cp1252(name)) || cheats.has_text(name) {
+        return false;
     }
-    let words = words(dir)
-        .inspect_err(|e| {
-            crate::logln!("rustyzoo: warning: {BLOCKLIST_FILE}: {e}, no outside name is taken");
-        })
-        .ok()?;
-    (!blocked(name, &words)).then(|| name.into())
+    let words = words(dir).inspect_err(|e| {
+        crate::logln!("rustyzoo: warning: {BLOCKLIST_FILE}: {e}, no outside name is taken");
+    });
+    words.is_ok_and(|words| !blocked(name, &words))
 }
 
 /// Whether `name` is the account of a chat bot.
