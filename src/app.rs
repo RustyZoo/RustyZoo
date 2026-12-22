@@ -558,9 +558,7 @@ impl<'a> App<'a> {
     fn run_pass(&mut self, now: u64, commands: &[Command]) -> Option<&Framebuffer> {
         (self.applied, self.fired, self.drew) = (Vec::new(), IDLE, false);
         self.lines.begin_pass();
-        if let Some(game) = &mut self.game {
-            game.world.units.newborns.clear();
-        }
+        (self.game.iter_mut()).for_each(|g| g.world.units.newborns.clear());
         (self.ui_events, self.ui_sounds, self.ui_actions) = (Vec::new(), Vec::new(), Vec::new());
         self.acted = 0;
         self.busy = false;
