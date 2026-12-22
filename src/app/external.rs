@@ -8,6 +8,16 @@ use super::{App, Command, External, NAME_LIMIT};
 use crate::behaviour::Library;
 use crate::text::to_cp1252;
 
+/// The units that can carry a viewer's name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Kind {
+    Guest,
+    Animal,
+}
+
+/// The names of the guests and the animals in the zoo, by kind and id.
+pub type Names = HashMap<(Kind, u32), String>;
+
 impl App<'_> {
     /// Applies the outside event `event`; whether it was taken, a refusal being a warning. It needs
     /// the enhanced profile, a text the log reads back as it and a name that fits the game's name
@@ -93,13 +103,24 @@ impl App<'_> {
         self.joined.take()
     }
 
-    /// The names of the guests in the zoo, by id.
-    pub fn guest_names(&self) -> HashMap<u32, String> {
+    /// The names of the guests and the animals in the zoo.
+    pub fn unit_names(&self) -> Names {
         let entities = self.game.iter().flat_map(|g| &g.world.zoo.entities);
-        entities
-            .filter(|e| e.class == "guests")
-            .filter_map(|e| e.common.as_ref())
-            .map(|c| (c.id, c.name.clone()))
-            .collect()
+        let named = |e: &crate::zoo::Entity| {
+            let kind = match &*e.class {
+                "guests" => Kind::Guest,
+                "animals" => Kind::Animal,
+                _ => return None,
+            };
+            let c = e.common.as_ref()?;
+            Some(((kind, c.id), c.name.clone()))
+        };
+        entities.filter_map(named).collect()
+    }
+
+    /// The animals (ids) born, laid as an egg or adopted in the last pass, in that order in time;
+    /// never those a loaded zoo came with.
+    pub fn newborns(&self) -> &[u32] {
+        (self.game.as_ref()).map_or(&[], |g| &g.world.units.newborns)
     }
 }
