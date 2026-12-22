@@ -570,9 +570,8 @@ impl Play<'_> {
         state.alternate = self.app.alternate_cursors();
         state.touch.target = self.app.finger_target();
         self.shown |= painted;
-        if painted || (self.shown && take(&mut state.exposed)) {
-            present(screen, texture)?;
-        }
+        let exposed = self.shown && take(&mut state.exposed);
+        show_pass((screen, texture), self.app.frame(), (painted, exposed))?;
         (cursors.borrow_mut()).show_at(self.app.cursor(), state.alternate, screen.draw_scale());
         sound_and_log(sound, vfs, &self.app, log, (*pass, now))?;
         #[cfg(not(target_os = "emscripten"))]
@@ -589,6 +588,21 @@ impl Play<'_> {
         }
         let now = sdl3::timer::ticks() - self.start;
         Ok((true, self.app.next_due(now)))
+    }
+}
+
+/// Shows the picture `frame` of a pass that `painted` it, whose texture is up to date, or of one that
+/// did not when the window was `exposed`: the texture is then filled again, since the system may have
+/// dropped it with the picture.
+fn show_pass(
+    (screen, texture): (&mut Screen, &mut Texture),
+    frame: &Framebuffer,
+    (painted, exposed): (bool, bool),
+) -> Result<(), CliError> {
+    match (painted, exposed) {
+        (true, _) => present(screen, texture),
+        (false, true) => intro::show(screen, texture, frame),
+        (false, false) => Ok(()),
     }
 }
 
@@ -629,3 +643,7 @@ impl Play<'_> {
         Some(0)
     }
 }
+
+// SDL video needs the main thread on macOS.
+#[cfg(all(test, not(target_os = "macos")))]
+mod tests;

@@ -5,7 +5,7 @@ use rustyzoo::config::Config;
 use sdl3::pixels::{Color, PixelFormat};
 use sdl3::render::{Canvas, FRect, ScaleMode, Texture};
 use sdl3::surface::Surface;
-use sdl3::video::{Window, WindowPos};
+use sdl3::video::{Window, WindowFlags, WindowPos};
 
 use super::size::{UiScale, clamp, game_size, ini_size, on_small_screen, plan};
 use super::{display, fullscreen};
@@ -345,27 +345,97 @@ pub(crate) fn area_of(window: &Window, out: (u32, u32)) -> Area {
     area
 }
 
+/// Whether `RUSTYZOO_DEBUG` is set.
+fn debug() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("RUSTYZOO_DEBUG").is_some())
+}
+
+/// Asks for the picture again when the system makes the app active ([`watch`]), as the focus does on
+/// a computer (see [`moves_picture`](super::events::moves_picture)), and with `RUSTYZOO_DEBUG` set
+/// writes when it becomes active or inactive.
+pub(crate) fn watch_app() {
+    watch(|what| {
+        if debug() {
+            eprintln!("rustyzoo: debug: {} ms app {what}", sdl3::timer::ticks());
+        }
+    });
+}
+
+/// Gives `tell` what the system says of the app (iOS only), until SDL ends, and queues an exposure
+/// when the app becomes active, which also wakes a loop that waits. SDL never queues the events of
+/// the app: only a watch hears them, inside SDL's own work, where nothing is drawn. A second call
+/// with the same `tell` changes nothing.
+fn watch(tell: fn(&str)) {
+    use sdl3::sys::events as sys;
+    unsafe extern "C" fn heard(tell: *mut std::ffi::c_void, event: *mut sys::SDL_Event) -> bool {
+        // SAFETY: SDL passes the function given below, and an event that lives for the call.
+        let (tell, kind) = unsafe {
+            let tell = std::mem::transmute::<*mut std::ffi::c_void, fn(&str)>(tell);
+            (tell, sys::SDL_EventType((*event).r#type))
+        };
+        match kind {
+            sys::SDL_EVENT_WILL_ENTER_BACKGROUND => tell("inactive"),
+            sys::SDL_EVENT_DID_ENTER_BACKGROUND => tell("in the background"),
+            sys::SDL_EVENT_WILL_ENTER_FOREGROUND => tell("leaves the background"),
+            sys::SDL_EVENT_DID_ENTER_FOREGROUND => {
+                tell("active");
+                let mut exposed = sys::SDL_Event {
+                    window: sys::SDL_WindowEvent {
+                        r#type: sys::SDL_EVENT_WINDOW_EXPOSED,
+                        ..Default::default()
+                    },
+                };
+                // SAFETY: SDL copies the event. A full queue only loses this exposure.
+                unsafe { sys::SDL_PushEvent(&mut exposed) };
+            }
+            _ => {}
+        }
+        true
+    }
+    let tell = tell as *mut std::ffi::c_void;
+    // SAFETY: the callback is a function of the program, and so is what it is given.
+    unsafe {
+        sys::SDL_RemoveEventWatch(Some(heard), tell);
+        sys::SDL_AddEventWatch(Some(heard), tell);
+    }
+}
+
 /// With `RUSTYZOO_DEBUG` set, writes what the area was made from each time it changes.
 fn debug_area(window: &Window, out: (u32, u32), safe: Option<(i32, i32, i32, i32)>, area: Area) {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     static LAST: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
-    if !*ON.get_or_init(|| std::env::var_os("RUSTYZOO_DEBUG").is_some()) {
+    if !debug() {
         return;
     }
-    let line = format!(
-        "rustyzoo: debug: window {:?} pixels {:?} output {out:?} safe {safe:?} density {} \
-         scale {} area {area:?}",
+    let line = area_line(window, out, safe, area);
+    if let Ok(mut last) = LAST.lock()
+        && *last != line
+    {
+        eprintln!("rustyzoo: debug: {} ms {line}", sdl3::timer::ticks());
+        *last = line;
+    }
+}
+
+/// What the area was made from, and the state of the window: on iOS only the game's is
+/// `BORDERLESS`, and SDL drops the pictures of one that is `HIDDEN` or `MINIMIZED`.
+fn area_line(
+    window: &Window,
+    out: (u32, u32),
+    safe: Option<(i32, i32, i32, i32)>,
+    area: Area,
+) -> String {
+    let told = WindowFlags::BORDERLESS
+        | WindowFlags::HIDDEN
+        | WindowFlags::MINIMIZED
+        | WindowFlags::INPUT_FOCUS;
+    format!(
+        "window {:?} pixels {:?} output {out:?} safe {safe:?} density {} scale {} area {area:?} {:?}",
         window.size(),
         window.size_in_pixels(),
         window.pixel_density(),
         window.display_scale(),
-    );
-    if let Ok(mut last) = LAST.lock()
-        && *last != line
-    {
-        eprintln!("{line}");
-        *last = line;
-    }
+        WindowFlags::from(window.window_flags()) & told,
+    )
 }
 
 /// The display the window is on, or the one from `primary` when it does not say (no window yet on
@@ -404,6 +474,7 @@ pub fn open(
     size: Option<(u32, u32)>,
     ui: Option<UiScale>,
 ) -> Result<Screen, CliError> {
+    watch_app();
     let saved = display::Saved::from_ini(ini);
     let (display, usable) = display::pick(video, &saved)?;
     // The scale of the display, before there is a window: its content scale and pixel density.
@@ -509,10 +580,10 @@ pub(crate) fn set_icon(window: &mut Window) {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     /// A screen on the dummy driver, never a real display.
     #[cfg(not(target_os = "macos"))] // SDL video needs the main thread there
-    fn dummy() -> (
+    pub fn dummy() -> (
         std::sync::MutexGuard<'static, ()>,
         sdl3::Sdl,
         sdl3::VideoSubsystem,
@@ -548,6 +619,42 @@ mod tests {
         assert!(screen.canvas.window().mouse_grab());
         screen.grab(false);
         assert!(!screen.canvas.window().mouse_grab());
+    }
+
+    /// The launcher and the game have the same size on iOS: the line tells their windows apart.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn the_debug_line_tells_the_window_of_the_game_and_whether_it_is_shown() {
+        let (_guard, _sdl, video) = dummy();
+        let line = |window: &Window| area_line(window, (640, 480), None, Area(0, 0, 640, 480));
+        let launcher = video.window("a", 640, 480).build().unwrap();
+        let mut game = video.window("b", 640, 480).borderless().build().unwrap();
+        assert_ne!(line(&launcher), line(&game));
+        assert!(line(&game).contains("BORDERLESS") && !line(&launcher).contains("BORDERLESS"));
+        assert!(!line(&game).contains("HIDDEN"), "{}", line(&game));
+        game.hide();
+        assert!(line(&game).contains("HIDDEN"), "{}", line(&game));
+    }
+
+    /// SDL queues none of these events: they reach the watch alone, once each.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn the_app_made_active_or_inactive_is_told_once_though_it_is_never_queued() {
+        use sdl3::sys::system as sys;
+        static TOLD: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+        let (_guard, sdl, _video) = dummy();
+        let mut pump = sdl.event_pump().unwrap();
+        for _ in 0..2 {
+            watch(|what| TOLD.lock().unwrap().push(what.into()));
+        }
+        // SAFETY: the calls take nothing, and SDL's video is up.
+        unsafe {
+            sys::SDL_OnApplicationWillEnterBackground();
+            sys::SDL_OnApplicationDidEnterForeground();
+        }
+        assert_eq!(*TOLD.lock().unwrap(), ["inactive", "active"]);
+        let queued = |e| matches!(e, sdl3::event::Event::AppDidEnterForeground { .. });
+        assert!(!pump.poll_iter().any(queued));
     }
 
     #[cfg(not(target_os = "macos"))]

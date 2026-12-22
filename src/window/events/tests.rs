@@ -703,12 +703,20 @@ fn a_new_safe_area_scale_or_turn_of_the_display_draws_the_picture_again() {
         timestamp: 0,
         type_: u32::MAX,
     }));
-    let focus = Event::Window {
-        timestamp: 0,
-        window_id: 1,
-        win_event: WindowEvent::FocusGained,
-    };
-    assert!(!moves_picture(&focus));
+    // The window became active: the same picture again; not when it is left.
+    for (win_event, again) in [
+        (WindowEvent::FocusGained, true),
+        (WindowEvent::Restored, true),
+        (WindowEvent::FocusLost, false),
+        (WindowEvent::Minimized, false),
+    ] {
+        let event = Event::Window {
+            timestamp: 0,
+            window_id: 1,
+            win_event,
+        };
+        assert_eq!(moves_picture(&event), again, "{event:?}");
+    }
 }
 
 #[test]
