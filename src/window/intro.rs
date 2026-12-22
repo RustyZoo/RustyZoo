@@ -18,7 +18,7 @@ use sdl3::mouse::MouseButton;
 use sdl3::render::Texture;
 use sdl3::video::WindowFlags;
 
-use super::events::{debug_life, focused, moves_picture};
+use super::events::{focused, moves_picture};
 use super::screen::Screen;
 use super::sound::Sound;
 use crate::CliError;
@@ -246,7 +246,6 @@ impl Movies {
             if let Some(pad) = &mut stage.pad {
                 pad.watch(&event);
             }
-            debug_life(&event);
             let _ = crate::opened::note(&event);
             match react(&event) {
                 Reaction::Nothing => {}

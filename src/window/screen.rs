@@ -346,9 +346,44 @@ pub(crate) fn area_of(window: &Window, out: (u32, u32)) -> Area {
 }
 
 /// Whether `RUSTYZOO_DEBUG` is set.
-pub(super) fn debug() -> bool {
+fn debug() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("RUSTYZOO_DEBUG").is_some())
+}
+
+/// With `RUSTYZOO_DEBUG` set, writes when the system makes the app active or inactive (iOS only: a
+/// computer never tells).
+pub(crate) fn watch_app() {
+    if debug() {
+        watch(|what| eprintln!("rustyzoo: debug: {} ms app {what}", sdl3::timer::ticks()));
+    }
+}
+
+/// Gives `tell` what the system says of the app, until SDL ends. SDL never queues these events: only
+/// a watch hears them. A second call with the same `tell` changes nothing.
+fn watch(tell: fn(&str)) {
+    use sdl3::sys::events as sys;
+    unsafe extern "C" fn heard(tell: *mut std::ffi::c_void, event: *mut sys::SDL_Event) -> bool {
+        // SAFETY: SDL passes the function given below, and an event that lives for the call.
+        let (tell, kind) = unsafe {
+            let tell = std::mem::transmute::<*mut std::ffi::c_void, fn(&str)>(tell);
+            (tell, sys::SDL_EventType((*event).r#type))
+        };
+        match kind {
+            sys::SDL_EVENT_WILL_ENTER_BACKGROUND => tell("inactive"),
+            sys::SDL_EVENT_DID_ENTER_BACKGROUND => tell("in the background"),
+            sys::SDL_EVENT_WILL_ENTER_FOREGROUND => tell("leaves the background"),
+            sys::SDL_EVENT_DID_ENTER_FOREGROUND => tell("active"),
+            _ => {}
+        }
+        true
+    }
+    let tell = tell as *mut std::ffi::c_void;
+    // SAFETY: the callback is a function of the program, and so is what it is given.
+    unsafe {
+        sys::SDL_RemoveEventWatch(Some(heard), tell);
+        sys::SDL_AddEventWatch(Some(heard), tell);
+    }
 }
 
 /// With `RUSTYZOO_DEBUG` set, writes what the area was made from each time it changes.
@@ -424,6 +459,7 @@ pub fn open(
     size: Option<(u32, u32)>,
     ui: Option<UiScale>,
 ) -> Result<Screen, CliError> {
+    watch_app();
     let saved = display::Saved::from_ini(ini);
     let (display, usable) = display::pick(video, &saved)?;
     // The scale of the display, before there is a window: its content scale and pixel density.
@@ -583,6 +619,27 @@ mod tests {
         assert!(!line(&game).contains("HIDDEN"), "{}", line(&game));
         game.hide();
         assert!(line(&game).contains("HIDDEN"), "{}", line(&game));
+    }
+
+    /// SDL queues none of these events: they reach the watch alone, once each.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn the_app_made_active_or_inactive_is_told_once_though_it_is_never_queued() {
+        use sdl3::sys::system as sys;
+        static TOLD: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+        let (_guard, sdl, _video) = dummy();
+        let mut pump = sdl.event_pump().unwrap();
+        for _ in 0..2 {
+            watch(|what| TOLD.lock().unwrap().push(what.into()));
+        }
+        // SAFETY: the calls take nothing, and SDL's video is up.
+        unsafe {
+            sys::SDL_OnApplicationWillEnterBackground();
+            sys::SDL_OnApplicationDidEnterForeground();
+        }
+        assert_eq!(*TOLD.lock().unwrap(), ["inactive", "active"]);
+        let queued = |e| matches!(e, sdl3::event::Event::AppDidEnterForeground { .. });
+        assert!(!pump.poll_iter().any(queued));
     }
 
     #[cfg(not(target_os = "macos"))]

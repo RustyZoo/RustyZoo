@@ -493,10 +493,10 @@ fn toggle_updates(state: &mut State, user: Option<&Path>, setup: bool) {
 /// settings folder `user` at once, except the box of a reopened launcher (`setup`) outside the
 /// update page: Play keeps it, Quit leaves it as it was.
 fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box<dyn Error>> {
-    let asked = state.asked();
-    let (n, extra) = (asked.len(), state.extra());
+    let (n, extra) = (state.asked().len(), state.extra());
     let (h, sdl) = (height(n, extra), sdl3::init()?);
     let video = sdl.video()?;
+    crate::window::watch_app();
     // On the display of the last run, else the primary one.
     let display = crate::window::pick_display(&video, &crate::window::Saved::in_folder(user))
         .ok()
@@ -671,7 +671,6 @@ fn watch_pads(sdl: &sdl3::Sdl) -> Option<crate::window::pad::Pad> {
 fn next_events(pump: &mut EventPump, wait: u32) -> Vec<Option<Event>> {
     let mut events = vec![pump.wait_event_timeout_ms(wait)];
     events.extend(pump.poll_iter().map(Some));
-    (events.iter().flatten()).for_each(crate::window::debug_life);
     events
 }
 
