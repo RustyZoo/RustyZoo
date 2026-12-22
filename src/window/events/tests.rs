@@ -724,3 +724,26 @@ fn a_hidden_keyboard_is_noted_until_read() {
     state.note(event(sys::SDL_EVENT_SCREEN_KEYBOARD_HIDDEN), &mut commands);
     assert!(state.keyboard_hidden);
 }
+
+#[test]
+fn the_debug_line_of_the_app_tells_when_it_became_active_or_not() {
+    use sdl3::sys::events as sys;
+    let told = |t: sys::SDL_EventType, timestamp| {
+        life(&Event::from_ll(sys::SDL_Event {
+            common: sys::SDL_CommonEvent {
+                r#type: t.into(),
+                timestamp,
+                ..Default::default()
+            },
+        }))
+    };
+    for (t, line) in [
+        (sys::SDL_EVENT_WILL_ENTER_BACKGROUND, "0 ms app inactive"),
+        (sys::SDL_EVENT_DID_ENTER_FOREGROUND, "0 ms app active"),
+    ] {
+        assert_eq!(told(t, 999_999).as_deref(), Some(line));
+    }
+    let late = told(sys::SDL_EVENT_DID_ENTER_FOREGROUND, u64::MAX);
+    assert_eq!(late.as_deref(), Some("18446744073709 ms app active"));
+    assert_eq!(told(sys::SDL_EVENT_QUIT, 5), None);
+}

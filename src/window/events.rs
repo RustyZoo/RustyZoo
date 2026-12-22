@@ -55,6 +55,27 @@ pub fn keyboard_hidden(event: &Event) -> bool {
         if *type_ == u32::from(sdl3::sys::events::SDL_EVENT_SCREEN_KEYBOARD_HIDDEN))
 }
 
+/// What `event` tells of the app on a phone or a tablet, and when; `None` for any other event.
+fn life(event: &Event) -> Option<String> {
+    let (what, at) = match *event {
+        Event::AppWillEnterBackground { timestamp } => ("inactive", timestamp),
+        Event::AppDidEnterBackground { timestamp } => ("in the background", timestamp),
+        Event::AppWillEnterForeground { timestamp } => ("leaves the background", timestamp),
+        Event::AppDidEnterForeground { timestamp } => ("active", timestamp),
+        _ => return None,
+    };
+    Some(format!("{} ms app {what}", at / 1_000_000))
+}
+
+/// With `RUSTYZOO_DEBUG` set, writes when the system made the app active or inactive.
+pub(crate) fn debug_life(event: &Event) {
+    if super::screen::debug()
+        && let Some(line) = life(event)
+    {
+        eprintln!("rustyzoo: debug: {line}");
+    }
+}
+
 /// Whether the maximise button of the title bar was pressed on a windowed game, from the flags
 /// of the window (read, like [`asleep`]): the game then goes to full screen (input 3.4).
 pub fn maximised(flags: WindowFlags, fullscreen: bool) -> bool {
@@ -225,6 +246,7 @@ fn from_touch(event: &Event) -> bool {
 impl State {
     /// Turns an event into a command or a change of state.
     pub fn note(&mut self, event: Event, commands: &mut Vec<Command>) {
+        debug_life(&event);
         let _ = crate::opened::note(&event);
         if let Some(command) = input::command(&event) {
             commands.push(command);

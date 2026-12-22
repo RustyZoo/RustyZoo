@@ -5,7 +5,7 @@ use rustyzoo::config::Config;
 use sdl3::pixels::{Color, PixelFormat};
 use sdl3::render::{Canvas, FRect, ScaleMode, Texture};
 use sdl3::surface::Surface;
-use sdl3::video::{Window, WindowPos};
+use sdl3::video::{Window, WindowFlags, WindowPos};
 
 use super::size::{UiScale, clamp, game_size, ini_size, on_small_screen, plan};
 use super::{display, fullscreen};
@@ -345,27 +345,47 @@ pub(crate) fn area_of(window: &Window, out: (u32, u32)) -> Area {
     area
 }
 
+/// Whether `RUSTYZOO_DEBUG` is set.
+pub(super) fn debug() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("RUSTYZOO_DEBUG").is_some())
+}
+
 /// With `RUSTYZOO_DEBUG` set, writes what the area was made from each time it changes.
 fn debug_area(window: &Window, out: (u32, u32), safe: Option<(i32, i32, i32, i32)>, area: Area) {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     static LAST: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
-    if !*ON.get_or_init(|| std::env::var_os("RUSTYZOO_DEBUG").is_some()) {
+    if !debug() {
         return;
     }
-    let line = format!(
-        "rustyzoo: debug: window {:?} pixels {:?} output {out:?} safe {safe:?} density {} \
-         scale {} area {area:?}",
+    let line = area_line(window, out, safe, area);
+    if let Ok(mut last) = LAST.lock()
+        && *last != line
+    {
+        eprintln!("rustyzoo: debug: {} ms {line}", sdl3::timer::ticks());
+        *last = line;
+    }
+}
+
+/// What the area was made from, and the state of the window: on iOS only the game's is
+/// `BORDERLESS`, and SDL drops the pictures of one that is `HIDDEN` or `MINIMIZED`.
+fn area_line(
+    window: &Window,
+    out: (u32, u32),
+    safe: Option<(i32, i32, i32, i32)>,
+    area: Area,
+) -> String {
+    let told = WindowFlags::BORDERLESS
+        | WindowFlags::HIDDEN
+        | WindowFlags::MINIMIZED
+        | WindowFlags::INPUT_FOCUS;
+    format!(
+        "window {:?} pixels {:?} output {out:?} safe {safe:?} density {} scale {} area {area:?} {:?}",
         window.size(),
         window.size_in_pixels(),
         window.pixel_density(),
         window.display_scale(),
-    );
-    if let Ok(mut last) = LAST.lock()
-        && *last != line
-    {
-        eprintln!("{line}");
-        *last = line;
-    }
+        WindowFlags::from(window.window_flags()) & told,
+    )
 }
 
 /// The display the window is on, or the one from `primary` when it does not say (no window yet on
@@ -548,6 +568,21 @@ mod tests {
         assert!(screen.canvas.window().mouse_grab());
         screen.grab(false);
         assert!(!screen.canvas.window().mouse_grab());
+    }
+
+    /// The launcher and the game have the same size on iOS: the line tells their windows apart.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn the_debug_line_tells_the_window_of_the_game_and_whether_it_is_shown() {
+        let (_guard, _sdl, video) = dummy();
+        let line = |window: &Window| area_line(window, (640, 480), None, Area(0, 0, 640, 480));
+        let launcher = video.window("a", 640, 480).build().unwrap();
+        let mut game = video.window("b", 640, 480).borderless().build().unwrap();
+        assert_ne!(line(&launcher), line(&game));
+        assert!(line(&game).contains("BORDERLESS") && !line(&launcher).contains("BORDERLESS"));
+        assert!(!line(&game).contains("HIDDEN"), "{}", line(&game));
+        game.hide();
+        assert!(line(&game).contains("HIDDEN"), "{}", line(&game));
     }
 
     #[cfg(not(target_os = "macos"))]

@@ -671,6 +671,7 @@ fn watch_pads(sdl: &sdl3::Sdl) -> Option<crate::window::pad::Pad> {
 fn next_events(pump: &mut EventPump, wait: u32) -> Vec<Option<Event>> {
     let mut events = vec![pump.wait_event_timeout_ms(wait)];
     events.extend(pump.poll_iter().map(Some));
+    (events.iter().flatten()).for_each(crate::window::debug_life);
     events
 }
 
