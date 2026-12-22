@@ -23,9 +23,9 @@ pub fn focused(flags: WindowFlags) -> bool {
     flags.contains(WindowFlags::INPUT_FOCUS)
 }
 
-/// Whether `event` may change where the picture goes, so that it is drawn again: the window was
-/// exposed or resized, its safe area, pixel density or display scale changed, or the display was
-/// turned or changed its mode. The binding does not name the safe area, display scale and Metal
+/// Whether the picture is drawn again after `event`, even if it is the same: the window was exposed
+/// or resized, its safe area, pixel density or display scale changed, the display was turned or
+/// changed its mode, or the window became active (what was drawn before may be lost). The binding does not name the safe area, display scale and Metal
 /// view events: they come as unknown events.
 pub fn moves_picture(event: &Event) -> bool {
     use sdl3::sys::events as sys;
@@ -33,6 +33,8 @@ pub fn moves_picture(event: &Event) -> bool {
         Event::Window { win_event, .. } => matches!(
             win_event,
             WindowEvent::Exposed
+                | WindowEvent::FocusGained
+                | WindowEvent::Restored
                 | WindowEvent::Resized(..)
                 | WindowEvent::PixelSizeChanged(..)
                 | WindowEvent::DisplayChanged(..)
@@ -301,8 +303,7 @@ impl State {
                 _ => {}
             }
         }
-        // A resize, a turn or a new safe area changes where the picture goes: draw it again, even
-        // if the game paints nothing.
+        // Draw the picture again, even if the game paints nothing.
         self.exposed |= moves_picture(&event);
         match event {
             Event::Quit { .. }

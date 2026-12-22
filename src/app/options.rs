@@ -456,6 +456,11 @@ impl App<'_> {
         drew.then_some(&self.frame)
     }
 
+    /// The whole picture as the last pass that painted left it.
+    pub fn frame(&self) -> &Framebuffer {
+        &self.frame
+    }
+
     /// The window run ended normally (a quit, or the end of `--passes`): the marker of the
     /// autosaves goes, so that only a crash leaves a recovery to offer.
     pub fn end_run(&mut self) {

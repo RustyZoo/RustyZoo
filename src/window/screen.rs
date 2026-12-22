@@ -351,16 +351,21 @@ fn debug() -> bool {
     *ON.get_or_init(|| std::env::var_os("RUSTYZOO_DEBUG").is_some())
 }
 
-/// With `RUSTYZOO_DEBUG` set, writes when the system makes the app active or inactive (iOS only: a
-/// computer never tells).
+/// Asks for the picture again when the system makes the app active ([`watch`]), as the focus does on
+/// a computer (see [`moves_picture`](super::events::moves_picture)), and with `RUSTYZOO_DEBUG` set
+/// writes when it becomes active or inactive.
 pub(crate) fn watch_app() {
-    if debug() {
-        watch(|what| eprintln!("rustyzoo: debug: {} ms app {what}", sdl3::timer::ticks()));
-    }
+    watch(|what| {
+        if debug() {
+            eprintln!("rustyzoo: debug: {} ms app {what}", sdl3::timer::ticks());
+        }
+    });
 }
 
-/// Gives `tell` what the system says of the app, until SDL ends. SDL never queues these events: only
-/// a watch hears them. A second call with the same `tell` changes nothing.
+/// Gives `tell` what the system says of the app (iOS only), until SDL ends, and queues an exposure
+/// when the app becomes active, which also wakes a loop that waits. SDL never queues the events of
+/// the app: only a watch hears them, inside SDL's own work, where nothing is drawn. A second call
+/// with the same `tell` changes nothing.
 fn watch(tell: fn(&str)) {
     use sdl3::sys::events as sys;
     unsafe extern "C" fn heard(tell: *mut std::ffi::c_void, event: *mut sys::SDL_Event) -> bool {
@@ -373,7 +378,17 @@ fn watch(tell: fn(&str)) {
             sys::SDL_EVENT_WILL_ENTER_BACKGROUND => tell("inactive"),
             sys::SDL_EVENT_DID_ENTER_BACKGROUND => tell("in the background"),
             sys::SDL_EVENT_WILL_ENTER_FOREGROUND => tell("leaves the background"),
-            sys::SDL_EVENT_DID_ENTER_FOREGROUND => tell("active"),
+            sys::SDL_EVENT_DID_ENTER_FOREGROUND => {
+                tell("active");
+                let mut exposed = sys::SDL_Event {
+                    window: sys::SDL_WindowEvent {
+                        r#type: sys::SDL_EVENT_WINDOW_EXPOSED,
+                        ..Default::default()
+                    },
+                };
+                // SAFETY: SDL copies the event. A full queue only loses this exposure.
+                unsafe { sys::SDL_PushEvent(&mut exposed) };
+            }
             _ => {}
         }
         true
@@ -565,10 +580,10 @@ pub(crate) fn set_icon(window: &mut Window) {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     /// A screen on the dummy driver, never a real display.
     #[cfg(not(target_os = "macos"))] // SDL video needs the main thread there
-    fn dummy() -> (
+    pub fn dummy() -> (
         std::sync::MutexGuard<'static, ()>,
         sdl3::Sdl,
         sdl3::VideoSubsystem,
