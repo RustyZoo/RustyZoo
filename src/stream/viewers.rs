@@ -45,6 +45,15 @@ struct Row {
     date: u64,
 }
 
+/// A name given to a unit, without the viewer's id: for the overlay.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Given {
+    pub kind: Kind,
+    pub name: String,
+    /// The unit's own name.
+    pub own: String,
+}
+
 /// The list and the limits. Every date is given by the caller, in seconds since 1970; a clock that
 /// was set back counts as one that went on.
 pub struct Viewers {
@@ -62,6 +71,8 @@ pub struct Viewers {
     waiting: Vec<Request>,
     /// The lines for the feed since the last [`Viewers::take_told`].
     told: String,
+    /// The names given since the last pass began.
+    pub(super) given: Vec<Given>,
     cap: u32,
     cooldown: u64,
     approval: bool,
@@ -78,6 +89,7 @@ impl Viewers {
             pending: Vec::new(),
             waiting: Vec::new(),
             told: String::new(),
+            given: Vec::new(),
             cap: number(dir, CAP),
             cooldown: number(dir, COOLDOWN).into(),
             approval: number(dir, APPROVAL) != 0,
@@ -224,6 +236,11 @@ impl Viewers {
             kind, viewer, name, ..
         } = request;
         self.recent.push((kind, viewer.clone(), now));
+        self.given.push(Given {
+            kind,
+            name: name.clone(),
+            own: own.into(),
+        });
         // As long as a name the game takes back.
         let original: String = own.chars().take(NAME_LIMIT).collect();
         self.rows.push(Row {

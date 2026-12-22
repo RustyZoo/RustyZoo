@@ -47,7 +47,11 @@ pub(crate) fn post(extra: &str) -> String {
 
 /// A server whose user folder is `dir`.
 pub(crate) fn start_in(dir: &Path) -> Stream {
-    Stream::start(0, TOKEN.into(), Viewers::open(dir, now())).unwrap()
+    let secrets = Secrets {
+        token: TOKEN.into(),
+        overlay: KEY_OF_OVERLAY.into(),
+    };
+    Stream::start(0, secrets, Viewers::open(dir, now()), false).unwrap()
 }
 
 /// A server without a user folder.

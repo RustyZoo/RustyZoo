@@ -216,7 +216,11 @@ impl<'v> Game<'v> {
         // The gamepads are opened before the intro movies, which they can skip.
         let pad = open_pad(&sdl, ini, &screen, flags.profile, scripted);
         #[cfg(not(target_os = "emscripten"))]
-        let stream = rustyzoo::stream::open(flags.profile, rustyzoo::userdir::dir().as_deref());
+        let stream = rustyzoo::stream::open(
+            flags.profile,
+            rustyzoo::userdir::dir().as_deref(),
+            rustyzoo::bugreport::french(vfs.root()),
+        );
         let mut shell = Shell {
             vfs,
             ini: ini.clone(),
@@ -578,7 +582,9 @@ impl Play<'_> {
         if let Some(stream) = stream {
             stream.passed(&mut self.app);
             if stream.watched() {
-                stream.publish(&self.app.log_lines_with(*pass, now, |_| String::new()));
+                let lines = self.app.log_lines_with(*pass, now, |_| String::new());
+                stream.publish(&lines);
+                stream.show(&self.app, &lines);
             }
         }
         *pass += 1;

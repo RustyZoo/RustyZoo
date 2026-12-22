@@ -6,6 +6,7 @@ use std::collections::HashMap;
 
 use super::{App, Command, External, NAME_LIMIT};
 use crate::behaviour::Library;
+use crate::money::{SYMBOL, Symbol};
 use crate::text::to_cp1252;
 
 /// The units that can carry a viewer's name.
@@ -116,6 +117,18 @@ impl App<'_> {
             Some(((kind, c.id), c.name.clone()))
         };
         entities.filter_map(named).collect()
+    }
+
+    /// The rating of the zoo and its cash as the status bar writes it; `None` in the menu.
+    pub fn standing(&self) -> Option<(i32, String)> {
+        let game = self.game.as_ref()?;
+        Some((self.sim.status.rating, self.amount(game.money.bar().0)))
+    }
+
+    /// An amount in whole units in the game's form of money.
+    pub fn amount(&self, units: i64) -> String {
+        let symbol = self.ui.as_ref().map(|ui| ui.string(SYMBOL));
+        Symbol::new(symbol.unwrap_or_default()).text(units)
     }
 
     /// The animals (ids) born, laid as an egg or adopted in the last pass, in that order in time;

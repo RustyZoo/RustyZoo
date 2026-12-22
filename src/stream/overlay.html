@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>RustyZoo overlay</title>
+<style>
+/* Sizes follow the width of the browser source: 24px at 1920. */
+:root { font-size: clamp(16px, 1.25vw, 48px); }
+body {
+  --overlay-back: rgb(18 30 24 / .9);
+  --overlay-text: #fff;
+  --overlay-soft: #cfe0d4;
+  margin: 0;
+  padding: 1.25rem;
+  overflow: hidden;
+  background: transparent;
+  color: var(--overlay-text);
+  font: 600 1rem/1.25 "Segoe UI", "Avenir Next", Ubuntu, "Noto Sans", sans-serif;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+[hidden] { display: none !important; }
+
+.overlay-zoo, .overlay-card {
+  box-sizing: border-box;
+  max-width: 100%;
+  background: var(--overlay-back);
+  border: 1px solid rgb(255 255 255 / .16);
+  border-radius: .8rem;
+  box-shadow: 0 .2rem .7rem rgb(0 0 0 / .4);
+  margin-bottom: .6rem;
+}
+.overlay-zoo { display: flex; flex-wrap: wrap; gap: .4rem 1.6rem; padding: .6rem 1rem; }
+.overlay-label { display: block; color: var(--overlay-soft); font-size: .72rem; }
+.overlay-value { font-size: 1.35rem; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.overlay-meter { display: block; height: .3rem; margin-top: .25rem; border-radius: 1rem; background: rgb(255 255 255 / .22); overflow: hidden; }
+.overlay-meter::before { content: ""; display: block; height: 100%; width: calc(var(--overlay-rating, 0) * 1%); border-radius: inherit; background: #8fd46a; }
+
+.overlay-events { display: contents; }
+.overlay-card {
+  --overlay-accent: #8fd46a;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: .8rem;
+  width: 19rem;
+  padding: .65rem 1rem .65rem .7rem;
+  transition: opacity .4s, transform .4s, margin .4s;
+  animation: overlay-enter .4s ease-out;
+}
+.overlay-icon { flex: none; width: 1.5rem; height: 1.5rem; padding: .45rem; border-radius: 50%; background: var(--overlay-accent); color: #14231b; fill: currentColor; }
+.overlay-words { min-width: 0; overflow-wrap: anywhere; }
+.overlay-title { display: block; font-size: 1.15rem; font-weight: 700; line-height: 1.15; }
+.overlay-text { display: block; color: var(--overlay-soft); font-size: .85rem; }
+.overlay-guest { --overlay-accent: #7cc4f5; }
+.overlay-animal { --overlay-accent: #d3b0ff; }
+.overlay-donation, .overlay-won { --overlay-accent: #ffd25e; }
+.overlay-escape { --overlay-accent: #ff8f6b; }
+.overlay-lost { --overlay-accent: #c3cdd4; }
+.overlay-leaving { opacity: 0; transform: translateX(2rem); }
+@keyframes overlay-enter { from { opacity: 0; transform: translateX(2rem); } }
+@media (prefers-reduced-motion: reduce) {
+  .overlay-card { animation: none; transition: opacity .4s; }
+  .overlay-leaving { transform: none; }
+}
+</style>
+<link rel="stylesheet" href="/overlay.css?key={KEY}">
+</head>
+<body class="overlay">
+<svg hidden>
+  <symbol id="guest" viewBox="0 0 24 24"><circle cx="12" cy="7" r="5"/><path d="M2 23c0-6 4-9 10-9s10 3 10 9z"/></symbol>
+  <symbol id="animal" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M2 3h9l11 11-8 8L2 11zM7 5.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></symbol>
+  <symbol id="donation" viewBox="0 0 24 24"><path d="M12 21C5 16 1 12 1 7.5 1 4 4 2 6.5 2 9 2 11 3.5 12 5.5 13 3.5 15 2 17.5 2 20 2 23 4 23 7.5 23 12 19 16 12 21z"/></symbol>
+  <symbol id="escape" viewBox="0 0 24 24"><path d="M9.5 1h5L13.7 15h-3.4z"/><circle cx="12" cy="20" r="2.7"/></symbol>
+  <symbol id="birth" viewBox="0 0 24 24"><ellipse cx="3.8" cy="11" rx="2.5" ry="3.3"/><ellipse cx="8.8" cy="5" rx="2.6" ry="3.6"/><ellipse cx="15.2" cy="5" rx="2.6" ry="3.6"/><ellipse cx="20.2" cy="11" rx="2.5" ry="3.3"/><path d="M12 11c3.5 0 7 4.5 7 7.8 0 2.2-1.6 3.2-3.4 3.2-1.4 0-2.2-.7-3.6-.7S9.8 22 8.4 22C6.6 22 5 21 5 18.8 5 15.5 8.5 11 12 11z"/></symbol>
+  <symbol id="won" viewBox="0 0 24 24"><path d="M12 1l3.3 7 7.7 1-5.6 5.3L18.8 22 12 18.2 5.2 22l1.4-7.7L1 9l7.7-1z"/></symbol>
+  <symbol id="lost" viewBox="0 0 24 24"><path d="M4 1h2.5v2H21l-3.5 5L21 13H6.5v10H4z"/></symbol>
+</svg>
+<div class="overlay-zoo" hidden>
+  <div class="overlay-rating"><span class="overlay-label"></span><span class="overlay-value"></span><span class="overlay-meter"></span></div>
+  <div class="overlay-cash"><span class="overlay-label"></span><span class="overlay-value"></span></div>
+</div>
+<div class="overlay-events" role="log"></div>
+<template>
+  <div class="overlay-card">
+    <svg class="overlay-icon" aria-hidden="true"><use/></svg>
+    <div class="overlay-words"><span class="overlay-title"></span><span class="overlay-text"></span></div>
+  </div>
+</template>
+<script nonce="{NONCE}">
+"use strict";
+// The most cards shown and waiting, and the milliseconds a card stays, takes to leave, and
+// between two tries to reach the game.
+const SHOWN = 4, WAITING = 8, STAY = 7000, LEAVE = 400, RETRY = 2000;
+const zoo = document.querySelector(".overlay-zoo");
+const events = document.querySelector(".overlay-events");
+const template = document.querySelector("template");
+let waiting = [];
+
+// Whatever comes from the game is written as text: a name may look like HTML.
+function write(parent, name, text) {
+  parent.querySelector(name).textContent = text;
+}
+
+function showZoo(told) {
+  zoo.hidden = !told;
+  if (!told) return;
+  document.documentElement.lang = told.lang;
+  for (const stat of ["rating", "cash"]) {
+    write(zoo, `.overlay-${stat} .overlay-label`, told[stat].label);
+    write(zoo, `.overlay-${stat} .overlay-value`, told[stat].value);
+  }
+  zoo.style.setProperty("--overlay-rating", told.rating.value);
+}
+
+function showCards() {
+  while (waiting.length && events.childElementCount < SHOWN) {
+    const { kind, title, text } = waiting.shift();
+    const card = template.content.firstElementChild.cloneNode(true);
+    card.classList.add(`overlay-${kind}`);
+    card.querySelector("use").setAttribute("href", `#${kind}`);
+    write(card, ".overlay-title", title);
+    write(card, ".overlay-text", text);
+    events.append(card);
+    setTimeout(() => {
+      // The cards below slide into its place.
+      card.style.marginBottom = `-${card.offsetHeight}px`;
+      card.classList.add("overlay-leaving");
+      setTimeout(() => { card.remove(); showCards(); }, LEAVE);
+    }, STAY);
+  }
+  // In a rush the oldest that wait are dropped.
+  waiting = waiting.slice(-WAITING);
+}
+
+function connect() {
+  const feed = new EventSource(`/overlay/events${location.search}`);
+  feed.addEventListener("zoo", (e) => showZoo(JSON.parse(e.data)));
+  feed.addEventListener("card", (e) => { waiting.push(JSON.parse(e.data)); showCards(); });
+  // The game is closed: nothing of it stays, and the next start is waited for.
+  feed.onerror = () => {
+    feed.close();
+    showZoo(null);
+    waiting = [];
+    events.replaceChildren();
+    setTimeout(connect, RETRY);
+  };
+}
+connect();
+</script>
+</body>
+</html>
