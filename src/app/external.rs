@@ -71,9 +71,12 @@ impl App<'_> {
         };
         let (season, vehicles) = (&mut self.cheats.season, &mut game.vehicles);
         let (world, money) = (&mut game.world, &mut game.money);
-        let Some(id) = self.sim.guest_arrives(world, cat, money, &mut |sim, world| {
-            crate::cheat::guest_flights(season, &data, cat, sim, world, vehicles);
-        }) else {
+        let Some(id) = self
+            .sim
+            .guest_arrives(world, cat, money, &mut |sim, world| {
+                crate::cheat::guest_flights(season, &data, cat, sim, world, vehicles);
+            })
+        else {
             return false;
         };
         if let Some(at) = world.find(id) {

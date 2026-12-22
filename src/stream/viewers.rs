@@ -145,7 +145,9 @@ impl Viewers {
         guests: &HashMap<u32, String>,
     ) -> Vec<Command> {
         let living = self.living(guests).into_iter().filter(|r| of(r));
-        let back = living.map(|r| rename(r.guest, r.original.clone())).collect();
+        let back = living
+            .map(|r| rename(r.guest, r.original.clone()))
+            .collect();
         let before = self.rows.len();
         self.rows.retain(|r| !of(r));
         if self.rows.len() < before {

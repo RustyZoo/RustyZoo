@@ -259,9 +259,7 @@ impl FromStr for Command {
                 let id = id.parse().map_err(|_| format!("not an id: {id:?}"))?;
                 Command::External(External::Name(id, name_after(3, text)?))
             }
-            ["external", "join", _, ..] => {
-                Command::External(External::Join(name_after(2, text)?))
-            }
+            ["external", "join", _, ..] => Command::External(External::Join(name_after(2, text)?)),
             ["save", ..] => Command::Save(file("save")?),
             ["load", ..] => Command::Load(file("load")?),
             ["open", ..] => Command::Open(file("open")?),

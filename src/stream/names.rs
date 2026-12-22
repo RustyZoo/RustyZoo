@@ -5,7 +5,7 @@ use std::io;
 use std::path::Path;
 
 use crate::app::NAME_LIMIT;
-use crate::cheat;
+use crate::cheat::{self, Cheats};
 use crate::text::{from_cp1252, in_cp1252, to_cp1252, visible};
 
 /// The player's own words, in the user folder: one a line, `#` starts a comment line.
@@ -34,15 +34,15 @@ const BOTS: [&str; 7] = [
 
 /// The name the game may give for the outside `text`, or none: without its control characters,
 /// what Windows-1252 lacks and the spaces around it, it must have at most [`NAME_LIMIT`]
-/// characters, a visible one, no cheat's text and no blocked word. `dir` is the user folder; a
+/// characters, a visible one, no text of `cheats` and no blocked word. `dir` is the user folder; a
 /// blocklist that is there but cannot be read lets no name in.
-pub(super) fn fit(text: &str, dir: &Path) -> Option<String> {
+pub(super) fn fit(text: &str, dir: &Path, cheats: &Cheats) -> Option<String> {
     let kept = text.chars().filter(|&c| !c.is_control() && in_cp1252(c));
     let name: String = kept.collect();
     let name = name.trim();
     if name.chars().count() > NAME_LIMIT
         || !visible(1033, &to_cp1252(name))
-        || cheat::is_text(name)
+        || cheats.has_text(name)
     {
         return None;
     }
@@ -71,7 +71,7 @@ fn words(dir: &Path) -> io::Result<Vec<String>> {
         .unwrap_or_else(|e| e.as_bytes().iter().map(|&b| from_cp1252(b)).collect());
     let lines = text.trim_start_matches('\u{feff}').lines();
     Ok(lines
-        .filter(|l| !l.trim_start().starts_with('#'))
+        .filter(|l| !l.trim_start().starts_with('#') && l.contains(char::is_alphanumeric))
         .map(fold)
         .filter(|w| !w.is_empty())
         .collect())

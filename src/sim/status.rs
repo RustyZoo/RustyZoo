@@ -36,12 +36,12 @@ impl Sim {
                 .units
                 .cheat
                 .rating_points(self.marketing.benefit(world.fixes));
-            if let Some(advice) = self.status.new_guest_check(occupied, bonus, &mut self.rng) {
-                if self.guest_arrives(world, cat, money, created).is_some() {
-                    self.arrived = true;
-                    if advice {
-                        self.status.advise(&mut self.messages, &mut self.lines);
-                    }
+            if let Some(advice) = self.status.new_guest_check(occupied, bonus, &mut self.rng)
+                && self.guest_arrives(world, cat, money, created).is_some()
+            {
+                self.arrived = true;
+                if advice {
+                    self.status.advise(&mut self.messages, &mut self.lines);
                 }
             }
         }

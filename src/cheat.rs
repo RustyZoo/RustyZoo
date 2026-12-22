@@ -225,12 +225,6 @@ const KEEPERS: [(u64, Cond, Cheat); 5] = [
     ),
 ];
 
-/// Whether `text` is the text of any cheat, whatever its class and condition.
-pub(crate) fn is_text(text: &str) -> bool {
-    let hash = hash(text);
-    (Cheats::default().table.iter()).any(|e| e.hash == hash)
-}
-
 /// The rows of cheats 3 and 4.1 to 4.5.
 fn exhibit_and_staff_rows() -> Vec<Entry> {
     let row = |class, cond, (hash, cheat)| Entry {
@@ -509,6 +503,12 @@ impl Cheats {
             .iter()
             .find(|e| e.class == class && e.hash == hash && e.cond.holds(named));
         row.map(|e| e.cheat)
+    }
+
+    /// Whether `text` is the text of a cheat, whatever its class and condition.
+    pub(crate) fn has_text(&self, text: &str) -> bool {
+        let hash = hash(text);
+        self.table.iter().any(|e| e.hash == hash)
     }
 
     /// Adds a row after the others.

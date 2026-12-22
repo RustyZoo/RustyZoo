@@ -26,6 +26,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use crate::app::{App, Command};
+use crate::cheat::Cheats;
 use crate::mcp::json::{self, Json};
 use crate::profile::{self, Profile};
 
@@ -359,7 +360,10 @@ impl Server {
             }
             "503 Service Unavailable"
         } else if request == "POST /intent" {
-            match (length <= BODY_LIMIT).then(|| intent(&body, &self.dir)).flatten() {
+            match (length <= BODY_LIMIT)
+                .then(|| intent(&body, &self.dir))
+                .flatten()
+            {
                 Some(intent) => {
                     let _ = self.sender.send(intent);
                     "202 Accepted"
@@ -392,7 +396,7 @@ fn whole(value: &Json) -> Option<u32> {
 /// blocklist of the user folder `dir`.
 fn intent(body: &[u8], dir: &Path) -> Option<Intent> {
     let value = json::parse(std::str::from_utf8(body).ok()?).ok()?;
-    let name = || names::fit(value.get("text")?.as_str()?, dir);
+    let name = || names::fit(value.get("text")?.as_str()?, dir, &Cheats::default());
     let viewer = || {
         let id = value.get("viewer")?.as_str()?.trim();
         let fits = !id.is_empty() && id.chars().count() <= VIEWER_LIMIT;
