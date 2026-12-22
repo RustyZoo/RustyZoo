@@ -86,3 +86,34 @@ fn the_accounts_of_bots_are_known_in_any_case() {
     assert!(is_bot("Nightbot") && is_bot("STREAMELEMENTS"));
     assert!(!is_bot("Nightbot2") && !is_bot(""));
 }
+
+#[test]
+fn the_name_of_a_viewer_is_cut_after_the_whole_was_checked() {
+    let dir = TempDir::new("names-viewer");
+    dir.write(BLOCKLIST_FILE, b"turnip\n");
+    let mut cheats = Cheats::default();
+    let row = (cheat::Subject::Exhibit, cheat::Cond::NameId(9));
+    cheats.push_when(row.0, row.1, "Seventeen of them", cheat::Cheat::RatingBonus);
+    let cut = |text| fit_viewer(text, &dir.0, &cheats);
+    for (text, name) in [
+        ("Ann", Some("Ann")),
+        ("Leo Seventeen 17c", Some("Leo Seventeen 17c")),
+        ("Leo Eighteen chars", Some("Leo Eighteen char")),
+        // No space is left at the end of it.
+        ("Leo Fifteen chr. and more", Some("Leo Fifteen chr.")),
+        // The word goes over the cut, or is all behind it.
+        ("Fourteen chars Turnip", None),
+        ("Leo Seventeen 17c Turnip", None),
+        // What is left is the text of a cheat, a bot or nothing that shows.
+        ("Seventeen of them", None),
+        ("Seventeen of them!", None),
+        ("Nightbot            x", None),
+        ("nightbot", None),
+        ("éééééééééééééééééAnn", None),
+        ("", None),
+    ] {
+        assert_eq!(cut(text).as_deref(), name, "{text:?}");
+    }
+    // Any other name is still refused for its length.
+    assert_eq!(fit("Leo Eighteen chars", &dir.0, &cheats), None);
+}

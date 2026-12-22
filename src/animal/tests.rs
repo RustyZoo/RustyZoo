@@ -11,7 +11,7 @@ use crate::zoo::{Clocks, Common, Escape, Tile, UnitBlock, Zoo};
 
 mod bored;
 mod boxed;
-mod breed;
+pub(crate) mod breed;
 mod escape;
 mod fence;
 mod life;

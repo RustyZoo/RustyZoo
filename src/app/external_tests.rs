@@ -149,10 +149,18 @@ fn state(app: &App) -> u64 {
     crate::sim::hash::state(&app.sim, &game.world, &game.money)
 }
 
-/// The names of the guests, in the order of their ids.
-fn guests(app: &App) -> Vec<String> {
-    let names: std::collections::BTreeMap<_, _> = app.guest_names().into_iter().collect();
+/// The names of the units of this kind, in the order of their ids.
+fn named(app: &App, kind: Kind) -> Vec<String> {
+    let names = app.unit_names().into_iter();
+    let names: std::collections::BTreeMap<_, _> = names
+        .filter(|((k, _), _)| *k == kind)
+        .map(|((_, id), name)| (id, name))
+        .collect();
     names.into_values().collect()
+}
+
+fn guests(app: &App) -> Vec<String> {
+    named(app, Kind::Guest)
 }
 
 fn join(text: &'static str) -> Command {
@@ -292,5 +300,215 @@ fn a_viewer_joins_over_the_stream_api_and_is_forgotten() {
             app.pass(n * 70, &due);
         }
         assert_eq!((state(app), guests(app)), (hash, names));
+    });
+}
+
+/// Posts the wish of `viewer` for an animal called `name`.
+#[cfg(not(target_os = "emscripten"))]
+fn wish(stream: &crate::stream::Stream, viewer: &str, name: &str) {
+    let body = format!(r#"{{"intent":"animal","viewer":"{viewer}","text":"{name}"}}"#);
+    assert!(posted(stream, &body));
+}
+
+/// One pass as the window makes it, with the commands of the API first; its log lines.
+#[cfg(not(target_os = "emscripten"))]
+fn streamed(
+    stream: &mut crate::stream::Stream,
+    app: &mut App,
+    n: u64,
+    others: &[Command],
+) -> Vec<String> {
+    let commands = [&stream.commands(app)[..], others].concat();
+    app.pass(n * 70, &commands);
+    stream.passed(app);
+    app.log_lines(n, n * 70)
+}
+
+/// A game from seed 1 on a pen with a pair that breeds (600 and 601).
+fn pair_game<T>(play: impl FnOnce(&mut App) -> T) -> T {
+    use crate::animal::tests::breed::{breeders, pen};
+    let install = cache_install("external-pair", frame_file());
+    let vfs = Vfs::open(&install.0).unwrap();
+    let mut catalogue = breeders("");
+    let fence = "[HabitatFence]\ncHeight=1\n";
+    catalogue.push(crate::fixtures::ty("fences", "", "f", fence));
+    let mut zoo = pen(&[(600, "m"), (601, "f")]).zoo;
+    // So that it can be saved.
+    zoo.version = 106;
+    let file = crate::zoo::tests::naming(super::start_tests::map(), None);
+    zoo.kept = Zoo::parse(&file).unwrap().kept;
+    for e in zoo.entities.iter_mut().filter(|e| e.class == "fences") {
+        e.common.as_mut().unwrap().fence = Some(crate::zoo::Fence {
+            strength: 300,
+            life: 10,
+            timers: [0; 2],
+            portal: false,
+            open: false,
+        });
+    }
+    let renderer = MapRenderer::new(&vfs, &catalogue);
+    let timers = Timers::new(66, 16, 200);
+    let mut app = App::new(renderer, zoo, Settings::default(), timers, (64, 48)).unwrap();
+    app.external_commands(true);
+    app.set_seed(1);
+    play(&mut app)
+}
+
+/// The passes until an animal is born; its log and the number of the pass after it.
+#[cfg(not(target_os = "emscripten"))]
+fn until_birth(stream: &mut crate::stream::Stream, app: &mut App, from: u64) -> (Vec<String>, u64) {
+    let mut log = Vec::new();
+    for n in from..from + 20_000 {
+        log.extend(streamed(stream, app, n, &[]));
+        if !app.newborns().is_empty() {
+            return (log, n + 1);
+        }
+    }
+    panic!("no birth");
+}
+
+#[cfg(not(target_os = "emscripten"))]
+#[test]
+fn a_newborn_takes_a_waiting_name_and_the_run_replays_without_the_api() {
+    let dir = crate::fixtures::TempDir::new("external-birth");
+    let mut stream = crate::stream::tests::start_in(&dir.0);
+    let (log, end, hash, names) = pair_game(|app| {
+        wish(&stream, "id-12", "Ann");
+        let (mut log, n) = until_birth(&mut stream, app, 0);
+        assert_eq!(app.newborns().len(), 2);
+        log.extend(streamed(&mut stream, app, n, &[]));
+        (log, n, state(app), named(app, Kind::Animal))
+    });
+    // The first of the two young has the name; the pair and the other keep theirs.
+    assert_eq!((names.len(), &*names[2]), (4, "Ann"));
+    assert_eq!(names.iter().filter(|n| *n == "Ann").count(), 1);
+    assert!(log.iter().all(|l| !l.contains("id-12")));
+    let script = read_back(&log);
+    assert_eq!(script.len(), 1);
+    pair_game(|app| {
+        let mut again = Vec::new();
+        for n in 0..=end {
+            let due: Vec<_> = script.iter().filter(|c| c.0 == n).map(|c| c.1).collect();
+            app.pass(n * 70, &due);
+            again.extend(app.log_lines(n, n * 70));
+        }
+        assert_eq!((state(app), named(app, Kind::Animal)), (hash, names));
+        assert_eq!(again, log);
+    });
+}
+
+#[cfg(not(target_os = "emscripten"))]
+#[test]
+fn an_adopted_animal_takes_a_waiting_name_and_the_run_replays_without_the_api() {
+    use super::adopt_tests::{hold, point, with_app};
+    let clicks = |app: &App| {
+        let at = point(app.camera().unwrap(), 20 * 64 + 10, 20 * 64 + 10);
+        [at, Command::Mouse(Mouse::Down), Command::Mouse(Mouse::Up)]
+    };
+    let dir = crate::fixtures::TempDir::new("external-adoption");
+    let mut stream = crate::stream::tests::start_in(&dir.0);
+    let mut kept = None;
+    with_app("external-adopt", |app| {
+        app.external_commands(true);
+        hold(app, 2);
+        wish(&stream, "a", "Ann");
+        let mut log = Vec::new();
+        for (n, click) in (1..).zip(clicks(app)) {
+            log.extend(streamed(&mut stream, app, n, &[click]));
+        }
+        assert_eq!(named(app, Kind::Animal), ["text5004 1"]);
+        log.extend(streamed(&mut stream, app, 4, &[]));
+        kept = Some((log, state(app), named(app, Kind::Animal)));
+    });
+    let (log, hash, names) = kept.unwrap();
+    assert_eq!(names, ["Ann"]);
+    with_app("external-adopt-replay", |app| {
+        app.external_commands(true);
+        hold(app, 2);
+        let mut script: Vec<_> = (1..).zip(clicks(app)).collect();
+        script.extend(read_back(&log));
+        let mut again = Vec::new();
+        for n in 1..=4 {
+            let due: Vec<_> = script.iter().filter(|c| c.0 == n).map(|c| c.1).collect();
+            app.pass(n * 70, &due);
+            again.extend(app.log_lines(n, n * 70));
+        }
+        assert_eq!((state(app), named(app, Kind::Animal)), (hash, names));
+        assert_eq!(again, log);
+    });
+}
+
+#[cfg(not(target_os = "emscripten"))]
+#[test]
+fn loading_a_save_names_none_of_its_animals() {
+    let dir = crate::fixtures::TempDir::new("external-load");
+    let mut stream = crate::stream::tests::start_in(&dir.0);
+    let file = dir.0.join("made.zoo").to_string_lossy().into_owned();
+    let file: &'static str = Box::leak(file.into_boxed_str());
+    pair_game(|app| {
+        // Saved with two newborns; the load comes in a pass with newborns too.
+        let (_, n) = until_birth(&mut stream, app, 0);
+        streamed(&mut stream, app, n, &[Command::Save(file)]);
+        let names = named(app, Kind::Animal);
+        let (_, n) = until_birth(&mut stream, app, n + 1);
+        assert_ne!(named(app, Kind::Animal), names);
+        // The wish comes after them, and the zoo is loaded at once.
+        wish(&stream, "a", "Ann");
+        let log = streamed(&mut stream, app, n, &[Command::Load(file)]);
+        assert!(log.iter().any(|l| l.contains("menu game start load")), "{log:?}");
+        assert_eq!(app.newborns(), [0; 0]);
+        for n in n + 1..n + 10 {
+            streamed(&mut stream, app, n, &[]);
+        }
+        assert_eq!(named(app, Kind::Animal), names);
+        // The viewer still waits: the next one born has the name.
+        let (_, n) = until_birth(&mut stream, app, n + 10);
+        streamed(&mut stream, app, n, &[]);
+        assert!(named(app, Kind::Animal).contains(&"Ann".to_string()));
+    });
+}
+
+#[cfg(not(target_os = "emscripten"))]
+#[test]
+fn the_streamer_accepts_over_the_api_and_the_feed_alone_tells_it() {
+    use crate::stream::tests::{TOKEN, feed, post, start_in, whole_answer};
+    use std::io::BufRead;
+    let dir = crate::fixtures::TempDir::new("external-approval");
+    dir.write("zoo.ini", b"[RustyZoo]\nviewerApproval=1\n");
+    let mut stream = start_in(&dir.0);
+    let mut feed = feed(&stream);
+    let mut told = move || {
+        let mut line = String::new();
+        feed.read_line(&mut line).unwrap();
+        line
+    };
+    let auth = format!("Authorization: Bearer {TOKEN}\n");
+    let port = stream.port;
+    let body = r#"{"intent":"join","viewer":"id-12","text":"Ann of the long name"}"#;
+    let answer = whole_answer(port, &post(&auth), body);
+    let number = answer.split_once("\r\n\r\n").unwrap().1;
+    let number = number.strip_prefix(r#"{"request":"#).unwrap();
+    let number: u32 = number.strip_suffix('}').unwrap().parse().unwrap();
+    let line = |state: &str| {
+        let who = r#""intent":"join","viewer":"id-12","name":"Ann of the long n""#;
+        format!("{{\"request\":{number},{who},\"state\":\"{state}\"}}\n")
+    };
+    zoo_game(true, |app| {
+        let mut log = streamed(&mut stream, app, 0, &[]);
+        assert_eq!(told(), line("approval"));
+        assert_eq!(guests(app), Vec::<String>::new());
+        assert!(posted(
+            &stream,
+            &format!(r#"{{"intent":"accept","request":{number}}}"#)
+        ));
+        let last = streamed(&mut stream, app, 1, &[]);
+        assert_eq!(told(), line("taken"));
+        stream.publish(&last);
+        assert!(told().contains("external join Ann of the long n\""));
+        assert_eq!(guests(app), ["Ann of the long n"]);
+        log.extend(last);
+        for private in ["id-12", "request", "approval"] {
+            assert!(log.iter().all(|l| !l.contains(private)), "{private}");
+        }
     });
 }

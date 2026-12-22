@@ -5,6 +5,12 @@ pub(crate) const TOKEN: &str = "0123456789abcdef0123456789abcdef";
 
 /// Sends the raw request `head` (its lines without the blank one) and `body`; the answer's status.
 pub(crate) fn ask(port: u16, head: &str, body: &str) -> String {
+    let answer = whole_answer(port, head, body);
+    answer.lines().next().unwrap_or("").to_string()
+}
+
+/// As [`ask`], but the answer with its head and body.
+pub(crate) fn whole_answer(port: u16, head: &str, body: &str) -> String {
     let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
     let length = format!("Content-Length: {}\r\n", body.len());
     let head = head
@@ -13,7 +19,25 @@ pub(crate) fn ask(port: u16, head: &str, body: &str) -> String {
     write!(client, "{head}{length}\r\n{body}").unwrap();
     let mut answer = String::new();
     client.read_to_string(&mut answer).unwrap();
-    answer.lines().next().unwrap_or("").to_string()
+    answer
+}
+
+/// Opens a feed and reads the head of its answer.
+pub(crate) fn feed(stream: &Stream) -> BufReader<TcpStream> {
+    let mut client = TcpStream::connect(("127.0.0.1", stream.port)).unwrap();
+    client
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let host = format!("Host: 127.0.0.1:{}\r\n", stream.port);
+    let auth = format!("Authorization: Bearer {TOKEN}\r\n");
+    write!(client, "GET /events HTTP/1.1\r\n{host}{auth}\r\n").unwrap();
+    let mut feed = BufReader::new(client);
+    let mut line = String::new();
+    while line != "\r\n" {
+        line.clear();
+        assert!(feed.read_line(&mut line).unwrap() > 0, "no feed");
+    }
+    feed
 }
 
 /// A good intent request, with `extra` header lines.
@@ -111,7 +135,15 @@ fn an_intent_names_with_a_clean_text() {
 
 #[test]
 fn an_intent_about_a_viewer_needs_an_id_and_a_name_of_no_bot() {
-    let ann = || Some(Intent::Join("12".into(), "Ann".into()));
+    let ask = |kind, name: &str| {
+        Some(Intent::Ask(Request {
+            number: 0,
+            kind,
+            viewer: "12".into(),
+            name: name.into(),
+        }))
+    };
+    let ann = || ask(Kind::Guest, "Ann");
     let long = |n| format!(r#"{{"intent":"forget","viewer":"{}"}}"#, "x".repeat(n));
     for (body, wanted) in [
         (r#"{"intent":"join","viewer":"12","text":"Ann"}"#, ann()),
@@ -119,6 +151,27 @@ fn an_intent_about_a_viewer_needs_an_id_and_a_name_of_no_bot() {
             r#"{"intent":"join","viewer":" 12 ","text":" Ann\n"}"#,
             ann(),
         ),
+        (
+            r#"{"intent":"animal","viewer":"12","text":"Ann"}"#,
+            ask(Kind::Animal, "Ann"),
+        ),
+        (
+            r#"{"intent":"join","viewer":"12","text":"Leo Eighteen chars"}"#,
+            ask(Kind::Guest, "Leo Eighteen char"),
+        ),
+        (
+            r#"{"intent":"accept","request":0}"#,
+            Some(Intent::Accept(0)),
+        ),
+        (
+            r#"{"intent":"refuse","request":4294967295}"#,
+            Some(Intent::Refuse(u32::MAX)),
+        ),
+        (r#"{"intent":"accept","request":-1}"#, None),
+        (r#"{"intent":"accept","request":4294967296}"#, None),
+        (r#"{"intent":"refuse","request":"7"}"#, None),
+        (r#"{"intent":"accept"}"#, None),
+        (r#"{"intent":"animal","text":"Ann"}"#, None),
         (r#"{"intent":"join","viewer":12,"text":"Ann"}"#, None),
         (r#"{"intent":"join","viewer":" ","text":"Ann"}"#, None),
         (r#"{"intent":"join","viewer":"1\n2","text":"Ann"}"#, None),
