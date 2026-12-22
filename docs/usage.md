@@ -370,6 +370,23 @@ Approval (`viewerApproval=1` under `[RustyZoo]`; missing or 0: off; not a number
 
 Every name of an intent passes one filter: control characters and those that Windows-1252 lacks (emoji, most scripts) are left out and the spaces around trimmed, then it is refused when it has over 17 characters or no visible one, when it is the text of a name cheat, or when it holds a blocked word, however it is spelled (case, accents, signs and digits for letters). For `join` and `animal` a name over 17 characters is cut instead, once the whole has passed, and what is left is checked again. A few words are built in; add your own, one a line, `#` for a comment, in `viewer-blocklist.txt` in the user folder: the file is read at each name, and while it cannot be read no name is taken. A `join` or an `animal` of a known chat bot is refused too.
 
+Stream overlay: the same server has a page for OBS or another streaming program, with the zoo's rating and cash and a card, for about 7 seconds, when a viewer's guest arrives, an animal takes a viewer's name, someone donates, an animal escapes or is born, or a scenario ends. At most 4 cards show at once; the next ones wait, and in a rush the oldest that wait are dropped. It is in French when the game is, else in English, on a transparent ground.
+
+1. Turn the stream API on (`streamApi=PORT`) and start the game: it writes the page's address to `overlay-url.txt` in the user folder and prints where that file is (without the folder in streamer mode).
+2. In OBS, add a Browser source, paste the address from that file as its URL, and give the source the size of your canvas (1920 x 1080): the text follows the width.
+3. Start the game before OBS, or press the source's "Refresh" button once it runs. After that the page comes back by itself when the game starts again, and is empty while the game is closed.
+
+The address ends with a key of its own, 32 random hex digits. It opens the overlay only: it cannot send an intent or read `/events`, and the bots' token does not open the overlay. Still, keep the address off the screen. Delete the file for a new key; a new port keeps the key. Its addresses are `GET /overlay?key=KEY` (the page), `GET /overlay.css?key=KEY` and `GET /overlay/events?key=KEY` (server-sent events `zoo` and `card`), with the same `Host` and `Origin` rules as above, 401 for a wrong key. At most 4 overlays are open at a time (then 503), apart from the 8 feeds of the bots. The page gets names only: never a viewer's id, nor a request that waits for the streamer.
+
+Your own style goes in `overlay.css` in the user folder, loaded after the built-in one; refresh the source to read it again (the "Custom CSS" box of OBS works too). It can use the fonts of the computer and `data:` pictures and fonts; nothing is loaded from the internet. These class names stay:
+
+- `overlay`: the page (`body`), with the variables `--overlay-back`, `--overlay-text` and `--overlay-soft` (the colours of the panels, the text and the small text).
+- `overlay-zoo`: the panel of the zoo, with `overlay-rating` and `overlay-cash`, each with an `overlay-label` and an `overlay-value`; `overlay-meter` is the bar of the rating.
+- `overlay-events`: the list of the cards.
+- `overlay-card`: a card, with `overlay-icon`, `overlay-title` and `overlay-text`, and one class for its kind: `overlay-guest`, `overlay-animal` (a viewer's name), `overlay-donation`, `overlay-escape`, `overlay-birth`, `overlay-won` or `overlay-lost`. Its variable `--overlay-accent` is the colour behind the icon. `overlay-leaving` is added while it goes away.
+
+For example, everything on the left with blue panels: `body { align-items: flex-start; --overlay-back: #123c }`.
+
 The viewers' guests and animals are kept in `viewers.json` in the user folder (on Unix only its owner can read it): the viewer's id, the name, the id and own name of the guest or the animal, and the date. A row goes after 30 days, at a start of the game with or without the API or while the API runs. The list is in no save, log, crash report or statistic, but the name itself is a real name: it is in the saved games and logs made while the guest or the animal had it, so give the names back before you share a save. `forget` and `restore` rename only a guest or an animal of the open zoo that still has the viewer's name, and clear their rows even when it is in another zoo or an older save, where it then keeps the name.
 
 ## Autosaves
