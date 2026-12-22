@@ -35,7 +35,7 @@ use crate::mcp::json::{self, Json};
 use crate::profile::{self, Profile};
 
 pub mod names;
-mod overlay;
+pub(crate) mod overlay;
 pub mod viewers;
 
 use overlay::Route;

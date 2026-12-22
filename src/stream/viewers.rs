@@ -47,7 +47,7 @@ struct Row {
 
 /// A name given to a unit, without the viewer's id: for the overlay.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Given {
+pub(crate) struct Given {
     pub kind: Kind,
     pub name: String,
     /// The unit's own name.

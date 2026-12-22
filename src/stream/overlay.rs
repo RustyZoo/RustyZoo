@@ -61,7 +61,7 @@ pub(super) fn page(key: &str, nonce: &str) -> (String, Vec<u8>) {
 }
 
 /// The message with the rating and the cash of the zoo.
-pub(super) fn zoo(app: &App, french: bool) -> String {
+pub(crate) fn zoo(app: &App, french: bool) -> String {
     let value = app.standing().map_or(Json::Null, |(rating, cash)| {
         let labels = match french {
             true => ("fr", "Note du zoo", "Argent"),
@@ -79,7 +79,7 @@ pub(super) fn zoo(app: &App, french: bool) -> String {
 
 /// The messages for what happened in the last pass: the events among its log `lines`, and the names
 /// `given` to guests and animals of viewers.
-pub(super) fn cards(app: &App, lines: &[String], given: &[Given], french: bool) -> String {
+pub(crate) fn cards(app: &App, lines: &[String], given: &[Given], french: bool) -> String {
     let happened: Vec<Event> = lines.iter().filter_map(|l| event(l)).collect();
     let names = match happened.is_empty() {
         true => Names::new(),
