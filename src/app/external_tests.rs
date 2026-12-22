@@ -410,7 +410,6 @@ fn an_adopted_animal_takes_a_waiting_name_and_the_run_replays_without_the_api() 
     let mut kept = None;
     with_app("external-adopt", |app| {
         app.external_commands(true);
-        app.set_seed(1);
         hold(app, 2);
         wish(&stream, "a", "Ann");
         let mut log = Vec::new();
@@ -425,7 +424,6 @@ fn an_adopted_animal_takes_a_waiting_name_and_the_run_replays_without_the_api() 
     assert_eq!(names, ["Ann"]);
     with_app("external-adopt-replay", |app| {
         app.external_commands(true);
-        app.set_seed(1);
         hold(app, 2);
         let mut script: Vec<_> = (1..).zip(clicks(app)).collect();
         script.extend(read_back(&log));
