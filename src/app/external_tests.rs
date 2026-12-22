@@ -455,7 +455,10 @@ fn loading_a_save_names_none_of_its_animals() {
         // The wish comes after them, and the zoo is loaded at once.
         wish(&stream, "a", "Ann");
         let log = streamed(&mut stream, app, n, &[Command::Load(file)]);
-        assert!(log.iter().any(|l| l.contains("menu game start load")), "{log:?}");
+        assert!(
+            log.iter().any(|l| l.contains("menu game start load")),
+            "{log:?}"
+        );
         assert_eq!(app.newborns(), [0; 0]);
         for n in n + 1..n + 10 {
             streamed(&mut stream, app, n, &[]);
