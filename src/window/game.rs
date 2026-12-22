@@ -539,7 +539,7 @@ impl Play<'_> {
         self.seen_alternate.set(state.alternate);
         #[cfg(not(target_os = "emscripten"))]
         if let Some(stream) = stream {
-            commands.extend(stream.intents());
+            commands.splice(0..0, stream.commands(&self.app));
         }
         let now = sdl3::timer::ticks() - self.start;
         let painted = match self.app.pass(now, commands) {
@@ -575,8 +575,11 @@ impl Play<'_> {
         (cursors.borrow_mut()).show_at(self.app.cursor(), state.alternate, screen.draw_scale());
         sound_and_log(sound, vfs, &self.app, log, (*pass, now))?;
         #[cfg(not(target_os = "emscripten"))]
-        if let Some(stream) = stream.as_ref().filter(|s| s.watched()) {
-            stream.publish(&self.app.log_lines_with(*pass, now, |_| String::new()));
+        if let Some(stream) = stream {
+            stream.passed(&mut self.app);
+            if stream.watched() {
+                stream.publish(&self.app.log_lines_with(*pass, now, |_| String::new()));
+            }
         }
         *pass += 1;
         if self.app.quit() || flags.passes.is_some_and(|n| *pass >= n) {

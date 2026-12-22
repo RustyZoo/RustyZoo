@@ -43,7 +43,7 @@ fn man() -> EntityType {
 }
 
 /// The four guest types and a zebra of name id 5.
-fn types() -> Catalogue {
+pub(crate) fn types() -> Catalogue {
     let mut cat = Catalogue::default();
     for (name, id) in [
         ("boy", 9505),
@@ -644,7 +644,7 @@ fn the_economy_file_gives_the_chances_the_multiple_and_the_limits() {
 
 /// A pen of 3 by 3 tiles from (1, 1) with a zebra of id 500 in it, and a zoo entrance at (7, 7);
 /// the zebra is left out of an empty one.
-fn zoo(zebra: bool) -> World {
+pub(crate) fn zoo(zebra: bool) -> World {
     world_with((8, 8), |zoo| {
         zoo.entrance = (7, 7);
         for i in 1..=3 {
@@ -991,7 +991,7 @@ fn without_a_guest_type_or_an_entrance_tile_nothing_is_made_and_nothing_is_drawn
             real_halloween: false,
         };
         let made = arrive(&mut world, cat, &mut rng, &mut money, &a);
-        (made, drawn(&seeded(1), &rng), money.cash)
+        (made.is_some(), drawn(&seeded(1), &rng), money.cash)
     };
     assert!(make(&types(), (7, 7)).0);
     assert_eq!(make(&Catalogue::default(), (7, 7)), (false, 0, 0.0));
@@ -1283,7 +1283,7 @@ fn arrival_colours(game: Date, real: bool) -> (Vec<u8>, bool) {
         reset: 0,
         real_halloween: real,
     };
-    assert!(arrive(&mut world, &types(), &mut rng, &mut money, &a));
+    assert!(arrive(&mut world, &types(), &mut rng, &mut money, &a).is_some());
     let e = world
         .zoo
         .entities

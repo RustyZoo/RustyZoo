@@ -160,15 +160,13 @@ impl App<'_> {
         self.main_pressed();
     }
 
-    /// Logs and applies `command` in the pass, unless it is refused with a warning: an outside
-    /// event needs the enhanced profile, a text the log reads back as it and a name that fits the
-    /// game's name fields.
+    /// Logs and applies `command` in the pass; an outside event may be refused, and is then left
+    /// out of the log.
     pub(super) fn take(&mut self, command: Command) {
-        let long = matches!(command, Command::External(External::Name(_, n)) if n.chars().count() > NAME_LIMIT);
-        if matches!(command, Command::External(_))
-            && (!self.options.external || long || command.to_string().parse() != Ok(command))
-        {
-            crate::logln!("rustyzoo: warning: {command:?} refused");
+        if let Command::External(event) = command {
+            if self.external(event) {
+                self.applied.push(command);
+            }
             return;
         }
         self.applied.push(command);
@@ -226,16 +224,6 @@ impl App<'_> {
             Command::Award(id) => {
                 if let Some(game) = &mut self.game {
                     crate::award::add(&mut game.world.zoo.awards, id);
-                }
-            }
-            Command::External(External::Name(id, name)) => {
-                if let Some(game) = &mut self.game
-                    && let Some(at) = game.world.find(id)
-                    && matches!(&*game.world.zoo.entities[at].class, "guests" | "animals")
-                {
-                    game.world.rename_entity(at, &crate::text::to_cp1252(name));
-                    game.guest.reselect();
-                    game.animal.reselect();
                 }
             }
             Command::Month => {
