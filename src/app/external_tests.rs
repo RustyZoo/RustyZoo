@@ -402,7 +402,7 @@ fn the_chat_shares_the_requests_the_feed_and_the_overlay_of_the_api() {
             told[..2],
             [
                 "guest|Bob_with_a_long_n|is visiting the zoo",
-                "sub|Zed|gave a subscription"
+                "sub|Zed|gifted a subscription"
             ]
         );
         assert_eq!(told.len(), 3);

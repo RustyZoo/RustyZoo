@@ -337,7 +337,11 @@ fn a_subscription_is_a_card_in_both_languages() {
             "event: card\ndata: {{\"kind\":\"sub\",\"title\":\"<b>Ann\",\"text\":\"{text}\"}}\n\n"
         )
     };
-    let english = ["just subscribed", "subscribed again", "gave a subscription"];
+    let english = [
+        "just subscribed",
+        "subscribed again",
+        "gifted a subscription",
+    ];
     assert_eq!(overlay::subs(&subs, false), english.map(card).concat());
     let french = [
         "vient de s'abonner",
