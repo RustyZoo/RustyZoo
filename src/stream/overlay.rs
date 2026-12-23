@@ -136,9 +136,9 @@ pub(super) fn subs(subs: &[Sub], french: bool) -> String {
             ("sub", false) => "just subscribed",
             ("sub", true) => "vient de s'abonner",
             ("resub", false) => "subscribed again",
-            ("resub", true) => "renouvelle son abonnement",
+            ("resub", true) => "a renouvelé son abonnement",
             (_, false) => "gifted a subscription",
-            (_, true) => "offre un abonnement",
+            (_, true) => "a offert un abonnement",
         };
         Some(card("sub", sub.name.clone()?, text.into()))
     });

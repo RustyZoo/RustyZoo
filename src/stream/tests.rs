@@ -345,8 +345,8 @@ fn a_subscription_is_a_card_in_both_languages() {
     assert_eq!(overlay::subs(&subs, false), english.map(card).concat());
     let french = [
         "vient de s'abonner",
-        "renouvelle son abonnement",
-        "offre un abonnement",
+        "a renouvelé son abonnement",
+        "a offert un abonnement",
     ];
     assert_eq!(overlay::subs(&subs, true), french.map(card).concat());
     assert_eq!(overlay::subs(&[sub("sub", None)], false), "");

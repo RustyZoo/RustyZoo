@@ -174,7 +174,7 @@ pub fn open(profile: Profile, dir: Option<&Path>, french: bool, player: bool) ->
     if let Some(channel) = twitch::channel_set(channel.as_deref()) {
         match twitch::Chat::start(channel, dir, twitch::SILENCE, twitch::tls) {
             Ok(chat) => stream.chat = Some(chat),
-            Err(e) => crate::logln!("rustyzoo: warning: no Twitch chat: {e}"),
+            Err(e) => crate::logln!("rustyzoo: warning: could not start the Twitch chat: {e}"),
         }
     }
     (stream.thread.is_some() || stream.chat.is_some()).then_some(stream)

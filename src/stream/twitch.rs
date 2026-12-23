@@ -59,7 +59,7 @@ pub(super) fn channel_set(value: Option<&str>) -> Option<String> {
     let name = channel_name(value);
     if name.is_none() {
         crate::logln!(
-            "rustyzoo: warning: {KEY} is not the name of a channel, the Twitch chat is off"
+            "rustyzoo: warning: {KEY} is not a channel name, so the Twitch chat stays off"
         );
     }
     name
@@ -129,7 +129,7 @@ impl Reader {
                 Err(e) => e,
             };
             if take(&mut self.joined) || !told {
-                eprintln!("rustyzoo: warning: no Twitch chat: {lost}; trying again");
+                eprintln!("rustyzoo: warning: lost the Twitch chat ({lost}), trying again");
                 told = true;
             }
             if began.elapsed() >= self.silence {
@@ -160,7 +160,7 @@ impl Reader {
         while closed.recv_timeout(Duration::ZERO) == Err(RecvTimeoutError::Timeout) {
             let room = LINE_LIMIT - line.len();
             match (&mut wire).take(room as u64).read_until(b'\n', &mut line) {
-                Ok(0) => return Err(io::Error::other("the server closed the line")),
+                Ok(0) => return Err(io::Error::other("the server closed the connection")),
                 Ok(_) => (heard, asked) = (Instant::now(), false),
                 // What came before the timeout stays in `line`.
                 Err(e)
@@ -178,7 +178,7 @@ impl Reader {
                         // The server says nothing of a channel it does not know.
                         if !self.joined {
                             eprintln!(
-                                "rustyzoo: warning: Twitch does not open the channel of {KEY}"
+                                "rustyzoo: warning: no answer from Twitch about the channel set in {KEY}; check its name"
                             );
                         }
                     }
@@ -205,13 +205,13 @@ impl Reader {
     fn hear(&mut self, message: &Message, wire: &mut BufReader<Box<dyn Wire>>) -> io::Result<()> {
         match message.command {
             "PING" => send(wire, &format!("PONG :{}\r\n", message.text))?,
-            "RECONNECT" => return Err(io::Error::other("the server restarts")),
+            "RECONNECT" => return Err(io::Error::other("the server is restarting")),
             "CAP" if message.params.contains("NAK") => {
-                return Err(io::Error::other("the server gives no tags"));
+                return Err(io::Error::other("the server sent no tags"));
             }
             "JOIN" if !self.joined => {
                 self.joined = true;
-                println!("Twitch chat: reading the channel of {KEY}");
+                println!("Twitch chat: connected to the channel set in {KEY}");
             }
             _ => {
                 if let Some(intent) = self.intent(message) {
@@ -354,7 +354,7 @@ fn micros() -> u32 {
 
 /// Opens a line to Twitch over TLS.
 pub(super) fn tls() -> io::Result<Box<dyn Wire>> {
-    let mut tcp = Err(io::Error::other("no address"));
+    let mut tcp = Err(io::Error::other("server address not found"));
     for at in (HOST, PORT).to_socket_addrs()? {
         tcp = TcpStream::connect_timeout(&at, PATIENCE);
         if tcp.is_ok() {
