@@ -649,3 +649,27 @@ fn the_limits_are_checked_again_when_the_turn_comes() {
         ["1 refused here", "2 taken", "3 refused full"]
     );
 }
+
+#[test]
+fn nobody_has_a_turn_and_no_time_runs_while_the_game_stands_still() {
+    let dir = TempDir::new("viewers-turns-held");
+    let (mut v, mut zoo) = queue(&dir, &["Bob"]);
+    // Bob waited for 100 seconds of a game that ran, then for an hour of a pause.
+    v.hold(false, T + 100);
+    let end = T + 100 + 3600;
+    for now in [T + 101, T + 1000, end] {
+        v.hold(true, now);
+        v.expire(now);
+        assert_eq!(turn(&mut v, &mut zoo, 1, now), [""; 0]);
+    }
+    assert_eq!(v.decide(ask(2, Kind::Guest, "Cid", "Cid"), &zoo, end), []);
+    assert_eq!(told(&mut v), ["0 taken", "1 waiting", "2 waiting"]);
+    // A clock that was set back moves nothing.
+    v.hold(true, T);
+    v.hold(false, end);
+    v.expire(end + PATIENCE - 101);
+    assert_eq!(told(&mut v), [""; 0]);
+    v.expire(end + PATIENCE - 100);
+    assert_eq!(told(&mut v), ["1 expired"]);
+    assert_eq!(turn(&mut v, &mut zoo, 1, end), ["external join Cid"]);
+}

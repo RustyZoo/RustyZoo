@@ -67,6 +67,8 @@ pub struct Viewers {
     pending: Vec<(Request, u64)>,
     /// Those that wait for an animal, or for their turn to join, and since when, first come first.
     waiting: Vec<(Request, u64)>,
+    /// Whether the game stands still, so that nobody can come in, and when that was last told.
+    held: (bool, u64),
     /// The lines for the feed since the last [`Viewers::take_told`].
     told: String,
     /// The names given since the last pass began.
@@ -88,6 +90,7 @@ impl Viewers {
             asked: None,
             pending: Vec::new(),
             waiting: Vec::new(),
+            held: (false, now),
             told: String::new(),
             given: Vec::new(),
             subs: Vec::new(),
@@ -196,14 +199,23 @@ impl Viewers {
         }
     }
 
-    /// Whether the last join is too recent for another.
+    /// Notes whether the game stands still. The time a guest waits for their turn does not run then.
+    pub(super) fn hold(&mut self, held: bool, now: u64) {
+        let (_, last) = std::mem::replace(&mut self.held, (held, now));
+        if held {
+            let guests = self.waiting.iter_mut().filter(|w| joins(w));
+            guests.for_each(|w| w.1 += now.saturating_sub(last));
+        }
+    }
+
+    /// Whether nobody can join now: the game stands still, or the last join is too recent.
     fn paused(&self, now: u64) -> bool {
         let mut recent = self.recent.iter();
-        recent.any(|r| r.0 == Kind::Guest && now.abs_diff(r.2) < PAUSE)
+        self.held.0 || recent.any(|r| r.0 == Kind::Guest && now.abs_diff(r.2) < PAUSE)
     }
 
     /// Hands a join to the game, or puts the viewer on the list: for an animal, or for their turn
-    /// after the pause.
+    /// when the game runs and the pause between two joins is over.
     fn grant(&mut self, request: Request, now: u64) -> Vec<Command> {
         if request.kind == Kind::Guest && !self.paused(now) {
             let name = Box::leak(request.name.clone().into());

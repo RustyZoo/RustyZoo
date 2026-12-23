@@ -326,6 +326,7 @@ impl Stream {
     /// the next intent received that is not refused. The others wait for their pass.
     pub fn commands(&mut self, app: &App) -> Vec<Command> {
         let now = now();
+        self.viewers.hold(app.held(), now);
         self.viewers.expire(now);
         self.viewers.given.clear();
         self.viewers.subs.clear();

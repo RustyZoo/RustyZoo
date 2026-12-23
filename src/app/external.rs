@@ -67,8 +67,10 @@ impl App<'_> {
     /// question), nor when the check would let nobody in (no animal on show, one loose, the zoo
     /// full, no entrance).
     fn join(&mut self, name: &str) -> bool {
-        let held = self.modal() || self.scenario_held();
-        let Some(game) = self.game.as_mut().filter(|g| !(g.paused || held)) else {
+        if self.held() {
+            return false;
+        }
+        let Some(game) = &mut self.game else {
             return false;
         };
         let cat = self.renderer.catalogue();
@@ -97,6 +99,11 @@ impl App<'_> {
         }
         self.guest_created(self.cheats.flags.lions_tigers_bears);
         true
+    }
+
+    /// Whether a game is open and stands still: a pause, a question or a scenario's popup to come.
+    pub fn held(&self) -> bool {
+        self.game.is_some() && (self.paused() || self.scenario_held())
     }
 
     /// The guest that the last `external join` made and the name it had before, once.
