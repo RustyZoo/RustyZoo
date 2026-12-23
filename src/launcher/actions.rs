@@ -8,10 +8,10 @@ use std::sync::{Arc, Mutex};
 use rustyzoo::{crash, update};
 use sdl3::video::Window;
 
-use super::State;
 #[cfg(not(target_os = "emscripten"))]
 use super::layout;
 use super::layout::Layout;
+use super::{SCALE, State, W};
 
 /// Set by a game that ended to show the settings: the launcher opens again (see [`start`]).
 static REOPEN: AtomicBool = AtomicBool::new(false);
@@ -24,6 +24,25 @@ pub fn reopen() {
 /// Whether the game that ended asked for the launcher, once.
 pub fn take_reopen() -> bool {
     REOPEN.swap(false, Ordering::Relaxed)
+}
+
+/// The launcher's window for a drawing `h` launcher pixels high, on the display of the last run
+/// kept in the folder `user`, else on the primary one.
+pub(super) fn open_window(
+    video: &sdl3::VideoSubsystem,
+    user: Option<&Path>,
+    h: i32,
+) -> Result<Window, Box<dyn std::error::Error>> {
+    let display = crate::window::pick_display(video, &crate::window::Saved::in_folder(user))
+        .ok()
+        .map(|(d, _)| d);
+    let size =
+        crate::window::dialog_size_on(display.as_ref(), (W as u32 * SCALE, h as u32 * SCALE));
+    let mut builder = video.window("RustyZoo", size.0, size.1);
+    crate::window::place(&mut builder, display.as_ref());
+    let mut window = builder.high_pixel_density().build()?;
+    crate::window::set_icon(&mut window);
+    Ok(window)
 }
 
 /// Installs the offered version in a thread, which leaves its result in `slot`; an offer with a

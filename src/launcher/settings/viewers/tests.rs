@@ -337,14 +337,15 @@ fn a_gamepad_and_a_click_enter_the_field_and_leave_it() {
 
 #[test]
 fn an_on_screen_keyboard_is_asked_for_the_field_and_its_line() {
-    let mut page = Page::open(None);
-    page.tab = Tab::Viewers;
-    assert_eq!(page.typed_at(2, 0), None);
-    page.typing = true;
-    for (n, extra) in [(0, 0), (2, 0), (2, crate::launcher::trial::ROW)] {
-        let [_, t, _, b] = page.typed_at(n, extra).unwrap();
-        let help = page.tab.help(n, extra);
-        assert!(t < help && help < b, "{n} {extra}");
+    let user = User::new("keyboard", "");
+    for asks in [[false; 2], [true; 2]] {
+        let mut state = user.state();
+        state.asks = asks;
+        assert_eq!(typed_at(&state), None);
+        page(&mut state).typing = true;
+        let [_, t, _, b] = typed_at(&state).unwrap();
+        let help = Tab::Viewers.help(state.asked().len(), state.extra());
+        assert!(t < help && help + 4 < b, "{asks:?}");
     }
 }
 

@@ -21,7 +21,7 @@ use super::{
 use crate::window::{self, UiScale, pad};
 
 mod viewers;
-pub(super) use viewers::typed;
+pub(super) use viewers::{typed, typed_at};
 
 /// The port the box of the bots writes, unless the file has one.
 const PORT: u16 = 21700;

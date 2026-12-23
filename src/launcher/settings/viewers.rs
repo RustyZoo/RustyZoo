@@ -233,14 +233,6 @@ impl Page {
         Some(Hit::Remove(to))
     }
 
-    /// Where the field typed in is, with the line under it, which an on-screen keyboard must not
-    /// hide; none while nothing is typed.
-    pub(in crate::launcher) fn typed_at(&self, n: usize, extra: i32) -> Option<[i32; 4]> {
-        let places = self.places(n, extra).into_iter();
-        let mut field = places.filter(|p| self.typing && p.0 == Hit::Field);
-        field.next().map(|(_, [l, t, r, b])| [l, t, r, b + 14])
-    }
-
     /// The line of the page of the blocked words and its colour.
     fn words_line(&self, words: &Words) -> (&'static Tr, super::Rgb) {
         match self.said {
@@ -249,6 +241,15 @@ impl Page {
             None => (&text::BLOCKED_NOTE, NOTE),
         }
     }
+}
+
+/// Where the field typed in is, with the line under it, which an on-screen keyboard must not hide;
+/// none while nothing is typed.
+pub(in crate::launcher) fn typed_at(state: &State) -> Option<[i32; 4]> {
+    let page = state.settings.as_ref().filter(|page| page.typing)?;
+    let places = page.places(state.asked().len(), state.extra());
+    let [l, t, r, b] = places.iter().find(|p| p.0 == Hit::Field)?.1;
+    Some([l, t, r, b + 14])
 }
 
 /// Gives `event` to the field that is typed in, if there is one, with `target` telling what lies

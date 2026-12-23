@@ -60,7 +60,7 @@ mod settings;
 pub(crate) mod text;
 mod touch;
 mod trial;
-use actions::{Picked, browse, copy, open_policy, report, start_install};
+use actions::{Picked, browse, copy, open_policy, open_window, report, start_install};
 pub use actions::{reopen, take_reopen};
 #[cfg(test)]
 pub(crate) use draw::picture_size;
@@ -520,17 +520,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
     let (h, sdl) = (height(n, extra), sdl3::init()?);
     let video = sdl.video()?;
     crate::window::watch_app();
-    // On the display of the last run, else the primary one.
-    let display = crate::window::pick_display(&video, &crate::window::Saved::in_folder(user))
-        .ok()
-        .map(|(d, _)| d);
-    let size =
-        crate::window::dialog_size_on(display.as_ref(), (W as u32 * SCALE, h as u32 * SCALE));
-    let mut builder = video.window("RustyZoo", size.0, size.1);
-    crate::window::place(&mut builder, display.as_ref());
-    let mut window = builder.high_pixel_density().build()?;
-    crate::window::set_icon(&mut window);
-    let mut canvas = sdl3::render::create_renderer(window, None)?;
+    let mut canvas = sdl3::render::create_renderer(open_window(&video, user, h)?, None)?;
     let textures = canvas.texture_creator();
     let mut texture = textures.create_texture_streaming(PixelFormat::RGBA32, 1, 1)?;
     let mut pump = sdl.event_pump()?;
@@ -580,9 +570,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
         let sizes = (canvas.window().size(), out);
         // Not between a press and its release: the on-screen keyboard may move the picture.
         if !state.pointer.held() {
-            let page = state.settings.as_ref();
-            let want = page.and_then(|page| page.typed_at(n, extra));
-            let want = want.map(|at| layout.area(at, sizes, h));
+            let want = settings::typed_at(state).map(|at| layout.area(at, sizes, h));
             crate::window::field_input(canvas.window(), &mut field, want);
         }
         let now = Instant::now();
@@ -631,19 +619,6 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                 Some(Hit::Back) if state.settings.iter_mut().any(|p| p.close_words()) => {}
                 Some(Hit::Back) => (state.log, state.settings) = (None, None),
                 Some(Hit::Settings) => state.settings = Some(settings::Page::open(user)),
-                Some(
-                    hit @ (Hit::Tab(_)
-                    | Hit::Step(..)
-                    | Hit::Flip(_)
-                    | Hit::Copy(_)
-                    | Hit::Field
-                    | Hit::Words
-                    | Hit::Add
-                    | Hit::Remove(_)),
-                ) => {
-                    let page = state.settings.iter_mut();
-                    page.for_each(|page| page.act(hit, user, |t| copy(&video, t)));
-                }
                 Some(Hit::Report) => {
                     let form = (&video, &mut pump, state.folder.as_deref());
                     if report(form, (&mut canvas, &texture, &layout)) {
@@ -687,7 +662,11 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                 Some(Hit::Privacy) => open_policy(),
                 Some(Hit::Quit) => return Ok(false),
                 Some(Hit::Play) if state.playable() => return Ok(true),
-                _ => {}
+                Some(hit) => {
+                    let page = state.settings.iter_mut();
+                    page.for_each(|page| page.act(hit, user, |t| copy(&video, t)));
+                }
+                None => {}
             }
         }
     }
