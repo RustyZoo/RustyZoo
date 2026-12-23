@@ -17,7 +17,8 @@
 //! An official build (see [`update`]) also shows a "Check for updates" box, and opens first on a
 //! page that offers a newer version, with the notes of every version newer than this one (in
 //! French when the game is, else English): Install, Later, or Skip this version. A Changelog button
-//! opens the notes of every version.
+//! opens the notes of every version, and a Settings button the page of the settings that the game
+//! reads from the user folder (see [`settings`]).
 //!
 //! A "Report a bug" button in the header (only in a build that sends reports) opens the bug report
 //! form over the window, with no save to attach.
@@ -25,8 +26,8 @@
 //! The launcher's own words (see [`text`]) are in French when the game is, or without a game when
 //! the system is, like the notes, else English. A button under the pointer is lit, one held down is
 //! drawn pressed, and a click keeps it so for a moment before it acts (see [`press`]). A gamepad
-//! works it alone: the D-pad or the left stick moves a focus ring, A acts, B goes back, Start plays
-//! (see [`focus`]).
+//! works it alone: the D-pad or the left stick moves a focus ring, A acts, B goes back, Start plays;
+//! so does a keyboard, with the arrows, Return and Escape (see [`focus`]).
 
 use std::error::Error;
 use std::ffi::OsString;
@@ -40,7 +41,6 @@ use rustyzoo::text::{Font, Justify, to_cp1252};
 use rustyzoo::{Framebuffer, changelog, crash, install, stats, streamer, strings, update, userdir};
 use sdl3::EventPump;
 use sdl3::event::{Event, WindowEvent};
-use sdl3::mouse::MouseButton;
 use sdl3::pixels::PixelFormat;
 use sdl3::render::ScaleMode;
 
@@ -56,6 +56,7 @@ mod panels;
 mod places;
 mod press;
 mod questions;
+mod settings;
 pub(crate) mod text;
 mod touch;
 mod trial;
@@ -68,6 +69,7 @@ pub use lines::shift_held;
 use lines::{folder_line, status};
 use panels::{paint_edition, paint_log, paint_questions, paint_update};
 use places::{Shown, height, hit, log_hit, place, spots, update_hit, update_places};
+use press::mouse;
 use questions::{answers, kept_profile, needed, shown_at_start, unanswered, wanted};
 #[cfg(test)]
 use text::language_name;
@@ -139,12 +141,20 @@ enum Hit {
     GameCenter,
     /// The "Streamer mode" box.
     Streamer,
+    /// The Settings button, then what is on its page (see [`settings`]).
+    Settings,
+    Tab(settings::Tab),
+    /// The + (or -) of a value.
+    Step(settings::Set, bool),
+    Flip(settings::Set),
+    Copy(settings::Copied),
 }
 
 /// Where each clickable thing is: left, top, right, bottom, inclusive.
-const PLACES: [(Hit, [i32; 4]); 19] = [
-    (Hit::Changelog, [W - 124, 18, W - 24, 42]),
-    (Hit::Report, [W - 270, 18, W - 130, 42]),
+const PLACES: [(Hit, [i32; 4]); 20] = [
+    (Hit::Changelog, [W - 110, 18, W - 24, 42]),
+    (Hit::Settings, [W - 190, 18, W - 117, 42]),
+    (Hit::Report, [W - 306, 18, W - 197, 42]),
     (Hit::Trial(0), [24, 130, 236, 152]),
     (Hit::Trial(1), [244, 130, 456, 152]),
     (Hit::Browse, [380, 86, 456, 108]),
@@ -226,6 +236,8 @@ struct State {
     feed_notes: Vec<changelog::Entry>,
     /// The Changelog page, while it is shown.
     log: Option<notes::Page>,
+    /// The Settings page, while it is shown.
+    settings: Option<settings::Page>,
     /// A line on the update page: why the last install failed.
     note: Option<String>,
     /// An install is running: the window cannot be closed.
@@ -262,6 +274,7 @@ impl State {
             notes: None,
             feed_notes: Vec::new(),
             log: None,
+            settings: None,
             note: None,
             busy: false,
             trials: trial::Flow::new(trial::REAL, None),
@@ -563,6 +576,9 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
         let sizes = (canvas.window().size(), out);
         let target = |state: &State, x: f32, y: f32| {
             let (x, y) = layout.point((x, y), sizes, h);
+            if let Some(page) = &state.settings {
+                return page.hit(x, y, n, extra);
+            }
             match (&state.offer, &state.log, &state.trials.license) {
                 (Some(_), ..) => update_hit(x, y, n, extra),
                 (None, Some(_), _) => log_hit(x, y, n, extra),
@@ -599,7 +615,14 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
             let clicked = clicked.or_else(|| state.pointer.take_due(now));
             match clicked {
                 Some(Hit::Changelog) => state.open_log(&fonts.body, (n, extra)),
-                Some(Hit::Back) => state.log = None,
+                Some(Hit::Back) => (state.log, state.settings) = (None, None),
+                Some(Hit::Settings) => state.settings = Some(settings::Page::open(user)),
+                Some(hit @ (Hit::Tab(_) | Hit::Step(..) | Hit::Flip(_) | Hit::Copy(_))) => {
+                    let copy = |text: &str| video.clipboard().set_clipboard_text(text);
+                    if let Some(page) = &mut state.settings {
+                        page.act(hit, user, |text| copy(text).map_err(|e| e.to_string()));
+                    }
+                }
                 Some(Hit::Report) => {
                     let form = (&video, &mut pump, state.folder.as_deref());
                     if report(form, (&mut canvas, &texture, &layout)) {
@@ -674,41 +697,6 @@ fn next_events(pump: &mut EventPump, wait: u32) -> Vec<Option<Event>> {
     events
 }
 
-/// What a mouse event does to the pointer of `state`, with `target` telling what lies at a
-/// place of the window. A box acts at once and its hit is returned; a button acts later, when
-/// released (see [`press`]).
-fn mouse(
-    state: &mut State,
-    event: Option<&Event>,
-    now: Instant,
-    target: impl Fn(&State, f32, f32) -> Option<Hit>,
-) -> Option<Hit> {
-    match *event? {
-        Event::MouseButtonDown {
-            mouse_btn: MouseButton::Left,
-            x,
-            y,
-            ..
-        } => match target(state, x, y) {
-            Some(hit) if press::is_button(hit) => state.pointer.press(hit, now),
-            other => return other,
-        },
-        Event::MouseButtonUp {
-            mouse_btn: MouseButton::Left,
-            x,
-            y,
-            ..
-        } => state.pointer.release(target(state, x, y), now),
-        Event::MouseMotion { x, y, .. } => state.pointer.moved(target(state, x, y)),
-        Event::Window {
-            win_event: WindowEvent::MouseLeave,
-            ..
-        } => state.pointer.left(),
-        _ => {}
-    }
-    None
-}
-
 fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
     page(fb, fonts, state);
     let places = spots(state, &state.asked(), state.extra());
@@ -740,6 +728,10 @@ fn page(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
         paint_log(fb, fonts, state, page);
         return;
     }
+    if let Some(page) = &state.settings {
+        settings::paint(fb, fonts, state, page);
+        return;
+    }
     if let Some(license) = &state.trials.license {
         trial::paint_license(
             fb,
@@ -757,17 +749,13 @@ fn page(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
         let report = look(Hit::Report);
         button(fb, &mut fonts.bold, at, &label, SAND, INK, report);
     }
-    let at = place(Hit::Changelog, n, extra);
-    let changelog = to_cp1252(text::CHANGELOG.get(fr));
-    button(
-        fb,
-        &mut fonts.bold,
-        at,
-        &changelog,
-        SAND,
-        INK,
-        look(Hit::Changelog),
-    );
+    for (hit, label) in [
+        (Hit::Settings, text::SETTINGS),
+        (Hit::Changelog, text::CHANGELOG),
+    ] {
+        let (at, label) = (place(hit, n, extra), to_cp1252(label.get(fr)));
+        button(fb, &mut fonts.bold, at, &label, SAND, INK, look(hit));
+    }
     let folder_title = to_cp1252(text::GAME_FOLDER.get(fr));
     write(
         fb,

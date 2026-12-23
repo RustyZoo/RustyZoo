@@ -1,5 +1,6 @@
 use super::*;
 use rustyzoo::text::Font;
+use sdl3::mouse::MouseButton;
 
 /// A folder below the system's temporary folder, removed on drop.
 struct Temp(PathBuf);
@@ -677,7 +678,7 @@ fn the_notes_are_in_french_when_the_game_is() {
 }
 
 /// The launcher drawn at its own size.
-fn drawn(fonts: &mut Fonts, state: &State) -> Framebuffer {
+pub(super) fn drawn(fonts: &mut Fonts, state: &State) -> Framebuffer {
     let (n, extra) = (state.asked().len(), state.extra());
     let mut fb = Framebuffer::new(W as u32, height(n, extra) as u32);
     paint(&mut fb, fonts, state);
@@ -769,6 +770,7 @@ fn the_french_words_fit_their_buttons_and_lines() {
     // A label needs a margin of 8 pixels in its button.
     let main = [
         (&text::CHANGELOG, Hit::Changelog),
+        (&text::SETTINGS, Hit::Settings),
         (&text::FORM_TITLE, Hit::Report),
         (&text::BROWSE, Hit::Browse),
         (&text::QUIT, Hit::Quit),

@@ -1,0 +1,384 @@
+use std::path::PathBuf;
+
+use super::*;
+use crate::launcher::{contrast, focus, picture_size, spots, tests_state};
+use rustyzoo::stream;
+
+const SETS: [Set; 8] = [
+    Set::Autosave,
+    Set::Size,
+    Set::Speed,
+    Set::Invert,
+    Set::Bots,
+    Set::Guests,
+    Set::Wait,
+    Set::Approval,
+];
+
+/// A settings folder with `ini` under `[RustyZoo]`, removed on drop.
+struct User(PathBuf);
+
+impl User {
+    fn new(name: &str, ini: &str) -> User {
+        let name = format!("rustyzoo-settings-{name}-{}", std::process::id());
+        let dir = std::env::temp_dir().join(name);
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("zoo.ini"), format!("[RustyZoo]\n{ini}")).unwrap();
+        User(dir)
+    }
+
+    fn page(&self) -> Page {
+        Page::open(Some(&self.0))
+    }
+
+    fn setting(&self, set: Set) -> Option<String> {
+        userdir::setting(&self.0, profile::SECTION, set.key())
+    }
+
+    fn click(&self, page: &mut Page, hit: Hit) {
+        page.act(hit, Some(&self.0), |_| panic!("no copy asked"));
+    }
+}
+
+impl Drop for User {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn shown(page: &Page) -> [String; 8] {
+    SETS.map(|set| page.shown(set, false))
+}
+
+#[test]
+fn the_page_shows_what_the_game_reads_from_the_file() {
+    let page = |ini: &str| User::new("read", ini).page();
+    let defaults = [
+        "Every month",
+        "Automatic",
+        "100%",
+        "0",
+        "0",
+        "50",
+        "5 min",
+        "0",
+    ];
+    assert_eq!(shown(&page("")), defaults);
+    assert_eq!(shown(&Page::open(None)), defaults);
+    // Set by hand, off the steps: shown as it is.
+    let hand = page(
+        "autosaveMonths=7\nuiScale=1.75\npadSpeed=137\npadInvertY=1\nstreamApi=8123\n\
+         viewerGuests=33\nviewerCooldown=95\nviewerApproval=2\n",
+    );
+    let want = [
+        "Every 7 months",
+        "1.75 times",
+        "137%",
+        "1",
+        "1",
+        "33",
+        "95 s",
+        "1",
+    ];
+    assert_eq!(shown(&hand), want);
+    assert_eq!(hand.port, 8123);
+    // 0, negative, huge and not a number: as the game takes them.
+    let zero = page(
+        "autosaveMonths=0\nuiScale=1\npadSpeed=0\npadInvertY=0\nstreamApi=0\nviewerGuests=0\n\
+         viewerCooldown=0\nviewerApproval=0\n",
+    );
+    let want = ["Off", "Small", "10%", "0", "0", "None", "None", "0"];
+    assert_eq!(shown(&zero), want);
+    let below = page(
+        "autosaveMonths=-3\nuiScale=-1\npadSpeed=-5\nstreamApi=-1\nviewerGuests=-1\n\
+         viewerCooldown=-1\nviewerApproval=-1\n",
+    );
+    let want = ["Off", "Automatic", "10%", "0", "0", "50", "5 min", "0"];
+    assert_eq!(shown(&below), want);
+    let huge = page(
+        "autosaveMonths=2000000000\nuiScale=max\npadSpeed=2000000000\nstreamApi=70000\n\
+         viewerGuests=4294967295\nviewerCooldown=99999999999\nviewerApproval=4294967295\n",
+    );
+    let want = [
+        "Every 2000000000 months",
+        "Large",
+        "1000%",
+        "0",
+        "0",
+        "4294967295",
+        "5 min",
+        "1",
+    ];
+    assert_eq!(shown(&huge), want);
+    assert_eq!(huge.port, PORT, "a port that is none is not kept");
+    let bad = page("autosaveMonths=x\nuiScale=x\npadSpeed=x\nstreamApi=x\nviewerGuests=x\n");
+    assert_eq!(shown(&bad), defaults);
+}
+
+#[test]
+fn a_change_is_kept_at_once_and_nothing_else_is_written() {
+    // In the order the file is written in.
+    let ini = "autosaveMonths=7\npadSpeed=137\nuiScale=1.75\nviewerGuests=33\n";
+    let user = User::new("write", ini);
+    let mut page = user.page();
+    let file = || std::fs::read_to_string(user.0.join("zoo.ini")).unwrap();
+    let before = file();
+    for tab in [Tab::Pad, Tab::Stream, Tab::Game] {
+        user.click(&mut page, Hit::Tab(tab));
+    }
+    assert_eq!(file(), before, "looking writes nothing");
+    // From a value set by hand to the step after it, or before it.
+    user.click(&mut page, Hit::Step(Set::Autosave, true));
+    assert_eq!(user.setting(Set::Autosave).as_deref(), Some("12"));
+    assert_eq!(file(), before.replace("=7", "=12"), "one line changed");
+    for (set, up, want) in [
+        (Set::Autosave, false, "6"),
+        (Set::Size, false, "1"),
+        (Set::Size, true, "auto"),
+        (Set::Size, true, "max"),
+        (Set::Size, true, "max"),
+        (Set::Speed, false, "125"),
+        (Set::Guests, true, "50"),
+        (Set::Wait, false, "120"),
+    ] {
+        user.click(&mut page, Hit::Step(set, up));
+        assert_eq!(user.setting(set).as_deref(), Some(want), "{set:?}");
+    }
+    for (set, want) in [(Set::Invert, "1"), (Set::Invert, "0"), (Set::Approval, "1")] {
+        user.click(&mut page, Hit::Flip(set));
+        assert_eq!(user.setting(set).as_deref(), Some(want), "{set:?}");
+    }
+    assert!(page.said.is_none());
+    // The page opened again shows the same.
+    assert_eq!(shown(&user.page()), shown(&page));
+    // At each end the button does nothing, not even a write.
+    for set in SETS.into_iter().filter(|s| !s.steps().is_empty()) {
+        for up in [false, true] {
+            while page.next(set, up).is_some() {
+                user.click(&mut page, Hit::Step(set, up));
+            }
+            let end = file();
+            user.click(&mut page, Hit::Step(set, up));
+            assert_eq!(file(), end, "{set:?}");
+        }
+    }
+    // No folder: the page says that nothing is kept.
+    page.act(Hit::Flip(Set::Invert), None, |_| Ok(()));
+    assert!(matches!(page.said, Some((_, true))));
+}
+
+#[test]
+fn the_box_of_the_bots_writes_a_port_and_keeps_one_set_by_hand() {
+    for (ini, port) in [("", PORT.to_string()), ("streamApi=8123\n", "8123".into())] {
+        let user = User::new("port", ini);
+        let mut page = user.page();
+        if ini.is_empty() {
+            user.click(&mut page, Hit::Flip(Set::Bots));
+        }
+        assert_eq!(page.port.to_string(), port);
+        user.click(&mut page, Hit::Flip(Set::Bots));
+        assert_eq!(user.setting(Set::Bots).as_deref(), Some("0"));
+        user.click(&mut page, Hit::Flip(Set::Bots));
+        assert_eq!(user.setting(Set::Bots), Some(port));
+    }
+}
+
+#[test]
+fn the_address_and_the_key_are_copied_from_the_files_of_the_game_and_not_drawn() {
+    let user = User::new("copy", "streamApi=8123\n");
+    let mut page = user.page();
+    user.click(&mut page, Hit::Tab(Tab::Stream));
+    let copy = |page: &mut Page, what| {
+        let mut text = String::new();
+        page.act(Hit::Copy(what), Some(&user.0), |t| {
+            text = t.into();
+            Ok(())
+        });
+        text
+    };
+    // Made when they are missing, then the same.
+    assert!(!user.0.join(stream::TOKEN_FILE).exists());
+    let (url, key) = (
+        copy(&mut page, Copied::Overlay),
+        copy(&mut page, Copied::Key),
+    );
+    let read = |file| std::fs::read_to_string(user.0.join(file)).unwrap();
+    assert_eq!(read(stream::OVERLAY_FILE).trim(), url);
+    assert_eq!(read(stream::TOKEN_FILE).trim(), key);
+    assert!(
+        url.starts_with("http://127.0.0.1:8123/overlay?key="),
+        "{url}"
+    );
+    assert_eq!(copy(&mut page, Copied::Overlay), url);
+    assert_eq!(copy(&mut page, Copied::Key), key);
+    assert!(matches!(page.said, Some((_, false))));
+    // The page is the same whatever the key is.
+    let mut state = tests_state(true, [true, true]);
+    let mut shot = |page: Page| {
+        state.settings = Some(page);
+        crate::launcher::tests::drawn(&mut Fonts::new(), &state).pixels
+    };
+    let first = shot(page);
+    let other = User::new("copy-other", "streamApi=8123\n");
+    let mut page = other.page();
+    other.click(&mut page, Hit::Tab(Tab::Stream));
+    page.act(Hit::Copy(Copied::Key), Some(&other.0), |t| {
+        assert_ne!(t, key);
+        Ok(())
+    });
+    assert!(first == shot(page));
+    // A clipboard or a folder that fails is said.
+    let mut page = user.page();
+    page.act(Hit::Copy(Copied::Key), Some(&user.0), |_| Err("no".into()));
+    assert!(matches!(page.said, Some((_, true))));
+    page.said = None;
+    page.act(Hit::Copy(Copied::Key), None, |_| Ok(()));
+    assert!(matches!(page.said, Some((_, true))));
+}
+
+/// Every page the launcher can show: each tab, the bots allowed or not, in each window height.
+fn each_page(mut check: impl FnMut(&Page, usize, i32)) {
+    let mut page = Page::open(None);
+    for tab in [Tab::Game, Tab::Pad, Tab::Stream] {
+        for bots in [0, 1] {
+            (page.tab, page.values[Set::Bots as usize]) = (tab, bots);
+            for n in 0..=2 {
+                for extra in [0, crate::launcher::trial::ROW] {
+                    check(&page, n, extra);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_click_and_the_focus_reach_every_place_of_the_page() {
+    each_page(|page, n, extra| {
+        let places = page.places(n, extra);
+        for (i, &(hit, [l, t, r, b])) in places.iter().enumerate() {
+            assert_eq!(page.hit((l + r) / 2, (t + b) / 2, n, extra), Some(hit));
+            assert!(l >= 24 && r <= W - 24 && b < height(n, extra), "{hit:?}");
+            for &(other, [ol, ot, or, ob]) in &places[i + 1..] {
+                assert!(r < ol || or < l || b < ot || ob < t, "{hit:?} {other:?}");
+            }
+        }
+        for (x, y) in [(-1, -1), (i32::MAX, i32::MIN), (0, 0)] {
+            assert_eq!(page.hit(x, y, n, extra), None);
+        }
+        // A step of the D-pad at a time, every place is found from the way back.
+        let mut seen = vec![Hit::Back];
+        let mut at = 0;
+        while let Some(&from) = seen.get(at) {
+            for dir in [
+                focus::Dir::Up,
+                focus::Dir::Down,
+                focus::Dir::Left,
+                focus::Dir::Right,
+            ] {
+                let to = focus::step(&places, from, dir).unwrap_or(from);
+                if !seen.contains(&to) {
+                    seen.push(to);
+                }
+            }
+            at += 1;
+        }
+        assert_eq!(seen.len(), places.len());
+        // The address and the key only once the bots are allowed.
+        let copies = places.iter().filter(|p| matches!(p.0, Hit::Copy(_)));
+        let on = page.tab == Tab::Stream && page.value(Set::Bots) != 0;
+        assert_eq!(copies.count(), if on { 2 } else { 0 });
+    });
+}
+
+#[test]
+fn an_ios_app_has_no_streaming_tab() {
+    let page = Page::open(None);
+    let tabs = |ios| {
+        let places = page.places_of(Tab::all(ios), 2, 0).into_iter();
+        places.filter(|p| matches!(p.0, Hit::Tab(_))).count()
+    };
+    assert_eq!((tabs(false), tabs(true)), (3, 2));
+}
+
+#[test]
+fn every_label_fits_in_both_languages_at_every_scale() {
+    let h = height(2, 0);
+    for pixels in [480, 600, 720, 960, 1200, 1440, 1920, 3840] {
+        let (pw, ph) = picture_size(pixels, h);
+        let fb = Framebuffer::new(pw, ph);
+        let mut fonts = Fonts::new();
+        // The width of the font drawn, in the pixels of the picture.
+        let room = |launcher: i32| launcher * pw as i32 / W;
+        for fr in [false, true] {
+            let say = |tr: &Tr| to_cp1252(tr.get(fr));
+            let mut page = Page::open(None);
+            for tab in [Tab::Game, Tab::Pad, Tab::Stream] {
+                let width = fonts.bold.at(&fb).width(&say(tab.label()));
+                assert!(width <= room(86 - 8), "{tab:?} {fr} {pixels}");
+                for &set in tab.sets().0 {
+                    let left = if set.steps().is_empty() { 44 } else { 24 };
+                    let end = if set.steps().is_empty() {
+                        BOX_RIGHT
+                    } else {
+                        LESS
+                    };
+                    let width = fonts.body.at(&fb).width(&say(set.label()));
+                    assert!(width <= room(end - left - 6), "{set:?} {fr} {pixels}");
+                    // Every step, and a long value set by hand.
+                    page.scale = UiScale::Fixed(12.75);
+                    let hand = if set == Set::Size { CUSTOM } else { 119 };
+                    for &value in set.steps().iter().chain([&hand]) {
+                        page.values[set as usize] = value;
+                        let value = to_cp1252(&page.shown(set, fr));
+                        let width = fonts.body.at(&fb).width(&value);
+                        let field = W - 48 - (LESS + 24);
+                        assert!(width <= room(field - 6), "{set:?} {fr} {pixels}");
+                    }
+                }
+            }
+            for tr in [&text::COPY_OVERLAY, &text::COPY_KEY] {
+                let width = fonts.bold.at(&fb).width(&say(tr));
+                assert!(width <= room(212 - 8), "{fr} {pixels}");
+            }
+            for tr in [
+                &text::ENHANCED_ONLY,
+                &text::NOT_ENHANCED,
+                &text::AUTOSAVE_NOTE,
+                &text::PAD_NOTE,
+                &text::OVERLAY_NOTE,
+                &text::ALLOW_FIRST,
+                &text::COPIED,
+                &text::COPY_FAILED,
+                &text::NOT_KEPT,
+            ] {
+                let width = fonts.note.at(&fb).width(&say(tr));
+                assert!(width <= room(W - 48), "{} {pixels}", tr.get(fr));
+            }
+            let width = fonts.body.at(&fb).width(&say(&text::SAVED_AT_ONCE));
+            assert!(width <= room(W - 24 - 140), "{fr} {pixels}");
+            let width = fonts.bold.at(&fb).width(&say(&text::SETTINGS));
+            assert!(width <= room(186 - 24 - 6), "{fr} {pixels}");
+        }
+    }
+    for ink in [NOTE, AMBER[1], LEAF[2], RED] {
+        assert!(contrast(ink, SAND[0]) >= 4.5, "{ink:?}");
+    }
+    // The last line stays on the panel, in the lowest window too.
+    for n in 0..=2 {
+        let (top, _) = Page::row(5, n, 0);
+        assert!(top + 6 + 6 < height(n, 0) - 50, "{n}");
+    }
+}
+
+#[test]
+fn the_page_opens_over_the_main_one_and_goes_back() {
+    let mut state = tests_state(true, [true, true]);
+    let spots_of = |state: &State| spots(state, &state.asked(), state.extra());
+    let main = spots_of(&state);
+    let has = |spots: &focus::Spots, hit| spots.iter().any(|s| s.0 == hit);
+    assert!(has(&main, Hit::Settings) && has(&main, Hit::Streamer));
+    state.settings = Some(Page::open(None));
+    let page = spots_of(&state);
+    assert!(has(&page, Hit::Back) && !has(&page, Hit::Play));
+}

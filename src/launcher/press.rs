@@ -5,8 +5,11 @@
 
 use std::time::{Duration, Instant};
 
-use super::Hit;
+use sdl3::event::{Event, WindowEvent};
+use sdl3::mouse::MouseButton;
+
 use super::draw::Look;
+use super::{Hit, State};
 
 /// How long a button stays pressed at least, from the press to its action.
 pub(super) const HOLD: Duration = Duration::from_millis(100);
@@ -27,7 +30,46 @@ pub(super) fn is_button(hit: Hit) -> bool {
             | Hit::Trial(_)
             | Hit::Accept
             | Hit::Decline
+            | Hit::Settings
+            | Hit::Tab(_)
+            | Hit::Step(..)
+            | Hit::Copy(_)
     )
+}
+
+/// What a mouse event does to the pointer of `state`, with `target` telling what lies at a
+/// place of the window. A box acts at once and its hit is returned; a button acts later, when
+/// released (see [`Pointer`]).
+pub(super) fn mouse(
+    state: &mut State,
+    event: Option<&Event>,
+    now: Instant,
+    target: impl Fn(&State, f32, f32) -> Option<Hit>,
+) -> Option<Hit> {
+    match *event? {
+        Event::MouseButtonDown {
+            mouse_btn: MouseButton::Left,
+            x,
+            y,
+            ..
+        } => match target(state, x, y) {
+            Some(hit) if is_button(hit) => state.pointer.press(hit, now),
+            other => return other,
+        },
+        Event::MouseButtonUp {
+            mouse_btn: MouseButton::Left,
+            x,
+            y,
+            ..
+        } => state.pointer.release(target(state, x, y), now),
+        Event::MouseMotion { x, y, .. } => state.pointer.moved(target(state, x, y)),
+        Event::Window {
+            win_event: WindowEvent::MouseLeave,
+            ..
+        } => state.pointer.left(),
+        _ => {}
+    }
+    None
 }
 
 #[derive(Default)]

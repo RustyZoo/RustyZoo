@@ -181,6 +181,9 @@ pub(super) fn spots(state: &State, shown: &Shown, extra: i32) -> Vec<(Hit, [i32;
     if state.log.is_some() {
         return vec![(Hit::Back, place(Hit::Quit, n, extra))];
     }
+    if let Some(page) = &state.settings {
+        return page.places(n, extra);
+    }
     if state.trials.license.is_some() {
         return vec![
             (Hit::Decline, place(Hit::Quit, n, extra)),

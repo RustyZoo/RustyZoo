@@ -173,7 +173,7 @@ pub fn port(value: Option<&str>) -> Option<u16> {
 }
 
 /// The secrets kept in the folder `dir` for the server on `port`.
-fn secrets(dir: &Path, port: u16) -> io::Result<Secrets> {
+pub fn secrets(dir: &Path, port: u16) -> io::Result<Secrets> {
     let url = format!("http://127.0.0.1:{port}/overlay?key=");
     Ok(Secrets {
         token: secret(&dir.join(TOKEN_FILE), "")?,

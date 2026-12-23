@@ -96,7 +96,7 @@ pub fn setting(dir: &Path, section: &str, key: &str) -> Option<String> {
 }
 
 /// The settings file of the folder `dir`; empty if it does not exist.
-fn read(dir: &Path) -> Result<Config, String> {
+pub fn read(dir: &Path) -> Result<Config, String> {
     let path = dir.join("zoo.ini");
     match read_ini(&path) {
         Ok(bytes) => Config::parse(&bytes).map_err(|e| format!("{}: {e}", path.display())),
