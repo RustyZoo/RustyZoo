@@ -117,3 +117,66 @@ fn the_name_of_a_viewer_is_cut_after_the_whole_was_checked() {
     // Any other name is still refused for its length.
     assert_eq!(fit("Leo Eighteen chars", &dir.0, &cheats), None);
 }
+
+#[test]
+fn a_word_is_added_and_removed_and_the_rest_of_the_file_stays() {
+    let dir = TempDir::absent("names-edit");
+    let file = || std::fs::read(dir.0.join(BLOCKLIST_FILE)).unwrap();
+    let words = || entries(&dir.0).unwrap();
+    // The folder and the file are made by the first word.
+    assert!(words().is_empty());
+    remove(&dir.0, "Turnip").unwrap();
+    assert!(!dir.0.exists());
+    assert!(add(&dir.0, "Turnip").unwrap());
+    assert_eq!(file(), b"Turnip\n");
+    // By hand: a mark at the start, comments, empty lines, one that blocks nothing, no last end.
+    let hand = "\u{feff}# mine\r\n\r\n  Turnip \r\n!?\r\nZo\u{eb}\r\nTurnip\r\n# end";
+    dir.write(BLOCKLIST_FILE, hand.as_bytes());
+    assert_eq!(words(), ["Turnip", "Zo\u{eb}", "Turnip"]);
+    assert!(add(&dir.0, "Leek").unwrap());
+    let added = format!("{hand}\r\nLeek\r\n");
+    assert_eq!(file(), added.as_bytes());
+    // The first of two that are the same, then one that is not there.
+    remove(&dir.0, "Turnip").unwrap();
+    let left = added.replacen("  Turnip \r\n", "", 1);
+    assert_eq!(file(), left.as_bytes());
+    for none in ["leek", "# mine", "", "!?"] {
+        remove(&dir.0, none).unwrap();
+        assert_eq!(file(), left.as_bytes(), "{none}");
+    }
+    // The same word in another spelling is not added, as the filter would find it already.
+    for twice in ["turnip", "TURN1P", "t.u.r.n.i.p", "zoe", "Leek"] {
+        assert!(!add(&dir.0, twice).unwrap(), "{twice}");
+        assert_eq!(file(), left.as_bytes());
+    }
+    assert!(add(&dir.0, "Turnips").unwrap());
+    // A list in Windows-1252 keeps its letters.
+    dir.write(BLOCKLIST_FILE, b"# \xe9t\xe9\np\xe2t\xe9\n");
+    assert!(add(&dir.0, "Leek").unwrap());
+    assert_eq!(file(), "# \u{e9}t\u{e9}\np\u{e2}t\u{e9}\nLeek\n".as_bytes());
+    // One that cannot be read is left alone.
+    std::fs::remove_file(dir.0.join(BLOCKLIST_FILE)).unwrap();
+    std::fs::create_dir(dir.0.join(BLOCKLIST_FILE)).unwrap();
+    assert!(entries(&dir.0).is_err());
+    assert!(add(&dir.0, "Leek").is_err() && remove(&dir.0, "Leek").is_err());
+    assert!(dir.0.join(BLOCKLIST_FILE).is_dir());
+}
+
+#[test]
+fn a_typed_word_becomes_a_line_that_blocks_it() {
+    for (typed, line) in [
+        (" Turnip ", Some("Turnip")),
+        ("two words", Some("two words")),
+        // Not a comment, and one line whatever is pasted.
+        ("# #Turnip", Some("Turnip")),
+        ("Tur\r\nnip", Some("Turnip")),
+        ("Turnip\u{1f955}", Some("Turnip")),
+        ("", None),
+        ("  ", None),
+        ("#", None),
+        ("!?", None),
+        ("\u{52d5}\u{7269}", None),
+    ] {
+        assert_eq!(entry(typed).as_deref(), line, "{typed:?}");
+    }
+}

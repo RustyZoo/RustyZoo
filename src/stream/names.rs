@@ -128,7 +128,11 @@ pub fn remove(dir: &Path, word: &str) -> io::Result<()> {
     let start = text.len() - text.trim_start_matches(BOM).len();
     let mut lines = text[start..].split_inclusive('\n');
     let mut kept = text[..start].to_string();
-    kept.extend(lines.by_ref().take_while(|l| !is_entry(l) || l.trim() != word));
+    kept.extend(
+        lines
+            .by_ref()
+            .take_while(|l| !is_entry(l) || l.trim() != word),
+    );
     kept.extend(lines);
     if kept.len() == text.len() {
         return Ok(());

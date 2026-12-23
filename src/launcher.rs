@@ -632,8 +632,14 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                 Some(Hit::Back) => (state.log, state.settings) = (None, None),
                 Some(Hit::Settings) => state.settings = Some(settings::Page::open(user)),
                 Some(
-                    hit @ (Hit::Tab(_) | Hit::Step(..) | Hit::Flip(_) | Hit::Copy(_) | Hit::Field
-                    | Hit::Words | Hit::Add | Hit::Remove(_)),
+                    hit @ (Hit::Tab(_)
+                    | Hit::Step(..)
+                    | Hit::Flip(_)
+                    | Hit::Copy(_)
+                    | Hit::Field
+                    | Hit::Words
+                    | Hit::Add
+                    | Hit::Remove(_)),
                 ) => {
                     let page = state.settings.iter_mut();
                     page.for_each(|page| page.act(hit, user, |t| copy(&video, t)));

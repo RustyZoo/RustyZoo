@@ -61,6 +61,16 @@ impl Tab {
         &all[..if ios { 3 } else { 4 }]
     }
 
+    /// The width of its button, for its name in both languages.
+    fn width(self) -> i32 {
+        match self {
+            Tab::Game => 70,
+            Tab::Pad => 78,
+            Tab::Viewers => 90,
+            Tab::Obs => 104,
+        }
+    }
+
     /// Its settings, from the top, and its line of help.
     fn sets(self) -> (&'static [Set], &'static Tr) {
         match self {
@@ -81,7 +91,7 @@ impl Tab {
         let pitch = ((height(n, extra) - 48 - TOP) / 6).clamp(18, 26);
         // The help of the viewers is about the channel, the first row, and stands under it.
         let help = if self == Tab::Viewers && row > 0 {
-            12
+            pitch * 2 / 3
         } else {
             0
         };
@@ -335,15 +345,18 @@ impl Page {
             return words.places(n, extra);
         }
         let mut all = Vec::new();
-        for (i, &tab) in tabs.iter().enumerate() {
-            let left = W - 24 - 92 * (tabs.len() - i) as i32 + 6;
-            all.push((Hit::Tab(tab), [left, 64, left + 86, 84]));
+        let mut left = W - 24 + 6 - tabs.iter().map(|tab| tab.width() + 6).sum::<i32>();
+        for &tab in tabs {
+            all.push((Hit::Tab(tab), [left, 64, left + tab.width(), 84]));
+            left += tab.width() + 6;
         }
         let sets = self.tab.sets().0;
         // The channel is above the settings of the viewers, and the blocked words are under them.
         let viewers = self.tab == Tab::Viewers;
         if viewers {
+            // Lower than a button in the low window: its focus ring stays off the line of help.
             let (t, h) = self.tab.row(0, n, extra);
+            let h = if h < 20 { h - 3 } else { h };
             all.push((Hit::Field, [FIELD_LEFT, t, W - 24, t + h]));
         }
         for (i, &set) in sets.iter().enumerate() {

@@ -66,7 +66,7 @@ impl Words {
     /// The numbers of the words shown.
     fn shown(&self, n: usize, extra: i32) -> std::ops::Range<usize> {
         let [_, t, _, b] = area(n, extra);
-        let rows = ((b - t - 4) / ROW).max(1) as usize;
+        let rows = ((b - t - 4 + ROW - BUTTON) / ROW).max(1) as usize;
         let top = self.top.min(self.len().saturating_sub(rows));
         top..(top + rows).min(self.len())
     }
@@ -396,3 +396,5 @@ pub(super) fn paint(
     }
 }
 
+#[cfg(test)]
+mod tests;
