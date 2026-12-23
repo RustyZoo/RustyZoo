@@ -94,6 +94,10 @@ pub struct State {
     pub interface: bool,
     /// The mouse messages of the left button, the right button's release, the pointer and the wheel, in order.
     pub mouse: Vec<Raw>,
+    /// Accumulated touch pan delta in window points for the current turn.
+    pub pan: (f32, f32),
+    /// Sub-pixel game-pixel remainder carried across turns while panning or coasting.
+    pub pan_carry: (f32, f32),
     /// A script drives the run: the real mouse is ignored, as a headless run has none (its
     /// moves and clicks would land between the script's `mouse` and `down`).
     pub scripted: bool,
@@ -336,7 +340,7 @@ impl State {
         }
     }
 
-    /// What the fingers ask: the mouse messages, and the scroll keys' commands.
+    /// What the fingers ask: the mouse messages, the zoom and rotate commands, and the pan.
     fn gestures(&mut self, gestures: Vec<Gesture>, commands: &mut Vec<Command>) {
         for gesture in gestures {
             match gesture {
@@ -347,9 +351,41 @@ impl State {
                 Gesture::Double(x, y) => self.mouse.push(Raw::Double(x, y)),
                 Gesture::Zoom(zoom_in) => commands.push(Command::Zoom(zoom_in)),
                 Gesture::Rotate(clockwise) => commands.push(Command::Rotate(clockwise)),
-                Gesture::Scroll(x, y) => commands.push(Command::Scroll(x, y)),
+                Gesture::Pan(dx, dy) => {
+                    self.pan.0 += dx;
+                    self.pan.1 += dy;
+                }
             }
         }
+    }
+
+    /// Turns the movement of the fingers in this turn into one `Command::Pan`. `scale` gives
+    /// the game pixels per window point; the part of a pixel left over waits for the next turn,
+    /// while a finger is down or the view coasts. A scripted run drops it.
+    pub fn pan_command<E>(
+        &mut self,
+        scale: impl FnOnce() -> Result<(f32, f32), E>,
+        commands: &mut Vec<Command>,
+    ) -> Result<(), E> {
+        let (px, py) = std::mem::take(&mut self.pan);
+        if self.scripted {
+            self.pan_carry = (0.0, 0.0);
+            return Ok(());
+        }
+        if px != 0.0 || py != 0.0 {
+            let scale = scale()?;
+            let x = self.pan_carry.0 + px * scale.0;
+            let y = self.pan_carry.1 + py * scale.1;
+            self.pan_carry = (x.fract(), y.fract());
+            let (dx, dy) = (x as i32, y as i32);
+            if dx != 0 || dy != 0 {
+                commands.push(Command::Pan(dx, dy));
+            }
+        }
+        if !self.touch.busy() && !self.touch.coasting() {
+            self.pan_carry = (0.0, 0.0);
+        }
+        Ok(())
     }
 
     /// Turns the mouse messages noted so far into commands. `place` gives the pixel of the game

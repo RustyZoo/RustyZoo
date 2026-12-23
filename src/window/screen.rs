@@ -297,6 +297,17 @@ impl Screen {
             self.size,
         ))
     }
+
+    /// Game pixels per window point along each axis, for 1:1 touch panning.
+    pub fn pan_scale(&self) -> Result<(f32, f32), CliError> {
+        let out = self.canvas.output_size()?;
+        Ok(fullscreen::pan_scale(
+            self.canvas.window().size(),
+            out,
+            self.rect(out),
+            self.size,
+        ))
+    }
 }
 
 /// A part of the output: left, top, width and height in pixels.

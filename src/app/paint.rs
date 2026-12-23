@@ -10,8 +10,9 @@ impl App<'_> {
         let look = self.look();
         let moved = self.painted != look;
         let stale = std::mem::take(&mut self.stale);
+        let log_moved = std::mem::take(&mut self.scroll_from).is_some_and(|was| Some(was) != look);
         if !moved && stale.is_none() && !self.ui.as_ref().is_some_and(Interface::dirty) {
-            return false;
+            return log_moved;
         }
         // The one place that draws the map; the zoom of the camera applies here.
         let target = match self.ui {
@@ -22,16 +23,20 @@ impl App<'_> {
             && (moved || stale.is_some())
         {
             let (x, y) = game.camera.scroll;
-            match moved {
-                true => game.staged.draw(target, x, y, game.camera.zoom, game.grid),
-                false => game.staged.redraw(
-                    target,
-                    x,
-                    y,
-                    game.camera.zoom,
-                    game.grid,
-                    &stale.unwrap_or_default(),
-                ),
+            let (zoom, grid) = (game.camera.zoom, game.grid);
+            // Where the picture was drawn, when it only has to be shifted.
+            let from = (self.painted)
+                .filter(|&(_, z, r, g)| (z, r, g) == (zoom, game.camera.rotation, grid))
+                .filter(|_| stale.is_none());
+            match (moved, from) {
+                (true, Some((old, ..))) => {
+                    game.staged.scroll(target, old, (x, y), zoom, grid);
+                }
+                (true, None) => game.staged.draw(target, x, y, zoom, grid),
+                (false, _) => {
+                    game.staged
+                        .redraw(target, x, y, zoom, grid, &stale.unwrap_or_default())
+                }
             }
             self.painted = look;
         }
@@ -54,6 +59,21 @@ impl App<'_> {
             }
         }
         true
+    }
+
+    /// Draws the map where the view has moved to since the last picture, between two firings of the
+    /// draw timer; whether it did. The timers, the animations and the log do not see it.
+    pub fn repaint_scroll(&mut self) -> bool {
+        let (Some((old, z, r, g)), Some((now, nz, nr, ng))) = (self.painted, self.look()) else {
+            return false;
+        };
+        if self.fired.draw || (nz, nr, ng) != (z, r, g) || now == old {
+            return false;
+        }
+        let saved = self.scroll_from.or(self.painted);
+        let drew = self.paint();
+        self.scroll_from = saved;
+        drew
     }
 
     /// Stages the map again when an edit changed the world since the last draw: the picture is
@@ -143,6 +163,8 @@ impl App<'_> {
                     self.stale.get_or_insert_default().extend(rects)
                 }
                 (true, None) => (self.painted, self.stale) = (None, None),
+                (false, Some(rects)) if rects.is_empty() => {}
+                (false, _) => (self.painted, self.stale) = (None, None),
                 _ => {}
             }
             game.extra = want;
