@@ -423,7 +423,7 @@ fn rows(text: &str) -> Option<Vec<Row>> {
 
 /// The setting `key` of the folder `dir`, `default` when it is missing or, with a warning, not a
 /// number from 0.
-fn number(dir: &Path, (key, default): (&str, u32)) -> u32 {
+pub fn number(dir: &Path, (key, default): (&str, u32)) -> u32 {
     let Some(value) = userdir::setting(dir, profile::SECTION, key) else {
         return default;
     };

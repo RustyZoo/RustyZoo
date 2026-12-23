@@ -167,6 +167,23 @@ pub(super) fn update_hit(x: i32, y: i32, n: usize, extra: i32) -> Option<Hit> {
         .find_map(|(h, [l, t, r, b])| ((l..=r).contains(&x) && (t..=b).contains(&y)).then_some(h))
 }
 
+/// What a click at (`x`, `y`) lands on in the page shown.
+pub(super) fn page_hit(state: &State, x: i32, y: i32, extra: i32) -> Option<Hit> {
+    let shown = state.asked();
+    let n = shown.len();
+    if state.offer.is_some() {
+        update_hit(x, y, n, extra)
+    } else if state.log.is_some() {
+        log_hit(x, y, n, extra)
+    } else if let Some(page) = &state.settings {
+        page.hit(x, y, n, extra)
+    } else if state.trials.license.is_some() {
+        trial::hit(x, y, n, extra)
+    } else {
+        hit(x, y, &shown, extra)
+    }
+}
+
 /// What the focus of a gamepad can land on in the page shown, with `shown` the main page and
 /// `extra` the pixels of trial row. A click lands on the same places, but for Play, which is drawn
 /// grey and not focused while the game cannot start.
@@ -180,6 +197,9 @@ pub(super) fn spots(state: &State, shown: &Shown, extra: i32) -> Vec<(Hit, [i32;
     }
     if state.log.is_some() {
         return vec![(Hit::Back, place(Hit::Quit, n, extra))];
+    }
+    if let Some(page) = &state.settings {
+        return page.places(n, extra);
     }
     if state.trials.license.is_some() {
         return vec![

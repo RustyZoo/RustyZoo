@@ -1,12 +1,14 @@
-//! A gamepad in the launcher: the D-pad or the left stick moves a focus between the buttons and
-//! boxes of the page shown, A acts on the one focused, B goes back, Start plays. The focus comes
+//! A gamepad or a keyboard in the launcher: the D-pad or the left stick moves a focus between the
+//! buttons and boxes of the page shown, A acts on the one focused, B goes back, Start plays; on a
+//! keyboard the arrows move it, Return or Space acts and Escape goes back. The focus comes
 //! from where things are on the page, so a new button joins it without a list to edit. It shows
-//! as a ring (see [`ring`]) from the first press of a gamepad until the mouse moves.
+//! as a ring (see [`ring`]) from the first press of either until the mouse moves.
 
 use std::time::Instant;
 
 use sdl3::event::Event;
 use sdl3::gamepad::{Axis, Button};
+use sdl3::keyboard::Keycode;
 
 use super::draw::line;
 use super::{CREAM, Hit, LINK, State, press};
@@ -112,6 +114,11 @@ fn first_of(spots: &Spots, of: &[Hit]) -> Option<Hit> {
     of.iter().copied().find(|h| spots.iter().any(|s| s.0 == *h))
 }
 
+/// The page's way back, if it has one.
+fn back(spots: &Spots) -> Option<Hit> {
+    first_of(spots, &[Hit::Back, Hit::Later, Hit::Decline])
+}
+
 /// Where the focus starts on a page: its main button, else its first place.
 pub(super) fn start(spots: &Spots) -> Option<Hit> {
     first_of(spots, &[Hit::Play, Hit::Install, Hit::Decline, Hit::Back])
@@ -125,9 +132,9 @@ pub(super) fn keep(state: &mut State, spots: &Spots) {
     }
 }
 
-/// What a gamepad event does to the focus of `state` over the places `spots` of its page. Acting
-/// on the focus returns its hit, as a click does: a button keeps pressed for a moment first, see
-/// [`press`].
+/// What a gamepad or keyboard event does to the focus of `state` over the places `spots` of its
+/// page. Acting on the focus returns its hit, as a click does: a button keeps pressed for a moment
+/// first, see [`press`].
 pub(super) fn pad(
     state: &mut State,
     event: Option<&Event>,
@@ -146,10 +153,21 @@ pub(super) fn pad(
             Button::DPadLeft => Some(Dir::Left),
             Button::DPadRight => Some(Dir::Right),
             Button::South => return act(state, now, spots),
-            Button::East => {
-                return first_of(spots, &[Hit::Back, Hit::Later, Hit::Decline]);
-            }
+            Button::East => return back(spots),
             Button::Start => return first_of(spots, &[Hit::Play, Hit::Install]),
+            _ => return None,
+        },
+        Event::KeyDown {
+            keycode, repeat, ..
+        } => match keycode? {
+            Keycode::Up => Some(Dir::Up),
+            Keycode::Down => Some(Dir::Down),
+            Keycode::Left => Some(Dir::Left),
+            Keycode::Right => Some(Dir::Right),
+            Keycode::Return | Keycode::KpEnter | Keycode::Space if !repeat => {
+                return act(state, now, spots);
+            }
+            Keycode::Escape if !repeat => return back(spots),
             _ => return None,
         },
         _ => return None,
@@ -369,6 +387,39 @@ mod tests {
         };
         assert_eq!(pad(&mut state, motion), None);
         assert_eq!(state.focus, None);
+    }
+
+    #[test]
+    fn a_keyboard_moves_the_focus_acts_and_goes_back() {
+        let mut state = tests_state(true, [false, false]);
+        let now = Instant::now();
+        let press = |state: &mut State, keycode, repeat| {
+            let event = Event::KeyDown {
+                timestamp: 0,
+                window_id: 0,
+                keycode: Some(keycode),
+                scancode: None,
+                keymod: sdl3::keyboard::Mod::NOMOD,
+                repeat,
+                which: 0,
+                raw: 0,
+            };
+            let spots = spots_of(state);
+            pad(state, Some(&event), now, &spots)
+        };
+        // The first press shows the focus, then the arrows move it and Return acts, once.
+        assert_eq!(press(&mut state, Keycode::Return, false), None);
+        assert_eq!(state.focus, Some(Hit::Play));
+        assert_eq!(press(&mut state, Keycode::Up, false), None);
+        assert_eq!(state.focus, Some(Hit::Streamer));
+        let hit = press(&mut state, Keycode::Space, false);
+        assert_eq!(hit, Some(Hit::Streamer));
+        assert_eq!(press(&mut state, Keycode::Space, true), None, "held");
+        assert_eq!(press(&mut state, Keycode::Escape, false), None);
+        assert_eq!(press(&mut state, Keycode::A, false), None);
+        state.settings = Some(crate::launcher::settings::Page::open(None));
+        let hit = press(&mut state, Keycode::Escape, false);
+        assert_eq!(hit, Some(Hit::Back));
     }
 
     #[test]

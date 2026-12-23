@@ -93,6 +93,14 @@ pub(super) fn report(
     false
 }
 
+/// Puts `text` on the clipboard.
+pub(super) fn copy(video: &sdl3::VideoSubsystem, text: &str) -> Result<(), String> {
+    let clipboard = video.clipboard();
+    clipboard
+        .set_clipboard_text(text)
+        .map_err(|e| e.to_string())
+}
+
 /// Opens the privacy policy in the browser; a failure is a warning.
 pub(super) fn open_policy() {
     if let Err(e) = sdl3::url::open_url(crash::POLICY) {
