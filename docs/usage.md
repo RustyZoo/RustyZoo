@@ -347,7 +347,7 @@ The `zoo.ini` of that folder holds only the keys RustyZoo changed. It is read on
 
 ### Settings page
 
-The launcher's "Settings" button ("Réglages" in French) opens a page with the settings that are neither on its main page nor in the game's options window alone, so that no file has to be edited. They only act in the Enhanced version; the page says so. Each change is written to the `zoo.ini` of the user folder at once: there is nothing to confirm, and closing the launcher or Cancel does not undo it. A setting that is not touched is not written, and a value set by hand that is not one of the steps is shown and kept until it is changed.
+The launcher's "Settings" button ("Réglages" in French) opens a page with the settings below, so that no file has to be edited. They only act in the Enhanced version; the page says so. Each change is written to the `zoo.ini` of the user folder at once: there is nothing to confirm, and closing the launcher or Cancel does not undo it. A setting that is not touched is not written, and a value set by hand that is not one of the steps is shown and kept until it is changed.
 
 | Tab | On the page | Key under `[RustyZoo]` |
 | --- | --- | --- |

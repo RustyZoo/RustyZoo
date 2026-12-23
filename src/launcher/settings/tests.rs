@@ -365,10 +365,10 @@ fn every_label_fits_in_both_languages_at_every_scale() {
         assert!(contrast(ink, SAND[0]) >= 4.5, "{ink:?}");
     }
     // The last line stays on the panel, in the lowest window too.
-    for n in 0..=2 {
-        let (top, _) = Page::row(5, n, 0);
-        assert!(top + 6 + 6 < height(n, 0) - 50, "{n}");
-    }
+    each_page(|_, n, extra| {
+        let (top, _) = Page::row(5, n, extra);
+        assert!(top + 6 + 8 <= height(n, extra) - 50, "{n} {extra}");
+    });
 }
 
 #[test]

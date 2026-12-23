@@ -261,7 +261,8 @@ impl Page {
     /// The top of row `row` of the tab and the height of its buttons: closer together in the low
     /// window of a build without questions.
     fn row(row: usize, n: usize, extra: i32) -> (i32, i32) {
-        let pitch = ((height(n, extra) - 64 - TOP) / 5).clamp(18, 26);
+        // Five rows and the last line above the end of the panel.
+        let pitch = ((height(n, extra) - 48 - TOP) / 6).clamp(18, 26);
         (TOP + pitch - 18 + pitch * row as i32, (pitch - 2).min(20))
     }
 

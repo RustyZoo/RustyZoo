@@ -1,6 +1,6 @@
-//! A gamepad or a keyboard in the launcher: the D-pad or the left stick moves a focus between the buttons and
-//! boxes of the page shown, A acts on the one focused, B goes back, Start plays; on a keyboard the
-//! arrows move it, Return or Space acts and Escape goes back. The focus comes
+//! A gamepad or a keyboard in the launcher: the D-pad or the left stick moves a focus between the
+//! buttons and boxes of the page shown, A acts on the one focused, B goes back, Start plays; on a
+//! keyboard the arrows move it, Return or Space acts and Escape goes back. The focus comes
 //! from where things are on the page, so a new button joins it without a list to edit. It shows
 //! as a ring (see [`ring`]) from the first press of either until the mouse moves.
 
@@ -132,9 +132,9 @@ pub(super) fn keep(state: &mut State, spots: &Spots) {
     }
 }
 
-/// What a gamepad or keyboard event does to the focus of `state` over the places `spots` of its page. Acting
-/// on the focus returns its hit, as a click does: a button keeps pressed for a moment first, see
-/// [`press`].
+/// What a gamepad or keyboard event does to the focus of `state` over the places `spots` of its
+/// page. Acting on the focus returns its hit, as a click does: a button keeps pressed for a moment
+/// first, see [`press`].
 pub(super) fn pad(
     state: &mut State,
     event: Option<&Event>,
