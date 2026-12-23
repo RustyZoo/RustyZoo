@@ -27,7 +27,7 @@ pub(super) enum Dir {
 
 /// A stick past this (of 32767) moves the focus once; it must come back under [`REARM`] to move
 /// it again.
-const PUSHED: i16 = 20_000;
+pub(super) const PUSHED: i16 = 20_000;
 const REARM: i16 = 8_000;
 
 /// The left stick as steps of the focus: each axis moves once per push.
@@ -172,6 +172,11 @@ pub(super) fn pad(
         },
         _ => return None,
     }?;
+    let page = state.settings.as_mut();
+    if let Some(to) = page.and_then(|page| page.roll(state.focus?, dir, spots)) {
+        state.focus = Some(to);
+        return None;
+    }
     state.focus = match state.focus.filter(|f| spots.iter().any(|s| s.0 == *f)) {
         Some(from) => step(spots, from, dir).or(Some(from)),
         None => start(spots),

@@ -3,9 +3,10 @@
 //! opens, and keeps each change there at once; a setting that is not touched is not written. A
 //! value set by hand between two steps is shown as it is until the player changes it.
 //!
-//! The Streaming tab is not on iOS, where no bot nor streaming program reaches the game. The
+//! The tab "OBS and bots" is not on iOS, where no bot nor streaming program reaches the game. The
 //! address of the overlay and the key of the bots go to the clipboard and are never drawn. A new
-//! setting is a [`Set`], its line in [`Tab::sets`] and its words.
+//! setting is a [`Set`], its line in [`Tab::sets`] and its words. The Twitch channel and the
+//! blocked words are typed (see [`viewers`]).
 
 use std::path::Path;
 
@@ -14,10 +15,13 @@ use rustyzoo::{Framebuffer, autosave, profile, userdir};
 
 use super::text::{self, Tr};
 use super::{
-    AMBER, CREAM, FIELD, Fonts, GREY, Hit, INK, LEAF, Look, NOTE, Profile, RED, SAND, State, W,
-    bevel, button, checkbox, fit, height, place, write,
+    AMBER, CREAM, FIELD, Fonts, GREY, Hit, INK, LEAF, Look, NOTE, Profile, RED, Rgb, SAND, State,
+    W, bevel, button, checkbox, fit, height, place, write,
 };
 use crate::window::{self, UiScale, pad};
+
+mod viewers;
+pub(super) use viewers::typed;
 
 /// The port the box of the bots writes, unless the file has one.
 const PORT: u16 = 21700;
@@ -26,7 +30,8 @@ const PORT: u16 = 21700;
 pub(super) enum Tab {
     Game,
     Pad,
-    Stream,
+    Viewers,
+    Obs,
 }
 
 /// A setting of the page: a value with a - and a +, or a box.
@@ -52,19 +57,48 @@ pub(super) enum Copied {
 impl Tab {
     /// The tabs of an iOS app or of the others.
     fn all(ios: bool) -> &'static [Tab] {
-        let all = &[Tab::Game, Tab::Pad, Tab::Stream];
-        &all[..if ios { 2 } else { 3 }]
+        let all = &[Tab::Game, Tab::Pad, Tab::Viewers, Tab::Obs];
+        &all[..if ios { 3 } else { 4 }]
     }
 
-    /// Its settings, from the top, and its last line.
+    /// Its settings, from the top, and its line of help.
     fn sets(self) -> (&'static [Set], &'static Tr) {
         match self {
             Tab::Game => (&[Set::Autosave, Set::Size], &text::AUTOSAVE_NOTE),
             Tab::Pad => (&[Set::Speed, Set::Invert], &text::PAD_NOTE),
-            Tab::Stream => (
-                &[Set::Bots, Set::Guests, Set::Wait, Set::Approval],
-                &text::OVERLAY_NOTE,
+            Tab::Viewers => (
+                &[Set::Guests, Set::Wait, Set::Approval],
+                &text::CHANNEL_NOTE,
             ),
+            Tab::Obs => (&[Set::Bots], &text::OVERLAY_NOTE),
+        }
+    }
+
+    /// The top of row `row` and the height of its buttons: closer together in the low window of a
+    /// build without questions.
+    fn row(self, row: usize, n: usize, extra: i32) -> (i32, i32) {
+        // Five rows and the line of help above the end of the panel.
+        let pitch = ((height(n, extra) - 48 - TOP) / 6).clamp(18, 26);
+        // The help of the viewers is about the channel, the first row, and stands under it.
+        let help = if self == Tab::Viewers && row > 0 {
+            12
+        } else {
+            0
+        };
+        let top = TOP + pitch - 18 + pitch * row as i32 + help;
+        (top, (pitch - 2).min(20))
+    }
+
+    /// The middle of the line of help.
+    fn help(self, n: usize, extra: i32) -> i32 {
+        match self {
+            Tab::Viewers => {
+                let ((t, h), (next, _)) = (self.row(0, n, extra), self.row(1, n, extra));
+                (t + h + next) / 2
+            }
+            // Under the copy buttons.
+            Tab::Obs => self.row(2, n, extra).0 + 6,
+            _ => self.row(self.sets().0.len(), n, extra).0 + 6,
         }
     }
 
@@ -72,7 +106,8 @@ impl Tab {
         match self {
             Tab::Game => &text::TAB_GAME,
             Tab::Pad => &text::TAB_PAD,
-            Tab::Stream => &text::TAB_STREAM,
+            Tab::Viewers => &text::TAB_VIEWERS,
+            Tab::Obs => &text::TAB_OBS,
         }
     }
 }
@@ -132,7 +167,14 @@ pub(super) struct Page {
     scale: UiScale,
     /// The port of the bots, the one of the file if it has one.
     port: u16,
-    /// What the last button did, in place of the line of the tab, and whether it failed.
+    /// What the field of the Twitch channel holds, and the channel in the file.
+    channel: String,
+    kept: String,
+    /// The player types in the field of the page.
+    typing: bool,
+    /// The page of the blocked words, while it is shown.
+    words: Option<viewers::Words>,
+    /// What the last button did, in place of the line of help, and whether it failed.
     said: Option<(&'static Tr, bool)>,
 }
 
@@ -146,6 +188,11 @@ impl Page {
         let scale = window::resolve_ui_scale(None, scale.as_deref());
         let pad = pad::Settings::read(&ini);
         let (port, viewers) = streaming::read(user);
+        let channel =
+            user.and_then(|dir| userdir::setting(dir, profile::SECTION, streaming::CHANNEL));
+        // 0 turns the chat off, as nothing does.
+        let channel = channel.filter(|name| name.trim() != "0");
+        let channel = channel.unwrap_or_default();
         Page {
             tab: Tab::Game,
             values: [
@@ -165,6 +212,10 @@ impl Page {
             ],
             scale,
             port: port.unwrap_or(PORT),
+            kept: channel.clone(),
+            channel,
+            typing: false,
+            words: None,
             said: None,
         }
     }
@@ -246,24 +297,32 @@ impl Page {
                 });
                 return;
             }
-            _ => return,
+            _ => return self.act_words(hit, user),
         };
         self.values[set as usize] = value;
+        self.keep(user, set.key(), &self.written(set));
+    }
+
+    /// Writes the setting `key` in the folder `user`; the page says when it cannot.
+    fn keep(&mut self, user: Option<&Path>, key: &str, value: &str) {
         let kept = user
             .ok_or_else(|| NO_FOLDER.to_string())
-            .and_then(|dir| userdir::save(dir, profile::SECTION, set.key(), &self.written(set)));
+            .and_then(|dir| userdir::save(dir, profile::SECTION, key, value));
         self.said = kept.err().map(|e| {
             eprintln!("rustyzoo: warning: the setting is not kept: {e}");
             (&text::NOT_KEPT, true)
         });
     }
 
-    /// The top of row `row` of the tab and the height of its buttons: closer together in the low
-    /// window of a build without questions.
-    fn row(row: usize, n: usize, extra: i32) -> (i32, i32) {
-        // Five rows and the last line above the end of the panel.
-        let pitch = ((height(n, extra) - 48 - TOP) / 6).clamp(18, 26);
-        (TOP + pitch - 18 + pitch * row as i32, (pitch - 2).min(20))
+    /// The line of help of the tab, or what there is to say in its place, and its colour.
+    fn line(&self) -> (&'static Tr, Rgb) {
+        match (self.said, self.tab) {
+            (Some((said, false)), _) => (said, LEAF[2]),
+            (Some((said, true)), _) => (said, RED),
+            (None, Tab::Viewers) if self.bad_channel() => (&text::CHANNEL_BAD, RED),
+            (None, Tab::Obs) if self.value(Set::Bots) == 0 => (&text::ALLOW_FIRST, NOTE),
+            (None, tab) => (tab.sets().1, NOTE),
+        }
     }
 
     /// Where everything on the page is; a click and the focus land there.
@@ -272,14 +331,23 @@ impl Page {
     }
 
     fn places_of(&self, tabs: &[Tab], n: usize, extra: i32) -> Vec<(Hit, [i32; 4])> {
+        if let Some(words) = &self.words {
+            return words.places(n, extra);
+        }
         let mut all = Vec::new();
         for (i, &tab) in tabs.iter().enumerate() {
             let left = W - 24 - 92 * (tabs.len() - i) as i32 + 6;
             all.push((Hit::Tab(tab), [left, 64, left + 86, 84]));
         }
         let sets = self.tab.sets().0;
+        // The channel is above the settings of the viewers, and the blocked words are under them.
+        let viewers = self.tab == Tab::Viewers;
+        if viewers {
+            let (t, h) = self.tab.row(0, n, extra);
+            all.push((Hit::Field, [FIELD_LEFT, t, W - 24, t + h]));
+        }
         for (i, &set) in sets.iter().enumerate() {
-            let (t, h) = Page::row(i, n, extra);
+            let (t, h) = self.tab.row(i + usize::from(viewers), n, extra);
             if set.steps().is_empty() {
                 all.push((Hit::Flip(set), [24, t, BOX_RIGHT, t + h]));
             } else {
@@ -287,9 +355,13 @@ impl Page {
                 all.push((Hit::Step(set, true), [W - 44, t, W - 24, t + h]));
             }
         }
+        if viewers {
+            let (t, h) = self.tab.row(sets.len() + 1, n, extra);
+            all.push((Hit::Words, [W - 110, t, W - 24, t + h]));
+        }
         // Without a server the address and the key open nothing.
-        if self.tab == Tab::Stream && self.value(Set::Bots) != 0 {
-            all.extend(copies(sets.len(), n, extra));
+        if self.tab == Tab::Obs && self.value(Set::Bots) != 0 {
+            all.extend(copies(n, extra));
         }
         all.push((Hit::Back, place(Hit::Quit, n, extra)));
         all
@@ -311,10 +383,14 @@ const TOP: i32 = 104;
 /// The right end of the place of a box, and the left end of the - button.
 const BOX_RIGHT: i32 = 340;
 const LESS: i32 = 300;
+/// The left end of the field of the channel.
+const FIELD_LEFT: i32 = 200;
+/// The colours of a button that does nothing now.
+const OFF: ([Rgb; 3], Rgb) = (GREY, [210, 210, 195]);
 
-/// The two copy buttons, in row `row`.
-fn copies(row: usize, n: usize, extra: i32) -> [(Hit, [i32; 4]); 2] {
-    let (t, h) = Page::row(row, n, extra);
+/// The two copy buttons, under the box of the bots.
+fn copies(n: usize, extra: i32) -> [(Hit, [i32; 4]); 2] {
+    let (t, h) = Tab::Obs.row(1, n, extra);
     [
         (Hit::Copy(Copied::Overlay), [24, t, 236, t + h]),
         (Hit::Copy(Copied::Key), [244, t, W - 24, t + h]),
@@ -324,6 +400,14 @@ fn copies(row: usize, n: usize, extra: i32) -> [(Hit, [i32; 4]); 2] {
 /// The page, over the panel already drawn.
 pub(super) fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State, page: &Page) {
     let (n, extra, fr) = (state.asked().len(), state.extra(), state.french);
+    let [_, t, r, b] = place(Hit::Quit, n, extra);
+    let kept = (&mut fonts.body, r + 16, W, (t + b) / 2);
+    let saved = to_cp1252(text::SAVED_AT_ONCE.get(fr));
+    write(fb, kept, &saved, CREAM, Justify::Left);
+    if let Some(words) = &page.words {
+        viewers::paint(fb, fonts, state, (page, words));
+        return;
+    }
     let look = |hit| state.pointer.look(hit);
     let words = |tr: &Tr| to_cp1252(tr.get(fr));
     let left = Justify::Left;
@@ -334,7 +418,6 @@ pub(super) fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State, page
         Profile::Faithful => (&text::NOT_ENHANCED, AMBER[1]),
     };
     write(fb, (&mut fonts.note, 24, W, 95), &words(note), ink, left);
-    let grey = (GREY, [210, 210, 195]);
     for (hit, at) in page.places(n, extra) {
         let font = &mut fonts.bold;
         match hit {
@@ -366,7 +449,7 @@ pub(super) fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State, page
                 let sign: &[u8] = if up { b"+" } else { b"\x96" };
                 let ((colours, ink), look) = match page.next(set, up) {
                     Some(_) => ((SAND, INK), look(hit)),
-                    None => (grey, Look::Rest),
+                    None => (OFF, Look::Rest),
                 };
                 button(fb, &mut fonts.bold, at, sign, colours, ink, look);
             }
@@ -379,40 +462,36 @@ pub(super) fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State, page
                     write(fb, at, &port, NOTE, Justify::Right);
                 }
             }
+            Hit::Field => {
+                let label = (&mut fonts.body, 24, W, (at[1] + at[3]) / 2);
+                write(fb, label, &words(&text::CHANNEL), INK, left);
+                viewers::field(fb, fonts, at, (&page.channel, page.typing));
+            }
+            Hit::Words => {
+                button(fb, font, at, &words(&text::EDIT), SAND, INK, look(hit));
+                let label = (&mut fonts.body, 24, W, (at[1] + at[3]) / 2);
+                write(fb, label, &words(&text::BLOCKED), INK, left);
+            }
             Hit::Back => button(fb, font, at, &words(&text::BACK), SAND, INK, look(hit)),
             _ => {}
         }
     }
-    let (sets, line) = page.tab.sets();
-    let mut rows = sets.len();
-    if page.tab == Tab::Stream {
+    if page.tab == Tab::Obs {
         let on = page.value(Set::Bots) != 0;
-        for ((hit, at), label) in copies(rows, n, extra)
+        for ((hit, at), label) in copies(n, extra)
             .into_iter()
             .zip([&text::COPY_OVERLAY, &text::COPY_KEY])
         {
             let ((colours, ink), look) = match on {
                 true => ((SAND, INK), look(hit)),
-                false => (grey, Look::Rest),
+                false => (OFF, Look::Rest),
             };
             button(fb, &mut fonts.bold, at, &words(label), colours, ink, look);
         }
-        rows += 1;
     }
-    let line = match page.tab == Tab::Stream && page.value(Set::Bots) == 0 {
-        true => &text::ALLOW_FIRST,
-        false => line,
-    };
-    let (line, ink) = match page.said {
-        None => (line, NOTE),
-        Some((said, false)) => (said, LEAF[2]),
-        Some((said, true)) => (said, RED),
-    };
-    let mid = Page::row(rows, n, extra).0 + 6;
-    write(fb, (&mut fonts.note, 24, W, mid), &words(line), ink, left);
-    let [_, t, r, b] = place(Hit::Quit, n, extra);
-    let kept = (&mut fonts.body, r + 16, W, (t + b) / 2);
-    write(fb, kept, &words(&text::SAVED_AT_ONCE), CREAM, left);
+    let (line, ink) = page.line();
+    let line_at = (&mut fonts.note, 24, W, page.tab.help(n, extra));
+    write(fb, line_at, &words(line), ink, left);
 }
 
 /// What the page asks of the stream API.
@@ -420,6 +499,8 @@ pub(super) fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State, page
 mod streaming {
     use std::path::Path;
 
+    pub(super) use rustyzoo::stream::names;
+    pub(super) use rustyzoo::stream::twitch::{KEY as CHANNEL, channel_name};
     use rustyzoo::stream::{self, viewers};
     use rustyzoo::{profile, userdir};
 
@@ -460,6 +541,32 @@ mod streaming {
     use std::path::Path;
 
     pub(super) const KEYS: [&str; 4] = [""; 4];
+    pub(super) const CHANNEL: &str = "";
+
+    pub(super) fn channel_name(_: &str) -> Option<String> {
+        None
+    }
+
+    pub(super) mod names {
+        use std::io::{Error, Result};
+        use std::path::Path;
+
+        pub fn entries(_: &Path) -> Result<Vec<String>> {
+            Err(Error::other("no stream API"))
+        }
+
+        pub fn entry(_: &str) -> Option<String> {
+            None
+        }
+
+        pub fn add(_: &Path, _: &str) -> Result<bool> {
+            Err(Error::other("no stream API"))
+        }
+
+        pub fn remove(_: &Path, _: &str) -> Result<()> {
+            Err(Error::other("no stream API"))
+        }
+    }
 
     pub(super) fn read(_: Option<&Path>) -> (Option<u16>, [u32; 3]) {
         (None, [0; 3])

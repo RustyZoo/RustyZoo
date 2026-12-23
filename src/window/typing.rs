@@ -148,6 +148,22 @@ fn area_change(sent: &mut Option<Rect>, want: Option<Rect>) -> Option<Option<Rec
     (std::mem::replace(sent, want) != want).then_some(want)
 }
 
+/// Text input for a field of the launcher, on while there is one: `want` is its area, `sent` the
+/// one SDL has. A system with an on-screen keyboard shows it meanwhile, and iOS lifts the picture
+/// by what the keyboard covers of the area.
+pub(crate) fn field_input(window: &Window, sent: &mut Option<Rect>, want: Option<Rect>) {
+    let on = sent.is_some();
+    if let Some(area) = area_change(sent, want) {
+        set_text_input_area(window, area);
+    }
+    match want {
+        Some(_) if !on => start_text_input(window),
+        // SAFETY: the window is open.
+        None if on => _ = unsafe { SDL_StopTextInput(window.raw()) },
+        _ => {}
+    }
+}
+
 /// Tells SDL where the text field is (`None`: nowhere); a refusal is a warning.
 fn set_text_input_area(window: &Window, area: Option<Rect>) {
     let rect = area.map(|(x, y, w, h)| SDL_Rect { x, y, w, h });

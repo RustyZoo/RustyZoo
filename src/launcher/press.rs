@@ -34,6 +34,9 @@ pub(super) fn is_button(hit: Hit) -> bool {
             | Hit::Tab(_)
             | Hit::Step(..)
             | Hit::Copy(_)
+            | Hit::Words
+            | Hit::Add
+            | Hit::Remove(_)
     )
 }
 
@@ -151,6 +154,11 @@ impl Pointer {
         {
             self.due = Some((hit, now.max(since + HOLD)));
         }
+    }
+
+    /// Whether the mouse button or a finger is down.
+    pub(super) fn held(&self) -> bool {
+        self.down.is_some() || self.finger.is_some()
     }
 
     /// The button whose action is due at `now`, once.

@@ -102,11 +102,20 @@ pub(super) fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, page: &Page, [l, t,
         };
         write(fb, (face, x, r - 10, mid), text, colour, Justify::Left);
     }
-    let total = page.lines.len().max(shown);
+    bar(fb, [l, t, r, b], (page.top, shown, page.lines.len()));
+}
+
+/// The bar on the right edge of an area that shows `shown` of its `total` lines from the line
+/// `top`; none when they all show.
+pub(super) fn bar(
+    fb: &mut Framebuffer,
+    [_, t, r, b]: [i32; 4],
+    (top, shown, total): (usize, usize, usize),
+) {
     if total > shown {
         let track = b - t - 2;
         let thumb = track * shown as i32 / total as i32;
-        let at = t + 1 + (track - thumb) * page.top as i32 / (total - shown).max(1) as i32;
+        let at = t + 1 + (track - thumb) * top as i32 / (total - shown) as i32;
         bevel(fb, [r - 8, at, r - 2, at + thumb], GREY, 1);
     }
 }
