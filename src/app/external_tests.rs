@@ -397,7 +397,13 @@ fn the_chat_shares_the_requests_the_feed_and_the_overlay_of_the_api() {
         stream.show(app, &["pass 5 t=350 sim scenario end won".into()]);
         let mut told = shown(&mut overlay, "won|");
         told.retain(|t| !t.starts_with('{'));
-        assert_eq!(told[..2], ["guest|Bob|is visiting the zoo", "sub|Zed|gave a subscription"]);
+        assert_eq!(
+            told[..2],
+            [
+                "guest|Bob|is visiting the zoo",
+                "sub|Zed|gave a subscription"
+            ]
+        );
         assert_eq!(told.len(), 3);
     });
 }

@@ -308,6 +308,46 @@ fn the_api_is_off_by_default() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// Without the network: every case here is one where no line is opened.
+#[test]
+fn the_chat_is_off_without_a_channel_a_player_and_the_enhanced_profile() {
+    let dir = TempDir::new("stream-chat-off");
+    let opened = |value: &str, profile, player| {
+        let ini = format!("[RustyZoo]\ntwitchChannel={value}\n");
+        dir.write("zoo.ini", ini.as_bytes());
+        open(profile, Some(&dir.0), false, player).is_some()
+    };
+    assert!(!opened("a_zoo", Profile::Faithful, true));
+    assert!(!opened("a_zoo", Profile::Enhanced, false));
+    for value in ["", "0", "-1", "a zoo", &"9".repeat(40)] {
+        assert!(!opened(value, Profile::Enhanced, true), "{value:?}");
+    }
+}
+
+#[test]
+fn a_subscription_is_a_card_in_both_languages() {
+    let sub = |kind, name: Option<&str>| Sub {
+        kind,
+        viewer: "id-12".into(),
+        name: name.map(str::to_string),
+    };
+    let subs = ["sub", "resub", "subgift"].map(|kind| sub(kind, Some("<b>Ann")));
+    let card = |text| {
+        format!(
+            "event: card\ndata: {{\"kind\":\"sub\",\"title\":\"<b>Ann\",\"text\":\"{text}\"}}\n\n"
+        )
+    };
+    let english = ["just subscribed", "subscribed again", "gave a subscription"];
+    assert_eq!(overlay::subs(&subs, false), english.map(card).concat());
+    let french = [
+        "vient de s'abonner",
+        "renouvelle son abonnement",
+        "offre un abonnement",
+    ];
+    assert_eq!(overlay::subs(&subs, true), french.map(card).concat());
+    assert_eq!(overlay::subs(&[sub("sub", None)], false), "");
+}
+
 #[test]
 fn the_token_is_kept_in_the_folder() {
     let dir = std::env::temp_dir().join(format!("rustyzoo-stream-token-{}", std::process::id()));

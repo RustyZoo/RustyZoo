@@ -242,7 +242,10 @@ impl Reader {
         let mut words = message.text.split_whitespace();
         let command = words.next()?.to_ascii_lowercase();
         let mut answer = |intent: fn(u32) -> Intent| {
-            let may = message.badge("broadcaster") || message.badge("moderator");
+            // A lead moderator has that badge in place of the moderator's.
+            let may = ["broadcaster", "moderator", "lead_moderator"]
+                .iter()
+                .any(|badge| message.badge(badge));
             let number = words.next().filter(|_| may)?.parse().ok()?;
             Some(intent(number))
         };

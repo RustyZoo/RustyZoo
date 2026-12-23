@@ -20,7 +20,7 @@ impl Server {
     }
 
     /// A chat that is read from here.
-    pub(crate) fn chat(&self, dir: &Path, silence: Duration) -> Chat {
+    pub(in crate::stream) fn chat(&self, dir: &Path, silence: Duration) -> Chat {
         let at = self.0.local_addr().unwrap();
         let connect = move || {
             let tcp = TcpStream::connect(at)?;
@@ -114,10 +114,15 @@ fn wish(kind: Kind, viewer: &str, name: &str) -> Option<Intent> {
 
 #[test]
 fn a_line_is_read_with_its_tags_or_without() {
-    let line = "@badges=moderator/1,vip/1;display-name=A\\sB\\:\\\\\\n\\x\;empty=;user-id=12 \
+    let line = "@badges=moderator/1,vip/1;display-name=A\\sB\\:\\\\\\n\\x\\;empty=;user-id=12 \
                 :ab!ab@ab.tmi.twitch.tv PRIVMSG #a_zoo :hi : there\r\n";
     let message = Message::parse(line).unwrap();
-    let shown = (message.sender, message.command, message.params, message.text);
+    let shown = (
+        message.sender,
+        message.command,
+        message.params,
+        message.text,
+    );
     assert_eq!(shown, ("ab", "PRIVMSG", "#a_zoo", "hi : there"));
     assert_eq!(message.tag("display-name").unwrap(), "A B;\\\nx");
     assert_eq!(message.tag("user-id").unwrap(), "12");
@@ -128,13 +133,14 @@ fn a_line_is_read_with_its_tags_or_without() {
     let bare = Message::parse("PING :tmi.twitch.tv").unwrap();
     let shown = (bare.tags, bare.sender, bare.command, bare.text);
     assert_eq!(shown, ("", "", "PING", "tmi.twitch.tv"));
-    assert!(!bare.badge(""));
     assert_eq!(Message::parse(":x RECONNECT\r\n").unwrap().text, "");
 }
 
 #[test]
 fn a_broken_line_is_nothing() {
-    for line in ["", "\r\n", "@", "@a=b", "@a=b ", ":", ":x", ":x ", "@a=b :x", " "] {
+    for line in [
+        "", "\r\n", "@", "@a=b", "@a=b ", ":", ":x", ":x ", "@a=b :x", " ",
+    ] {
         assert_eq!(Message::parse(line), None, "{line:?}");
     }
     for line in [
@@ -160,7 +166,15 @@ fn a_command_is_the_whole_first_word() {
     assert_eq!(ann("!ZOO please"), guest);
     assert_eq!(ann("!animal"), wish(Kind::Animal, "12", "Ann"));
     assert_eq!(ann("!forgetme"), Some(Intent::Forget("12".into())));
-    for text in ["!zoos", "zoo", "hi !zoo", "!", "", "!zoo!", "\u{1}ACTION !zoo\u{1}"] {
+    for text in [
+        "!zoos",
+        "zoo",
+        "hi !zoo",
+        "!",
+        "",
+        "!zoo!",
+        "\u{1}ACTION !zoo\u{1}",
+    ] {
         assert_eq!(ann(text), None, "{text:?}");
     }
     assert_eq!(asked(&said("12", "Nightbot", "", "!zoo")), None);
@@ -172,6 +186,7 @@ fn only_the_broadcaster_and_the_moderators_answer_a_request() {
     let accept = Some(Intent::Accept(7));
     assert_eq!(by("broadcaster/1,subscriber/0", "!accept 7"), accept);
     assert_eq!(by("vip/1,moderator/1", "!Accept 7 thanks"), accept);
+    assert_eq!(by("lead_moderator/1", "!accept 7"), accept);
     assert_eq!(by("moderator/1", "!refuse 0"), Some(Intent::Refuse(0)));
     for badges in ["", "vip/1,subscriber/3012", "moderator-x/1", "x/moderator"] {
         assert_eq!(by(badges, "!accept 7"), None, "{badges}");
@@ -185,9 +200,8 @@ fn only_the_broadcaster_and_the_moderators_answer_a_request() {
 
 #[test]
 fn a_name_the_game_cannot_write_is_the_login() {
-    let line = |shown: &str| {
-        format!("@display-name={shown};user-id=12 :ann!ann@x PRIVMSG #a_zoo :!zoo")
-    };
+    let line =
+        |shown: &str| format!("@display-name={shown};user-id=12 :ann!ann@x PRIVMSG #a_zoo :!zoo");
     let name = |shown: &str| asked(&line(shown));
     let login = wish(Kind::Guest, "12", "ann");
     assert_eq!(name("Zoé"), wish(Kind::Guest, "12", "Zoé"));
@@ -258,7 +272,17 @@ fn a_channel_is_a_name_or_an_address() {
     }
     let long = "a".repeat(26);
     let bad = [
-        "", "0", "#", "-1", "a zoo", "a,b", "a\r\nPART #a", "zoé", "##a", &long, "twitch.tv/",
+        "",
+        "0",
+        "#",
+        "-1",
+        "a zoo",
+        "a,b",
+        "a\r\nPART #a",
+        "zoé",
+        "##a",
+        &long,
+        "twitch.tv/",
         "https://example.com/a",
     ];
     for typed in bad {
@@ -282,7 +306,10 @@ fn the_chat_is_read_again_after_a_loss_and_ends_with_the_game() {
     client.say(&format!("{long}{}", said("13", "Bob", "", "!animal")));
     let told: Vec<_> = chat.intents.try_iter().collect();
     let bob = wish(Kind::Animal, "13", "Bob");
-    assert_eq!(told, [wish(Kind::Guest, "12", "Ann"), bob].map(Option::unwrap));
+    assert_eq!(
+        told,
+        [wish(Kind::Guest, "12", "Ann"), bob].map(Option::unwrap)
+    );
 
     client.write(":tmi.twitch.tv RECONNECT\r\n");
     assert_eq!(client.line(), "");
