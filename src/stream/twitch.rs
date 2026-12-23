@@ -3,7 +3,8 @@
 //! same rules hold for both; nothing is ever written to the chat.
 //!
 //! - `!zoo` and `!animal` ask for a guest and an animal, `!forgetme` forgets the sender.
-//! - `!accept N` and `!refuse N` answer a request, from the broadcaster or a moderator only.
+//! - `!accept NAME` and `!refuse NAME` answer the request of that viewer (its number does too),
+//!   from the broadcaster or a moderator only.
 //! - A subscription notice (`sub`, `resub`, `subgift`) becomes a [`Sub`].
 //!
 //! The rest of the chat is dropped as it is read, and no text or name of it goes to the log. The
@@ -241,20 +242,21 @@ impl Reader {
         }
         let mut words = message.text.split_whitespace();
         let command = words.next()?.to_ascii_lowercase();
-        let mut answer = |intent: fn(u32) -> Intent| {
+        let mut answer = |yes| {
             // A lead moderator has that badge in place of the moderator's.
             let may = ["broadcaster", "moderator", "lead_moderator"]
                 .iter()
                 .any(|badge| message.badge(badge));
-            let number = words.next().filter(|_| may)?.parse().ok()?;
-            Some(intent(number))
+            let who = words.next().filter(|_| may)?;
+            let who = who.strip_prefix('@').unwrap_or(who);
+            names::writable(who).then(|| Intent::Answer(yes, names::cut(who)))
         };
         let kind = match &*command {
             "!zoo" => Kind::Guest,
             "!animal" => Kind::Animal,
             "!forgetme" => return Some(Intent::Forget(viewer_id(&viewer)?)),
-            "!accept" => return answer(Intent::Accept),
-            "!refuse" => return answer(Intent::Refuse),
+            "!accept" => return answer(true),
+            "!refuse" => return answer(false),
             _ => return None,
         };
         if self.second.elapsed() >= Duration::from_secs(1) {

@@ -134,6 +134,13 @@ impl Viewers {
                     return self.grant(request);
                 }
             }
+            Intent::Answer(yes, who) => {
+                let Some(n) = self.called(&who) else {
+                    return Vec::new();
+                };
+                let answer = if yes { Intent::Accept } else { Intent::Refuse };
+                return self.decide(answer(n), zoo, now);
+            }
             Intent::Accept(n) => {
                 if let Some(at) = numbered(self, n) {
                     let (request, date) = self.pending.remove(at);
@@ -156,6 +163,17 @@ impl Viewers {
             }
         }
         Vec::new()
+    }
+
+    /// The number of the request that waits for the streamer under the number `who`, else of the
+    /// oldest under the name `who`, in any case.
+    fn called(&self, who: &str) -> Option<u32> {
+        let mut waiting = self.pending.iter().map(|p| &p.0);
+        let number = who.parse().ok();
+        let name = who.to_lowercase();
+        (waiting.clone().find(|r| Some(r.number) == number))
+            .or_else(|| waiting.find(|r| r.name.to_lowercase() == name))
+            .map(|r| r.number)
     }
 
     /// Why the viewer cannot have what `request` asks for now, if so.

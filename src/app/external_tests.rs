@@ -367,7 +367,7 @@ fn the_chat_shares_the_requests_the_feed_and_the_overlay_of_the_api() {
             r#"{"intent":"join","viewer":"12","text":"Ann"}"#
         ));
         client.say(&said("12", "Ann", "", "!zoo"));
-        client.say(&said("13", "Bob", "", "!zoo"));
+        client.say(&said("13", "Bob_with_a_long_name", "", "!zoo"));
         streamed(&mut stream, app, 0, &[]);
         let told = [line(), line(), line()];
         let states = told.each_ref().map(|t| text(t, "state").unwrap());
@@ -375,12 +375,13 @@ fn the_chat_shares_the_requests_the_feed_and_the_overlay_of_the_api() {
         assert_eq!(text(&told[1], "why").unwrap(), "asked");
         let numbers = told.each_ref().map(|t| t.get("request").unwrap().as_f64());
         assert!(numbers[0] < numbers[1] && numbers[1] < numbers[2]);
-        // Bob cannot accept himself; a moderator can.
-        let accept = format!("!accept {}", numbers[2].unwrap());
-        client.say(&said("13", "Bob", "vip/1", &accept));
+        // Bob cannot accept himself; a moderator can, by the name in the chat.
+        let accept = "!accept @bob_WITH_a_long_name";
+        client.say(&said("13", "Bob_with_a_long_name", "vip/1", accept));
+        client.say(&said("14", "Mia", "moderator/1", "!accept Bo"));
         streamed(&mut stream, app, 1, &[]);
         assert_eq!(guests(app), [""; 0]);
-        client.say(&said("14", "Mia", "moderator/1", &accept));
+        client.say(&said("14", "Mia", "moderator/1", accept));
         client.say(
             "@display-name=Zed;msg-id=subgift;user-id=15 :tmi.twitch.tv USERNOTICE #a_zoo\r\n\
              @display-name=Nightbot;msg-id=sub;user-id=16 :tmi.twitch.tv USERNOTICE #a_zoo\r\n",
@@ -389,7 +390,7 @@ fn the_chat_shares_the_requests_the_feed_and_the_overlay_of_the_api() {
             let lines = streamed(&mut stream, app, n, &[]);
             stream.show(app, &lines);
         }
-        assert_eq!(guests(app), ["Bob"]);
+        assert_eq!(guests(app), ["Bob_with_a_long_n"]);
         assert_eq!(text(&line(), "state").unwrap(), "taken");
         let gift = r#"{"notice":"subgift","viewer":"15","name":"Zed"}"#;
         assert_eq!(line().to_string(), gift);
@@ -400,7 +401,7 @@ fn the_chat_shares_the_requests_the_feed_and_the_overlay_of_the_api() {
         assert_eq!(
             told[..2],
             [
-                "guest|Bob|is visiting the zoo",
+                "guest|Bob_with_a_long_n|is visiting the zoo",
                 "sub|Zed|gave a subscription"
             ]
         );

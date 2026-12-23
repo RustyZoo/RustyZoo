@@ -183,17 +183,21 @@ fn a_command_is_the_whole_first_word() {
 #[test]
 fn only_the_broadcaster_and_the_moderators_answer_a_request() {
     let by = |badges: &str, text: &str| asked(&said("12", "Ann", badges, text));
-    let accept = Some(Intent::Accept(7));
+    let answer = |yes, who: &str| Some(Intent::Answer(yes, who.into()));
+    let accept = answer(true, "7");
     assert_eq!(by("broadcaster/1,subscriber/0", "!accept 7"), accept);
     assert_eq!(by("vip/1,moderator/1", "!Accept 7 thanks"), accept);
     assert_eq!(by("lead_moderator/1", "!accept 7"), accept);
-    assert_eq!(by("moderator/1", "!refuse 0"), Some(Intent::Refuse(0)));
+    assert_eq!(by("moderator/1", "!refuse 0"), answer(false, "0"));
+    assert_eq!(by("moderator/1", "!accept @Zoé now"), answer(true, "Zoé"));
+    let long = by("moderator/1", "!refuse a_name_of_25_characters_x");
+    assert_eq!(long, answer(false, "a_name_of_25_char"));
     for badges in ["", "vip/1,subscriber/3012", "moderator-x/1", "x/moderator"] {
         assert_eq!(by(badges, "!accept 7"), None, "{badges}");
-        assert_eq!(by(badges, "!refuse 7"), None, "{badges}");
+        assert_eq!(by(badges, "!refuse @Bob"), None, "{badges}");
     }
-    for number in ["", "-1", "x", "7.5", "4294967296"] {
-        let text = format!("!accept {number}");
+    for who in ["", "@", "動物園", "動物園1"] {
+        let text = format!("!accept {who}");
         assert_eq!(by("moderator/1", &text), None, "{text}");
     }
 }
@@ -252,7 +256,10 @@ fn a_rush_of_wishes_is_cut() {
     assert_eq!(taken(&mut reader), WISHES as usize);
     let line = said("12", "Ann", "moderator/1", "!accept 1");
     let accept = Message::parse(&line).unwrap();
-    assert_eq!(reader.intent(&accept), Some(Intent::Accept(1)));
+    assert_eq!(
+        reader.intent(&accept),
+        Some(Intent::Answer(true, "1".into()))
+    );
     reader.second = Instant::now() - Duration::from_secs(1);
     assert!(reader.intent(&zoo).is_some());
 }

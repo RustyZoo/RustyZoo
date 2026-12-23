@@ -80,6 +80,9 @@ pub enum Intent {
     /// The streamer accepts or refuses the request with this number.
     Accept(u32),
     Refuse(u32),
+    /// The same from the chat, accepted if true: the number of a request or a viewer's name, as
+    /// [`names::cut`] makes it.
+    Answer(bool, String),
     /// The viewer's units get their own names back, and the lists forget the viewer.
     Forget(String),
     /// The same for every viewer.

@@ -373,7 +373,7 @@ Twitch chat (enhanced profile, a window only, off by default): `twitchChannel=NA
 - `!zoo`: a guest with the viewer's name (`join`).
 - `!animal`: the next newborn animal takes the viewer's name (`animal`).
 - `!forgetme`: `forget` for the viewer who types it.
-- `!accept N` and `!refuse N`: the answer to the request N when `viewerApproval` is on. Only the broadcaster and the moderators of the channel can use them. The number is in the `/events` feed only, so something that reads the feed must show it.
+- `!accept NAME` and `!refuse NAME`: the answer to a viewer's request when `viewerApproval` is on. NAME is the viewer's name as the chat shows it, in small or capital letters, with or without `@`; if several requests wait under that name, the oldest one is answered. The number of the request (from the `/events` feed) works too. Only the broadcaster and the moderators of the channel can use them. A guest accepted less than 5 seconds after another one still waits: type it again.
 
 These are the intents of the stream API, with the same limits, name filter, approval, feed and overlay; the viewer's id is the number of the Twitch account. The name is the one Twitch shows, or the login name when the game cannot write the shown one. At most 10 `!zoo` and `!animal` a second are read, and at most 256 commands wait for the game; the rest is dropped. A new, renewed or given subscription gives a line `{"notice":"sub","viewer":VIEWER,"name":NAME}` in the `/events` feed (`resub` and `subgift` for the others, no `name` when the filter refuses it) and a card on the overlay. When the line to Twitch is lost, the game tries again, after 1 second at first and at most about 3 minutes; the console says when the chat is read and when it is lost.
 
