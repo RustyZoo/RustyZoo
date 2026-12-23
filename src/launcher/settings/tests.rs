@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use super::*;
-use crate::launcher::{contrast, focus, picture_size, spots, tests_state};
+use crate::launcher::{contrast, focus, page_hit, picture_size, spots, tests_state};
 use rustyzoo::stream;
 
 const SETS: [Set; 8] = [
@@ -381,4 +381,8 @@ fn the_page_opens_over_the_main_one_and_goes_back() {
     state.settings = Some(Page::open(None));
     let page = spots_of(&state);
     assert!(has(&page, Hit::Back) && !has(&page, Hit::Play));
+    // A click lands on the page shown, not on the one under it.
+    for (hit, [l, t, ..]) in page {
+        assert_eq!(page_hit(&state, l + 1, t + 1, state.extra()), Some(hit));
+    }
 }

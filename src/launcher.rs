@@ -60,7 +60,7 @@ mod settings;
 pub(crate) mod text;
 mod touch;
 mod trial;
-use actions::{Picked, browse, open_policy, report, start_install};
+use actions::{Picked, browse, copy, open_policy, report, start_install};
 pub use actions::{reopen, take_reopen};
 #[cfg(test)]
 pub(crate) use draw::picture_size;
@@ -68,7 +68,9 @@ pub(crate) use draw::{Face, Fonts, Look, bevel, button, checkbox, disc, fit, ico
 pub use lines::shift_held;
 use lines::{folder_line, status};
 use panels::{paint_edition, paint_log, paint_questions, paint_update};
-use places::{Shown, height, hit, log_hit, place, spots, update_hit, update_places};
+use places::{Shown, height, page_hit, place, spots, update_places};
+#[cfg(test)]
+use places::{hit, log_hit, update_hit};
 use press::mouse;
 use questions::{answers, kept_profile, needed, shown_at_start, unanswered, wanted};
 #[cfg(test)]
@@ -576,15 +578,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
         let sizes = (canvas.window().size(), out);
         let target = |state: &State, x: f32, y: f32| {
             let (x, y) = layout.point((x, y), sizes, h);
-            if let Some(page) = &state.settings {
-                return page.hit(x, y, n, extra);
-            }
-            match (&state.offer, &state.log, &state.trials.license) {
-                (Some(_), ..) => update_hit(x, y, n, extra),
-                (None, Some(_), _) => log_hit(x, y, n, extra),
-                (None, None, Some(_)) => trial::hit(x, y, n, extra),
-                (None, None, None) => hit(x, y, &state.asked(), extra),
-            }
+            page_hit(state, x, y, extra)
         };
         for event in events {
             match event {
@@ -618,10 +612,8 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                 Some(Hit::Back) => (state.log, state.settings) = (None, None),
                 Some(Hit::Settings) => state.settings = Some(settings::Page::open(user)),
                 Some(hit @ (Hit::Tab(_) | Hit::Step(..) | Hit::Flip(_) | Hit::Copy(_))) => {
-                    let copy = |text: &str| video.clipboard().set_clipboard_text(text);
-                    if let Some(page) = &mut state.settings {
-                        page.act(hit, user, |text| copy(text).map_err(|e| e.to_string()));
-                    }
+                    let page = state.settings.iter_mut();
+                    page.for_each(|page| page.act(hit, user, |t| copy(&video, t)));
                 }
                 Some(Hit::Report) => {
                     let form = (&video, &mut pump, state.folder.as_deref());
