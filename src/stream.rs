@@ -15,6 +15,7 @@
 //!   without its pass: `animal escape`, `animal birth`, `sim donation`, `sim scenario end` and
 //!   `external`; and what became of the viewers' requests, `{"request":N,"intent":"join",
 //!   "viewer":ID,"name":NAME,"state":STATE}`, which are in no log.
+//! - `GET /overlay`: a page for the streaming program ([`overlay`]), with a key of its own.
 //!
 //! The server thread never touches the game: the intents go to the main loop through a channel,
 //! which writes the events to the open feeds without blocking.
@@ -34,20 +35,26 @@ use crate::mcp::json::{self, Json};
 use crate::profile::{self, Profile};
 
 pub mod names;
+pub(crate) mod overlay;
 pub mod viewers;
 
+use overlay::Route;
 use viewers::Viewers;
 
 /// The setting that names the port, under `[RustyZoo]`.
 pub const KEY: &str = "streamApi";
 /// The file of the token, in the user folder.
 pub const TOKEN_FILE: &str = "stream-token.txt";
+/// The file of the overlay's address with its key, in the user folder.
+pub const OVERLAY_FILE: &str = "overlay-url.txt";
 /// The longest request head and body read.
 const HEAD_LIMIT: u64 = 8192;
 const BODY_LIMIT: usize = 4096;
-/// The most requests read at a time (each on its own thread) and the most feeds open.
+/// The most requests read at a time (each on its own thread), and the most feeds open: those of
+/// the bots, and apart from them those of the overlays.
 const MAX_CLIENTS: usize = 16;
 const MAX_FEEDS: usize = 8;
+const MAX_OVERLAYS: usize = 4;
 /// The log lines (without their pass) that are events.
 const EVENTS: [&str; 5] = [
     "animal escape ",
@@ -87,12 +94,29 @@ pub struct Request {
     pub name: String,
 }
 
+/// What a request must know: the token of the bots, and the key of the overlay, which reads only.
+pub struct Secrets {
+    pub token: String,
+    pub overlay: String,
+}
+
+/// An open feed and, for an overlay, the last message about the zoo it was sent.
+struct Feed {
+    client: TcpStream,
+    zoo: String,
+}
+
+type Feeds = Arc<Mutex<Vec<Feed>>>;
+
 /// A running server.
 pub struct Stream {
     pub port: u16,
+    /// The language of the overlay: French, else English.
+    french: bool,
     intents: Receiver<Intent>,
     viewers: Viewers,
-    feeds: Arc<Mutex<Vec<TcpStream>>>,
+    feeds: Feeds,
+    overlays: Feeds,
     /// Set by `drop`, which then wakes the thread and waits for it, so the port is free again for
     /// the next game of the run.
     stop: Arc<AtomicBool>,
@@ -100,8 +124,8 @@ pub struct Stream {
 }
 
 /// The server of the settings in the user folder `dir`, in a profile with `external_commands`;
-/// none when it is off, and a warning when it cannot start.
-pub fn open(profile: Profile, dir: Option<&Path>) -> Option<Stream> {
+/// none when it is off, and a warning when it cannot start. The overlay is in French or English.
+pub fn open(profile: Profile, dir: Option<&Path>, french: bool) -> Option<Stream> {
     let dir = dir?;
     // Opened whatever the settings say: the old rows of the list go at every start.
     let viewers = Viewers::open(dir, now());
@@ -109,11 +133,13 @@ pub fn open(profile: Profile, dir: Option<&Path>) -> Option<Stream> {
         return None;
     }
     let port = port(crate::userdir::setting(dir, profile::SECTION, KEY).as_deref())?;
-    let started = token(dir).and_then(|token| Stream::start(port, token, viewers));
+    let started = secrets(dir, port).and_then(|s| Stream::start(port, s, viewers, french));
     match started {
         Ok(stream) => {
-            let place = token_place(dir, crate::streamer::on());
-            println!("stream API on http://127.0.0.1:{port}, token in {place}");
+            let place = |file| place(dir, file, crate::streamer::on());
+            let (token, overlay) = (place(TOKEN_FILE), place(OVERLAY_FILE));
+            println!("stream API on http://127.0.0.1:{port}, token in {token}");
+            println!("stream overlay: its address is in {overlay}");
             Some(stream)
         }
         Err(e) => {
@@ -123,11 +149,11 @@ pub fn open(profile: Profile, dir: Option<&Path>) -> Option<Stream> {
     }
 }
 
-/// Where the token is, told without the user folder's path in streamer mode (`hidden`).
-fn token_place(dir: &Path, hidden: bool) -> String {
+/// Where `file` is, told without the user folder's path in streamer mode (`hidden`).
+fn place(dir: &Path, file: &str, hidden: bool) -> String {
     match hidden {
-        true => format!("{TOKEN_FILE} of the user folder"),
-        false => dir.join(TOKEN_FILE).display().to_string(),
+        true => format!("{file} of the user folder"),
+        false => dir.join(file).display().to_string(),
     }
 }
 
@@ -146,20 +172,37 @@ pub fn port(value: Option<&str>) -> Option<u16> {
     }
 }
 
-/// The token kept in the folder `dir`, or a new random one written there (32 hex digits).
-pub fn token(dir: &Path) -> io::Result<String> {
-    let path = dir.join(TOKEN_FILE);
-    let kept = std::fs::read_to_string(&path).unwrap_or_default();
-    let kept = kept.trim();
-    if kept.len() == 32 && kept.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Ok(kept.into());
+/// The secrets kept in the folder `dir` for the server on `port`.
+fn secrets(dir: &Path, port: u16) -> io::Result<Secrets> {
+    let url = format!("http://127.0.0.1:{port}/overlay?key=");
+    Ok(Secrets {
+        token: secret(&dir.join(TOKEN_FILE), "")?,
+        overlay: secret(&dir.join(OVERLAY_FILE), &url)?,
+    })
+}
+
+/// The secret (32 hex digits) that ends the file `path`, or a new random one; the file then holds
+/// `before` and the secret.
+fn secret(path: &Path, before: &str) -> io::Result<String> {
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let kept = text.trim();
+    let end = kept.rsplit('=').next().unwrap_or_default();
+    let secret = match end.len() == 32 && end.bytes().all(|b| b.is_ascii_hexdigit()) {
+        true => end.to_string(),
+        false => random()?,
+    };
+    if kept.strip_prefix(before) != Some(&secret) {
+        write_private(path, &format!("{before}{secret}\n"))?;
     }
+    Ok(secret)
+}
+
+/// 32 random hex digits.
+fn random() -> io::Result<String> {
     let mut bytes = [0u8; 16];
     ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut bytes)
         .map_err(|_| io::Error::other("no random numbers"))?;
-    let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-    write_private(&path, &format!("{token}\n"))?;
-    Ok(token)
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
 /// Writes `text` to `path` through a new file, readable by its owner only on Unix, that takes its
@@ -186,18 +229,24 @@ fn now() -> u64 {
 }
 
 impl Stream {
-    /// Listens on `127.0.0.1:port` (0: any free port) for requests with `token`.
-    pub fn start(port: u16, token: String, viewers: Viewers) -> io::Result<Stream> {
+    /// Listens on `127.0.0.1:port` (0: any free port) for requests with one of the `secrets`.
+    pub fn start(
+        port: u16,
+        secrets: Secrets,
+        viewers: Viewers,
+        french: bool,
+    ) -> io::Result<Stream> {
         let listener = TcpListener::bind(("127.0.0.1", port))?;
         let port = listener.local_addr()?.port();
         let (sender, intents) = channel();
-        let feeds = Arc::new(Mutex::new(Vec::new()));
+        let (feeds, overlays) = (Feeds::default(), Feeds::default());
         let server = Arc::new(Server {
             host: format!("127.0.0.1:{port}"),
-            token,
+            secrets,
             dir: viewers.dir().into(),
             sender,
             feeds: feeds.clone(),
+            overlays: overlays.clone(),
             clients: AtomicUsize::new(0),
             // From the time of the start: an answer meant for an earlier run finds no request.
             next: AtomicU32::new(now() as u32),
@@ -216,9 +265,11 @@ impl Stream {
             })?;
         Ok(Stream {
             port,
+            french,
             intents,
             viewers,
             feeds,
+            overlays,
             stop,
             thread: Some(thread),
         })
@@ -229,6 +280,7 @@ impl Stream {
     /// not refused. The others wait for their pass.
     pub fn commands(&mut self, app: &App) -> Vec<Command> {
         self.viewers.expire(now());
+        self.viewers.given.clear();
         if !app.newborns().is_empty() {
             let commands = (self.viewers).christen(app.newborns(), &app.unit_names(), now());
             if !commands.is_empty() {
@@ -253,9 +305,11 @@ impl Stream {
 
     /// Whether a feed is open; the feeds whose client has gone are closed.
     pub fn watched(&self) -> bool {
-        self.feeds.lock().is_ok_and(|mut feeds| {
-            prune(&mut feeds);
-            !feeds.is_empty()
+        [&self.feeds, &self.overlays].iter().any(|feeds| {
+            feeds.lock().is_ok_and(|mut feeds| {
+                prune(&mut feeds);
+                !feeds.is_empty()
+            })
         })
     }
 
@@ -264,20 +318,61 @@ impl Stream {
         self.feed(&lines.iter().filter_map(|l| event(l)).collect::<String>());
     }
 
-    /// Writes `text` to the open feeds; one that cannot take it at once is closed.
+    /// Writes `text` to the open feeds of the bots; one that cannot take it at once is closed.
     fn feed(&self, text: &str) {
         if let (false, Ok(mut feeds)) = (text.is_empty(), self.feeds.lock()) {
-            feeds.retain_mut(|feed| feed.write_all(text.as_bytes()).is_ok());
+            feeds.retain_mut(|feed| feed.client.write_all(text.as_bytes()).is_ok());
         }
+    }
+
+    /// Shows the last pass of `app` and its log `lines` on the open overlays.
+    pub fn show(&self, app: &App, lines: &[String]) {
+        if self.overlays.lock().is_ok_and(|o| !o.is_empty()) {
+            let cards = overlay::cards(app, lines, &self.viewers.given, self.french);
+            self.tell(&overlay::zoo(app, self.french), &cards);
+        }
+    }
+
+    /// Sends the message `zoo` to the overlays that do not have it yet, and `cards` to all; one
+    /// that cannot take them at once is closed, and its page comes back.
+    fn tell(&self, zoo: &str, cards: &str) {
+        let Ok(mut overlays) = self.overlays.lock() else {
+            return;
+        };
+        overlays.retain_mut(|feed| {
+            let news = if feed.zoo == zoo { "" } else { zoo };
+            feed.zoo = zoo.into();
+            let text = [news, cards].concat();
+            text.is_empty() || feed.client.write_all(text.as_bytes()).is_ok()
+        });
     }
 }
 
 /// Closes the feeds whose client has gone (a read of the nonblocking socket finds its end).
-fn prune(feeds: &mut Vec<TcpStream>) {
-    feeds.retain(|feed| match feed.peek(&mut [0]) {
+fn prune(feeds: &mut Vec<Feed>) {
+    feeds.retain(|feed| match feed.client.peek(&mut [0]) {
         Ok(n) => n > 0,
         Err(e) => e.kind() == io::ErrorKind::WouldBlock,
     });
+}
+
+/// Keeps `client` among the `feeds` and answers it with `head`; whether there was room, `max`
+/// being the most.
+fn admit(feeds: &Feeds, max: usize, mut client: &TcpStream, head: &str) -> io::Result<bool> {
+    let feed = client.try_clone()?;
+    feed.set_nonblocking(true)?;
+    let mut feeds = feeds.lock().map_err(|_| io::Error::other("poisoned"))?;
+    prune(&mut feeds);
+    if feeds.len() >= max {
+        return Ok(false);
+    }
+    // Answered before the lock is given back, so the head comes before the first event.
+    client.write_all(format!("HTTP/1.1 200 OK\r\n{head}Connection: close\r\n\r\n").as_bytes())?;
+    feeds.push(Feed {
+        client: feed,
+        zoo: String::new(),
+    });
+    Ok(true)
 }
 
 /// The server thread is woken and waited for (it reads no request itself), so the port is free
@@ -285,8 +380,10 @@ fn prune(feeds: &mut Vec<TcpStream>) {
 impl Drop for Stream {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
-        if let Ok(mut feeds) = self.feeds.lock() {
-            feeds.clear();
+        for feeds in [&self.feeds, &self.overlays] {
+            if let Ok(mut feeds) = feeds.lock() {
+                feeds.clear();
+            }
         }
         if TcpStream::connect(("127.0.0.1", self.port)).is_ok()
             && let Some(thread) = self.thread.take()
@@ -315,11 +412,12 @@ fn event(line: &str) -> Option<String> {
 /// What the server thread holds.
 struct Server {
     host: String,
-    token: String,
+    secrets: Secrets,
     /// The user folder.
     dir: PathBuf,
     sender: Sender<Intent>,
-    feeds: Arc<Mutex<Vec<TcpStream>>>,
+    feeds: Feeds,
+    overlays: Feeds,
     /// The requests being read.
     clients: AtomicUsize,
     /// The number of the next [`Request`].
@@ -373,25 +471,41 @@ impl Server {
         // The body is read whatever the answer, so that the client is not cut off.
         let mut body = vec![0; length.min(BODY_LIMIT + 1)];
         reader.read_exact(&mut body)?;
-        let mut answer = String::new();
+        let (mut answer, mut head) = (Vec::new(), String::new());
+        let route = overlay::route(&request);
+        // The token is good for no address of the overlay, and its key for nothing else.
+        let (given, wanted) = match route {
+            Some((_, key)) => (key, &self.secrets.overlay),
+            None => (auth.as_deref(), &self.secrets.token),
+        };
         let status = if origin || host.as_deref() != Some(&self.host) {
             "403 Forbidden"
-        } else if !auth.is_some_and(|a| same(a.as_bytes(), self.token.as_bytes())) {
+        } else if !given.is_some_and(|g| same(g.as_bytes(), wanted.as_bytes())) {
             "401 Unauthorized"
+        } else if let Some((route, _)) = route {
+            match route {
+                Route::Feed => {
+                    if admit(&self.overlays, MAX_OVERLAYS, &client, overlay::FEED)? {
+                        return Ok(());
+                    }
+                    "503 Service Unavailable"
+                }
+                Route::Page => {
+                    (head, answer) = overlay::page(&self.secrets.overlay, &random()?);
+                    "200 OK"
+                }
+                Route::Style => match std::fs::read(self.dir.join(overlay::STYLE_FILE)) {
+                    Ok(style) => {
+                        (head, answer) = (overlay::STYLE.into(), style);
+                        "200 OK"
+                    }
+                    Err(_) => "404 Not Found",
+                },
+            }
         } else if request == "GET /events" {
-            let feed = client.try_clone()?;
-            feed.set_nonblocking(true)?;
-            let mut feeds = self
-                .feeds
-                .lock()
-                .map_err(|_| io::Error::other("poisoned"))?;
-            prune(&mut feeds);
-            if feeds.len() < MAX_FEEDS {
-                // Kept before the answer, so a client that reads it is fed.
-                feeds.push(feed);
-                drop(feeds);
-                let mut client = client;
-                return client.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nConnection: close\r\n\r\n");
+            let head = "Content-Type: application/x-ndjson\r\n";
+            if admit(&self.feeds, MAX_FEEDS, &client, head)? {
+                return Ok(());
             }
             "503 Service Unavailable"
         } else if request == "POST /intent" {
@@ -402,7 +516,7 @@ impl Server {
                 Some(mut intent) => {
                     if let Intent::Ask(request) = &mut intent {
                         request.number = self.next.fetch_add(1, Ordering::Relaxed);
-                        answer = format!("{{\"request\":{}}}", request.number);
+                        answer = format!("{{\"request\":{}}}", request.number).into();
                     }
                     let _ = self.sender.send(intent);
                     "202 Accepted"
@@ -415,9 +529,10 @@ impl Server {
         let mut client = client;
         write!(
             client,
-            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+            "HTTP/1.1 {status}\r\n{head}Content-Length: {}\r\nConnection: close\r\n\r\n",
             answer.len()
-        )
+        )?;
+        client.write_all(&answer)
     }
 }
 

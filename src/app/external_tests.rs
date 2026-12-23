@@ -515,3 +515,202 @@ fn the_streamer_accepts_over_the_api_and_the_feed_alone_tells_it() {
         }
     });
 }
+
+/// The messages of the overlay's feed up to the first card of the kind `last`: a card as
+/// `KIND|TITLE|TEXT`, the zoo as its JSON.
+#[cfg(not(target_os = "emscripten"))]
+fn shown(feed: &mut impl std::io::BufRead, last: &str) -> Vec<String> {
+    let mut told = Vec::new();
+    while !told.last().is_some_and(|t: &String| t.starts_with(last)) {
+        let mut line = || {
+            let mut line = String::new();
+            assert!(feed.read_line(&mut line).unwrap() > 0, "closed");
+            line.trim_end().to_string()
+        };
+        let (event, data, end) = (line(), line(), line());
+        assert_eq!(end, "");
+        let data = data.strip_prefix("data: ").unwrap();
+        if event == "event: zoo" {
+            told.push(data.into());
+            continue;
+        }
+        assert_eq!(event, "event: card");
+        let card = crate::mcp::json::parse(data).unwrap();
+        let text = |key| card.get(key).unwrap().as_str().unwrap();
+        told.push([text("kind"), text("title"), text("text")].join("|"));
+    }
+    told
+}
+
+/// A run until the first young takes the name of a viewer whom the streamer accepted, with an
+/// overlay open or not: its log, its state hash and what the overlay was told.
+#[cfg(not(target_os = "emscripten"))]
+fn overlaid(open: bool) -> (Vec<String>, u64, Vec<String>) {
+    use crate::stream::tests::{TOKEN, overlay_feed, post, start_in, whole_answer};
+    let dir = crate::fixtures::TempDir::new("external-overlay");
+    dir.write("zoo.ini", b"[RustyZoo]\nviewerApproval=1\n");
+    let mut stream = start_in(&dir.0);
+    let mut feed = open.then(|| overlay_feed(&stream));
+    let auth = format!("Authorization: Bearer {TOKEN}\n");
+    let body = r#"{"intent":"animal","viewer":"id-12","text":"<b>Ann</b>"}"#;
+    let answer = whole_answer(stream.port, &post(&auth), body);
+    let (_, number) = answer.split_once("\r\n\r\n").unwrap();
+    wish(&stream, "id-13", "Not accepted");
+    pair_game(|app| {
+        let mut log = Vec::new();
+        for n in 0..20_000 {
+            if n == 2 {
+                let accept = number.replace('{', r#"{"intent":"accept","#);
+                assert!(posted(&stream, &accept));
+            }
+            let lines = streamed(&mut stream, app, n, &[]);
+            assert_eq!(stream.watched(), open);
+            stream.show(app, &lines);
+            let named = lines.iter().any(|l| l.contains(" external name "));
+            log.extend(lines);
+            if named {
+                let told = feed.as_mut().map(|feed| shown(feed, "animal|"));
+                return (log, state(app), told.unwrap_or_default());
+            }
+        }
+        panic!("no name");
+    })
+}
+
+#[cfg(not(target_os = "emscripten"))]
+#[test]
+fn an_open_overlay_shows_names_and_changes_neither_the_log_nor_the_state() {
+    let (log, hash, told) = overlaid(true);
+    assert_eq!(overlaid(false), (log, hash, Vec::new()));
+    let zoo = r#"{"lang":"en","rating":{"label":"Zoo rating","value":"#;
+    assert!(told[0].starts_with(zoo), "{told:?}");
+    let cards: Vec<_> = told.iter().filter(|t| !t.starts_with('{')).collect();
+    let [first, second, named] = cards[..] else {
+        panic!("{told:?}");
+    };
+    let born = |card: &str| {
+        let name = card.strip_prefix("birth|").unwrap();
+        name.strip_suffix("|was just born").unwrap().to_string()
+    };
+    assert_ne!(born(first), born(second));
+    // As it is: the page writes it as text.
+    let text = format!("animal|<b>Ann</b>|is the new name of {}", born(first));
+    assert_eq!(*named, text);
+    // Neither the id of a viewer nor who waits for the streamer.
+    let all = told.concat();
+    for private in ["id-1", "Not accepted", "request"] {
+        assert!(!all.contains(private), "{private}: {all}");
+    }
+}
+
+#[cfg(not(target_os = "emscripten"))]
+#[test]
+fn a_guest_of_a_viewer_is_shown_when_they_come_and_not_when_they_are_forgotten() {
+    let dir = crate::fixtures::TempDir::new("external-overlay-guest");
+    let mut stream = crate::stream::tests::start_in(&dir.0);
+    let mut feed = crate::stream::tests::overlay_feed(&stream);
+    zoo_game(true, |app| {
+        assert!(posted(
+            &stream,
+            r#"{"intent":"join","viewer":"id-12","text":"Ann"}"#
+        ));
+        for n in 0..4 {
+            if n == 2 {
+                assert!(posted(&stream, r#"{"intent":"forget","viewer":"id-12"}"#));
+            }
+            let lines = streamed(&mut stream, app, n, &[]);
+            stream.show(app, &lines);
+        }
+        assert_eq!(guests(app), ["Guest 1"]);
+        stream.show(app, &["pass 4 t=280 sim scenario end won".into()]);
+        let mut told = shown(&mut feed, "won|");
+        told.retain(|t| !t.starts_with('{'));
+        assert_eq!(
+            told,
+            [
+                "guest|Ann|is visiting the zoo",
+                "won|Scenario won|Every goal is met"
+            ]
+        );
+        // Without a game the page has nothing to show.
+        app.game = None;
+        stream.show(app, &["pass 5 t=350 sim donation 7".into()]);
+        assert_eq!(
+            shown(&mut feed, "donation|"),
+            ["null", "donation|$7|donated to the zoo"]
+        );
+    });
+}
+
+#[cfg(not(target_os = "emscripten"))]
+#[test]
+fn the_overlay_speaks_french_with_the_game_and_english_otherwise() {
+    use crate::stream::overlay::{cards, zoo};
+    use crate::stream::viewers::Given;
+    let lines = [
+        "pass 3 t=210 animal escape 600",
+        "pass 3 t=210 animal escape 7",
+        "pass 3 t=210 animal birth 600 601 y 3,4",
+        "pass 3 t=210 animal likes 600",
+        "pass 3 t=210 sim donation 0",
+        "pass 3 t=210 sim donation 1234567",
+        "pass 3 t=210 sim donation -5",
+        "pass 3 t=210 sim donation x",
+        "pass 3 t=210 sim scenario end won",
+        "pass 3 t=210 sim scenario end lost",
+        "pass 3 t=210 external join Ann",
+        "pass 3",
+        "",
+    ]
+    .map(String::from);
+    let given = |kind| Given {
+        kind,
+        name: "Zoé".into(),
+        own: "Guépard 1".into(),
+    };
+    let given = [given(Kind::Guest), given(Kind::Animal)];
+    pair_game(|app| {
+        for (id, name) in [(600, "Léo <i>"), (601, "Mia")] {
+            app.pass(0, &[Command::External(External::Name(id, name))]);
+        }
+        let told = |french| {
+            let text = cards(app, &lines, &given, french);
+            shown(&mut text.as_bytes(), "animal|")
+        };
+        assert_eq!(
+            told(false),
+            [
+                "escape|Léo <i>|is on the loose!",
+                "birth|Mia|was just born",
+                "donation|$0|donated to the zoo",
+                "donation|$1,234,567|donated to the zoo",
+                "donation|($5)|donated to the zoo",
+                "won|Scenario won|Every goal is met",
+                "lost|Scenario lost|Better luck next time",
+                "guest|Zoé|is visiting the zoo",
+                "animal|Zoé|is the new name of Guépard 1",
+            ]
+        );
+        assert_eq!(
+            told(true),
+            [
+                "escape|Léo <i>|est en liberté !",
+                "birth|Mia|vient de naître",
+                "donation|$0|de don pour le zoo",
+                "donation|$1,234,567|de don pour le zoo",
+                "donation|($5)|de don pour le zoo",
+                "won|Scénario réussi|Tous les objectifs sont atteints",
+                "lost|Scénario perdu|Ce sera pour la prochaine fois",
+                "guest|Zoé|visite le zoo",
+                "animal|Zoé|est le nouveau nom de Guépard 1",
+            ]
+        );
+        let cash = app.standing().unwrap().1;
+        for (french, lang, label) in [(false, "en", "Cash"), (true, "fr", "Argent")] {
+            let text = zoo(app, french);
+            let end = format!(r#""cash":{{"label":"{label}","value":"{cash}"}}}}"#);
+            assert!(text.starts_with(&format!("event: zoo\ndata: {{\"lang\":\"{lang}\"")));
+            assert!(text.ends_with(&format!("{end}\n\n")), "{text}");
+        }
+    });
+}

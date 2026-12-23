@@ -2,6 +2,7 @@ use super::*;
 use crate::fixtures::TempDir;
 
 pub(crate) const TOKEN: &str = "0123456789abcdef0123456789abcdef";
+pub(crate) const KEY: &str = "fedcba9876543210fedcba9876543210";
 
 /// Sends the raw request `head` (its lines without the blank one) and `body`; the answer's status.
 pub(crate) fn ask(port: u16, head: &str, body: &str) -> String {
@@ -24,20 +25,37 @@ pub(crate) fn whole_answer(port: u16, head: &str, body: &str) -> String {
 
 /// Opens a feed and reads the head of its answer.
 pub(crate) fn feed(stream: &Stream) -> BufReader<TcpStream> {
+    let auth = format!("Authorization: Bearer {TOKEN}\r\n");
+    open_feed(stream, "/events", &auth).expect("no feed")
+}
+
+/// The same for the feed of an overlay.
+pub(crate) fn overlay_feed(stream: &Stream) -> BufReader<TcpStream> {
+    open_feed(stream, &format!("/overlay/events?key={KEY}"), "").expect("no feed")
+}
+
+/// Opens the feed at `path` with the header lines `auth`; none when it is refused.
+fn open_feed(stream: &Stream, path: &str, auth: &str) -> Option<BufReader<TcpStream>> {
     let mut client = TcpStream::connect(("127.0.0.1", stream.port)).unwrap();
     client
         .set_read_timeout(Some(Duration::from_secs(5)))
         .unwrap();
     let host = format!("Host: 127.0.0.1:{}\r\n", stream.port);
-    let auth = format!("Authorization: Bearer {TOKEN}\r\n");
-    write!(client, "GET /events HTTP/1.1\r\n{host}{auth}\r\n").unwrap();
+    write!(client, "GET {path} HTTP/1.1\r\n{host}{auth}\r\n").unwrap();
     let mut feed = BufReader::new(client);
     let mut line = String::new();
+    feed.read_line(&mut line).unwrap();
+    let open = line.contains(" 200 ");
     while line != "\r\n" {
         line.clear();
-        assert!(feed.read_line(&mut line).unwrap() > 0, "no feed");
+        assert!(feed.read_line(&mut line).unwrap() > 0, "no head");
     }
-    feed
+    open.then_some(feed)
+}
+
+/// The token kept in `dir`.
+fn token(dir: &Path) -> String {
+    secrets(dir, 8090).unwrap().token
 }
 
 /// A good intent request, with `extra` header lines.
@@ -47,7 +65,11 @@ pub(crate) fn post(extra: &str) -> String {
 
 /// A server whose user folder is `dir`.
 pub(crate) fn start_in(dir: &Path) -> Stream {
-    Stream::start(0, TOKEN.into(), Viewers::open(dir, now())).unwrap()
+    let secrets = Secrets {
+        token: TOKEN.into(),
+        overlay: KEY.into(),
+    };
+    Stream::start(0, secrets, Viewers::open(dir, now()), false).unwrap()
 }
 
 /// A server without a user folder.
@@ -248,8 +270,8 @@ fn the_api_is_off_without_a_port() {
 fn the_api_is_off_by_default() {
     let dir = std::env::temp_dir().join(format!("rustyzoo-stream-open-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    assert!(open(Profile::Enhanced, Some(&dir)).is_none());
-    assert!(open(Profile::Enhanced, None).is_none());
+    assert!(open(Profile::Enhanced, Some(&dir), false).is_none());
+    assert!(open(Profile::Enhanced, None, false).is_none());
     let free = TcpListener::bind("127.0.0.1:0")
         .unwrap()
         .local_addr()
@@ -260,16 +282,16 @@ fn the_api_is_off_by_default() {
         format!("[RustyZoo]\nstreamApi={free}\n"),
     )
     .unwrap();
-    assert!(open(Profile::Faithful, Some(&dir)).is_none());
-    assert!(!dir.join(TOKEN_FILE).exists());
-    let stream = open(Profile::Enhanced, Some(&dir)).unwrap();
+    assert!(open(Profile::Faithful, Some(&dir), false).is_none());
+    assert!(!dir.join(TOKEN_FILE).exists() && !dir.join(OVERLAY_FILE).exists());
+    let stream = open(Profile::Enhanced, Some(&dir), false).unwrap();
     assert_eq!(stream.port, free);
-    assert!(dir.join(TOKEN_FILE).exists());
+    assert!(dir.join(TOKEN_FILE).exists() && dir.join(OVERLAY_FILE).exists());
     // The port is taken: a warning, no server.
-    assert!(open(Profile::Enhanced, Some(&dir)).is_none());
+    assert!(open(Profile::Enhanced, Some(&dir), false).is_none());
     // A server that is dropped frees its port for the next game.
     drop(stream);
-    assert!(open(Profile::Enhanced, Some(&dir)).is_some());
+    assert!(open(Profile::Enhanced, Some(&dir), false).is_some());
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -277,11 +299,11 @@ fn the_api_is_off_by_default() {
 fn the_token_is_kept_in_the_folder() {
     let dir = std::env::temp_dir().join(format!("rustyzoo-stream-token-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let first = token(&dir).unwrap();
+    let first = token(&dir);
     assert_eq!(first.len(), 32);
-    assert_eq!(token(&dir).unwrap(), first);
+    assert_eq!(token(&dir), first);
     std::fs::write(dir.join(TOKEN_FILE), "short").unwrap();
-    let second = token(&dir).unwrap();
+    let second = token(&dir);
     assert_ne!(second, first);
     assert_eq!(second.len(), 32);
     std::fs::remove_dir_all(&dir).unwrap();
@@ -340,24 +362,201 @@ fn the_token_file_is_private() {
     let dir = std::env::temp_dir().join(format!("rustyzoo-stream-mode-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join(TOKEN_FILE), "short").unwrap();
-    token(&dir).unwrap();
-    let mode = std::fs::metadata(dir.join(TOKEN_FILE))
-        .unwrap()
-        .permissions()
-        .mode();
+    token(&dir);
+    let mode = |file| {
+        std::fs::metadata(dir.join(file))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777
+    };
+    let modes = [mode(TOKEN_FILE), mode(OVERLAY_FILE)];
     std::fs::remove_dir_all(&dir).unwrap();
-    assert_eq!(mode & 0o777, 0o600, "{mode:o}");
+    assert_eq!(modes, [0o600; 2], "{modes:?}");
 }
 
 #[test]
-fn streamer_mode_hides_the_folder_of_the_token() {
+fn streamer_mode_hides_the_folder_of_the_secrets() {
     let dir = Path::new("some").join("user folder");
+    for file in [TOKEN_FILE, OVERLAY_FILE] {
+        let shown = dir.join(file).display().to_string();
+        assert_eq!(place(&dir, file, false), shown);
+        assert_eq!(
+            place(&dir, file, true),
+            format!("{file} of the user folder")
+        );
+    }
+}
+
+#[test]
+fn the_address_of_the_overlay_keeps_its_key_when_the_port_changes() {
+    let dir = TempDir::new("stream-overlay-key");
+    let file = || std::fs::read_to_string(dir.0.join(OVERLAY_FILE)).unwrap();
+    let first = secrets(&dir.0, 8090).unwrap();
+    assert_ne!(first.token, first.overlay);
+    let url = |port, key: &str| format!("http://127.0.0.1:{port}/overlay?key={key}\n");
+    assert_eq!(file(), url(8090, &first.overlay));
+    let second = secrets(&dir.0, 65535).unwrap();
+    assert_eq!(second.overlay, first.overlay);
+    assert_eq!(file(), url(65535, &first.overlay));
+    dir.write(OVERLAY_FILE, b"http://127.0.0.1:8090/overlay?key=short");
+    let third = secrets(&dir.0, 8090).unwrap();
+    assert_eq!(third.overlay.len(), 32);
+    assert_ne!(third.overlay, first.overlay);
     assert_eq!(
-        token_place(&dir, false),
-        dir.join(TOKEN_FILE).display().to_string()
+        (file(), third.token),
+        (url(8090, &third.overlay), first.token)
     );
-    assert_eq!(
-        token_place(&dir, true),
-        "stream-token.txt of the user folder"
-    );
+}
+
+/// The answer to a GET of `path` with the header lines `extra`.
+fn get(stream: &Stream, path: &str, extra: &str) -> String {
+    let head = format!("GET {path} HTTP/1.1\nHost: 127.0.0.1:PORT\n{extra}");
+    whole_answer(stream.port, &head, "")
+}
+
+#[test]
+fn the_key_of_the_overlay_opens_the_overlay_only_and_the_token_does_not() {
+    let stream = start();
+    let port = stream.port;
+    for path in ["/overlay", "/overlay.css", "/overlay/events"] {
+        let status = |query: &str, extra: &str| {
+            let answer = get(&stream, &format!("{path}{query}"), extra);
+            answer.split(' ').nth(1).unwrap_or("").to_string()
+        };
+        let good = format!("?key={KEY}");
+        let bearer = |secret| format!("Authorization: Bearer {secret}\n");
+        for query in [
+            "".into(),
+            "?key=".into(),
+            "?key=0123".into(),
+            format!("?key={}", &KEY[1..]),
+            format!("?key={KEY}0"),
+            format!("?key={TOKEN}"),
+            format!("?token={KEY}"),
+        ] {
+            assert_eq!(status(&query, ""), "401", "{path}{query}");
+            assert_eq!(status(&query, &bearer(TOKEN)), "401", "{path}{query}");
+        }
+        assert_eq!(status("", &bearer(KEY)), "401", "{path}");
+        // From a page of another site, even with the key.
+        for origin in ["null", "https://example.com"] {
+            let origin = format!("Origin: {origin}\n");
+            assert_eq!(status(&good, &origin), "403", "{path}");
+        }
+        // Under another name of this computer.
+        let head = format!("GET {path}{good} HTTP/1.1\nHost: example.com:{port}\n");
+        assert!(ask(port, &head, "").contains("403"), "{path}");
+    }
+    assert!(!stream.watched());
+    let key = format!("Authorization: Bearer {KEY}\n");
+    assert!(ask(port, &post(&key), BOB).contains("401"));
+    let head = format!("POST /intent?key={KEY} HTTP/1.1\nHost: 127.0.0.1:PORT\n");
+    assert!(ask(port, &head, BOB).contains("401"));
+    assert!(get(&stream, "/events", &key).contains("401"));
+    assert!(get(&stream, &format!("/events?key={KEY}"), "").contains("401"));
+    let head = format!("POST /overlay?key={KEY} HTTP/1.1\nHost: 127.0.0.1:PORT\n");
+    assert!(ask(port, &head, BOB).contains("401"));
+    assert_eq!(intents(&stream), []);
+    overlay_feed(&stream);
+}
+
+#[test]
+fn the_page_is_whole_and_runs_its_own_script_only() {
+    let stream = start();
+    let page = || {
+        let answer = get(&stream, &format!("/overlay?key={KEY}"), "");
+        let (head, page) = answer.split_once("\r\n\r\n").unwrap();
+        (head.to_string(), page.to_string())
+    };
+    let (head, text) = page();
+    for line in [
+        "HTTP/1.1 200 OK",
+        "Content-Type: text/html; charset=utf-8",
+        "X-Content-Type-Options: nosniff",
+        "Cache-Control: no-store",
+        "Referrer-Policy: no-referrer",
+        "default-src 'none'",
+        "connect-src 'self'",
+        "frame-ancestors 'none'",
+    ] {
+        assert!(head.contains(line), "{line}: {head}");
+    }
+    let nonce = |head: &str| {
+        let (_, rest) = head.split_once("'nonce-").unwrap();
+        rest.split('\'').next().unwrap().to_string()
+    };
+    assert!(text.contains(&format!("<script nonce=\"{}\">", nonce(&head))));
+    assert_eq!(text.matches("<script").count(), 1);
+    assert_ne!(nonce(&page().0), nonce(&head));
+    // The player's style comes after the built-in one, and nothing comes from elsewhere.
+    let link = format!("href=\"/overlay.css?key={KEY}\"");
+    assert!(text.find(&link).unwrap() > text.find("</style>").unwrap());
+    assert!(!text.contains("//127") && !text.contains("http:") && !text.contains("https:"));
+}
+
+#[test]
+fn the_style_is_the_file_of_the_player_as_it_is_now() {
+    let dir = TempDir::new("stream-overlay-style");
+    let stream = start_in(&dir.0);
+    dir.write(TOKEN_FILE, b"secret");
+    let style = |query: &str| get(&stream, &format!("/overlay.css?key={KEY}{query}"), "");
+    assert!(style("").contains(" 404 "));
+    dir.write("overlay.css", b"body{color:red}");
+    let answer = style("");
+    assert!(answer.contains(" 200 ") && answer.contains("text/css"));
+    assert!(answer.ends_with("\r\n\r\nbody{color:red}"), "{answer}");
+    dir.write("overlay.css", b"\xff{}");
+    let head = format!("/overlay.css?key={KEY}&file=stream-token.txt");
+    let mut client = TcpStream::connect(("127.0.0.1", stream.port)).unwrap();
+    let port = stream.port;
+    write!(
+        client,
+        "GET {head} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n"
+    )
+    .unwrap();
+    let mut bytes = Vec::new();
+    client.read_to_end(&mut bytes).unwrap();
+    assert!(bytes.ends_with(b"\r\n\r\n\xff{}"));
+    for path in [
+        "/overlay.css/../stream-token.txt",
+        "/overlay/stream-token.txt",
+        "/stream-token.txt",
+        "/overlay/%2e%2e/stream-token.txt",
+    ] {
+        let answer = get(&stream, &format!("{path}?key={KEY}"), "");
+        assert!(
+            answer.contains(" 401 ") && !answer.contains("secret"),
+            "{path}"
+        );
+    }
+}
+
+#[test]
+fn the_overlays_take_no_feed_of_the_bots() {
+    let stream = start();
+    let path = format!("/overlay/events?key={KEY}");
+    let overlay = || open_feed(&stream, &path, "");
+    let shown: Vec<_> = (0..MAX_OVERLAYS).map(|_| overlay().unwrap()).collect();
+    assert!(overlay().is_none());
+    let bots: Vec<_> = (0..MAX_FEEDS).map(|_| feed(&stream)).collect();
+    stream.tell("zoo ", "card ");
+    stream.tell("zoo ", "card\n");
+    stream.feed("line\n");
+    for (mut feed, text) in (shown.into_iter().map(|f| (f, "zoo card card\n")))
+        .chain(bots.into_iter().map(|f| (f, "line\n")))
+    {
+        let mut line = String::new();
+        feed.read_line(&mut line).unwrap();
+        assert_eq!(line, text);
+    }
+    // They are gone: there is room again, and a new page is told the zoo.
+    let mut again = overlay().unwrap();
+    stream.tell("zoo\n", "");
+    let mut line = String::new();
+    again.read_line(&mut line).unwrap();
+    assert_eq!(line, "zoo\n");
+    // The game closes: the page sees the end at once.
+    drop(stream);
+    assert_eq!(again.read_line(&mut line).unwrap(), 0);
 }
