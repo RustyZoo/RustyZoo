@@ -14,8 +14,8 @@ use super::events::Raw;
 
 /// The settings: `[RustyZoo] padSpeed` (the pointer speed in percent) and `padInvertY` (1: up on
 /// the right stick scrolls down).
-const SPEED_KEY: &str = "padSpeed";
-const INVERT_KEY: &str = "padInvertY";
+pub const SPEED_KEY: &str = "padSpeed";
+pub const INVERT_KEY: &str = "padInvertY";
 /// The stick's share of its travel that does nothing.
 const DEAD_ZONE: f32 = 0.15;
 /// The pointer speed at full travel and speed 100, in points a second, before the ramp.

@@ -154,7 +154,7 @@ fn stale(user: &Path) -> Vec<PathBuf> {
 }
 
 /// `[RustyZoo] autosaveMonths` of `ini`: 1 when missing or not a number, 0 (never) for 0 or less.
-pub(crate) fn months(ini: &Config) -> u32 {
+pub fn months(ini: &Config) -> u32 {
     ini_whole(ini, crate::profile::SECTION, KEY).map_or(1, |n| n.max(0) as u32)
 }
 

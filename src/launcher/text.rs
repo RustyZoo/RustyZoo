@@ -58,6 +58,43 @@ macro_rules! table {
 
 table! {
     CHANGELOG = "Changelog", "Nouveautés";
+    SETTINGS = "Settings", "Réglages";
+    TAB_GAME = "Game", "Jeu";
+    TAB_PAD = "Gamepad", "Manette";
+    TAB_STREAM = "Streaming", "Streaming";
+    ENHANCED_ONLY = "These settings only work in Enhanced.", "Ces réglages ne marchent qu'avec « Amélioré ».";
+    NOT_ENHANCED = "You picked Original. These settings only work in Enhanced.", "Vous avez choisi « Original ». Ces réglages ne marchent qu'avec « Amélioré ».";
+    SAVED_AT_ONCE = "Changes are saved right away.", "Les changements sont enregistrés tout de suite.";
+    NOT_KEPT = "This change could not be saved.", "Impossible d'enregistrer ce changement.";
+    AUTOSAVE = "Autosave", "Sauvegarde automatique";
+    NEVER = "Off", "Désactivée";
+    EACH_MONTH = "Every month", "Tous les mois";
+    EACH_MONTHS = "Every {} months", "Tous les {} mois";
+    AUTOSAVE_NOTE = "Counted in game months. Each zoo keeps its last 3 autosaves.", "En mois du jeu. Chaque zoo garde ses 3 dernières sauvegardes automatiques.";
+    UI_SIZE = "Button and text size", "Taille des boutons et du texte";
+    SMALL = "Small", "Petite";
+    AUTO = "Automatic", "Automatique";
+    LARGE = "Large", "Grande";
+    TIMES = "×{}", "×{}";
+    PAD_SPEED = "Pointer speed", "Vitesse du pointeur";
+    PERCENT = "{}%", "{} %";
+    PAD_INVERT = "Invert up and down on the right stick", "Inverser le haut et le bas du stick droit";
+    PAD_NOTE = "The left stick moves the pointer and the right stick moves the view.", "Le stick gauche déplace le pointeur, le droit déplace la vue.";
+    BOTS = "Allow stream bots and the OBS page", "Autoriser les bots de stream et la page OBS";
+    PORT = "Port {}", "Port {}";
+    GUESTS = "Maximum viewers in the zoo", "Nombre maximum de spectateurs dans le zoo";
+    NOBODY = "None", "Aucun";
+    WAIT = "Wait between a viewer's requests", "Délai entre deux demandes par spectateur";
+    NO_WAIT = "None", "Aucun";
+    SECONDS = "{} s", "{} s";
+    MINUTES = "{} min", "{} min";
+    APPROVAL = "I approve each request myself", "Je valide chaque demande moi-même";
+    COPY_OVERLAY = "Copy the address for OBS", "Copier l'adresse pour OBS";
+    COPY_KEY = "Copy the key for bots", "Copier la clé pour les bots";
+    OVERLAY_NOTE = "In OBS, add a Browser source and paste the address.", "Dans OBS, ajoutez une source « Navigateur » et collez l'adresse.";
+    ALLOW_FIRST = "Tick the first box to copy these.", "Cochez la première case pour pouvoir les copier.";
+    COPIED = "Copied. Don't show it on stream.", "Copié. Ne le montrez pas en stream.";
+    COPY_FAILED = "Could not copy.", "La copie a échoué.";
     SCROLL = "Scroll with the mouse wheel", "Défilez avec la molette de la souris";
     GAME_FOLDER = "Game folder", "Dossier du jeu";
     IN_APP = "Zoo Tycoon files are in this app", "Les fichiers de Zoo Tycoon sont dans cette app";
@@ -169,7 +206,17 @@ mod tests {
     #[test]
     fn every_string_has_both_languages_with_the_same_holes() {
         // Words that are the same in both languages.
-        let same = ["ORIGINAL", "OK_BUTTON", "APP_STORE", "GAME_CENTER"];
+        let same = [
+            "ORIGINAL",
+            "OK_BUTTON",
+            "APP_STORE",
+            "GAME_CENTER",
+            "TAB_STREAM",
+            "PORT",
+            "SECONDS",
+            "MINUTES",
+            "TIMES",
+        ];
         assert!(ALL.len() > 50);
         for (name, tr) in ALL {
             let (en, fr) = (tr.get(false), tr.get(true));
