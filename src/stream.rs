@@ -17,6 +17,8 @@
 //!   "viewer":ID,"name":NAME,"state":STATE}`, which are in no log.
 //! - `GET /overlay`: a page for the streaming program ([`overlay`]), with a key of its own.
 //!
+//! The chat of a Twitch channel ([`twitch`]) gives the same intents, with or without the server.
+//!
 //! The server thread never touches the game: the intents go to the main loop through a channel,
 //! which writes the events to the open feeds without blocking.
 
@@ -36,6 +38,7 @@ use crate::profile::{self, Profile};
 
 pub mod names;
 pub(crate) mod overlay;
+pub mod twitch;
 pub mod viewers;
 
 use overlay::Route;
@@ -67,7 +70,7 @@ const EVENTS: [&str; 5] = [
 /// The longest id of a viewer.
 const VIEWER_LIMIT: usize = 64;
 
-/// What a bot asks for, its names filtered.
+/// What a bot or the chat asks for, its names filtered.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Intent {
     /// The guest or the animal with this id takes the name.
@@ -77,10 +80,26 @@ pub enum Intent {
     /// The streamer accepts or refuses the request with this number.
     Accept(u32),
     Refuse(u32),
+    /// The same from the chat, accepted if true: the number of a request or a viewer's name, as
+    /// [`names::cut`] makes it.
+    Answer(bool, String),
     /// The viewer's units get their own names back, and the lists forget the viewer.
     Forget(String),
     /// The same for every viewer.
     Restore,
+    /// Someone subscribed to the channel: for the feeds, the game does nothing.
+    Subscribed(Sub),
+}
+
+/// A subscription to the channel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sub {
+    /// `sub`, `resub` or `subgift`.
+    pub kind: &'static str,
+    /// The id of who subscribed or gave the subscription.
+    pub viewer: String,
+    /// Their name, unless the filter refused it.
+    pub name: Option<String>,
 }
 
 /// What a viewer asks for: a guest who comes in, or the next newborn animal, with their name.
@@ -108,12 +127,17 @@ struct Feed {
 
 type Feeds = Arc<Mutex<Vec<Feed>>>;
 
-/// A running server.
+/// The running server, the chat being read, or both.
 pub struct Stream {
+    /// The port of the server, 0 without one.
     pub port: u16,
     /// The language of the overlay: French, else English.
     french: bool,
     intents: Receiver<Intent>,
+    sender: Sender<Intent>,
+    chat: Option<twitch::Chat>,
+    /// The number of the next [`Request`].
+    next: Arc<AtomicU32>,
     viewers: Viewers,
     feeds: Feeds,
     overlays: Feeds,
@@ -123,30 +147,37 @@ pub struct Stream {
     thread: Option<JoinHandle<()>>,
 }
 
-/// The server of the settings in the user folder `dir`, in a profile with `external_commands`;
-/// none when it is off, and a warning when it cannot start. The overlay is in French or English.
-pub fn open(profile: Profile, dir: Option<&Path>, french: bool) -> Option<Stream> {
+/// The server and the chat of the settings in the user folder `dir`, in a profile with
+/// `external_commands`; none when both are off, and a warning when one cannot start. The overlay is
+/// in French or English. The chat is for a `player` only: a scripted run may be a replay.
+pub fn open(profile: Profile, dir: Option<&Path>, french: bool, player: bool) -> Option<Stream> {
     let dir = dir?;
     // Opened whatever the settings say: the old rows of the list go at every start.
     let viewers = Viewers::open(dir, now());
     if profile.on("external_commands") != Some(true) {
         return None;
     }
-    let port = port(crate::userdir::setting(dir, profile::SECTION, KEY).as_deref())?;
-    let started = secrets(dir, port).and_then(|s| Stream::start(port, s, viewers, french));
-    match started {
-        Ok(stream) => {
-            let place = |file| place(dir, file, crate::streamer::on());
-            let (token, overlay) = (place(TOKEN_FILE), place(OVERLAY_FILE));
-            println!("stream API on http://127.0.0.1:{port}, token in {token}");
-            println!("stream overlay: its address is in {overlay}");
-            Some(stream)
-        }
-        Err(e) => {
-            crate::logln!("rustyzoo: warning: no stream API on port {port}: {e}");
-            None
+    let setting = |key| crate::userdir::setting(dir, profile::SECTION, key);
+    let mut stream = Stream::new(viewers, french);
+    if let Some(port) = port(setting(KEY).as_deref()) {
+        match secrets(dir, port).and_then(|s| stream.listen(port, s)) {
+            Ok(()) => {
+                let place = |file| place(dir, file, crate::streamer::on());
+                let (token, overlay) = (place(TOKEN_FILE), place(OVERLAY_FILE));
+                println!("stream API on http://127.0.0.1:{port}, token in {token}");
+                println!("stream overlay: its address is in {overlay}");
+            }
+            Err(e) => crate::logln!("rustyzoo: warning: no stream API on port {port}: {e}"),
         }
     }
+    let channel = setting(twitch::KEY).filter(|_| player);
+    if let Some(channel) = twitch::channel_set(channel.as_deref()) {
+        match twitch::Chat::start(channel, dir, twitch::SILENCE, twitch::tls) {
+            Ok(chat) => stream.chat = Some(chat),
+            Err(e) => crate::logln!("rustyzoo: warning: could not start the Twitch chat: {e}"),
+        }
+    }
+    (stream.thread.is_some() || stream.chat.is_some()).then_some(stream)
 }
 
 /// Where `file` is, told without the user folder's path in streamer mode (`hidden`).
@@ -229,30 +260,40 @@ fn now() -> u64 {
 }
 
 impl Stream {
+    /// Neither a server nor a chat yet.
+    fn new(viewers: Viewers, french: bool) -> Stream {
+        let (sender, intents) = channel();
+        Stream {
+            port: 0,
+            french,
+            intents,
+            sender,
+            chat: None,
+            // From the time of the start: an answer meant for an earlier run finds no request.
+            next: Arc::new(AtomicU32::new(now() as u32)),
+            viewers,
+            feeds: Feeds::default(),
+            overlays: Feeds::default(),
+            stop: Arc::default(),
+            thread: None,
+        }
+    }
+
     /// Listens on `127.0.0.1:port` (0: any free port) for requests with one of the `secrets`.
-    pub fn start(
-        port: u16,
-        secrets: Secrets,
-        viewers: Viewers,
-        french: bool,
-    ) -> io::Result<Stream> {
+    fn listen(&mut self, port: u16, secrets: Secrets) -> io::Result<()> {
         let listener = TcpListener::bind(("127.0.0.1", port))?;
         let port = listener.local_addr()?.port();
-        let (sender, intents) = channel();
-        let (feeds, overlays) = (Feeds::default(), Feeds::default());
         let server = Arc::new(Server {
             host: format!("127.0.0.1:{port}"),
             secrets,
-            dir: viewers.dir().into(),
-            sender,
-            feeds: feeds.clone(),
-            overlays: overlays.clone(),
+            dir: self.viewers.dir().into(),
+            sender: self.sender.clone(),
+            feeds: self.feeds.clone(),
+            overlays: self.overlays.clone(),
             clients: AtomicUsize::new(0),
-            // From the time of the start: an answer meant for an earlier run finds no request.
-            next: AtomicU32::new(now() as u32),
+            next: self.next.clone(),
         });
-        let stop = Arc::new(AtomicBool::new(false));
-        let stopped = stop.clone();
+        let stopped = self.stop.clone();
         let thread = std::thread::Builder::new()
             .name("stream api".into())
             .spawn(move || {
@@ -263,16 +304,21 @@ impl Stream {
                     server.spawn(client);
                 }
             })?;
-        Ok(Stream {
-            port,
-            french,
-            intents,
-            viewers,
-            feeds,
-            overlays,
-            stop,
-            thread: Some(thread),
-        })
+        (self.port, self.thread) = (port, Some(thread));
+        Ok(())
+    }
+
+    /// The next intent received: those of the server first, then those of the chat, whose requests
+    /// get their number here.
+    fn intent(&self) -> Option<Intent> {
+        if let Ok(intent) = self.intents.try_recv() {
+            return Some(intent);
+        }
+        let mut intent = self.chat.as_ref()?.intents.try_recv().ok()?;
+        if let Intent::Ask(request) = &mut intent {
+            request.number = self.next.fetch_add(1, Ordering::Relaxed);
+        }
+        Some(intent)
     }
 
     /// The commands for the start of the pass that comes, decided on the zoo as it is now: the
@@ -281,14 +327,18 @@ impl Stream {
     pub fn commands(&mut self, app: &App) -> Vec<Command> {
         self.viewers.expire(now());
         self.viewers.given.clear();
+        self.viewers.subs.clear();
         if !app.newborns().is_empty() {
             let commands = (self.viewers).christen(app.newborns(), &app.unit_names(), now());
             if !commands.is_empty() {
                 return commands;
             }
         }
-        while let Ok(intent) = self.intents.try_recv() {
-            let commands = self.viewers.decide(intent, &app.unit_names(), now());
+        // Made once: a busy chat has many intents a pass.
+        let mut zoo = None;
+        while let Some(intent) = self.intent() {
+            let zoo = zoo.get_or_insert_with(|| app.unit_names());
+            let commands = self.viewers.decide(intent, zoo, now());
             if !commands.is_empty() {
                 return commands;
             }
@@ -329,7 +379,8 @@ impl Stream {
     pub fn show(&self, app: &App, lines: &[String]) {
         if self.overlays.lock().is_ok_and(|o| !o.is_empty()) {
             let cards = overlay::cards(app, lines, &self.viewers.given, self.french);
-            self.tell(&overlay::zoo(app, self.french), &cards);
+            let subs = overlay::subs(&self.viewers.subs, self.french);
+            self.tell(&overlay::zoo(app, self.french), &(cards + &subs));
         }
     }
 
@@ -385,8 +436,8 @@ impl Drop for Stream {
                 feeds.clear();
             }
         }
-        if TcpStream::connect(("127.0.0.1", self.port)).is_ok()
-            && let Some(thread) = self.thread.take()
+        if let Some(thread) = self.thread.take()
+            && TcpStream::connect(("127.0.0.1", self.port)).is_ok()
         {
             let _ = thread.join();
         }
@@ -421,7 +472,7 @@ struct Server {
     /// The requests being read.
     clients: AtomicUsize,
     /// The number of the next [`Request`].
-    next: AtomicU32,
+    next: Arc<AtomicU32>,
 }
 
 impl Server {
@@ -547,34 +598,41 @@ fn whole(value: &Json) -> Option<u32> {
     (id.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(&id)).then_some(id as u32)
 }
 
+/// `id` as the id of a viewer, if it can be one.
+fn viewer_id(id: &str) -> Option<String> {
+    let id = id.trim();
+    let fits = !id.is_empty() && id.chars().count() <= VIEWER_LIMIT;
+    (fits && !id.contains(char::is_control)).then(|| id.to_string())
+}
+
+/// The request of `viewer` for a unit of this kind called `name`, with the number 0; none for a bot
+/// or a name that the filter refuses with the blocklist of the user folder `dir`.
+fn ask(kind: Kind, viewer: &str, name: &str, dir: &Path) -> Option<Intent> {
+    Some(Intent::Ask(Request {
+        number: 0,
+        kind,
+        viewer: viewer_id(viewer).filter(|v| !names::is_bot(v))?,
+        name: names::fit_viewer(name, dir, &Cheats::default())?,
+    }))
+}
+
 /// The intent of the request `body`, if it is one and its name passes the filter with the
 /// blocklist of the user folder `dir`. A request has the number 0.
 fn intent(body: &[u8], dir: &Path) -> Option<Intent> {
     let value = json::parse(std::str::from_utf8(body).ok()?).ok()?;
     let text = || value.get("text")?.as_str();
-    let viewer = || {
-        let id = value.get("viewer")?.as_str()?.trim();
-        let fits = !id.is_empty() && id.chars().count() <= VIEWER_LIMIT;
-        (fits && !id.contains(char::is_control)).then(|| id.to_string())
-    };
-    let ask = |kind| {
-        Some(Intent::Ask(Request {
-            number: 0,
-            kind,
-            viewer: viewer().filter(|v| !names::is_bot(v))?,
-            name: names::fit_viewer(text()?, dir, &Cheats::default())?,
-        }))
-    };
+    let viewer = || value.get("viewer")?.as_str();
+    let wish = |kind| ask(kind, viewer()?, text()?, dir);
     match value.get("intent")?.as_str()? {
         "name" => {
             let name = names::fit(text()?, dir, &Cheats::default())?;
             Some(Intent::Name(whole(value.get("id")?)?, name))
         }
-        "join" => ask(Kind::Guest),
-        "animal" => ask(Kind::Animal),
+        "join" => wish(Kind::Guest),
+        "animal" => wish(Kind::Animal),
         "accept" => Some(Intent::Accept(whole(value.get("request")?)?)),
         "refuse" => Some(Intent::Refuse(whole(value.get("request")?)?)),
-        "forget" => Some(Intent::Forget(viewer()?)),
+        "forget" => Some(Intent::Forget(viewer_id(viewer()?)?)),
         "restore" => Some(Intent::Restore),
         _ => None,
     }

@@ -140,7 +140,8 @@ struct Shell<'v> {
     script: Script,
     commands: Vec<Command>,
     log: Option<BufWriter<File>>,
-    /// The stream API of the enhanced profile, when the settings turn it on (not on the web page).
+    /// The stream API and the Twitch chat of the enhanced profile, when the settings turn one on
+    /// (not on the web page).
     #[cfg(not(target_os = "emscripten"))]
     stream: Option<rustyzoo::stream::Stream>,
     pass: u64,
@@ -220,6 +221,7 @@ impl<'v> Game<'v> {
             flags.profile,
             rustyzoo::userdir::dir().as_deref(),
             rustyzoo::bugreport::french(vfs.root()),
+            !scripted && flags.seed.is_none(),
         );
         let mut shell = Shell {
             vfs,

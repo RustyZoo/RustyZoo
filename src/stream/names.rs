@@ -45,9 +45,19 @@ pub(super) fn fit(text: &str, dir: &Path, cheats: &Cheats) -> Option<String> {
 /// both the whole and what is left must be allowed.
 pub(super) fn fit_viewer(text: &str, dir: &Path, cheats: &Cheats) -> Option<String> {
     let whole = clean(text);
-    let cut = clean(&whole.chars().take(NAME_LIMIT).collect::<String>());
+    let cut = cut(&whole);
     let fits = |name: &str| !is_bot(name) && allowed(name, dir, cheats);
     (fits(&whole) && fits(&cut)).then_some(cut)
+}
+
+/// The name a viewer called `text` has in the game.
+pub(super) fn cut(text: &str) -> String {
+    clean(&clean(text).chars().take(NAME_LIMIT).collect::<String>())
+}
+
+/// Whether the game can write the whole of `name`.
+pub(super) fn writable(name: &str) -> bool {
+    !clean(name).is_empty() && name.chars().all(in_cp1252)
 }
 
 /// `text` without its control characters, what Windows-1252 lacks and the spaces around it.

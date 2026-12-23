@@ -478,11 +478,13 @@ dependencies = [
  "nihav_indeo",
  "png",
  "ring",
+ "rustls",
  "sdl3",
  "sdl3-sys",
  "skrifa",
  "unicode-normalization",
  "ureq",
+ "webpki-roots",
  "zip",
 ]
 

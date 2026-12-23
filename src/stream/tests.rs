@@ -69,7 +69,20 @@ pub(crate) fn start_in(dir: &Path) -> Stream {
         token: TOKEN.into(),
         overlay: KEY.into(),
     };
-    Stream::start(0, secrets, Viewers::open(dir, now()), false).unwrap()
+    let mut stream = idle_in(dir);
+    stream.listen(0, secrets).unwrap();
+    stream
+}
+
+/// No server yet, for a chat alone.
+pub(crate) fn idle_in(dir: &Path) -> Stream {
+    Stream::new(Viewers::open(dir, now()), false)
+}
+
+/// Reads the chat of `server` too, and its line to the game.
+pub(crate) fn chat(stream: &mut Stream, server: &twitch::tests::Server) -> twitch::tests::Client {
+    stream.chat = Some(server.chat(stream.viewers.dir(), twitch::SILENCE));
+    server.client()
 }
 
 /// A server without a user folder.
@@ -270,8 +283,8 @@ fn the_api_is_off_without_a_port() {
 fn the_api_is_off_by_default() {
     let dir = std::env::temp_dir().join(format!("rustyzoo-stream-open-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    assert!(open(Profile::Enhanced, Some(&dir), false).is_none());
-    assert!(open(Profile::Enhanced, None, false).is_none());
+    assert!(open(Profile::Enhanced, Some(&dir), false, true).is_none());
+    assert!(open(Profile::Enhanced, None, false, true).is_none());
     let free = TcpListener::bind("127.0.0.1:0")
         .unwrap()
         .local_addr()
@@ -282,17 +295,61 @@ fn the_api_is_off_by_default() {
         format!("[RustyZoo]\nstreamApi={free}\n"),
     )
     .unwrap();
-    assert!(open(Profile::Faithful, Some(&dir), false).is_none());
+    assert!(open(Profile::Faithful, Some(&dir), false, true).is_none());
     assert!(!dir.join(TOKEN_FILE).exists() && !dir.join(OVERLAY_FILE).exists());
-    let stream = open(Profile::Enhanced, Some(&dir), false).unwrap();
+    let stream = open(Profile::Enhanced, Some(&dir), false, true).unwrap();
     assert_eq!(stream.port, free);
     assert!(dir.join(TOKEN_FILE).exists() && dir.join(OVERLAY_FILE).exists());
     // The port is taken: a warning, no server.
-    assert!(open(Profile::Enhanced, Some(&dir), false).is_none());
+    assert!(open(Profile::Enhanced, Some(&dir), false, true).is_none());
     // A server that is dropped frees its port for the next game.
     drop(stream);
-    assert!(open(Profile::Enhanced, Some(&dir), false).is_some());
+    assert!(open(Profile::Enhanced, Some(&dir), false, true).is_some());
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Without the network: every case here is one where no line is opened.
+#[test]
+fn the_chat_is_off_without_a_channel_a_player_and_the_enhanced_profile() {
+    let dir = TempDir::new("stream-chat-off");
+    let opened = |value: &str, profile, player| {
+        let ini = format!("[RustyZoo]\ntwitchChannel={value}\n");
+        dir.write("zoo.ini", ini.as_bytes());
+        open(profile, Some(&dir.0), false, player).is_some()
+    };
+    assert!(!opened("a_zoo", Profile::Faithful, true));
+    assert!(!opened("a_zoo", Profile::Enhanced, false));
+    for value in ["", "0", "-1", "a zoo", &"9".repeat(40)] {
+        assert!(!opened(value, Profile::Enhanced, true), "{value:?}");
+    }
+}
+
+#[test]
+fn a_subscription_is_a_card_in_both_languages() {
+    let sub = |kind, name: Option<&str>| Sub {
+        kind,
+        viewer: "id-12".into(),
+        name: name.map(str::to_string),
+    };
+    let subs = ["sub", "resub", "subgift"].map(|kind| sub(kind, Some("<b>Ann")));
+    let card = |text| {
+        format!(
+            "event: card\ndata: {{\"kind\":\"sub\",\"title\":\"<b>Ann\",\"text\":\"{text}\"}}\n\n"
+        )
+    };
+    let english = [
+        "just subscribed",
+        "subscribed again",
+        "gifted a subscription",
+    ];
+    assert_eq!(overlay::subs(&subs, false), english.map(card).concat());
+    let french = [
+        "vient de s'abonner",
+        "a renouvelé son abonnement",
+        "a offert un abonnement",
+    ];
+    assert_eq!(overlay::subs(&subs, true), french.map(card).concat());
+    assert_eq!(overlay::subs(&[sub("sub", None)], false), "");
 }
 
 #[test]
