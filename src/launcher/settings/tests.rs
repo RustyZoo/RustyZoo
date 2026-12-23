@@ -73,7 +73,7 @@ fn the_page_shows_what_the_game_reads_from_the_file() {
     );
     let want = [
         "Every 7 months",
-        "1.75 times",
+        "×1.75",
         "137%",
         "1",
         "1",

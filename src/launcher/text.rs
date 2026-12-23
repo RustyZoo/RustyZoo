@@ -62,39 +62,39 @@ table! {
     TAB_GAME = "Game", "Jeu";
     TAB_PAD = "Gamepad", "Manette";
     TAB_STREAM = "Streaming", "Streaming";
-    ENHANCED_ONLY = "These settings only act in the Enhanced version.", "Ces réglages n'agissent que dans la version Amélioré.";
-    NOT_ENHANCED = "You chose Original: these settings only act in the Enhanced version.", "Vous avez choisi Original : ces réglages n'agissent que dans la version Amélioré.";
-    SAVED_AT_ONCE = "Every change is saved at once.", "Chaque changement est enregistré aussitôt.";
-    NOT_KEPT = "This change could not be saved.", "Ce changement n'a pas pu être enregistré.";
-    AUTOSAVE = "Automatic save", "Sauvegarde automatique";
-    NEVER = "Off", "Jamais";
-    EACH_MONTH = "Every month", "Chaque mois";
+    ENHANCED_ONLY = "These settings only work in Enhanced.", "Ces réglages ne marchent qu'avec « Amélioré ».";
+    NOT_ENHANCED = "You picked Original. These settings only work in Enhanced.", "Vous avez choisi « Original ». Ces réglages ne marchent qu'avec « Amélioré ».";
+    SAVED_AT_ONCE = "Changes are saved right away.", "Les changements sont enregistrés tout de suite.";
+    NOT_KEPT = "This change could not be saved.", "Impossible d'enregistrer ce changement.";
+    AUTOSAVE = "Autosave", "Sauvegarde automatique";
+    NEVER = "Off", "Désactivée";
+    EACH_MONTH = "Every month", "Tous les mois";
     EACH_MONTHS = "Every {} months", "Tous les {} mois";
-    AUTOSAVE_NOTE = "Automatic save: in months of the game. The 3 newest of each zoo are kept.", "Sauvegarde automatique : en mois du jeu. Les 3 dernières de chaque zoo restent.";
-    UI_SIZE = "Size of the buttons and texts", "Taille des boutons et des textes";
+    AUTOSAVE_NOTE = "Counted in game months. Each zoo keeps its last 3 autosaves.", "En mois du jeu. Chaque zoo garde ses 3 dernières sauvegardes automatiques.";
+    UI_SIZE = "Button and text size", "Taille des boutons et du texte";
     SMALL = "Small", "Petite";
     AUTO = "Automatic", "Automatique";
     LARGE = "Large", "Grande";
-    TIMES = "{} times", "{} fois";
+    TIMES = "×{}", "×{}";
     PAD_SPEED = "Pointer speed", "Vitesse du pointeur";
     PERCENT = "{}%", "{} %";
-    PAD_INVERT = "Swap up and down on the right stick", "Inverser le haut et le bas du stick droit";
-    PAD_NOTE = "The left stick moves the pointer, the right stick moves the view.", "Le stick gauche déplace le pointeur, le stick droit déplace la vue.";
-    BOTS = "Allow stream bots and the overlay", "Autoriser les bots de stream et l'overlay";
+    PAD_INVERT = "Invert up and down on the right stick", "Inverser le haut et le bas du stick droit";
+    PAD_NOTE = "The left stick moves the pointer and the right stick moves the view.", "Le stick gauche déplace le pointeur, le droit déplace la vue.";
+    BOTS = "Allow stream bots and the OBS page", "Autoriser les bots de stream et la page OBS";
     PORT = "Port {}", "Port {}";
-    GUESTS = "Viewers in the zoo at once", "Spectateurs en même temps dans le zoo";
+    GUESTS = "Maximum viewers in the zoo", "Nombre maximum de spectateurs dans le zoo";
     NOBODY = "None", "Aucun";
-    WAIT = "Wait between two requests of a viewer", "Attente entre deux demandes d'un spectateur";
-    NO_WAIT = "None", "Aucune";
+    WAIT = "Wait between a viewer's requests", "Délai entre deux demandes par spectateur";
+    NO_WAIT = "None", "Aucun";
     SECONDS = "{} s", "{} s";
     MINUTES = "{} min", "{} min";
-    APPROVAL = "Each request waits for my approval", "Chaque demande attend mon accord";
-    COPY_OVERLAY = "Copy the overlay address", "Copier l'adresse de l'overlay";
-    COPY_KEY = "Copy the bot key", "Copier la clé des bots";
-    OVERLAY_NOTE = "Overlay: in OBS, add a Browser source and paste the address into it.", "Overlay : dans OBS, ajoutez une source « Navigateur » et collez-y l'adresse.";
-    ALLOW_FIRST = "To copy them, first allow the bots and the overlay.", "Pour les copier, autorisez d'abord les bots et l'overlay.";
-    COPIED = "Copied. Keep it private: do not show it on your stream.", "Copié. Gardez-le pour vous : ne le montrez pas pendant le stream.";
-    COPY_FAILED = "It could not be copied.", "La copie n'a pas marché.";
+    APPROVAL = "I approve each request myself", "Je valide chaque demande moi-même";
+    COPY_OVERLAY = "Copy the address for OBS", "Copier l'adresse pour OBS";
+    COPY_KEY = "Copy the key for bots", "Copier la clé pour les bots";
+    OVERLAY_NOTE = "In OBS, add a Browser source and paste the address.", "Dans OBS, ajoutez une source « Navigateur » et collez l'adresse.";
+    ALLOW_FIRST = "Tick the first box to copy these.", "Cochez la première case pour pouvoir les copier.";
+    COPIED = "Copied. Don't show it on stream.", "Copié. Ne le montrez pas en stream.";
+    COPY_FAILED = "Could not copy.", "La copie a échoué.";
     SCROLL = "Scroll with the mouse wheel", "Défilez avec la molette de la souris";
     GAME_FOLDER = "Game folder", "Dossier du jeu";
     IN_APP = "Zoo Tycoon files are in this app", "Les fichiers de Zoo Tycoon sont dans cette app";
@@ -215,6 +215,7 @@ mod tests {
             "PORT",
             "SECONDS",
             "MINUTES",
+            "TIMES",
         ];
         assert!(ALL.len() > 50);
         for (name, tr) in ALL {
