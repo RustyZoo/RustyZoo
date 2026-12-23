@@ -313,7 +313,9 @@ fn viewers_who_join_at_once_come_in_one_by_one_and_the_run_replays_without_the_a
         assert!(posted(stream, &body));
     };
     let (log, hash) = zoo_game(true, |app| {
-        ["Ann", "Bob", "Cid"].map(|name| ask(&stream, name));
+        for name in ["Ann", "Bob", "Cid"] {
+            ask(&stream, name);
+        }
         let mut log = Vec::new();
         for (n, came) in (0..).zip([1, 1, 2, 2, 3, 3]) {
             if n == 2 || n == 4 {
