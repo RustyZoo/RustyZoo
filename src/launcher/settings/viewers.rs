@@ -249,7 +249,7 @@ pub(in crate::launcher) fn typed_at(state: &State) -> Option<[i32; 4]> {
     let page = state.settings.as_ref().filter(|page| page.typing)?;
     let places = page.places(state.asked().len(), state.extra());
     let [l, t, r, b] = places.iter().find(|p| p.0 == Hit::Field)?.1;
-    Some([l, t, r, b + 14])
+    Some([l, t, r, b + 18])
 }
 
 /// Gives `event` to the field that is typed in, if there is one, with `target` telling what lies
