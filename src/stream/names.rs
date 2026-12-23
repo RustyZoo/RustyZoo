@@ -50,6 +50,11 @@ pub(super) fn fit_viewer(text: &str, dir: &Path, cheats: &Cheats) -> Option<Stri
     (fits(&whole) && fits(&cut)).then_some(cut)
 }
 
+/// Whether the game can write the whole of `name`.
+pub(super) fn writable(name: &str) -> bool {
+    !clean(name).is_empty() && name.chars().all(in_cp1252)
+}
+
 /// `text` without its control characters, what Windows-1252 lacks and the spaces around it.
 fn clean(text: &str) -> String {
     let kept = text.chars().filter(|&c| !c.is_control() && in_cp1252(c));

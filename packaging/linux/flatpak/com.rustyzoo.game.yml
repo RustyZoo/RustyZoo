@@ -14,7 +14,7 @@ finish-args:
   - --socket=pulseaudio
   - --device=dri
   # The update check is off in a Flatpak; the network is for the opt-in crash reports and
-  # statistics and for the free trials' download.
+  # statistics, the free trials' download and the Twitch chat (off by default).
   - --share=network
   # The window's app id, so the desktop shows the icon.
   - --env=SDL_APP_ID=com.rustyzoo.game

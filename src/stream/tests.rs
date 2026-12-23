@@ -69,7 +69,20 @@ pub(crate) fn start_in(dir: &Path) -> Stream {
         token: TOKEN.into(),
         overlay: KEY.into(),
     };
-    Stream::start(0, secrets, Viewers::open(dir, now()), false).unwrap()
+    let mut stream = idle_in(dir);
+    stream.listen(0, secrets).unwrap();
+    stream
+}
+
+/// No server yet, for a chat alone.
+pub(crate) fn idle_in(dir: &Path) -> Stream {
+    Stream::new(Viewers::open(dir, now()), false)
+}
+
+/// Reads the chat of `server` too, and its line to the game.
+pub(crate) fn chat(stream: &mut Stream, server: &twitch::tests::Server) -> twitch::tests::Client {
+    stream.chat = Some(server.chat(stream.viewers.dir(), twitch::SILENCE));
+    server.client()
 }
 
 /// A server without a user folder.
@@ -270,8 +283,8 @@ fn the_api_is_off_without_a_port() {
 fn the_api_is_off_by_default() {
     let dir = std::env::temp_dir().join(format!("rustyzoo-stream-open-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    assert!(open(Profile::Enhanced, Some(&dir), false).is_none());
-    assert!(open(Profile::Enhanced, None, false).is_none());
+    assert!(open(Profile::Enhanced, Some(&dir), false, true).is_none());
+    assert!(open(Profile::Enhanced, None, false, true).is_none());
     let free = TcpListener::bind("127.0.0.1:0")
         .unwrap()
         .local_addr()
@@ -282,16 +295,16 @@ fn the_api_is_off_by_default() {
         format!("[RustyZoo]\nstreamApi={free}\n"),
     )
     .unwrap();
-    assert!(open(Profile::Faithful, Some(&dir), false).is_none());
+    assert!(open(Profile::Faithful, Some(&dir), false, true).is_none());
     assert!(!dir.join(TOKEN_FILE).exists() && !dir.join(OVERLAY_FILE).exists());
-    let stream = open(Profile::Enhanced, Some(&dir), false).unwrap();
+    let stream = open(Profile::Enhanced, Some(&dir), false, true).unwrap();
     assert_eq!(stream.port, free);
     assert!(dir.join(TOKEN_FILE).exists() && dir.join(OVERLAY_FILE).exists());
     // The port is taken: a warning, no server.
-    assert!(open(Profile::Enhanced, Some(&dir), false).is_none());
+    assert!(open(Profile::Enhanced, Some(&dir), false, true).is_none());
     // A server that is dropped frees its port for the next game.
     drop(stream);
-    assert!(open(Profile::Enhanced, Some(&dir), false).is_some());
+    assert!(open(Profile::Enhanced, Some(&dir), false, true).is_some());
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

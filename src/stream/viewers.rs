@@ -9,7 +9,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::{Intent, Request};
+use super::{Intent, Request, Sub};
 use crate::app::{Command, External, Kind, NAME_LIMIT, Names};
 use crate::mcp::json::{self, Json};
 use crate::{profile, userdir};
@@ -73,6 +73,8 @@ pub struct Viewers {
     told: String,
     /// The names given since the last pass began.
     pub(super) given: Vec<Given>,
+    /// Who subscribed since the last pass began, if the name may be shown.
+    pub(super) subs: Vec<Sub>,
     cap: u32,
     cooldown: u64,
     approval: bool,
@@ -90,6 +92,7 @@ impl Viewers {
             waiting: Vec::new(),
             told: String::new(),
             given: Vec::new(),
+            subs: Vec::new(),
             cap: number(dir, CAP),
             cooldown: number(dir, COOLDOWN).into(),
             approval: number(dir, APPROVAL) != 0,
@@ -118,6 +121,7 @@ impl Viewers {
             Intent::Name(id, name) => return vec![rename(id, name)],
             Intent::Forget(viewer) => return self.give_back(|v| v == viewer, zoo),
             Intent::Restore => return self.give_back(|_| true, zoo),
+            Intent::Subscribed(sub) => self.subscribed(sub),
             Intent::Ask(request) => {
                 let full = self.approval && self.pending.len() >= QUEUE;
                 let why = self.limit(&request, zoo, now);
@@ -264,6 +268,19 @@ impl Viewers {
             ("state".into(), Json::text(state)),
         ];
         fields.extend(why.map(|why| ("why".into(), Json::text(why))));
+        self.told += &format!("{}\n", Json::Obj(fields));
+    }
+
+    /// A line for the feed, without the name when the filter refused it, and a card for the overlay.
+    fn subscribed(&mut self, sub: Sub) {
+        let mut fields = vec![
+            ("notice".into(), Json::text(sub.kind)),
+            ("viewer".into(), Json::text(&*sub.viewer)),
+        ];
+        if let Some(name) = &sub.name {
+            fields.push(("name".into(), Json::text(&**name)));
+            self.subs.push(sub);
+        }
         self.told += &format!("{}\n", Json::Obj(fields));
     }
 

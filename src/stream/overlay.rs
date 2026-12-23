@@ -10,6 +10,7 @@
 //! The names are looked up here, after the pass, and go to the page only. A viewer's id never does,
 //! nor a request that waits for the streamer.
 
+use super::Sub;
 use super::viewers::Given;
 use crate::app::{App, Kind, Names};
 use crate::mcp::json::Json;
@@ -126,6 +127,22 @@ pub(crate) fn cards(app: &App, lines: &[String], given: &[Given], french: bool) 
         card(kind, g.name.clone(), text)
     });
     told.chain(named).collect()
+}
+
+/// The messages for the viewers who subscribed.
+pub(super) fn subs(subs: &[Sub], french: bool) -> String {
+    let told = subs.iter().filter_map(|sub| {
+        let text = match (sub.kind, french) {
+            ("sub", false) => "just subscribed",
+            ("sub", true) => "vient de s'abonner",
+            ("resub", false) => "subscribed again",
+            ("resub", true) => "renouvelle son abonnement",
+            (_, false) => "gave a subscription",
+            (_, true) => "offre un abonnement",
+        };
+        Some(card("sub", sub.name.clone()?, text.into()))
+    });
+    told.collect()
 }
 
 /// What a log line tells the overlay.
