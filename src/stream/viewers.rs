@@ -23,14 +23,12 @@ pub const COOLDOWN: (&str, u32) = ("viewerCooldown", 300);
 pub const APPROVAL: (&str, u32) = ("viewerApproval", 0);
 /// The seconds between two joins, whoever they are.
 const PAUSE: u64 = 5;
-/// The most requests that wait for the streamer, and the most that wait for an animal.
+/// The most requests that wait for the streamer, for an animal, and for their turn to join.
 const QUEUE: usize = 100;
-/// The seconds a request waits for the streamer.
+/// The seconds a request waits for the streamer, and then a guest for their turn.
 const PATIENCE: u64 = 300;
 /// The seconds a row is kept: 30 days.
 const KEPT: u64 = 30 * 24 * 60 * 60;
-/// The refusal that only the pause between two joins gives.
-const PAUSED: &str = "pause";
 
 /// A guest or an animal that was given a viewer's name.
 #[derive(Debug, Clone, PartialEq)]
@@ -67,8 +65,8 @@ pub struct Viewers {
     asked: Option<Request>,
     /// The requests that wait for the streamer, and since when.
     pending: Vec<(Request, u64)>,
-    /// Those that wait for an animal, first come first.
-    waiting: Vec<Request>,
+    /// Those that wait for an animal, or for their turn to join, and since when, first come first.
+    waiting: Vec<(Request, u64)>,
     /// The lines for the feed since the last [`Viewers::take_told`].
     told: String,
     /// The names given since the last pass began.
@@ -116,7 +114,6 @@ impl Viewers {
     /// The commands that carry out `intent`, none when it is refused or waits. `zoo` holds the
     /// names in the zoo. The game must apply them before anything else changes the zoo.
     pub(super) fn decide(&mut self, intent: Intent, zoo: &Names, now: u64) -> Vec<Command> {
-        let numbered = |v: &Viewers, n| v.pending.iter().position(|p| p.0.number == n);
         match intent {
             Intent::Name(id, name) => return vec![rename(id, name)],
             Intent::Forget(viewer) => return self.give_back(|v| v == viewer, zoo),
@@ -131,34 +128,32 @@ impl Viewers {
                     self.tell(&request, "approval", None);
                     self.pending.push((request, now));
                 } else {
-                    return self.grant(request);
+                    return self.grant(request, now);
                 }
             }
             Intent::Answer(yes, who) => {
-                let Some(n) = self.called(&who) else {
+                let Some(n) = self.called(yes, &who) else {
                     return Vec::new();
                 };
                 let answer = if yes { Intent::Accept } else { Intent::Refuse };
                 return self.decide(answer(n), zoo, now);
             }
             Intent::Accept(n) => {
-                if let Some(at) = numbered(self, n) {
-                    let (request, date) = self.pending.remove(at);
+                if let Some(at) = self.pending.iter().position(|p| p.0.number == n) {
+                    let request = self.pending.remove(at).0;
                     match self.limit(&request, zoo, now) {
-                        None => return self.grant(request),
-                        // It is over in a moment: the streamer may accept it again.
-                        Some(PAUSED) => {
-                            self.tell(&request, "approval", Some(PAUSED));
-                            self.pending.insert(at, (request, date));
-                        }
+                        None => return self.grant(request, now),
                         why => self.tell(&request, "refused", why),
                     }
                 }
             }
             Intent::Refuse(n) => {
-                if let Some(at) = numbered(self, n) {
-                    let request = self.pending.remove(at).0;
-                    self.tell(&request, "refused", Some("streamer"));
+                let of = |p: &mut (Request, u64)| p.0.number == n;
+                let gone: Vec<_> = (self.pending.extract_if(.., of))
+                    .chain(self.waiting.extract_if(.., |w| joins(w) && of(w)))
+                    .collect();
+                for (request, _) in &gone {
+                    self.tell(request, "refused", Some("streamer"));
                 }
             }
         }
@@ -166,9 +161,11 @@ impl Viewers {
     }
 
     /// The number of the request that waits for the streamer under the number `who`, else of the
-    /// oldest under the name `who`, in any case.
-    fn called(&self, who: &str) -> Option<u32> {
-        let mut waiting = self.pending.iter().map(|p| &p.0);
+    /// oldest under the name `who`, in any case. A guest who waits for their turn can still be
+    /// refused (not `yes`), after those.
+    fn called(&self, yes: bool, who: &str) -> Option<u32> {
+        let guests = self.waiting.iter().filter(|w| !yes && joins(w));
+        let mut waiting = self.pending.iter().chain(guests).map(|p| &p.0);
         let number = who.parse().ok();
         let name = who.to_lowercase();
         (waiting.clone().find(|r| Some(r.number) == number))
@@ -179,44 +176,66 @@ impl Viewers {
     /// Why the viewer cannot have what `request` asks for now, if so.
     fn limit(&self, request: &Request, zoo: &Names, now: u64) -> Option<&'static str> {
         let (kind, viewer) = (request.kind, &request.viewer);
-        let mut queued = self.pending.iter().map(|p| &p.0).chain(&self.waiting);
-        let full = match kind {
-            Kind::Guest => {
-                let guests = self.living(zoo).iter().filter(|r| r.kind == kind).count();
-                guests >= self.cap as usize
-            }
-            Kind::Animal => self.waiting.len() >= QUEUE,
+        let mut queued = self.pending.iter().chain(&self.waiting).map(|p| &p.0);
+        let waiting = self.waiting.iter().filter(|w| w.0.kind == kind).count();
+        let capped = || {
+            let guests = self.living(zoo).iter().filter(|r| r.kind == kind).count();
+            guests + waiting >= self.cap as usize
         };
-        let within = |r: &(Kind, String, u64), time| r.0 == kind && now.abs_diff(r.2) < time;
-        let mut recent = self.recent.iter();
+        let full = waiting >= QUEUE || (kind == Kind::Guest && capped());
+        let mut recent = self.recent.iter().filter(|r| r.0 == kind);
         if self.lives(kind, viewer, zoo) {
             Some("here")
         } else if queued.any(|r| r.kind == kind && r.viewer == *viewer) {
             Some("asked")
         } else if full {
             Some("full")
-        } else if recent.any(|r| r.1 == *viewer && within(r, self.cooldown)) {
-            Some("cooldown")
         } else {
-            let paused = kind == Kind::Guest && self.recent.iter().any(|r| within(r, PAUSE));
-            paused.then_some(PAUSED)
+            let cools = recent.any(|r| r.1 == *viewer && now.abs_diff(r.2) < self.cooldown);
+            cools.then_some("cooldown")
         }
     }
 
-    /// Hands a join to the game, or puts the viewer on the list for an animal.
-    fn grant(&mut self, request: Request) -> Vec<Command> {
-        match request.kind {
-            Kind::Guest => {
-                let name = Box::leak(request.name.clone().into());
-                self.asked = Some(request);
-                vec![Command::External(External::Join(name))]
-            }
-            Kind::Animal => {
-                self.tell(&request, "waiting", None);
-                self.waiting.push(request);
-                Vec::new()
-            }
+    /// Whether the last join is too recent for another.
+    fn paused(&self, now: u64) -> bool {
+        let mut recent = self.recent.iter();
+        recent.any(|r| r.0 == Kind::Guest && now.abs_diff(r.2) < PAUSE)
+    }
+
+    /// Hands a join to the game, or puts the viewer on the list: for an animal, or for their turn
+    /// after the pause.
+    fn grant(&mut self, request: Request, now: u64) -> Vec<Command> {
+        if request.kind == Kind::Guest && !self.paused(now) {
+            let name = Box::leak(request.name.clone().into());
+            self.asked = Some(request);
+            return vec![Command::External(External::Join(name))];
         }
+        self.tell(&request, "waiting", None);
+        self.waiting.push((request, now));
+        Vec::new()
+    }
+
+    /// The place on the list of the guest whose turn it is.
+    pub(super) fn next(&self, now: u64) -> Option<usize> {
+        let first = self.waiting.iter().position(joins);
+        first.filter(|_| !self.paused(now))
+    }
+
+    /// The command that lets in the guest whose turn it is; one the limits now refuse gives the
+    /// turn to the next. Comes before [`Viewers::decide`], which would let a new guest pass them.
+    pub(super) fn turn(&mut self, zoo: &Names, now: u64) -> Vec<Command> {
+        while let Some(at) = self.next(now) {
+            let request = self.waiting.remove(at).0;
+            // Those behind take no place from this one.
+            let behind = std::mem::take(&mut self.waiting);
+            let why = self.limit(&request, zoo, now);
+            self.waiting = behind;
+            if why.is_none() {
+                return self.grant(request, now);
+            }
+            self.tell(&request, "refused", why);
+        }
+        Vec::new()
     }
 
     /// The commands that give the `newborns` (ids) the names that wait, first come first. A viewer
@@ -227,8 +246,8 @@ impl Viewers {
             let Some(own) = zoo.get(&(Kind::Animal, id)) else {
                 continue;
             };
-            while !self.waiting.is_empty() {
-                let request = self.waiting.remove(0);
+            while let Some(at) = self.waiting.iter().position(|w| !joins(w)) {
+                let request = self.waiting.remove(at).0;
                 if self.lives(Kind::Animal, &request.viewer, zoo) {
                     self.tell(&request, "refused", Some("here"));
                     continue;
@@ -332,11 +351,10 @@ impl Viewers {
         living.retain(|r| of(&r.viewer));
         let give = |r: &&Row| rename(r.id, r.original.clone());
         let back = living.iter().map(give).collect();
-        let gone: Vec<Request> = (self.pending.extract_if(.., |p| of(&p.0.viewer)))
-            .map(|p| p.0)
-            .chain(self.waiting.extract_if(.., |r| of(&r.viewer)))
+        let gone: Vec<_> = (self.pending.extract_if(.., |p| of(&p.0.viewer)))
+            .chain(self.waiting.extract_if(.., |w| of(&w.0.viewer)))
             .collect();
-        for request in &gone {
+        for (request, _) in &gone {
             self.tell(request, "refused", Some("forgotten"));
         }
         let before = self.rows.len();
@@ -347,12 +365,15 @@ impl Viewers {
         back
     }
 
-    /// Drops what is too old: rows, cooldowns and requests the streamer did not answer.
+    /// Drops what is too old: rows, cooldowns, requests the streamer did not answer and guests
+    /// whose turn did not come.
     pub(super) fn expire(&mut self, now: u64) {
         let longest = self.cooldown.max(PAUSE);
         self.recent.retain(|r| now.abs_diff(r.2) < longest);
         let old = |p: &mut (Request, u64)| now.abs_diff(p.1) >= PATIENCE;
-        let gone: Vec<_> = self.pending.extract_if(.., old).collect();
+        let gone: Vec<_> = (self.pending.extract_if(.., old))
+            .chain(self.waiting.extract_if(.., |w| joins(w) && old(w)))
+            .collect();
         for (request, _) in &gone {
             self.tell(request, "expired", None);
         }
@@ -378,6 +399,11 @@ impl Viewers {
             crate::logln!("rustyzoo: warning: cannot write {LIST_FILE}: {e}");
         }
     }
+}
+
+/// Whether one on the list waits for their turn to join, not for an animal.
+fn joins(waiting: &(Request, u64)) -> bool {
+    waiting.0.kind == Kind::Guest
 }
 
 /// The intent that asks for a unit of this kind.
