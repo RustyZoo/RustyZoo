@@ -303,6 +303,112 @@ fn a_viewer_joins_over_the_stream_api_and_is_forgotten() {
     });
 }
 
+#[cfg(not(target_os = "emscripten"))]
+#[test]
+fn a_viewer_joins_from_the_chat_alone_and_the_run_replays_without_it() {
+    use crate::stream::{tests, twitch::tests::Server, twitch::tests::said};
+    let dir = crate::fixtures::TempDir::new("external-chat");
+    let mut stream = tests::idle_in(&dir.0);
+    let server = Server::new();
+    let mut client = tests::chat(&mut stream, &server);
+    let (log, hash) = zoo_game(true, |app| {
+        let mut log = Vec::new();
+        client.say(&said("id-12", "Ann", "", "hello zoo"));
+        log.extend(streamed(&mut stream, app, 0, &[]));
+        assert_eq!(log.iter().filter(|l| l.contains("external")).count(), 0);
+        client.say(&said("id-12", "Ann", "", "!zoo now"));
+        log.extend(streamed(&mut stream, app, 1, &[]));
+        assert_eq!(guests(app), ["Ann"]);
+        // Only the viewer is forgotten, not who else says it.
+        client.say(&said("id-13", "Bob", "", "!forgetme"));
+        log.extend(streamed(&mut stream, app, 2, &[]));
+        assert_eq!(guests(app), ["Ann"]);
+        client.say(&said("id-12", "Ann", "", "!forgetme"));
+        log.extend(streamed(&mut stream, app, 3, &[]));
+        assert_eq!(guests(app), ["Guest 1"]);
+        (log, state(app))
+    });
+    let all = log.join("\n");
+    for private in ["id-1", "hello", "now", "Bob"] {
+        assert!(!all.contains(private), "{private}: {all}");
+    }
+    let script = read_back(&log);
+    assert_eq!(script.len(), 2);
+    zoo_game(true, |app| {
+        for n in 0..4 {
+            let due: Vec<_> = script.iter().filter(|c| c.0 == n).map(|c| c.1).collect();
+            app.pass(n * 70, &due);
+        }
+        assert_eq!(state(app), hash);
+    });
+}
+
+#[cfg(not(target_os = "emscripten"))]
+#[test]
+fn the_chat_shares_the_requests_the_feed_and_the_overlay_of_the_api() {
+    use crate::stream::{tests, twitch::tests::Server, twitch::tests::said};
+    use std::io::BufRead;
+    let dir = crate::fixtures::TempDir::new("external-chat-api");
+    dir.write("zoo.ini", b"[RustyZoo]\nviewerApproval=1\n");
+    let mut stream = tests::start_in(&dir.0);
+    let (mut feed, mut overlay) = (tests::feed(&stream), tests::overlay_feed(&stream));
+    let server = Server::new();
+    let mut client = tests::chat(&mut stream, &server);
+    let mut line = || {
+        let mut line = String::new();
+        feed.read_line(&mut line).unwrap();
+        crate::mcp::json::parse(&line).unwrap()
+    };
+    let text = |line: &crate::mcp::json::Json, key| Some(line.get(key)?.as_str()?.to_string());
+    zoo_game(true, |app| {
+        // The same viewer over the API and in the chat: one request.
+        assert!(posted(
+            &stream,
+            r#"{"intent":"join","viewer":"12","text":"Ann"}"#
+        ));
+        client.say(&said("12", "Ann", "", "!zoo"));
+        client.say(&said("13", "Bob_with_a_long_name", "", "!zoo"));
+        streamed(&mut stream, app, 0, &[]);
+        let told = [line(), line(), line()];
+        let states = told.each_ref().map(|t| text(t, "state").unwrap());
+        assert_eq!(states, ["approval", "refused", "approval"]);
+        assert_eq!(text(&told[1], "why").unwrap(), "asked");
+        let numbers = told.each_ref().map(|t| t.get("request").unwrap().as_f64());
+        assert!(numbers[0] < numbers[1] && numbers[1] < numbers[2]);
+        // Bob cannot accept himself; a moderator can, by the name in the chat.
+        let accept = "!accept @bob_WITH_a_long_name";
+        client.say(&said("13", "Bob_with_a_long_name", "vip/1", accept));
+        client.say(&said("14", "Mia", "moderator/1", "!accept Bo"));
+        streamed(&mut stream, app, 1, &[]);
+        assert_eq!(guests(app), [""; 0]);
+        client.say(&said("14", "Mia", "moderator/1", accept));
+        client.say(
+            "@display-name=Zed;msg-id=subgift;user-id=15 :tmi.twitch.tv USERNOTICE #a_zoo\r\n\
+             @display-name=Nightbot;msg-id=sub;user-id=16 :tmi.twitch.tv USERNOTICE #a_zoo\r\n",
+        );
+        for n in 2..5 {
+            let lines = streamed(&mut stream, app, n, &[]);
+            stream.show(app, &lines);
+        }
+        assert_eq!(guests(app), ["Bob_with_a_long_n"]);
+        assert_eq!(text(&line(), "state").unwrap(), "taken");
+        let gift = r#"{"notice":"subgift","viewer":"15","name":"Zed"}"#;
+        assert_eq!(line().to_string(), gift);
+        assert_eq!(line().to_string(), r#"{"notice":"sub","viewer":"16"}"#);
+        stream.show(app, &["pass 5 t=350 sim scenario end won".into()]);
+        let mut told = shown(&mut overlay, "won|");
+        told.retain(|t| !t.starts_with('{'));
+        assert_eq!(
+            told[..2],
+            [
+                "guest|Bob_with_a_long_n|is visiting the zoo",
+                "sub|Zed|gifted a subscription"
+            ]
+        );
+        assert_eq!(told.len(), 3);
+    });
+}
+
 /// Posts the wish of `viewer` for an animal called `name`.
 #[cfg(not(target_os = "emscripten"))]
 fn wish(stream: &crate::stream::Stream, viewer: &str, name: &str) {

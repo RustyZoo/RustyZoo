@@ -30,6 +30,9 @@ lzxd = "0.2.7"
 # The crash reports, the statistics and the updater; the web build has no network (docs/web.md).
 [target.'cfg(not(target_os = "emscripten"))'.dependencies]
 ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
+# The line to the Twitch chat: what ureq already builds, with the features it uses.
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1.0.12"
 
 # The month and weekday names of the user's time locale (text::format::date).
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]

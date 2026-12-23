@@ -432,6 +432,33 @@ fn a_request_waits_for_the_streamer_when_the_setting_says_so() {
 }
 
 #[test]
+fn a_request_is_answered_by_the_name_of_its_viewer() {
+    let dir = TempDir::new("viewers-approval-name");
+    setting(&dir, "viewerApproval=1");
+    let (mut v, zoo) = (Viewers::open(&dir.0, T), zoo(&[]));
+    let names = ["Ann", "Bob", "ANN", "Zoé", "7", "8"];
+    for (n, name) in (5..).zip(names) {
+        v.decide(ask(n, Kind::Animal, &n.to_string(), name), &zoo, T);
+    }
+    v.take_told();
+    let mut answer = |yes, who: &str| {
+        assert_eq!(v.decide(Intent::Answer(yes, who.into()), &zoo, T), []);
+        told(&mut v)
+    };
+    for nobody in ["", "An", "Anna", "4", "-1", "4294967296"] {
+        assert_eq!(answer(true, nobody), [""; 0], "{nobody}");
+    }
+    // The oldest of two with the same name first.
+    assert_eq!(answer(true, "ann"), ["5 waiting"]);
+    // A number is a request that waits (the one of "ANN"), then a name.
+    assert_eq!(answer(false, "7"), ["7 refused streamer"]);
+    assert_eq!(answer(true, "7"), ["9 waiting"]);
+    assert_eq!(answer(true, "7"), [""; 0]);
+    assert_eq!(answer(true, "Ann"), [""; 0]);
+    assert_eq!(answer(false, "ZOÉ"), ["8 refused streamer"]);
+}
+
+#[test]
 fn the_limits_are_checked_again_when_the_streamer_accepts() {
     let dir = TempDir::new("viewers-approval-limits");
     setting(&dir, "viewerApproval=1\nviewerGuests=1");
