@@ -1,5 +1,5 @@
-//! The votes of the viewers on what happens in the zoo. The streamer starts one with a key, or
-//! they start by themselves; the viewers type the number of a choice in the chat, or a bot sends
+//! The votes of the viewers on what happens in the zoo. The streamer starts one with a key, the
+//! chat or a bot, or they start by themselves; the viewers type the number of a choice in the chat, or a bot sends
 //! it. All of it (the draw, the count, the clock) is decided here, outside the simulation and with
 //! random numbers of its own; the game gets the result and the words to the streamer only, as
 //! `external` commands.
@@ -16,6 +16,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use super::Intent;
 use super::overlay;
 use super::viewers::number;
 use crate::app::{App, Command, External};
@@ -108,7 +109,12 @@ impl Event {
 pub(super) struct Ballot {
     secret: RandomState,
     count: Mutex<Count>,
+    orders: Mutex<Orders>,
 }
+
+/// What the streamer and the moderators asked for since the last pass, in the chat or with a bot:
+/// a vote, and the viewers paused (true) or let back.
+type Orders = (bool, Option<bool>);
 
 #[derive(Default)]
 struct Count {
@@ -119,8 +125,26 @@ struct Count {
 }
 
 impl Ballot {
+    /// Does what `intent` asks if it is about the votes, else gives it back: no queue, so a rush
+    /// neither delays nor drops any of it.
+    pub(super) fn take(&self, intent: Intent) -> Option<Intent> {
+        match intent {
+            Intent::Vote(viewer, choice) => self.cast(&viewer, choice),
+            Intent::StartVote => drop(self.orders.lock().map(|mut o| o.0 = true)),
+            Intent::Pause(on) => drop(self.orders.lock().map(|mut o| o.1 = Some(on))),
+            other => return Some(other),
+        }
+        None
+    }
+
+    /// The orders since the last call.
+    fn orders(&self) -> Orders {
+        let orders = self.orders.lock();
+        orders.map_or((false, None), |mut o| std::mem::take(&mut *o))
+    }
+
     /// `viewer` votes for `choice`, from 1; nothing happens when no vote with that choice runs.
-    pub(super) fn cast(&self, viewer: &str, choice: usize) {
+    fn cast(&self, viewer: &str, choice: usize) {
         let Ok(mut count) = self.count.lock() else {
             return;
         };
@@ -217,7 +241,8 @@ impl Votes {
     /// once the game runs.
     pub(super) fn tick(&mut self, app: &App, now: Duration) -> Option<Command> {
         let past = now.saturating_sub(std::mem::replace(&mut self.last, now));
-        let (vote, suspend) = std::mem::take(&mut self.pressed);
+        let (key, toggle) = std::mem::take(&mut self.pressed);
+        let (order, pause) = self.ballot.orders();
         if self.zoo != app.zoo_number() {
             self.cancel(now);
             self.zoo = app.zoo_number();
@@ -229,16 +254,17 @@ impl Votes {
             self.next += past;
             self.auto += past;
         }
-        if suspend {
-            self.suspended = !self.suspended;
-            if self.suspended {
+        let suspend = pause.unwrap_or(self.suspended ^ toggle);
+        if suspend != self.suspended {
+            self.suspended = suspend;
+            if suspend {
                 self.cancel(now);
                 self.say(SUSPENDED);
             } else {
                 self.say(RESUMED);
             }
         }
-        if vote {
+        if key || order {
             self.asked(app, now);
         }
         if self.suspended {
@@ -421,15 +447,16 @@ impl Votes {
         self.board = board(self.french, (title, note, &time), rows, false);
     }
 
-    /// Tells the streamer `words`, in English or French.
+    /// Tells the streamer `words`, in English or French, once when they come twice in a row.
     fn say(&mut self, (en, fr): (&str, &str)) {
         self.said.push(if self.french { fr } else { en }.into());
+        self.said.dedup();
     }
 }
 
 const SUSPENDED: (&str, &str) = (
-    "Viewers are paused: they can't vote or come in. Press Ctrl+U to let them back.",
-    "Les spectateurs sont en pause : ils ne peuvent ni voter ni entrer. Ctrl+U pour les laisser revenir.",
+    "Viewers are paused: they can't vote or come in. Ctrl+U or !resume lets them back.",
+    "Les spectateurs sont en pause : ils ne peuvent ni voter ni entrer. Ctrl+U ou !resume pour les laisser revenir.",
 );
 const RESUMED: (&str, &str) = (
     "Viewers can take part again.",

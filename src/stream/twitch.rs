@@ -6,6 +6,8 @@
 //! - `1`, `2` or `3` as the first word is a vote, while one runs ([`super::votes`]).
 //! - `!accept NAME` and `!refuse NAME` answer the request of that viewer (its number does too),
 //!   from the broadcaster or a moderator only.
+//! - `!vote` starts a vote, `!pause` and `!resume` pause the viewers and let them back, from the
+//!   same people.
 //! - A subscription notice (`sub`, `resub`, `subgift`) becomes a [`Sub`].
 //!
 //! The rest of the chat is dropped as it is read, and no text or name of it goes to the log. The
@@ -218,12 +220,11 @@ impl Reader {
                 println!("Twitch chat: connected to the channel set in {KEY}");
             }
             _ => {
-                match self.intent(message) {
-                    // Counted here: a rush of votes takes no place of the other wishes.
-                    Some(Intent::Vote(viewer, choice)) => self.ballot.cast(&viewer, choice),
+                // What is about the votes is done here: it takes no place of the other wishes.
+                let intent = self.intent(message).and_then(|i| self.ballot.take(i));
+                if let Some(intent) = intent {
                     // A full queue drops it.
-                    Some(intent) => drop(self.sender.try_send(intent)),
-                    None => {}
+                    let _ = self.sender.try_send(intent);
                 }
             }
         }
@@ -249,12 +250,14 @@ impl Reader {
         }
         let mut words = message.text.split_whitespace();
         let command = words.next()?.to_ascii_lowercase();
-        let mut answer = |yes| {
-            // A lead moderator has that badge in place of the moderator's.
-            let may = ["broadcaster", "moderator", "lead_moderator"]
+        // A lead moderator has that badge in place of the moderator's.
+        let may = || {
+            ["broadcaster", "moderator", "lead_moderator"]
                 .iter()
-                .any(|badge| message.badge(badge));
-            let who = words.next().filter(|_| may)?;
+                .any(|badge| message.badge(badge))
+        };
+        let mut answer = |yes| {
+            let who = words.next().filter(|_| may())?;
             let who = who.strip_prefix('@').unwrap_or(who);
             names::writable(who).then(|| Intent::Answer(yes, names::cut(who)))
         };
@@ -265,6 +268,8 @@ impl Reader {
             "!forgetme" => return Some(Intent::Forget(viewer_id(&viewer)?)),
             "!accept" => return answer(true),
             "!refuse" => return answer(false),
+            "!vote" if may() => return Some(Intent::StartVote),
+            "!pause" | "!resume" if may() => return Some(Intent::Pause(command == "!pause")),
             _ => return None,
         };
         if self.second.elapsed() >= Duration::from_secs(1) {

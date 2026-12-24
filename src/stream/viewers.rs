@@ -122,8 +122,8 @@ impl Viewers {
             Intent::Forget(viewer) => return self.give_back(|v| v == viewer, zoo),
             Intent::Restore => return self.give_back(|_| true, zoo),
             Intent::Subscribed(sub) => self.subscribed(sub),
-            // Counted where it was heard.
-            Intent::Vote(..) => {}
+            // Done where they were heard.
+            Intent::Vote(..) | Intent::StartVote | Intent::Pause(_) => {}
             Intent::Ask(request) => {
                 let full = self.approval && self.pending.len() >= QUEUE;
                 let why = self.limit(&request, zoo, now);

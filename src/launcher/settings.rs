@@ -389,6 +389,11 @@ impl Page {
         }
     }
 
+    /// The line under the one about the keys of the votes.
+    fn second_line(&self) -> Option<&'static Tr> {
+        (*self.line().0 == text::VOTE_NOTE).then_some(&text::VOTE_CHAT)
+    }
+
     /// Where everything on the page is; a click and the focus land there.
     pub(super) fn places(&self, n: usize, extra: i32) -> Vec<(Hit, [i32; 4])> {
         self.places_of(Tab::all(cfg!(target_os = "ios")), n, extra)
@@ -451,6 +456,8 @@ const TOP: i32 = 104;
 /// The right end of the place of a box, and the left end of the - button.
 const BOX_RIGHT: i32 = 340;
 const LESS: i32 = 300;
+/// From the middle of the line of help to that of the line under it.
+const LINE: i32 = 13;
 /// The left end of the field of the channel.
 const FIELD_LEFT: i32 = 200;
 /// The colours of a button that does nothing now.
@@ -558,8 +565,12 @@ pub(super) fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State, page
         }
     }
     let (line, ink) = page.line();
-    let line_at = (&mut fonts.note, 24, W, page.tab.help(n, extra));
-    write(fb, line_at, &words(line), ink, left);
+    let mid = page.tab.help(n, extra);
+    write(fb, (&mut fonts.note, 24, W, mid), &words(line), ink, left);
+    if let Some(line) = page.second_line() {
+        let at = (&mut fonts.note, 24, W, mid + LINE);
+        write(fb, at, &words(line), ink, left);
+    }
 }
 
 /// What the page asks of the stream API.
