@@ -73,7 +73,8 @@ impl Run {
 
 const STARTED: &str = "Vote in the chat: 1 = Donation of $1,000, 2 = Group of 10 guests.";
 const SUSPENDED: &str =
-    "Viewers are paused: they can't vote or come in. Press Ctrl+U to let them back.";
+    "Viewers are paused: they can't vote or come in. Ctrl+U or !resume lets them back.";
+const BACK: &str = "Viewers can take part again.";
 const NONE: [&str; 0] = [];
 
 fn cash(app: &App) -> f32 {
@@ -444,8 +445,7 @@ fn a_suspension_stops_the_vote_and_the_joins_and_the_waits_stand_still() {
         }
         assert_eq!(run.start(app, 200), [SUSPENDED]);
         assert_eq!((run.given(), guests(app).len()), (vec![], 0));
-        let back = "Viewers can take part again.";
-        assert_eq!(run.suspend(app, 201), [back]);
+        assert_eq!(run.suspend(app, 201), [BACK]);
         // Ann waited for her turn; the name of a bot is gone.
         assert_eq!(run.given(), ["external join Ann"]);
         // The vote was cancelled at 11, and 190 of the seconds since then do not count.
@@ -569,6 +569,85 @@ fn a_rush_of_votes_in_the_chat_takes_no_place_of_the_wishes() {
         assert_eq!(tests::votes(&run.stream), [1000, 2000, 0]);
         run.at(app, 61);
         assert_eq!(run.given(), ["external join Zoe", "external guests 10"]);
+    });
+}
+
+#[test]
+fn the_chat_and_the_api_start_a_vote_and_pause_the_viewers_as_the_keys_do() {
+    for api in [false, true] {
+        let mut run = Run::new("orders", "voteWait=60\n");
+        let server = twitch::tests::Server::new();
+        let mut client = tests::chat(&mut run.stream, &server);
+        zoo_game(true, |app| {
+            let mut ask = |run: &mut Run, app: &mut App, at, orders: &[&str]| {
+                for order in orders {
+                    if api {
+                        let intent = order.replace("vote", "vote_start");
+                        let body = format!(r#"{{"intent":"{intent}"}}"#);
+                        assert!(posted(&run.stream, &body));
+                    } else {
+                        let text = format!("!{order}");
+                        client.say(&twitch::tests::said("1", "Mia", "moderator/1", &text));
+                    }
+                }
+                run.at(app, at)
+            };
+            assert_eq!(ask(&mut run, app, 1, &["resume"]), NONE);
+            assert_eq!(ask(&mut run, app, 1, &["vote"]), [STARTED]);
+            let already = ["A vote is already running."];
+            assert_eq!(ask(&mut run, app, 2, &["vote", "vote"]), already);
+            // No toggle: the second one changes nothing and says nothing.
+            assert_eq!(ask(&mut run, app, 3, &["pause"]), [SUSPENDED]);
+            assert_eq!(ask(&mut run, app, 4, &["pause", "pause"]), NONE);
+            assert_eq!(ask(&mut run, app, 5, &["vote"]), [SUSPENDED]);
+            assert_eq!(ask(&mut run, app, 6, &["resume"]), [BACK]);
+            assert_eq!(ask(&mut run, app, 7, &["resume"]), NONE);
+            // The pause cancelled the vote, and the same wait counts.
+            let wait = ["The next vote can start in 59 s."];
+            assert_eq!(ask(&mut run, app, 7, &["vote"]), wait);
+            // The last one of a pass counts, with the key too, and the words come once.
+            assert_eq!(ask(&mut run, app, 8, &["resume", "pause"]), [SUSPENDED]);
+            assert_eq!(
+                ask(&mut run, app, 9, &["resume", "vote", "pause"]),
+                [SUSPENDED]
+            );
+            run.stream.press(false, true);
+            assert_eq!(ask(&mut run, app, 10, &["pause"]), NONE);
+            assert_eq!(run.suspend(app, 11), [BACK]);
+            run.stream.press(false, true);
+            assert_eq!(ask(&mut run, app, 12, &["pause", "vote"]), [SUSPENDED]);
+            assert_eq!(ask(&mut run, app, 13, &["resume"]), [BACK]);
+            // Without an open zoo nothing happens, then or later.
+            let game = app.game.take();
+            assert_eq!(ask(&mut run, app, 500, &["vote", "pause"]), NONE);
+            app.game = game;
+            assert_eq!(run.at(app, 501), NONE);
+            assert_eq!(ask(&mut run, app, 502, &["vote"]), [STARTED]);
+            assert_eq!(run.given(), NONE);
+        });
+    }
+}
+
+#[test]
+fn a_rush_in_the_chat_does_not_hold_the_streamer_up() {
+    let mut run = Run::new("rush-orders", "");
+    let server = twitch::tests::Server::new();
+    let mut client = tests::chat(&mut run.stream, &server);
+    let said = twitch::tests::said;
+    // More than the game reads in a second and than can wait for it.
+    let rush: String = (0..600)
+        .flat_map(|i| ["1", "!zoo", "!forgetme"].map(|text| said(&i.to_string(), "Bob", "", text)))
+        .collect();
+    zoo_game(true, |app| {
+        for (order, words, at) in [
+            ("!vote", STARTED, 1),
+            ("!pause", SUSPENDED, 2),
+            ("!resume", BACK, 3),
+            ("!pause", SUSPENDED, 4),
+        ] {
+            client.say(&(rush.clone() + &said("7", "Mia", "moderator/1", order)));
+            assert_eq!(run.at(app, at), [words]);
+        }
     });
 }
 

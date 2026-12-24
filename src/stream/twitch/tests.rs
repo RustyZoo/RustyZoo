@@ -209,6 +209,27 @@ fn only_the_broadcaster_and_the_moderators_answer_a_request() {
 }
 
 #[test]
+fn only_the_broadcaster_and_the_moderators_start_a_vote_and_pause_the_viewers() {
+    let by = |badges: &str, text: &str| asked(&said("12", "Ann", badges, text));
+    for (text, intent) in [
+        ("!vote", Intent::StartVote),
+        ("!VOTE now", Intent::StartVote),
+        ("!pause", Intent::Pause(true)),
+        ("!Resume", Intent::Pause(false)),
+    ] {
+        for badges in ["broadcaster/1", "vip/1,moderator/1", "lead_moderator/1"] {
+            assert_eq!(by(badges, text), Some(intent.clone()), "{badges} {text}");
+        }
+        for badges in ["", "vip/1,subscriber/3012", "moderator-x/1", "x/moderator"] {
+            assert_eq!(by(badges, text), None, "{badges} {text}");
+        }
+    }
+    for text in ["!votes", "vote", "hi !pause", "!resume!"] {
+        assert_eq!(by("moderator/1", text), None, "{text}");
+    }
+}
+
+#[test]
 fn a_name_the_game_cannot_write_is_the_login() {
     let line =
         |shown: &str| format!("@display-name={shown};user-id=12 :ann!ann@x PRIVMSG #a_zoo :!zoo");
