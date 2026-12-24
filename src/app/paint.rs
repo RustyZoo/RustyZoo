@@ -16,14 +16,18 @@ pub(super) struct Between {
 impl App<'_> {
     /// Paints at a firing of the draw timer. The screen needs it when its picture is out of date.
     /// The log tells it when a replay paints: its picture is still the last one before those that
-    /// [`App::repaint_scroll`] drew, and it has yet to paint what they showed of the interface.
+    /// [`App::repaint_scroll`] drew, and it has yet to paint what they showed of the interface. The
+    /// interface is then painted now, as the replay does it: the price at the pointer follows the
+    /// pointer without marking a change.
     pub(super) fn draw(&mut self) {
-        let last = self.between;
         let changed = self.painted.is_none() || self.stale.is_some() || self.interface_changed();
+        let replay =
+            (self.between).map(|last| changed || last.interface || Some(last.look) != self.look());
+        if let (Some(true), Some(ui)) = (replay, &mut self.ui) {
+            ui.touch();
+        }
         let painted = self.paint();
-        self.logged = last.map_or(painted, |last| {
-            changed || last.interface || Some(last.look) != self.look()
-        });
+        self.logged = replay.unwrap_or(painted);
         self.drew = painted || self.logged;
     }
 
