@@ -545,6 +545,8 @@ impl Play<'_> {
         self.seen_alternate.set(state.alternate);
         #[cfg(not(target_os = "emscripten"))]
         if let Some(stream) = stream {
+            let (vote, suspend) = take(&mut state.viewer_keys);
+            stream.press(vote, suspend);
             commands.splice(0..0, stream.commands(&self.app));
         }
         let now = sdl3::timer::ticks() - self.start;

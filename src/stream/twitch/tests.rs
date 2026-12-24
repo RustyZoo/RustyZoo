@@ -20,14 +20,19 @@ impl Server {
     }
 
     /// A chat that is read from here.
-    pub(in crate::stream) fn chat(&self, dir: &Path, silence: Duration) -> Chat {
+    pub(in crate::stream) fn chat(
+        &self,
+        dir: &Path,
+        ballot: Arc<Ballot>,
+        silence: Duration,
+    ) -> Chat {
         let at = self.0.local_addr().unwrap();
         let connect = move || {
             let tcp = TcpStream::connect(at)?;
             tcp.set_read_timeout(Some(TICK))?;
             Ok(Box::new(tcp) as Box<dyn Wire>)
         };
-        Chat::start("a_zoo".into(), dir, silence, connect).unwrap()
+        Chat::start("a_zoo".into(), (dir, ballot), silence, connect).unwrap()
     }
 
     /// The next line that is opened, once the game has joined the channel over it.
@@ -90,6 +95,7 @@ fn reader(dir: &Path) -> (Reader, Receiver<Intent>) {
         dir: dir.into(),
         silence: LONG,
         sender,
+        ballot: Arc::default(),
         joined: false,
         second: Instant::now(),
         wishes: 0,
@@ -302,7 +308,7 @@ fn a_channel_is_a_name_or_an_address() {
 #[test]
 fn the_chat_is_read_again_after_a_loss_and_ends_with_the_game() {
     let (server, dir) = (Server::new(), TempDir::absent("twitch-line"));
-    let chat = server.chat(&dir.0, LONG);
+    let chat = server.chat(&dir.0, Arc::default(), LONG);
     let mut client = server.client();
     // An over-long line is dropped whole, the next one is read; a line may come in two parts.
     let zoo = said("12", "Ann", "", "!zoo");
@@ -337,7 +343,7 @@ fn the_chat_is_read_again_after_a_loss_and_ends_with_the_game() {
 #[test]
 fn a_flood_is_dropped_and_the_line_still_answers() {
     let (server, dir) = (Server::new(), TempDir::absent("twitch-flood"));
-    let chat = server.chat(&dir.0, LONG);
+    let chat = server.chat(&dir.0, Arc::default(), LONG);
     let mut client = server.client();
     client.say(&said("12", "Ann", "", "!forgetme").repeat(4 * QUEUE));
     assert_eq!(chat.intents.try_iter().count(), QUEUE);
@@ -346,7 +352,7 @@ fn a_flood_is_dropped_and_the_line_still_answers() {
 #[test]
 fn a_silent_server_is_asked_and_then_left() {
     let (server, dir) = (Server::new(), TempDir::absent("twitch-silence"));
-    let _chat = server.chat(&dir.0, Duration::from_millis(500));
+    let _chat = server.chat(&dir.0, Arc::default(), Duration::from_millis(500));
     let mut client = server.client();
     assert_eq!(client.line(), "PING :rustyzoo\r\n");
     assert_eq!(client.line(), "");

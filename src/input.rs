@@ -112,6 +112,25 @@ pub fn ctrl_c(event: &Event) -> bool {
     )
 }
 
+/// Whether the event is a key-down of Ctrl+T, which starts a vote of the viewers, and of Ctrl+U,
+/// which suspends them or lets them back (not in the original, where both are free). A repeat of a
+/// held key is none, nor is a key with Alt (a system key).
+pub fn viewer_keys(event: &Event) -> (bool, bool) {
+    match *event {
+        Event::KeyDown {
+            scancode: Some(key),
+            keymod,
+            repeat: false,
+            ..
+        } if keymod.intersects(Mod::LCTRLMOD | Mod::RCTRLMOD)
+            && !keymod.intersects(Mod::LALTMOD | Mod::RALTMOD) =>
+        {
+            (key == Scancode::T, key == Scancode::U)
+        }
+        _ => (false, false),
+    }
+}
+
 fn key_command(key: Scancode, keymod: Mod) -> Option<Command> {
     let ctrl = keymod.intersects(Mod::LCTRLMOD | Mod::RCTRLMOD);
     let alt = keymod.intersects(Mod::LALTMOD | Mod::RALTMOD);
@@ -194,6 +213,40 @@ mod tests {
         assert!(!down(Scancode::C, Mod::LCTRLMOD | Mod::LALTMOD));
         assert!(!down(Scancode::V, Mod::LCTRLMOD));
         assert_eq!(press(Scancode::C, Mod::LCTRLMOD), None, "no other command");
+    }
+
+    #[test]
+    fn ctrl_t_and_ctrl_u_are_the_viewers_keys_and_nothing_else() {
+        let down = |key, keymod, repeat| {
+            let event = Event::KeyDown {
+                timestamp: 0,
+                window_id: 1,
+                keycode: None,
+                scancode: Some(key),
+                keymod,
+                repeat,
+                which: 0,
+                raw: 0,
+            };
+            assert_eq!((command(&event), interface_command(&event)), (None, None));
+            viewer_keys(&event)
+        };
+        let ctrl = Mod::LCTRLMOD;
+        assert_eq!(down(Scancode::T, ctrl, false), (true, false));
+        assert_eq!(
+            down(Scancode::U, Mod::RCTRLMOD | Mod::NUMMOD, false),
+            (false, true)
+        );
+        for (key, keymod, repeat) in [
+            (Scancode::T, Mod::NOMOD, false),
+            (Scancode::U, Mod::LSHIFTMOD, false),
+            (Scancode::T, ctrl, true),
+            (Scancode::U, ctrl, true),
+            (Scancode::T, ctrl | Mod::RALTMOD, false),
+            (Scancode::Y, ctrl, false),
+        ] {
+            assert_eq!(down(key, keymod, repeat), (false, false), "{key:?}");
+        }
     }
 
     #[test]

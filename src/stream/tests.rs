@@ -81,7 +81,8 @@ pub(crate) fn idle_in(dir: &Path) -> Stream {
 
 /// Reads the chat of `server` too, and its line to the game.
 pub(crate) fn chat(stream: &mut Stream, server: &twitch::tests::Server) -> twitch::tests::Client {
-    stream.chat = Some(server.chat(stream.viewers.dir(), twitch::SILENCE));
+    let ballot = stream.votes.ballot.clone();
+    stream.chat = Some(server.chat(stream.viewers.dir(), ballot, twitch::SILENCE));
     server.client()
 }
 
