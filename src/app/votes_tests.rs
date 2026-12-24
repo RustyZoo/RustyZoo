@@ -1,0 +1,517 @@
+//! The votes of the viewers in a game: the count and its result, the waits, the keys, and what
+//! the outside commands they give do to the zoo.
+
+use std::io::BufRead;
+use std::time::Duration;
+
+use super::external_tests::{
+    guests, named, pair_game, posted, read_back, state, until_birth, zoo_game,
+};
+use super::*;
+use crate::fixtures::TempDir;
+use crate::mcp::json::{self, Json};
+use crate::stream::{Stream, tests, twitch};
+
+/// A run with a stream whose settings are `ini`.
+struct Run {
+    stream: Stream,
+    pass: u64,
+    log: Vec<String>,
+    _dir: TempDir,
+}
+
+impl Run {
+    fn new(name: &str, ini: &str) -> Run {
+        let dir = TempDir::new(&format!("votes-{name}"));
+        dir.write("zoo.ini", format!("[RustyZoo]\n{ini}").as_bytes());
+        Run {
+            stream: tests::start_in(&dir.0),
+            pass: 0,
+            log: Vec::new(),
+            _dir: dir,
+        }
+    }
+
+    /// A pass when the clock of the votes is at `at` seconds; what the streamer is told.
+    fn at(&mut self, app: &mut App, at: u64) -> Vec<String> {
+        let commands = self.stream.commands_at(app, Duration::from_secs(at));
+        app.pass(self.pass * 70, &commands);
+        let said = tests::said(&self.stream);
+        self.stream.passed(app);
+        self.log.extend(app.log_lines(self.pass, self.pass * 70));
+        self.pass += 1;
+        said
+    }
+
+    /// The same after the key that starts a vote.
+    fn start(&mut self, app: &mut App, at: u64) -> Vec<String> {
+        self.stream.press(true, false);
+        self.at(app, at)
+    }
+
+    /// The same after the key that suspends the viewers.
+    fn suspend(&mut self, app: &mut App, at: u64) -> Vec<String> {
+        self.stream.press(false, true);
+        self.at(app, at)
+    }
+
+    fn vote(&self, viewer: &str, choice: u32) {
+        let body = format!(r#"{{"intent":"vote","viewer":"{viewer}","choice":{choice}}}"#);
+        assert!(posted(&self.stream, &body));
+    }
+
+    /// The outside commands of the run so far.
+    fn given(&self) -> Vec<String> {
+        let all = read_back(&self.log).into_iter();
+        all.map(|c| c.1.to_string()).collect()
+    }
+}
+
+const STARTED: &str = "Vote in the chat: 1 = Donation of $1,000, 2 = Group of 10 guests.";
+const SUSPENDED: &str = "Viewers are suspended: they cannot vote or join. Press Ctrl+U to resume.";
+const NONE: [&str; 0] = [];
+
+fn cash(app: &App) -> f32 {
+    app.game.as_ref().unwrap().money.cash
+}
+
+fn pause(app: &mut App, on: bool) {
+    app.game.as_mut().unwrap().paused = on;
+}
+
+fn external(event: External) -> Command {
+    Command::External(event)
+}
+
+#[test]
+fn the_winner_reaches_the_zoo_and_the_run_replays_without_the_votes() {
+    let mut run = Run::new("replay", "voteExpense=1\nvoteWait=60\n");
+    let (hash, names) = zoo_game(true, |app| {
+        app.game.as_mut().unwrap().money.cash = 400.5;
+        run.at(app, 0);
+        let mut at = 5;
+        for choice in [1, 2, 3] {
+            run.start(app, at);
+            run.vote("id-1", 1);
+            run.vote("id-1", choice);
+            run.vote("id-2", choice);
+            assert_eq!(run.at(app, at + 59), NONE);
+            run.at(app, at + 60);
+            at += 120;
+        }
+        assert_eq!(cash(app), 400.5 + guest_money(app));
+        assert_eq!(guests(app).len(), 10);
+        (state(app), guests(app))
+    });
+    assert_eq!(
+        run.given(),
+        [
+            "external cash 1000",
+            "external guests 10",
+            "external cash -1000"
+        ]
+    );
+    assert!(run.log.iter().all(|l| !l.contains("id-")));
+    zoo_game(true, |app| {
+        app.game.as_mut().unwrap().money.cash = 400.5;
+        let script = read_back(&run.log);
+        let mut again = Vec::new();
+        for n in 0..run.pass {
+            let due: Vec<_> = script.iter().filter(|c| c.0 == n).map(|c| c.1).collect();
+            app.pass(n * 70, &due);
+            again.extend(app.log_lines(n, n * 70));
+        }
+        assert_eq!((state(app), guests(app)), (hash, names));
+        assert_eq!(again, run.log);
+    });
+}
+
+/// What the guests paid at the entrance.
+fn guest_money(app: &App) -> f32 {
+    app.game.as_ref().unwrap().money.total[crate::money::ADMISSIONS_INCOME]
+}
+
+#[test]
+fn a_tie_is_drawn_among_the_first_and_nobody_gives_nothing() {
+    let mut run = Run::new("tie", "voteExpense=1\nvoteWait=60\n");
+    zoo_game(true, |app| {
+        app.game.as_mut().unwrap().money.cash = 1e6;
+        run.at(app, 0);
+        let mut at = 0;
+        let mut seen = [0; 2];
+        while seen.contains(&0) {
+            run.start(app, at);
+            run.vote("a", 1);
+            run.vote("b", 3);
+            run.at(app, at + 60);
+            let given = run.given();
+            let last = given.last().unwrap();
+            let i = ["external cash 1000", "external cash -1000"]
+                .iter()
+                .position(|c| c == last);
+            seen[i.unwrap()] += 1;
+            assert!(seen[0] + seen[1] < 200, "{seen:?}");
+            at += 120;
+        }
+        let before = (run.given().len(), cash(app));
+        run.start(app, at);
+        assert_eq!(run.at(app, at + 60), ["Nobody voted. Nothing happens."]);
+        run.at(app, at + 61);
+        assert_eq!((run.given().len(), cash(app)), before);
+    });
+}
+
+#[test]
+fn the_key_waits_after_each_vote_and_tells_why() {
+    let mut run = Run::new("wait", "");
+    zoo_game(true, |app| {
+        // At once: only votes that ended make it wait.
+        assert_eq!(run.start(app, 1), [STARTED]);
+        assert_eq!(run.start(app, 2), ["A vote is already running."]);
+        run.vote("a", 1);
+        assert_eq!(run.at(app, 61), ["The chat chose: Donation of $1,000."]);
+        for (at, left) in [(62, "10 min"), (601, "1 min"), (602, "59 s"), (660, "1 s")] {
+            let told = format!("The next vote can start in {left}.");
+            assert_eq!(run.start(app, at), [told]);
+        }
+        assert_eq!(run.start(app, 661), [STARTED]);
+        // Never by itself.
+        run.at(app, 721);
+        assert_eq!(run.at(app, 100_000), NONE);
+    });
+}
+
+#[test]
+fn votes_start_by_themselves_after_each_wait_when_the_box_is_ticked() {
+    let mut run = Run::new("auto", "voteAuto=1\nvoteSeconds=30\nvoteWait=60\n");
+    zoo_game(true, |app| {
+        run.at(app, 10);
+        assert_eq!(run.at(app, 69), NONE);
+        // None starts while the game stands still.
+        pause(app, true);
+        assert_eq!(run.at(app, 75), NONE);
+        pause(app, false);
+        assert_eq!(run.at(app, 80), [STARTED]);
+        assert_eq!(run.at(app, 110).len(), 1);
+        assert_eq!(run.at(app, 169), NONE);
+        assert_eq!(run.at(app, 170), [STARTED]);
+    });
+}
+
+#[test]
+fn a_vote_needs_two_ticked_events_that_can_happen() {
+    let few = "No vote: it needs two ticked events that can happen now.";
+    let mut run = Run::new("few", "voteGuests=0\n");
+    zoo_game(true, |app| assert_eq!(run.start(app, 1), [few]));
+    let mut run = Run::new("broke", "voteGuests=0\nvoteExpense=1\n");
+    zoo_game(true, |app| {
+        for (money, starts) in [(0.0, false), (-5.0, false), (0.4, false), (1.0, true)] {
+            app.game.as_mut().unwrap().money.cash = money;
+            let said = run.start(app, 1);
+            assert_eq!(said[0] != few, starts, "{money} {said:?}");
+        }
+    });
+    // By itself it is tried again, and told, once a wait.
+    let mut run = Run::new("lonely", "voteAuto=1\nvoteWait=60\n");
+    zoo_game(true, |app| {
+        app.game.as_mut().unwrap().world.zoo.entrance = (0, 0);
+        run.at(app, 0);
+        let said: Vec<_> = (60..=120).flat_map(|at| run.at(app, at)).collect();
+        assert_eq!(said, [few; 2]);
+    });
+}
+
+#[test]
+fn a_vote_goes_on_in_a_pause_and_its_result_waits_for_the_game() {
+    let mut run = Run::new("held", "voteWait=60\n");
+    zoo_game(true, |app| {
+        run.start(app, 1);
+        run.vote("a", 1);
+        pause(app, true);
+        assert_eq!(run.at(app, 61).len(), 1);
+        run.at(app, 62);
+        assert_eq!(
+            run.start(app, 130),
+            ["The last result is waiting. Unpause the game first."]
+        );
+        assert_eq!((run.given(), cash(app)), (vec![], 0.0));
+        pause(app, false);
+        run.at(app, 131);
+        run.at(app, 132);
+        assert_eq!(run.given(), ["external cash 1000"]);
+        assert_eq!(cash(app), 1000.0);
+    });
+}
+
+#[test]
+fn another_zoo_or_none_cancels_the_vote_and_a_result_that_waits() {
+    let mut run = Run::new("left", "voteWait=60\n");
+    let mut feed = tests::feed(&run.stream);
+    let mut told = move || {
+        let mut line = String::new();
+        feed.read_line(&mut line).unwrap();
+        let line = json::parse(&line).unwrap();
+        line.get("vote").unwrap().as_str().unwrap().to_string()
+    };
+    zoo_game(true, |app| {
+        run.start(app, 1);
+        run.vote("a", 1);
+        // The number that a load gives the zoo.
+        app.opened += 1;
+        run.at(app, 30);
+        run.at(app, 61);
+        assert_eq!([told(), told()], ["start", "cancel"]);
+        // The wait counts from there, and a result that waits is dropped too.
+        run.start(app, 90);
+        run.vote("a", 1);
+        pause(app, true);
+        run.at(app, 150);
+        app.opened += 1;
+        pause(app, false);
+        run.at(app, 151);
+        assert_eq!([told(), told(), told()], ["start", "result", "cancel"]);
+        assert_eq!(run.given(), NONE);
+        run.start(app, 300);
+        run.vote("a", 1);
+        app.game = None;
+        run.at(app, 400);
+        assert_eq!([told(), told()], ["start", "cancel"]);
+        // The keys do nothing in the menu.
+        assert_eq!(run.suspend(app, 500), NONE);
+        assert_eq!(run.start(app, 501), NONE);
+    });
+}
+
+#[test]
+fn the_number_of_the_zoo_changes_when_one_opens() {
+    zoo_game(true, |app| {
+        let first = app.zoo_number().unwrap();
+        app.open_game(
+            app.game.as_ref().unwrap().world.zoo.clone(),
+            Money::default(),
+        )
+        .unwrap();
+        assert_ne!(app.zoo_number().unwrap(), first);
+        app.game = None;
+        assert_eq!(app.zoo_number(), None);
+    });
+}
+
+#[test]
+fn a_suspension_stops_the_vote_and_the_joins_and_the_waits_stand_still() {
+    let mut run = Run::new("suspended", "voteAuto=1\nvoteWait=60\n");
+    zoo_game(true, |app| {
+        run.start(app, 1);
+        run.vote("a", 1);
+        assert_eq!(run.suspend(app, 11), [SUSPENDED]);
+        run.vote("a", 1);
+        assert!(posted(
+            &run.stream,
+            r#"{"intent":"join","viewer":"b","text":"Ann"}"#
+        ));
+        assert!(posted(
+            &run.stream,
+            r#"{"intent":"name","id":500,"text":"Leo"}"#
+        ));
+        for at in 12..200 {
+            assert_eq!(run.at(app, at), NONE);
+        }
+        assert_eq!(run.start(app, 200), [SUSPENDED]);
+        assert_eq!((run.given(), guests(app).len()), (vec![], 0));
+        let back = "Viewers can take part again.";
+        assert_eq!(run.suspend(app, 201), [back]);
+        // Ann waited for her turn; the name of a bot is gone.
+        assert_eq!(run.given(), ["external join Ann"]);
+        // The vote was cancelled at 11, and 190 of the seconds since then do not count.
+        assert_eq!(run.at(app, 260), NONE);
+        assert_eq!(run.at(app, 261), [STARTED]);
+    });
+}
+
+#[test]
+fn a_suspension_names_no_newborn_and_still_gives_the_names_back() {
+    let mut run = Run::new("newborn", "");
+    let wish = r#"{"intent":"animal","viewer":"a","text":"Ann"}"#;
+    pair_game(|app| {
+        run.suspend(app, 1);
+        assert!(posted(&run.stream, wish));
+        let (_, n) = until_birth(&mut run.stream, app, 1);
+        run.pass = n;
+        run.at(app, 2);
+        assert!(named(app, Kind::Animal).iter().all(|n| n != "Ann"));
+        run.suspend(app, 3);
+        let (_, n) = until_birth(&mut run.stream, app, run.pass);
+        run.pass = n;
+        run.at(app, 4);
+        assert!(named(app, Kind::Animal).contains(&"Ann".to_string()));
+        run.suspend(app, 5);
+        assert!(posted(&run.stream, r#"{"intent":"restore"}"#));
+        run.at(app, 6);
+        assert!(named(app, Kind::Animal).iter().all(|n| n != "Ann"));
+    });
+}
+
+#[test]
+fn an_expense_takes_at_most_the_cash_there_is() {
+    zoo_game(true, |app| {
+        app.pass(0, &[]);
+        for (before, units, after) in [
+            (5000.0, -1000, 4000.0),
+            (300.5, -1000, 0.0),
+            (0.0, -1000, 0.0),
+            (-70.0, -1000, -70.0),
+            (10.0, i32::MIN, 0.0),
+            (10.0, 0, 10.0),
+            (-70.0, 1000, 930.0),
+        ] {
+            app.game.as_mut().unwrap().money.cash = before;
+            app.pass(0, &[external(External::Cash(units))]);
+            assert_eq!(cash(app), after, "{before} {units}");
+        }
+        let money = &app.game.as_ref().unwrap().money;
+        assert_eq!(money.total[crate::money::DONATIONS], 1000.0);
+        assert_eq!(money.total[crate::money::BUILDING_UPKEEP], 1310.5);
+        pause(app, true);
+        app.pass(0, &[external(External::Cash(1000))]);
+        assert_eq!(cash(app), 930.0, "a pause");
+    });
+}
+
+#[test]
+fn a_group_is_as_large_as_the_zoo_has_room_for() {
+    for (asked, room, came) in [(0, 500, 0), (10, 500, 10), (u32::MAX, 500, 100), (10, 3, 3)] {
+        zoo_game(true, |app| {
+            app.pass(0, &[]);
+            app.sim.ai.max_guests = room;
+            let group = [external(External::Guests(asked))];
+            app.pass(0, &group);
+            assert_eq!(guests(app).len(), came, "{asked}");
+            // Each has its own name, and a group of nobody is not in the log.
+            assert!(guests(app).iter().all(|n| n.starts_with("Guest ")));
+            let logged = app.log_lines(0, 0).iter().any(|l| l.contains("external"));
+            assert_eq!(logged, came > 0);
+            pause(app, true);
+            app.pass(0, &group);
+            assert_eq!(guests(app).len(), came, "a pause");
+        });
+    }
+}
+
+#[test]
+fn the_faithful_profile_refuses_the_cash_and_the_groups() {
+    let play = |commands: &[Command]| {
+        zoo_game(false, |app| {
+            app.pass(0, commands);
+            (state(app), app.log_lines(0, 0))
+        })
+    };
+    let events = [
+        External::Cash(1000),
+        External::Cash(-1),
+        External::Guests(10),
+    ];
+    assert_eq!(play(&events.map(external)), play(&[]));
+}
+
+#[test]
+fn a_rush_of_votes_in_the_chat_takes_no_place_of_the_wishes() {
+    let mut run = Run::new("rush", "");
+    let server = twitch::tests::Server::new();
+    let mut client = tests::chat(&mut run.stream, &server);
+    let said = twitch::tests::said;
+    zoo_game(true, |app| {
+        // Before a vote a number is only a number.
+        client.say(&said("1", "Ann", "", "1"));
+        run.start(app, 1);
+        let rush: String = (0..3000)
+            .map(|i| {
+                said(
+                    &i.to_string(),
+                    "Bob",
+                    "",
+                    if i % 3 == 0 { "1" } else { "2 !" },
+                )
+            })
+            .collect();
+        client.say(&rush);
+        for no in ["12", "3", "0", "-1", "1!", "vote 1", "4"] {
+            client.say(&said("x", "Eve", "", no));
+        }
+        client.say(&said("9", "Zoe", "", "!zoo"));
+        run.at(app, 2);
+        assert_eq!(guests(app), ["Zoe"]);
+        assert_eq!(tests::votes(&run.stream), [1000, 2000, 0]);
+        run.at(app, 61);
+        assert_eq!(run.given(), ["external join Zoe", "external guests 10"]);
+    });
+}
+
+/// The next message about the vote on the feed of an overlay.
+fn vote_shown(feed: &mut impl BufRead) -> Json {
+    loop {
+        let mut lines = [String::new(), String::new(), String::new()];
+        lines
+            .iter_mut()
+            .for_each(|l| assert!(feed.read_line(l).unwrap() > 0));
+        if lines[0] == "event: vote\n" {
+            return json::parse(lines[1].strip_prefix("data: ").unwrap()).unwrap();
+        }
+    }
+}
+
+#[test]
+fn the_feed_and_the_overlay_tell_the_vote_and_no_viewer() {
+    let mut run = Run::new("told", "");
+    let mut feed = tests::feed(&run.stream);
+    let mut overlay = tests::overlay_feed(&run.stream);
+    let mut line = move || {
+        let mut line = String::new();
+        feed.read_line(&mut line).unwrap();
+        line.trim_end().to_string()
+    };
+    zoo_game(true, |app| {
+        let mut shown = |run: &Run, app: &App| {
+            run.stream.show(app, &[]);
+            vote_shown(&mut overlay).to_string()
+        };
+        run.start(app, 1);
+        assert_eq!(
+            line(),
+            r#"{"vote":"start","seconds":60,"choices":[{"choice":1,"event":"donation","text":"Donation of $1,000"},{"choice":2,"event":"guests","text":"Group of 10 guests"}]}"#
+        );
+        let running = |time: &str, votes: [u32; 2]| {
+            format!(
+                r#"{{"lang":"en","title":"What happens next?","note":"Type 1 or 2 in the chat","time":"{time}","choices":[{{"number":1,"text":"Donation of $1,000","votes":{}}},{{"number":2,"text":"Group of 10 guests","votes":{}}}],"over":false}}"#,
+                votes[0], votes[1]
+            )
+        };
+        assert_eq!(shown(&run, app), running("1:00", [0, 0]));
+        run.vote("id-7", 2);
+        // Told once a second, whoever votes.
+        run.at(app, 1);
+        run.stream.show(app, &[]);
+        run.at(app, 2);
+        assert_eq!(shown(&run, app), running("0:59", [0, 1]));
+        run.at(app, 61);
+        assert_eq!(
+            line(),
+            r#"{"vote":"result","choice":2,"event":"guests","votes":[0,1]}"#
+        );
+        assert_eq!(
+            shown(&run, app),
+            r#"{"lang":"en","title":"The chat chose","note":"","time":"","choices":[{"number":2,"text":"Group of 10 guests","votes":1}],"over":true}"#
+        );
+        run.at(app, 71);
+        assert_eq!(shown(&run, app), "null");
+        run.start(app, 700);
+        run.suspend(app, 701);
+        line();
+        assert_eq!(line(), r#"{"vote":"cancel"}"#);
+        // Nobody voted: no choice.
+        run.suspend(app, 702);
+        run.start(app, 2000);
+        run.at(app, 2060);
+        line();
+        assert_eq!(line(), r#"{"vote":"result","votes":[0,0]}"#);
+    });
+}

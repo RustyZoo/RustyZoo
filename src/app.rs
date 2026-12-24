@@ -807,6 +807,8 @@ mod replay_tests;
 
 #[cfg(test)]
 mod external_tests;
+#[cfg(all(test, not(target_os = "emscripten")))]
+mod votes_tests;
 
 #[cfg(test)]
 mod first_run_tests;

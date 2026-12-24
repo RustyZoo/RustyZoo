@@ -146,7 +146,7 @@ impl Ballot {
         count.map_or_else(|_| [0; MOST], |mut c| std::mem::replace(&mut *c, new).votes)
     }
 
-    fn votes(&self) -> [u32; MOST] {
+    pub(super) fn votes(&self) -> [u32; MOST] {
         self.count.lock().map_or([0; MOST], |c| c.votes)
     }
 }
@@ -223,6 +223,11 @@ impl Votes {
             self.auto = now + self.wait();
         }
         self.zoo?;
+        if self.suspended {
+            // The waits stand still.
+            self.next += past;
+            self.auto += past;
+        }
         if suspend {
             self.suspended = !self.suspended;
             if self.suspended {
@@ -231,10 +236,6 @@ impl Votes {
             } else {
                 self.say(RESUMED);
             }
-        } else if self.suspended {
-            // The waits stand still.
-            self.next += past;
-            self.auto += past;
         }
         if vote {
             self.asked(app, now);

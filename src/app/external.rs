@@ -47,10 +47,7 @@ impl App<'_> {
                 }
                 External::Join(name) => self.join(name),
                 External::Cash(units) => self.outside_cash(units),
-                // How many come in is up to the zoo.
-                External::Guests(n) => {
-                    (0..n.min(GROUP_LIMIT)).fold(false, |came, _| self.arrive().is_some() || came)
-                }
+                External::Guests(n) => self.group(n),
             };
             if !taken {
                 // Not in the log of the crash reports, which a busy chat would fill.
@@ -90,6 +87,13 @@ impl App<'_> {
             money.spend(BUILDING_UPKEEP, amount.min(money.cash.max(0.0)));
         }
         true
+    }
+
+    /// At most `n` guests come in, no more than the zoo has room for; whether one did.
+    fn group(&mut self, n: u32) -> bool {
+        let room = i64::from(self.sim.ai.max_guests) - i64::from(self.sim.status.sums.guests);
+        let n = room.min(n.min(GROUP_LIMIT).into());
+        (0..n).fold(false, |came, _| self.arrive().is_some() || came)
     }
 
     /// A guest comes in and takes the name; whether one did.

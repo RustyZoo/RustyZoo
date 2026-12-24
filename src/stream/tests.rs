@@ -91,6 +91,16 @@ pub(crate) fn age(stream: &mut Stream, seconds: u64) {
     stream.viewers.age(seconds);
 }
 
+/// What the streamer is about to be told of the votes.
+pub(crate) fn said(stream: &Stream) -> Vec<String> {
+    stream.votes.said.clone()
+}
+
+/// The votes counted so far.
+pub(crate) fn votes(stream: &Stream) -> [u32; votes::MOST] {
+    stream.votes.ballot.votes()
+}
+
 /// A server without a user folder.
 pub(crate) fn start() -> Stream {
     start_in(&TempDir::absent("stream").0)
@@ -226,6 +236,20 @@ fn an_intent_about_a_viewer_needs_an_id_and_a_name_of_no_bot() {
         ),
         (r#"{"intent":"forget"}"#, None),
         (r#"{"intent":"restore"}"#, Some(Intent::Restore)),
+        (
+            r#"{"intent":"vote","viewer":" 12 ","choice":3}"#,
+            Some(Intent::Vote("12".into(), 3)),
+        ),
+        (r#"{"intent":"vote","viewer":"12","choice":0}"#, None),
+        (r#"{"intent":"vote","viewer":"12","choice":4}"#, None),
+        (r#"{"intent":"vote","viewer":"12","choice":-1}"#, None),
+        (
+            r#"{"intent":"vote","viewer":"12","choice":4294967297}"#,
+            None,
+        ),
+        (r#"{"intent":"vote","viewer":"12","choice":1.5}"#, None),
+        (r#"{"intent":"vote","viewer":"12"}"#, None),
+        (r#"{"intent":"vote","choice":1}"#, None),
     ] {
         assert_eq!(intent(body.as_bytes(), Path::new("")), wanted, "{body}");
     }
