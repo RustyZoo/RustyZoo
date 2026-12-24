@@ -23,7 +23,7 @@ body {
 }
 [hidden] { display: none !important; }
 
-.overlay-zoo, .overlay-card {
+.overlay-zoo, .overlay-vote, .overlay-card {
   box-sizing: border-box;
   max-width: 100%;
   background: var(--overlay-back);
@@ -37,6 +37,18 @@ body {
 .overlay-value { font-size: 1.35rem; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
 .overlay-meter { display: block; height: .3rem; margin-top: .25rem; border-radius: 1rem; background: rgb(255 255 255 / .22); overflow: hidden; }
 .overlay-meter::before { content: ""; display: block; height: 100%; width: calc(var(--overlay-rating, 0) * 1%); border-radius: inherit; background: #8fd46a; }
+
+.overlay-vote { width: 19rem; padding: .65rem 1rem .8rem; overflow-wrap: anywhere; }
+.overlay-question { display: flex; align-items: baseline; justify-content: space-between; gap: .8rem; font-size: 1.15rem; font-weight: 700; line-height: 1.15; }
+.overlay-time { flex: none; font-variant-numeric: tabular-nums; }
+.overlay-hint { color: var(--overlay-soft); font-size: .85rem; }
+.overlay-hint:empty { display: none; }
+.overlay-choice { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .2rem .6rem; margin-top: .55rem; }
+.overlay-number { min-width: 1.5rem; border-radius: .4rem; background: #ffd25e; color: #14231b; text-align: center; }
+.overlay-votes { font-variant-numeric: tabular-nums; }
+.overlay-bar { grid-column: 2 / -1; height: .3rem; border-radius: 1rem; background: rgb(255 255 255 / .22); overflow: hidden; }
+.overlay-bar::before { content: ""; display: block; height: 100%; width: calc(var(--overlay-share, 0) * 1%); border-radius: inherit; background: #ffd25e; }
+.overlay-winner .overlay-bar { display: none; }
 
 .overlay-events { display: contents; }
 .overlay-card {
@@ -84,8 +96,16 @@ body {
   <div class="overlay-rating"><span class="overlay-label"></span><span class="overlay-value"></span><span class="overlay-meter"></span></div>
   <div class="overlay-cash"><span class="overlay-label"></span><span class="overlay-value"></span></div>
 </div>
+<div class="overlay-vote" hidden>
+  <div class="overlay-question"><span class="overlay-title"></span><span class="overlay-time"></span></div>
+  <div class="overlay-hint"></div>
+  <div class="overlay-choices"></div>
+</div>
 <div class="overlay-events" role="log"></div>
-<template>
+<template id="choice">
+  <div class="overlay-choice"><span class="overlay-number"></span><span class="overlay-name"></span><span class="overlay-votes"></span><span class="overlay-bar"></span></div>
+</template>
+<template id="card">
   <div class="overlay-card">
     <svg class="overlay-icon" aria-hidden="true"><use/></svg>
     <div class="overlay-words"><span class="overlay-title"></span><span class="overlay-text"></span></div>
@@ -98,7 +118,8 @@ body {
 const SHOWN = 4, WAITING = 8, STAY = 7000, LEAVE = 400, RETRY = 2000;
 const zoo = document.querySelector(".overlay-zoo");
 const events = document.querySelector(".overlay-events");
-const template = document.querySelector("template");
+const vote = document.querySelector(".overlay-vote");
+const template = document.querySelector("#card");
 let waiting = [];
 
 // Whatever comes from the game is written as text: a name may look like HTML.
@@ -115,6 +136,26 @@ function showZoo(told) {
     write(zoo, `.overlay-${stat} .overlay-value`, told[stat].value);
   }
   zoo.style.setProperty("--overlay-rating", told.rating.value);
+}
+
+// The vote that runs, or its result: the choice that won, or none.
+function showVote(told) {
+  vote.hidden = !told;
+  if (!told) return;
+  document.documentElement.lang = told.lang;
+  write(vote, ".overlay-title", told.title);
+  write(vote, ".overlay-hint", told.note);
+  write(vote, ".overlay-time", told.time);
+  vote.classList.toggle("overlay-winner", told.over);
+  const all = told.choices.reduce((sum, choice) => sum + choice.votes, 0);
+  vote.querySelector(".overlay-choices").replaceChildren(...told.choices.map((choice) => {
+    const row = document.querySelector("#choice").content.firstElementChild.cloneNode(true);
+    write(row, ".overlay-number", choice.number);
+    write(row, ".overlay-name", choice.text);
+    write(row, ".overlay-votes", choice.votes);
+    row.style.setProperty("--overlay-share", all ? 100 * choice.votes / all : 0);
+    return row;
+  }));
 }
 
 function showCards() {
@@ -140,11 +181,13 @@ function showCards() {
 function connect() {
   const feed = new EventSource(`/overlay/events${location.search}`);
   feed.addEventListener("zoo", (e) => showZoo(JSON.parse(e.data)));
+  feed.addEventListener("vote", (e) => showVote(JSON.parse(e.data)));
   feed.addEventListener("card", (e) => { waiting.push(JSON.parse(e.data)); showCards(); });
   // The game is closed: nothing of it stays, and the next start is waited for.
   feed.onerror = () => {
     feed.close();
     showZoo(null);
+    showVote(null);
     waiting = [];
     events.replaceChildren();
     setTimeout(connect, RETRY);

@@ -31,6 +31,7 @@ pub(super) enum Tab {
     Game,
     Pad,
     Viewers,
+    Votes,
     Obs,
 }
 
@@ -45,6 +46,12 @@ pub(super) enum Set {
     Guests,
     Wait,
     Approval,
+    VoteLength,
+    VoteWait,
+    VoteAuto,
+    VoteDonation,
+    VoteGuests,
+    VoteExpense,
 }
 
 /// What a button copies to the clipboard.
@@ -57,17 +64,18 @@ pub(super) enum Copied {
 impl Tab {
     /// The tabs of an iOS app or of the others.
     fn all(ios: bool) -> &'static [Tab] {
-        let all = &[Tab::Game, Tab::Pad, Tab::Viewers, Tab::Obs];
-        &all[..if ios { 3 } else { 4 }]
+        let all = &[Tab::Game, Tab::Pad, Tab::Viewers, Tab::Votes, Tab::Obs];
+        &all[..if ios { 4 } else { 5 }]
     }
 
     /// The width of its button, for its name in both languages.
     fn width(self) -> i32 {
         match self {
-            Tab::Game => 70,
-            Tab::Pad => 78,
-            Tab::Viewers => 90,
-            Tab::Obs => 104,
+            Tab::Game => 46,
+            Tab::Pad => 69,
+            Tab::Viewers => 84,
+            Tab::Votes => 44,
+            Tab::Obs => 96,
         }
     }
 
@@ -79,6 +87,17 @@ impl Tab {
             Tab::Viewers => (
                 &[Set::Guests, Set::Wait, Set::Approval],
                 &text::CHANNEL_NOTE,
+            ),
+            Tab::Votes => (
+                &[
+                    Set::VoteLength,
+                    Set::VoteWait,
+                    Set::VoteAuto,
+                    Set::VoteDonation,
+                    Set::VoteGuests,
+                    Set::VoteExpense,
+                ],
+                &text::VOTE_NOTE,
             ),
             Tab::Obs => (&[Set::Bots], &text::OVERLAY_NOTE),
         }
@@ -108,7 +127,20 @@ impl Tab {
             }
             // Under the copy buttons.
             Tab::Obs => self.row(2, n, extra).0 + 6,
+            Tab::Votes => self.row(5, n, extra).0 + 6,
             _ => self.row(self.sets().0.len(), n, extra).0 + 6,
+        }
+    }
+
+    /// The row of its setting `i`, and the ends of the place of a box: the events of a vote are
+    /// side by side.
+    fn cell(self, i: usize) -> (usize, i32, i32) {
+        match (self, i) {
+            // The channel is above the settings of the viewers.
+            (Tab::Viewers, _) => (i + 1, 24, BOX_RIGHT),
+            (Tab::Votes, 3..) if i % 2 == 1 => (3 + (i - 3) / 2, 24, 236),
+            (Tab::Votes, 3..) => (3 + (i - 3) / 2, 244, W - 24),
+            _ => (i, 24, BOX_RIGHT),
         }
     }
 
@@ -117,6 +149,7 @@ impl Tab {
             Tab::Game => &text::TAB_GAME,
             Tab::Pad => &text::TAB_PAD,
             Tab::Viewers => &text::TAB_VIEWERS,
+            Tab::Votes => &text::TAB_VOTES,
             Tab::Obs => &text::TAB_OBS,
         }
     }
@@ -133,6 +166,12 @@ impl Set {
             Set::Guests => &text::GUESTS,
             Set::Wait => &text::WAIT,
             Set::Approval => &text::APPROVAL,
+            Set::VoteLength => &text::VOTE_LENGTH,
+            Set::VoteWait => &text::VOTE_WAIT,
+            Set::VoteAuto => &text::VOTE_AUTO,
+            Set::VoteDonation => &text::VOTE_DONATION,
+            Set::VoteGuests => &text::VOTE_GUESTS,
+            Set::VoteExpense => &text::VOTE_EXPENSE,
         }
     }
 
@@ -144,7 +183,9 @@ impl Set {
             Set::Speed => &[10, 25, 50, 75, 100, 125, 150, 200, 300, 500, 1000],
             Set::Guests => &[0, 5, 10, 20, 30, 50, 100, 200],
             Set::Wait => &[0, 30, 60, 120, 300, 600, 1800, 3600],
-            Set::Invert | Set::Bots | Set::Approval => &[],
+            Set::VoteLength => &[10, 20, 30, 45, 60, 90, 120, 180, 300, 600],
+            Set::VoteWait => &[60, 120, 300, 600, 900, 1200, 1800, 3600],
+            _ => &[],
         }
     }
 
@@ -158,6 +199,7 @@ impl Set {
             Set::Guests => streaming::KEYS[1],
             Set::Wait => streaming::KEYS[2],
             Set::Approval => streaming::KEYS[3],
+            _ => streaming::VOTES[self as usize - Set::VoteLength as usize].0,
         }
     }
 }
@@ -172,7 +214,7 @@ const LARGE: u32 = 3;
 pub(super) struct Page {
     tab: Tab,
     /// The value of each [`Set`]; 0 or 1 for a box.
-    values: [u32; 8],
+    values: [u32; 14],
     /// The interface scale read, for one set by hand.
     scale: UiScale,
     /// The port of the bots, the one of the file if it has one.
@@ -198,6 +240,7 @@ impl Page {
         let scale = window::resolve_ui_scale(None, scale.as_deref());
         let pad = pad::Settings::read(&ini);
         let (port, viewers) = streaming::read(user);
+        let votes = streaming::votes(user);
         let channel =
             user.and_then(|dir| userdir::setting(dir, profile::SECTION, streaming::CHANNEL));
         // 0 turns the chat off, as nothing does.
@@ -219,6 +262,12 @@ impl Page {
                 viewers[0],
                 viewers[1],
                 viewers[2].min(1),
+                votes[0],
+                votes[1],
+                votes[2],
+                votes[3],
+                votes[4],
+                votes[5],
             ],
             scale,
             port: port.unwrap_or(PORT),
@@ -270,8 +319,10 @@ impl Page {
             (Set::Speed, _) => return fill(text::PERCENT, n),
             (Set::Guests, 0) => text::NOBODY,
             (Set::Wait, 0) => text::NO_WAIT,
-            (Set::Wait, _) if n.is_multiple_of(60) => return fill(text::MINUTES, n / 60),
-            (Set::Wait, _) => return fill(text::SECONDS, n),
+            (Set::Wait | Set::VoteLength | Set::VoteWait, _) if n.is_multiple_of(60) => {
+                return fill(text::MINUTES, n / 60);
+            }
+            (Set::Wait | Set::VoteLength | Set::VoteWait, _) => return fill(text::SECONDS, n),
             _ => return n.to_string(),
         };
         word.get(french).into()
@@ -331,6 +382,9 @@ impl Page {
             (Some((said, true)), _) => (said, RED),
             (None, Tab::Viewers) if self.bad_channel() => (&text::CHANNEL_BAD, RED),
             (None, Tab::Obs) if self.value(Set::Bots) == 0 => (&text::ALLOW_FIRST, NOTE),
+            (None, Tab::Votes) if self.kept.is_empty() && self.value(Set::Bots) == 0 => {
+                (&text::VOTE_NEEDS, NOTE)
+            }
             (None, tab) => (tab.sets().1, NOTE),
         }
     }
@@ -351,7 +405,7 @@ impl Page {
             left += tab.width() + 6;
         }
         let sets = self.tab.sets().0;
-        // The channel is above the settings of the viewers, and the blocked words are under them.
+        // The blocked words are under the settings of the viewers.
         let viewers = self.tab == Tab::Viewers;
         if viewers {
             // Lower than a button in the low window: its focus ring stays off the line of help.
@@ -360,9 +414,10 @@ impl Page {
             all.push((Hit::Field, [FIELD_LEFT, t, W - 24, t + h]));
         }
         for (i, &set) in sets.iter().enumerate() {
-            let (t, h) = self.tab.row(i + usize::from(viewers), n, extra);
+            let (row, left, right) = self.tab.cell(i);
+            let (t, h) = self.tab.row(row, n, extra);
             if set.steps().is_empty() {
-                all.push((Hit::Flip(set), [24, t, BOX_RIGHT, t + h]));
+                all.push((Hit::Flip(set), [left, t, right, t + h]));
             } else {
                 all.push((Hit::Step(set, false), [LESS, t, LESS + 20, t + h]));
                 all.push((Hit::Step(set, true), [W - 44, t, W - 24, t + h]));
@@ -514,6 +569,7 @@ mod streaming {
 
     pub(super) use rustyzoo::stream::names;
     pub(super) use rustyzoo::stream::twitch::{KEY as CHANNEL, channel_name};
+    pub(super) use rustyzoo::stream::votes::{SETTINGS as VOTES, read as votes};
     use rustyzoo::stream::{self, viewers};
     use rustyzoo::{profile, userdir};
 
@@ -554,6 +610,7 @@ mod streaming {
     use std::path::Path;
 
     pub(super) const KEYS: [&str; 4] = [""; 4];
+    pub(super) const VOTES: [(&str, u32); 6] = [("", 0); 6];
     pub(super) const CHANNEL: &str = "";
 
     pub(super) fn channel_name(_: &str) -> Option<String> {
@@ -583,6 +640,10 @@ mod streaming {
 
     pub(super) fn read(_: Option<&Path>) -> (Option<u16>, [u32; 3]) {
         (None, [0; 3])
+    }
+
+    pub(super) fn votes(_: Option<&Path>) -> [u32; 6] {
+        [0; 6]
     }
 
     pub(super) fn secret(_: &Path, _: u16, _: super::Copied) -> Result<String, String> {

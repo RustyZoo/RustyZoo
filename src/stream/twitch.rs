@@ -3,6 +3,7 @@
 //! same rules hold for both; nothing is ever written to the chat.
 //!
 //! - `!zoo` and `!animal` ask for a guest and an animal, `!forgetme` forgets the sender.
+//! - `1`, `2` or `3` as the first word is a vote, while one runs ([`super::votes`]).
 //! - `!accept NAME` and `!refuse NAME` answer the request of that viewer (its number does too),
 //!   from the broadcaster or a moderator only.
 //! - A subscription notice (`sub`, `resub`, `subgift`) becomes a [`Sub`].
@@ -18,6 +19,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, SyncSender, channel, sync_channel};
 use std::time::{Duration, Instant, SystemTime};
 
+use super::votes::Ballot;
 use super::{Intent, Sub, ask, names, viewer_id};
 use crate::app::Kind;
 
@@ -79,10 +81,10 @@ pub(super) struct Chat {
 
 impl Chat {
     /// Reads the chat of the channel `name` over the lines that `connect` opens, with the blocklist of the
-    /// user folder `dir`; `silence` is [`SILENCE`].
+    /// user folder `dir`, and counts the votes in `ballot`; `silence` is [`SILENCE`].
     pub fn start(
         name: String,
-        dir: &Path,
+        (dir, ballot): (&Path, Arc<Ballot>),
         silence: Duration,
         connect: impl Fn() -> io::Result<Box<dyn Wire>> + Send + 'static,
     ) -> io::Result<Chat> {
@@ -93,6 +95,7 @@ impl Chat {
             dir: dir.into(),
             silence,
             sender,
+            ballot,
             joined: false,
             second: Instant::now(),
             wishes: 0,
@@ -110,6 +113,7 @@ struct Reader {
     dir: PathBuf,
     silence: Duration,
     sender: SyncSender<Intent>,
+    ballot: Arc<Ballot>,
     /// Whether the server let us into the channel, on this line.
     joined: bool,
     /// The start of the second that `wishes` counts.
@@ -214,9 +218,12 @@ impl Reader {
                 println!("Twitch chat: connected to the channel set in {KEY}");
             }
             _ => {
-                if let Some(intent) = self.intent(message) {
+                match self.intent(message) {
+                    // Counted here: a rush of votes takes no place of the other wishes.
+                    Some(Intent::Vote(viewer, choice)) => self.ballot.cast(&viewer, choice),
                     // A full queue drops it.
-                    let _ = self.sender.try_send(intent);
+                    Some(intent) => drop(self.sender.try_send(intent)),
+                    None => {}
                 }
             }
         }
@@ -252,6 +259,7 @@ impl Reader {
             names::writable(who).then(|| Intent::Answer(yes, names::cut(who)))
         };
         let kind = match &*command {
+            "1" | "2" | "3" => return Some(Intent::Vote(viewer, command.parse().ok()?)),
             "!zoo" => Kind::Guest,
             "!animal" => Kind::Animal,
             "!forgetme" => return Some(Intent::Forget(viewer_id(&viewer)?)),

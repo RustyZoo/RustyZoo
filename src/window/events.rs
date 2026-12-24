@@ -110,6 +110,8 @@ pub struct State {
     /// The on-screen keyboard was hidden (with its own hide key, or by the game), until the game
     /// reads it.
     pub keyboard_hidden: bool,
+    /// The keys of the viewers ([`input::viewer_keys`]) pressed since the last pass.
+    pub viewer_keys: (bool, bool),
 }
 
 /// A finger event as a [`Finger`], its position in points of a window of size `points`. A finger
@@ -237,6 +239,9 @@ impl State {
         self.keyboard_hidden |= keyboard_hidden(&event);
         self.toggle |= input::alt_enter(&event);
         self.alternate ^= input::ctrl_c(&event);
+        let (vote, suspend) = input::viewer_keys(&event);
+        self.viewer_keys.0 |= vote;
+        self.viewer_keys.1 |= suspend;
         if self.interface {
             if let Some(pad) = &mut self.pad {
                 pad.note(&event, sdl3::timer::ticks(), &mut self.mouse, commands);

@@ -70,7 +70,7 @@ macro_rules! playing {
     };
 }
 
-pub use command::{Command, External, Key, Mouse, NAME_LIMIT};
+pub use command::{Command, External, Key, Mouse, NAME_LIMIT, SAY_LIMIT};
 pub use external::{Kind, Names};
 pub use options::OPTIONS_BUTTON;
 pub use told::UnitSound;
@@ -219,6 +219,8 @@ pub struct App<'a> {
     renderer: MapRenderer<'a>,
     /// The zoo being played; `None` in the main menu.
     game: Option<Game>,
+    /// How many zoos were opened.
+    opened: u32,
     /// The name cheats; its flags last as long as the program.
     cheats: crate::cheat::Cheats,
     /// The show panel's tab of the program's first showing (info-panels 19.3 point 4).
@@ -437,6 +439,7 @@ impl<'a> App<'a> {
         Ok(App {
             renderer,
             game: None,
+            opened: 0,
             cheats: Default::default(),
             show_tab: None,
             lists: Default::default(),
@@ -804,6 +807,8 @@ mod replay_tests;
 
 #[cfg(test)]
 mod external_tests;
+#[cfg(all(test, not(target_os = "emscripten")))]
+mod votes_tests;
 
 #[cfg(test)]
 mod first_run_tests;

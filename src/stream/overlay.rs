@@ -5,7 +5,8 @@
 //! - `GET /overlay?key=KEY`: the page, with its style and script.
 //! - `GET /overlay.css?key=KEY`: `overlay.css` of the user folder, read at each request.
 //! - `GET /overlay/events?key=KEY`: server-sent events; `zoo` with the rating and the cash when
-//!   they change (`null` without a game), and `card` for each thing that happens.
+//!   they change (`null` without a game), `vote` with the vote that runs and then its result
+//!   (`null` after it), and `card` for each thing that happens.
 //!
 //! The names are looked up here, after the pass, and go to the page only. A viewer's id never does,
 //! nor a request that waits for the streamer.
@@ -177,6 +178,6 @@ fn card(kind: &str, title: String, text: String) -> String {
 }
 
 /// A server-sent event. The JSON has no line break, which would end the data.
-fn message(event: &str, value: &Json) -> String {
+pub(super) fn message(event: &str, value: &Json) -> String {
     format!("event: {event}\ndata: {value}\n\n")
 }

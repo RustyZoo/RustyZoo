@@ -149,6 +149,16 @@ impl Interface {
         true
     }
 
+    /// [`Interface::message`] for a text of the enhanced profile: it is shown even when the list
+    /// held nothing but the pause string, where the original's count of the places leaves none to
+    /// the new text.
+    pub(crate) fn message_after_pause(&mut self, text: &[u8], kind: i32) {
+        let shown = self.line().is_some_and(|i| self.visible(i));
+        if self.message(text, kind) && shown {
+            self.waiting = self.waiting.max(1);
+        }
+    }
+
     /// The message line, if the tree has one.
     fn line(&self) -> Option<usize> {
         (self.tree.elements.iter()).position(|e| matches!(e.kind, Kind::MessageQueue))

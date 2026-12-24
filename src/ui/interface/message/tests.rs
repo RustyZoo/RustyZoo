@@ -400,3 +400,24 @@ fn a_list_only_text_cuts_the_shown_message_short_unless_the_enhanced_build_keeps
     ui.update(7000);
     assert_eq!((line(&ui), ui.waiting), ((b"A".to_vec(), true), 0));
 }
+
+#[test]
+fn a_text_after_a_pause_string_is_shown_even_in_an_empty_list() {
+    let (mut ui, _) = history("after-pause", "");
+    ui.hold_message(true);
+    ui.post(Message::new(b"paused", 3).replacing());
+    count_from(&mut ui, 0);
+    ui.message_after_pause(b"A", 3);
+    count_from(&mut ui, 66);
+    assert_eq!(line(&ui), (b"A".to_vec(), true));
+    // It stays while the game is paused, and is shown once.
+    count_from(&mut ui, 1000);
+    assert_eq!(line(&ui), (b"A".to_vec(), true));
+    ui.hold_message(false);
+    ui.end_message();
+    count_from(&mut ui, 2000);
+    assert_eq!(line(&ui), (vec![], false));
+    // On a hidden line it shows at once, and once too.
+    ui.message_after_pause(b"B", 3);
+    assert_eq!((line(&ui), ui.waiting), ((b"B".to_vec(), true), 0));
+}

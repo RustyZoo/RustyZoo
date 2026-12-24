@@ -43,7 +43,7 @@ fn name(id: u32, text: &'static str) -> Command {
 }
 
 /// The external commands of a log, at their pass, as a replay reads them.
-fn read_back(log: &[String]) -> Vec<(u64, Command)> {
+pub(super) fn read_back(log: &[String]) -> Vec<(u64, Command)> {
     let command = |line: &String| {
         let mut words = line.splitn(4, ' ');
         let pass = words.nth(1)?.parse().ok()?;
@@ -104,6 +104,12 @@ fn an_external_name_reads_back_from_its_text() {
         "external name 0 Ann  Smith",
         "external name 4294967295 X",
         "external join 7 Bob  Lee",
+        "external cash 0",
+        "external cash -2147483648",
+        "external cash 2147483647",
+        "external guests 0",
+        "external guests 4294967295",
+        "external say 1 = Zoé,  2 = \"Leo\".",
     ] {
         let command: Command = text.parse().unwrap();
         assert_eq!(command.to_string(), text);
@@ -123,13 +129,22 @@ fn an_external_name_reads_back_from_its_text() {
         "external name 7 Bob\tLee",
         "external join",
         "external join Bob\tLee",
+        "external cash",
+        "external cash 1.5",
+        "external cash 2147483648",
+        "external cash 1 2",
+        "external guests",
+        "external guests -1",
+        "external say",
+        "external say a\tb",
+        "external guests 4294967296",
     ] {
         assert!(bad.parse::<Command>().is_err(), "{bad:?}");
     }
 }
 
 /// A game of passes of 70 ms from seed 1 on a zoo with a zebra on show and no guest.
-fn zoo_game<T>(external: bool, play: impl FnOnce(&mut App) -> T) -> T {
+pub(super) fn zoo_game<T>(external: bool, play: impl FnOnce(&mut App) -> T) -> T {
     let install = cache_install("external-zoo", frame_file());
     let vfs = Vfs::open(&install.0).unwrap();
     let mut catalogue = crate::guest::tests::types();
@@ -144,13 +159,13 @@ fn zoo_game<T>(external: bool, play: impl FnOnce(&mut App) -> T) -> T {
     play(&mut app)
 }
 
-fn state(app: &App) -> u64 {
+pub(super) fn state(app: &App) -> u64 {
     let game = app.game.as_ref().unwrap();
     crate::sim::hash::state(&app.sim, &game.world, &game.money)
 }
 
 /// The names of the units of this kind, in the order of their ids.
-fn named(app: &App, kind: Kind) -> Vec<String> {
+pub(super) fn named(app: &App, kind: Kind) -> Vec<String> {
     let names = app.unit_names().into_iter();
     let names: std::collections::BTreeMap<_, _> = names
         .filter(|((k, _), _)| *k == kind)
@@ -159,7 +174,7 @@ fn named(app: &App, kind: Kind) -> Vec<String> {
     names.into_values().collect()
 }
 
-fn guests(app: &App) -> Vec<String> {
+pub(super) fn guests(app: &App) -> Vec<String> {
     named(app, Kind::Guest)
 }
 
@@ -244,7 +259,7 @@ fn a_join_is_refused_while_the_zoo_takes_no_guest() {
 
 /// Posts `body` to the API of `stream`; whether it was handed to the game.
 #[cfg(not(target_os = "emscripten"))]
-fn posted(stream: &crate::stream::Stream, body: &str) -> bool {
+pub(super) fn posted(stream: &crate::stream::Stream, body: &str) -> bool {
     use crate::stream::tests::{TOKEN, ask, post};
     let auth = format!("Authorization: Bearer {TOKEN}\n");
     ask(stream.port, &post(&auth), body).contains("202")
@@ -510,7 +525,7 @@ fn streamed(
 }
 
 /// A game from seed 1 on a pen with a pair that breeds (600 and 601).
-fn pair_game<T>(play: impl FnOnce(&mut App) -> T) -> T {
+pub(super) fn pair_game<T>(play: impl FnOnce(&mut App) -> T) -> T {
     use crate::animal::tests::breed::{breeders, pen};
     let install = cache_install("external-pair", frame_file());
     let vfs = Vfs::open(&install.0).unwrap();
@@ -541,7 +556,11 @@ fn pair_game<T>(play: impl FnOnce(&mut App) -> T) -> T {
 
 /// The passes until an animal is born; its log and the number of the pass after it.
 #[cfg(not(target_os = "emscripten"))]
-fn until_birth(stream: &mut crate::stream::Stream, app: &mut App, from: u64) -> (Vec<String>, u64) {
+pub(super) fn until_birth(
+    stream: &mut crate::stream::Stream,
+    app: &mut App,
+    from: u64,
+) -> (Vec<String>, u64) {
     let mut log = Vec::new();
     for n in from..from + 20_000 {
         log.extend(streamed(stream, app, n, &[]));

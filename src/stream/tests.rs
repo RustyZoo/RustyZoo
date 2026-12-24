@@ -81,13 +81,19 @@ pub(crate) fn idle_in(dir: &Path) -> Stream {
 
 /// Reads the chat of `server` too, and its line to the game.
 pub(crate) fn chat(stream: &mut Stream, server: &twitch::tests::Server) -> twitch::tests::Client {
-    stream.chat = Some(server.chat(stream.viewers.dir(), twitch::SILENCE));
+    let ballot = stream.votes.ballot.clone();
+    stream.chat = Some(server.chat(stream.viewers.dir(), ballot, twitch::SILENCE));
     server.client()
 }
 
 /// Makes what the viewers of `stream` were given and asked for `seconds` older.
 pub(crate) fn age(stream: &mut Stream, seconds: u64) {
     stream.viewers.age(seconds);
+}
+
+/// The votes counted so far.
+pub(crate) fn votes(stream: &Stream) -> [u32; votes::MOST] {
+    stream.votes.ballot.votes()
 }
 
 /// A server without a user folder.
@@ -225,6 +231,20 @@ fn an_intent_about_a_viewer_needs_an_id_and_a_name_of_no_bot() {
         ),
         (r#"{"intent":"forget"}"#, None),
         (r#"{"intent":"restore"}"#, Some(Intent::Restore)),
+        (
+            r#"{"intent":"vote","viewer":" 12 ","choice":3}"#,
+            Some(Intent::Vote("12".into(), 3)),
+        ),
+        (r#"{"intent":"vote","viewer":"12","choice":0}"#, None),
+        (r#"{"intent":"vote","viewer":"12","choice":4}"#, None),
+        (r#"{"intent":"vote","viewer":"12","choice":-1}"#, None),
+        (
+            r#"{"intent":"vote","viewer":"12","choice":4294967297}"#,
+            None,
+        ),
+        (r#"{"intent":"vote","viewer":"12","choice":1.5}"#, None),
+        (r#"{"intent":"vote","viewer":"12"}"#, None),
+        (r#"{"intent":"vote","choice":1}"#, None),
     ] {
         assert_eq!(intent(body.as_bytes(), Path::new("")), wanted, "{body}");
     }
@@ -250,6 +270,7 @@ fn the_feed_gives_the_events_of_the_log() {
         "pass 3 t=210 animal likes 5".into(),
         "pass 4 t=280 sim donation 12".into(),
         "pass 9 t=630 sim scenario end won".into(),
+        "pass 9 t=630 external say Vote in the chat".into(),
         "pass 9 t=630 external name 1 \"Al\"".into(),
     ]);
     feed.set_read_timeout(Some(Duration::from_secs(5))).unwrap();

@@ -62,6 +62,7 @@ table! {
     TAB_GAME = "Game", "Jeu";
     TAB_PAD = "Gamepad", "Manette";
     TAB_VIEWERS = "Viewers", "Spectateurs";
+    TAB_VOTES = "Votes", "Votes";
     TAB_OBS = "OBS and bots", "OBS et bots";
     ENHANCED_ONLY = "These settings only work in Enhanced.", "Ces réglages ne marchent qu'avec « Amélioré ».";
     NOT_ENHANCED = "You picked Original. These settings only work in Enhanced.", "Vous avez choisi « Original ». Ces réglages ne marchent qu'avec « Amélioré ».";
@@ -101,6 +102,14 @@ table! {
     SECONDS = "{} s", "{} s";
     MINUTES = "{} min", "{} min";
     APPROVAL = "I approve each request myself", "Je valide chaque demande moi-même";
+    VOTE_LENGTH = "Length of a vote", "Durée d'un vote";
+    VOTE_WAIT = "Wait between two votes", "Délai entre deux votes";
+    VOTE_AUTO = "Start votes automatically", "Lancer les votes automatiquement";
+    VOTE_DONATION = "Donation of $1,000", "Don de 1 000 $";
+    VOTE_GUESTS = "Group of 10 guests", "Groupe de 10 visiteurs";
+    VOTE_EXPENSE = "Surprise expense of $1,000", "Dépense surprise de 1 000 $";
+    VOTE_NOTE = "In the game, Ctrl+T starts a vote and Ctrl+U pauses the viewers.", "Dans le jeu, Ctrl+T lance un vote et Ctrl+U met les spectateurs en pause.";
+    VOTE_NEEDS = "Votes need your Twitch channel or a stream bot. Set one up first.", "Les votes ont besoin de votre chaîne Twitch ou d'un bot de stream. Réglez-en un.";
     COPY_OVERLAY = "Copy the address for OBS", "Copier l'adresse pour OBS";
     COPY_KEY = "Copy the key for bots", "Copier la clé pour les bots";
     OVERLAY_NOTE = "In OBS, add a Browser source and paste the address.", "Dans OBS, ajoutez une source « Navigateur » et collez l'adresse.";
@@ -227,6 +236,7 @@ mod tests {
             "SECONDS",
             "MINUTES",
             "TIMES",
+            "TAB_VOTES",
         ];
         assert!(ALL.len() > 50);
         for (name, tr) in ALL {

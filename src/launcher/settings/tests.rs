@@ -4,7 +4,7 @@ use super::*;
 use crate::launcher::{contrast, focus, page_hit, picture_size, spots, tests_state};
 use rustyzoo::stream;
 
-const SETS: [Set; 8] = [
+const SETS: [Set; 14] = [
     Set::Autosave,
     Set::Size,
     Set::Speed,
@@ -13,6 +13,12 @@ const SETS: [Set; 8] = [
     Set::Guests,
     Set::Wait,
     Set::Approval,
+    Set::VoteLength,
+    Set::VoteWait,
+    Set::VoteAuto,
+    Set::VoteDonation,
+    Set::VoteGuests,
+    Set::VoteExpense,
 ];
 
 /// A settings folder with `ini` under `[RustyZoo]`, removed on drop.
@@ -47,7 +53,7 @@ impl Drop for User {
     }
 }
 
-fn shown(page: &Page) -> [String; 8] {
+fn shown(page: &Page) -> [String; 14] {
     SETS.map(|set| page.shown(set, false))
 }
 
@@ -63,13 +69,20 @@ fn the_page_shows_what_the_game_reads_from_the_file() {
         "50",
         "5 min",
         "0",
+        "1 min",
+        "10 min",
+        "0",
+        "1",
+        "1",
+        "0",
     ];
     assert_eq!(shown(&page("")), defaults);
     assert_eq!(shown(&Page::open(None)), defaults);
     // Set by hand, off the steps: shown as it is.
     let hand = page(
         "autosaveMonths=7\nuiScale=1.75\npadSpeed=137\npadInvertY=1\nstreamApi=8123\n\
-         viewerGuests=33\nviewerCooldown=95\nviewerApproval=2\n",
+         viewerGuests=33\nviewerCooldown=95\nviewerApproval=2\nvoteSeconds=75\nvoteWait=7200\n\
+         voteAuto=1\nvoteDonation=0\nvoteGuests=2\nvoteExpense=1\n",
     );
     let want = [
         "Every 7 months",
@@ -80,25 +93,52 @@ fn the_page_shows_what_the_game_reads_from_the_file() {
         "33",
         "95 s",
         "1",
+        "75 s",
+        "120 min",
+        "1",
+        "0",
+        "1",
+        "1",
     ];
     assert_eq!(shown(&hand), want);
     assert_eq!(hand.port, 8123);
     // 0, negative, huge and not a number: as the game takes them.
     let zero = page(
         "autosaveMonths=0\nuiScale=1\npadSpeed=0\npadInvertY=0\nstreamApi=0\nviewerGuests=0\n\
-         viewerCooldown=0\nviewerApproval=0\n",
+         viewerCooldown=0\nviewerApproval=0\nvoteSeconds=0\nvoteWait=0\nvoteAuto=0\n\
+         voteDonation=0\nvoteGuests=0\nvoteExpense=0\n",
     );
-    let want = ["Off", "Small", "10%", "0", "0", "None", "None", "0"];
+    let want = [
+        "Off", "Small", "10%", "0", "0", "None", "None", "0", "10 s", "1 min", "0", "0", "0", "0",
+    ];
     assert_eq!(shown(&zero), want);
     let below = page(
         "autosaveMonths=-3\nuiScale=-1\npadSpeed=-5\nstreamApi=-1\nviewerGuests=-1\n\
-         viewerCooldown=-1\nviewerApproval=-1\n",
+         viewerCooldown=-1\nviewerApproval=-1\nvoteSeconds=-1\nvoteWait=-1\nvoteAuto=-1\n\
+         voteDonation=-1\nvoteGuests=-1\nvoteExpense=-1\n",
     );
-    let want = ["Off", "Automatic", "10%", "0", "0", "50", "5 min", "0"];
+    let want = [
+        "Off",
+        "Automatic",
+        "10%",
+        "0",
+        "0",
+        "50",
+        "5 min",
+        "0",
+        "1 min",
+        "10 min",
+        "0",
+        "1",
+        "1",
+        "0",
+    ];
     assert_eq!(shown(&below), want);
     let huge = page(
         "autosaveMonths=2000000000\nuiScale=max\npadSpeed=2000000000\nstreamApi=70000\n\
-         viewerGuests=4294967295\nviewerCooldown=99999999999\nviewerApproval=4294967295\n",
+         viewerGuests=4294967295\nviewerCooldown=99999999999\nviewerApproval=4294967295\nvoteSeconds=4294967295\n\
+         voteWait=4294967295\nvoteAuto=4294967295\nvoteDonation=99999999999\n\
+         voteGuests=99999999999\nvoteExpense=99999999999\n",
     );
     let want = [
         "Every 2000000000 months",
@@ -109,10 +149,19 @@ fn the_page_shows_what_the_game_reads_from_the_file() {
         "4294967295",
         "5 min",
         "1",
+        "10 min",
+        "1440 min",
+        "1",
+        "1",
+        "1",
+        "0",
     ];
     assert_eq!(shown(&huge), want);
     assert_eq!(huge.port, PORT, "a port that is none is not kept");
-    let bad = page("autosaveMonths=x\nuiScale=x\npadSpeed=x\nstreamApi=x\nviewerGuests=x\n");
+    let bad = page(
+        "autosaveMonths=x\nuiScale=x\npadSpeed=x\nstreamApi=x\nviewerGuests=x\n\
+         voteSeconds=x\nvoteWait=x\nvoteAuto=x\nvoteDonation=x\nvoteGuests=x\nvoteExpense=x\n",
+    );
     assert_eq!(shown(&bad), defaults);
 }
 
@@ -124,7 +173,7 @@ fn a_change_is_kept_at_once_and_nothing_else_is_written() {
     let mut page = user.page();
     let file = || std::fs::read_to_string(user.0.join("zoo.ini")).unwrap();
     let before = file();
-    for tab in [Tab::Pad, Tab::Viewers, Tab::Obs, Tab::Game] {
+    for tab in [Tab::Pad, Tab::Viewers, Tab::Votes, Tab::Obs, Tab::Game] {
         user.click(&mut page, Hit::Tab(tab));
     }
     assert_eq!(file(), before, "looking writes nothing");
@@ -141,11 +190,21 @@ fn a_change_is_kept_at_once_and_nothing_else_is_written() {
         (Set::Speed, false, "125"),
         (Set::Guests, true, "50"),
         (Set::Wait, false, "120"),
+        (Set::VoteLength, true, "90"),
+        (Set::VoteWait, false, "300"),
     ] {
         user.click(&mut page, Hit::Step(set, up));
         assert_eq!(user.setting(set).as_deref(), Some(want), "{set:?}");
     }
-    for (set, want) in [(Set::Invert, "1"), (Set::Invert, "0"), (Set::Approval, "1")] {
+    for (set, want) in [
+        (Set::Invert, "1"),
+        (Set::Invert, "0"),
+        (Set::Approval, "1"),
+        (Set::VoteAuto, "1"),
+        (Set::VoteDonation, "0"),
+        (Set::VoteGuests, "0"),
+        (Set::VoteExpense, "1"),
+    ] {
         user.click(&mut page, Hit::Flip(set));
         assert_eq!(user.setting(set).as_deref(), Some(want), "{set:?}");
     }
@@ -292,7 +351,7 @@ fn a_click_and_the_focus_reach_every_place_of_the_page() {
 }
 
 #[test]
-fn an_ios_app_has_the_viewers_tab_but_not_the_one_of_the_bots() {
+fn an_ios_app_has_the_viewers_and_the_votes_tabs_but_not_the_one_of_the_bots() {
     let page = Page::open(None);
     let tabs = |ios| {
         let places = page.places_of(Tab::all(ios), 2, 0).into_iter();
@@ -302,8 +361,9 @@ fn an_ios_app_has_the_viewers_tab_but_not_the_one_of_the_bots() {
         });
         tabs.collect::<Vec<_>>()
     };
-    assert_eq!(tabs(false), [Tab::Game, Tab::Pad, Tab::Viewers, Tab::Obs]);
-    assert_eq!(tabs(true), [Tab::Game, Tab::Pad, Tab::Viewers]);
+    let ios = [Tab::Game, Tab::Pad, Tab::Viewers, Tab::Votes];
+    assert_eq!(tabs(false), [&ios[..], &[Tab::Obs]].concat());
+    assert_eq!(tabs(true), ios);
 }
 
 #[test]
@@ -321,12 +381,10 @@ fn every_label_fits_in_both_languages_at_every_scale() {
             for &tab in Tab::all(false) {
                 let width = fonts.bold.at(&fb).width(&say(tab.label()));
                 assert!(width <= room(tab.width() - 8), "{tab:?} {fr} {pixels}");
-                for &set in tab.sets().0 {
-                    let left = if set.steps().is_empty() { 44 } else { 24 };
-                    let end = if set.steps().is_empty() {
-                        BOX_RIGHT
-                    } else {
-                        LESS
+                for (i, &set) in tab.sets().0.iter().enumerate() {
+                    let (left, end) = match (set.steps().is_empty(), tab.cell(i)) {
+                        (true, (_, left, right)) => (left + 20, right),
+                        (false, _) => (24, LESS),
                     };
                     let width = fonts.body.at(&fb).width(&say(set.label()));
                     assert!(width <= room(end - left - 6), "{set:?} {fr} {pixels}");
@@ -354,6 +412,8 @@ fn every_label_fits_in_both_languages_at_every_scale() {
                 &text::OVERLAY_NOTE,
                 &text::CHANNEL_NOTE,
                 &text::CHANNEL_BAD,
+                &text::VOTE_NOTE,
+                &text::VOTE_NEEDS,
                 &text::BLOCKED_NOTE,
                 &text::BLOCKED_TWICE,
                 &text::BLOCKED_UNREADABLE,

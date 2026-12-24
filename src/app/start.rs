@@ -238,6 +238,7 @@ impl App<'_> {
     /// with no scenario block and a bare map keep the configuration of the game before
     /// (marketing 3.2, 3.3, 7.2).
     fn set_up_loaded(&mut self, file: Option<&str>, saved: bool, zoo: &Zoo) {
+        self.opened = self.opened.wrapping_add(1);
         if saved {
             if let Some(file) = file {
                 self.scenario_economy(file);

@@ -163,6 +163,9 @@ pub enum Command {
 /// The most characters of an outside name: the limit of the game's name fields.
 pub const NAME_LIMIT: usize = 17;
 
+/// The most characters of an [`External::Say`]: more than the message line shows.
+pub const SAY_LIMIT: usize = 250;
+
 /// What comes from outside the game (a viewer, a vote), decided outside the simulation. It is
 /// written to the log at its pass like any command, so a replay reads it from there and never
 /// from the outside source. The faithful profile refuses it.
@@ -174,6 +177,15 @@ pub enum External {
     /// `external join TEXT`: a guest comes in at the entrance as the game's own arrivals do and
     /// takes the name.
     Join(&'static str),
+    /// `external cash N`: N whole units more, as a donation, or less, as an expense that takes at
+    /// most the cash there is.
+    Cash(i32),
+    /// `external guests N`: a group of N guests comes in as [`External::Join`]'s does, each with
+    /// its own name.
+    Guests(u32),
+    /// `external say TEXT`: the message line shows the text to the player. It changes nothing in the
+    /// zoo, but what is on the screen and what a click lands on.
+    Say(&'static str),
 }
 
 impl fmt::Display for Command {
@@ -221,11 +233,14 @@ impl fmt::Display for Command {
             Command::Size(w, h) => write!(f, "size {w} {h}"),
             Command::External(External::Name(id, name)) => write!(f, "external name {id} {name}"),
             Command::External(External::Join(name)) => write!(f, "external join {name}"),
+            Command::External(External::Cash(n)) => write!(f, "external cash {n}"),
+            Command::External(External::Guests(n)) => write!(f, "external guests {n}"),
+            Command::External(External::Say(text)) => write!(f, "external say {text}"),
         }
     }
 }
 
-/// The name of an `external` command: the text after its first `words` words, to the end of the
+/// The name or the words of an `external` command: the text after its first `words` words, to the end of the
 /// line.
 fn name_after(words: usize, text: &str) -> Result<&'static str, String> {
     let mut name = text.trim();
@@ -234,7 +249,7 @@ fn name_after(words: usize, text: &str) -> Result<&'static str, String> {
         name = name.trim_start();
     }
     if name.chars().any(char::is_control) {
-        return Err(format!("a name takes no control character: {text:?}"));
+        return Err(format!("a text takes no control character: {text:?}"));
     }
     Ok(Box::leak(name.into()))
 }
@@ -260,6 +275,12 @@ impl FromStr for Command {
                 Command::External(External::Name(id, name_after(3, text)?))
             }
             ["external", "join", _, ..] => Command::External(External::Join(name_after(2, text)?)),
+            ["external", "say", _, ..] => Command::External(External::Say(name_after(2, text)?)),
+            ["external", "cash", n] => Command::External(External::Cash(number(n)?)),
+            ["external", "guests", n] => {
+                let n = n.parse().map_err(|_| format!("not a number: {n:?}"))?;
+                Command::External(External::Guests(n))
+            }
             ["save", ..] => Command::Save(file("save")?),
             ["load", ..] => Command::Load(file("load")?),
             ["open", ..] => Command::Open(file("open")?),

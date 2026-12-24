@@ -7,14 +7,15 @@
 //! - `POST /intent` asks for one thing ([`Intent`]): `{"intent":"name","id":ID,"text":TEXT}`,
 //!   `{"intent":"join","viewer":ID,"text":NAME}`, `{"intent":"animal","viewer":ID,"text":NAME}`,
 //!   `{"intent":"accept","request":N}`, `{"intent":"refuse","request":N}`,
-//!   `{"intent":"forget","viewer":ID}` or `{"intent":"restore"}`. Every name passes one filter
+//!   `{"intent":"vote","viewer":ID,"choice":N}`, `{"intent":"forget","viewer":ID}` or
+//!   `{"intent":"restore"}`. Every name passes one filter
 //!   ([`names`]), the viewers have limits ([`viewers`]), and what is left is an `external` command
 //!   that the game takes or refuses at its next pass, and logs. A `join` or an `animal` is
 //!   answered with its number, `{"request":N}`.
 //! - `GET /events`: the events as JSON lines `{"pass":N,"t":MS,"event":LINE}`, `LINE` a log line
 //!   without its pass: `animal escape`, `animal birth`, `sim donation`, `sim scenario end` and
 //!   `external`; and what became of the viewers' requests, `{"request":N,"intent":"join",
-//!   "viewer":ID,"name":NAME,"state":STATE}`, which are in no log.
+//!   "viewer":ID,"name":NAME,"state":STATE}`, and the votes ([`votes`]), which are in no log.
 //! - `GET /overlay`: a page for the streaming program ([`overlay`]), with a key of its own.
 //!
 //! The chat of a Twitch channel ([`twitch`]) gives the same intents, with or without the server.
@@ -29,7 +30,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::app::{App, Command, Kind};
 use crate::cheat::Cheats;
@@ -40,9 +41,11 @@ pub mod names;
 pub(crate) mod overlay;
 pub mod twitch;
 pub mod viewers;
+pub mod votes;
 
 use overlay::Route;
 use viewers::Viewers;
+use votes::{Ballot, Votes};
 
 /// The setting that names the port, under `[RustyZoo]`.
 pub const KEY: &str = "streamApi";
@@ -87,6 +90,8 @@ pub enum Intent {
     Forget(String),
     /// The same for every viewer.
     Restore,
+    /// The viewer votes for a choice, from 1.
+    Vote(String, usize),
     /// Someone subscribed to the channel: for the feeds, the game does nothing.
     Subscribed(Sub),
 }
@@ -119,10 +124,11 @@ pub struct Secrets {
     pub overlay: String,
 }
 
-/// An open feed and, for an overlay, the last message about the zoo it was sent.
+/// An open feed and, for an overlay, the last messages about the zoo and the vote it was sent.
 struct Feed {
     client: TcpStream,
     zoo: String,
+    vote: String,
 }
 
 type Feeds = Arc<Mutex<Vec<Feed>>>;
@@ -139,6 +145,9 @@ pub struct Stream {
     /// The number of the next [`Request`].
     next: Arc<AtomicU32>,
     viewers: Viewers,
+    votes: Votes,
+    /// The start of the clock of the votes.
+    began: Instant,
     feeds: Feeds,
     overlays: Feeds,
     /// Set by `drop`, which then wakes the thread and waits for it, so the port is free again for
@@ -172,7 +181,8 @@ pub fn open(profile: Profile, dir: Option<&Path>, french: bool, player: bool) ->
     }
     let channel = setting(twitch::KEY).filter(|_| player);
     if let Some(channel) = twitch::channel_set(channel.as_deref()) {
-        match twitch::Chat::start(channel, dir, twitch::SILENCE, twitch::tls) {
+        let ballot = stream.votes.ballot.clone();
+        match twitch::Chat::start(channel, (dir, ballot), twitch::SILENCE, twitch::tls) {
             Ok(chat) => stream.chat = Some(chat),
             Err(e) => crate::logln!("rustyzoo: warning: could not start the Twitch chat: {e}"),
         }
@@ -271,6 +281,8 @@ impl Stream {
             chat: None,
             // From the time of the start: an answer meant for an earlier run finds no request.
             next: Arc::new(AtomicU32::new(now() as u32)),
+            votes: Votes::open(viewers.dir(), french),
+            began: Instant::now(),
             viewers,
             feeds: Feeds::default(),
             overlays: Feeds::default(),
@@ -288,6 +300,7 @@ impl Stream {
             secrets,
             dir: self.viewers.dir().into(),
             sender: self.sender.clone(),
+            ballot: self.votes.ballot.clone(),
             feeds: self.feeds.clone(),
             overlays: self.overlays.clone(),
             clients: AtomicUsize::new(0),
@@ -321,16 +334,38 @@ impl Stream {
         Some(intent)
     }
 
-    /// The commands for the start of the pass that comes, decided on the zoo as it is now: the
-    /// names of the animals the last pass brought, else the guest whose turn it is, else those of
-    /// the next intent received that is not refused. The others wait for their pass.
+    /// The streamer pressed the key that starts a `vote`, or the one that suspends the viewers.
+    pub fn press(&mut self, vote: bool, suspend: bool) {
+        self.votes.press(vote, suspend);
+    }
+
+    /// The commands for the start of the pass that comes: those of the viewers' requests, the
+    /// result of a vote, then the words to the streamer about the votes.
     pub fn commands(&mut self, app: &App) -> Vec<Command> {
+        self.commands_at(app, self.began.elapsed())
+    }
+
+    /// The same at the time `at` of the votes.
+    pub(crate) fn commands_at(&mut self, app: &App, at: Duration) -> Vec<Command> {
+        let vote = self.votes.tick(app, at);
+        let mut commands = self.requests(app);
+        commands.extend(vote);
+        commands.extend(self.votes.words());
+        commands
+    }
+
+    /// What the viewers' requests ask of the zoo as it is now: the names of the animals the last
+    /// pass brought, else the guest whose turn it is, else the commands of the next intent received
+    /// that is not refused. The others wait for their pass. While the viewers are suspended nobody
+    /// comes in and nothing is named, but the names can still be given back.
+    fn requests(&mut self, app: &App) -> Vec<Command> {
         let now = now();
-        self.viewers.hold(app.held(), now);
+        let suspended = self.votes.suspended;
+        self.viewers.hold(app.held() || suspended, now);
         self.viewers.expire(now);
         self.viewers.given.clear();
         self.viewers.subs.clear();
-        if !app.newborns().is_empty() {
+        if !suspended && !app.newborns().is_empty() {
             let commands = (self.viewers).christen(app.newborns(), &app.unit_names(), now);
             if !commands.is_empty() {
                 return commands;
@@ -345,6 +380,9 @@ impl Stream {
             }
         }
         while let Some(intent) = self.intent() {
+            if suspended && matches!(intent, Intent::Name(..)) {
+                continue;
+            }
             let zoo = zoo.get_or_insert_with(|| app.unit_names());
             let commands = self.viewers.decide(intent, zoo, now);
             if !commands.is_empty() {
@@ -354,10 +392,11 @@ impl Stream {
         Vec::new()
     }
 
-    /// Notes what the pass made of them, and tells the open feeds what became of the requests.
+    /// Notes what the pass made of them, and tells the open feeds what became of the requests and
+    /// the votes.
     pub fn passed(&mut self, app: &mut App) {
         self.viewers.note(app.take_joined(), now());
-        let told = self.viewers.take_told();
+        let told = self.viewers.take_told() + &std::mem::take(&mut self.votes.told);
         self.feed(&told);
     }
 
@@ -392,8 +431,8 @@ impl Stream {
         }
     }
 
-    /// Sends the message `zoo` to the overlays that do not have it yet, and `cards` to all; one
-    /// that cannot take them at once is closed, and its page comes back.
+    /// Sends the message `zoo` and the vote to the overlays that do not have them yet, and `cards`
+    /// to all; one that cannot take them at once is closed, and its page comes back.
     fn tell(&self, zoo: &str, cards: &str) {
         let Ok(mut overlays) = self.overlays.lock() else {
             return;
@@ -401,7 +440,10 @@ impl Stream {
         overlays.retain_mut(|feed| {
             let news = if feed.zoo == zoo { "" } else { zoo };
             feed.zoo = zoo.into();
-            let text = [news, cards].concat();
+            let vote = &self.votes.board;
+            let changed = if feed.vote == *vote { "" } else { vote };
+            feed.vote.clone_from(vote);
+            let text = [news, changed, cards].concat();
             text.is_empty() || feed.client.write_all(text.as_bytes()).is_ok()
         });
     }
@@ -430,6 +472,7 @@ fn admit(feeds: &Feeds, max: usize, mut client: &TcpStream, head: &str) -> io::R
     feeds.push(Feed {
         client: feed,
         zoo: String::new(),
+        vote: String::new(),
     });
     Ok(true)
 }
@@ -458,7 +501,9 @@ fn event(line: &str) -> Option<String> {
     let pass: u64 = words.nth(1)?.parse().ok()?;
     let t: u64 = words.next()?.strip_prefix("t=")?.parse().ok()?;
     let rest = words.next()?;
-    EVENTS.iter().any(|e| rest.starts_with(e)).then(|| {
+    // The feed tells the votes in lines of its own.
+    let told = EVENTS.iter().any(|e| rest.starts_with(e)) && !rest.starts_with("external say ");
+    told.then(|| {
         let event = Json::obj([
             ("pass", Json::Num(pass as f64)),
             ("t", Json::Num(t as f64)),
@@ -475,6 +520,7 @@ struct Server {
     /// The user folder.
     dir: PathBuf,
     sender: Sender<Intent>,
+    ballot: Arc<Ballot>,
     feeds: Feeds,
     overlays: Feeds,
     /// The requests being read.
@@ -577,7 +623,10 @@ impl Server {
                         request.number = self.next.fetch_add(1, Ordering::Relaxed);
                         answer = format!("{{\"request\":{}}}", request.number).into();
                     }
-                    let _ = self.sender.send(intent);
+                    match intent {
+                        Intent::Vote(viewer, choice) => self.ballot.cast(&viewer, choice),
+                        intent => drop(self.sender.send(intent)),
+                    }
                     "202 Accepted"
                 }
                 None => "400 Bad Request",
@@ -642,6 +691,13 @@ fn intent(body: &[u8], dir: &Path) -> Option<Intent> {
         "refuse" => Some(Intent::Refuse(whole(value.get("request")?)?)),
         "forget" => Some(Intent::Forget(viewer_id(viewer()?)?)),
         "restore" => Some(Intent::Restore),
+        "vote" => {
+            let choice = whole(value.get("choice")?)? as usize;
+            let viewer = viewer_id(viewer()?)?;
+            (1..=votes::MOST)
+                .contains(&choice)
+                .then_some(Intent::Vote(viewer, choice))
+        }
         _ => None,
     }
 }
