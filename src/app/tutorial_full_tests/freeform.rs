@@ -95,7 +95,13 @@ fn a_freeform_game_gives_the_awards_of_its_guests_once_and_a_saved_game_gives_no
     assert!(!said(&play, "sim scenario trigger DEFAULT_ITEMS").is_empty());
     play.tick(100, &[Command::Press(1000)]);
     play.tick(100, &[]);
-    assert!(!play.app.game.as_ref().unwrap().build.listed().is_empty());
+    let listed = play.app.game.as_ref().unwrap().build.listed();
+    assert!(!listed.is_empty());
+    // The viewers choose among the same species.
+    let types = &play.app.renderer.catalogue().types;
+    let listed: Vec<i32> = listed.iter().map(|&i| types[i].name_id).collect();
+    let species: Vec<i32> = play.app.species().iter().map(|s| s.id).collect();
+    assert_eq!(species, listed);
     // 500 guests in the zoo: the award goal, then its popup goal, in one pass; the award is
     // held, one popup that does not stop the game, no cash.
     crowd(play.app, 520);
