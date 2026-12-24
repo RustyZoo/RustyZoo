@@ -58,6 +58,7 @@ use crate::boot::Booted;
 use crate::probe;
 use cursor::Cursors;
 pub(crate) use display::{Saved, landscape_only, pick as pick_display, place};
+pub(crate) use events::keyboard_hidden;
 use events::{State, focused, maximised};
 use screen::Screen;
 pub(crate) use screen::{area_of, icon_pixels, set_icon, watch_app};
@@ -65,7 +66,7 @@ use size::follow;
 pub(crate) use size::follows;
 pub(crate) use size::{UI_SCALE_KEY, UiScale, dialog_size_on, resolve as resolve_ui_scale};
 use sound::Sound;
-pub(crate) use typing::start_text_input;
+pub(crate) use typing::{field_input, start_text_input};
 
 /// What the command line asks of a windowed run.
 pub struct Flags {

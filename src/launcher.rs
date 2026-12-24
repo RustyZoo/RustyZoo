@@ -60,7 +60,7 @@ mod settings;
 pub(crate) mod text;
 mod touch;
 mod trial;
-use actions::{Picked, browse, copy, open_policy, report, start_install};
+use actions::{Picked, browse, copy, open_policy, open_window, report, start_install};
 pub use actions::{reopen, take_reopen};
 #[cfg(test)]
 pub(crate) use draw::picture_size;
@@ -150,6 +150,12 @@ enum Hit {
     Step(settings::Set, bool),
     Flip(settings::Set),
     Copy(settings::Copied),
+    /// The text field of the page: the Twitch channel, or a word to block.
+    Field,
+    /// Opens the page of the blocked words, then its buttons: a word is named by its number.
+    Words,
+    Add,
+    Remove(usize),
 }
 
 /// Where each clickable thing is: left, top, right, bottom, inclusive.
@@ -358,6 +364,8 @@ impl State {
         } else if self.log.is_some() {
             let rows = notes::visible(fonts, notes::log_area(n, extra));
             self.log.iter_mut().for_each(|p| p.scroll(by, rows));
+        } else if let Some(page) = &mut self.settings {
+            page.scroll(by, n, extra);
         } else {
             self.trials
                 .scroll(by, trial::visible(&fonts.body, n, extra));
@@ -512,17 +520,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
     let (h, sdl) = (height(n, extra), sdl3::init()?);
     let video = sdl.video()?;
     crate::window::watch_app();
-    // On the display of the last run, else the primary one.
-    let display = crate::window::pick_display(&video, &crate::window::Saved::in_folder(user))
-        .ok()
-        .map(|(d, _)| d);
-    let size =
-        crate::window::dialog_size_on(display.as_ref(), (W as u32 * SCALE, h as u32 * SCALE));
-    let mut builder = video.window("RustyZoo", size.0, size.1);
-    crate::window::place(&mut builder, display.as_ref());
-    let mut window = builder.high_pixel_density().build()?;
-    crate::window::set_icon(&mut window);
-    let mut canvas = sdl3::render::create_renderer(window, None)?;
+    let mut canvas = sdl3::render::create_renderer(open_window(&video, user, h)?, None)?;
     let textures = canvas.texture_creator();
     let mut texture = textures.create_texture_streaming(PixelFormat::RGBA32, 1, 1)?;
     let mut pump = sdl.event_pump()?;
@@ -530,6 +528,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
     let (mut fonts, mut picture) = (Fonts::new(), Framebuffer::new(1, 1));
     let picked: Picked = Arc::new(Mutex::new(None));
     let mut browsing = false;
+    let mut field = None;
     let installed: Arc<Mutex<Option<Result<(), update::Failed>>>> = Arc::new(Mutex::new(None));
     loop {
         if let Some(done) = installed.lock().ok().and_then(|mut slot| slot.take()) {
@@ -568,6 +567,12 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
         paint(&mut picture, &mut fonts, state);
         texture.update(None, &picture.pixels, pw as usize * 4)?;
         layout::present(&mut canvas, &texture, &layout)?;
+        let sizes = (canvas.window().size(), out);
+        // Not between a press and its release: the on-screen keyboard may move the picture.
+        if !state.pointer.held() {
+            let want = settings::typed_at(state).map(|at| layout.area(at, sizes, h));
+            crate::window::field_input(canvas.window(), &mut field, want);
+        }
         let now = Instant::now();
         let wait = state
             .pointer
@@ -575,12 +580,15 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
             .map_or(100, |d| d.as_millis().clamp(1, 100) as u32);
         let events = next_events(&mut pump, wait);
         let now = Instant::now();
-        let sizes = (canvas.window().size(), out);
         let target = |state: &State, x: f32, y: f32| {
             let (x, y) = layout.point((x, y), sizes, h);
             page_hit(state, x, y, extra)
         };
         for event in events {
+            (pads.iter_mut().zip(event.as_ref())).for_each(|(pad, e)| pad.watch(e));
+            let paste = || video.clipboard().clipboard_text().ok();
+            let ours = settings::typed(state, event.as_ref(), user, target, paste);
+            let event = if ours { None } else { event };
             match event {
                 Some(Event::Quit { .. })
                 | Some(Event::Window {
@@ -592,7 +600,6 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                 }
                 _ => {}
             }
-            (pads.iter_mut().zip(event.as_ref())).for_each(|(pad, e)| pad.watch(e));
             let asked = event.as_ref().is_some_and(crate::opened::note);
             if asked && state.offer.is_none() && !state.busy && state.playable() {
                 return Ok(true);
@@ -609,12 +616,9 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
             let clicked = clicked.or_else(|| state.pointer.take_due(now));
             match clicked {
                 Some(Hit::Changelog) => state.open_log(&fonts.body, (n, extra)),
+                Some(Hit::Back) if state.settings.iter_mut().any(|p| p.close_words()) => {}
                 Some(Hit::Back) => (state.log, state.settings) = (None, None),
                 Some(Hit::Settings) => state.settings = Some(settings::Page::open(user)),
-                Some(hit @ (Hit::Tab(_) | Hit::Step(..) | Hit::Flip(_) | Hit::Copy(_))) => {
-                    let page = state.settings.iter_mut();
-                    page.for_each(|page| page.act(hit, user, |t| copy(&video, t)));
-                }
                 Some(Hit::Report) => {
                     let form = (&video, &mut pump, state.folder.as_deref());
                     if report(form, (&mut canvas, &texture, &layout)) {
@@ -658,7 +662,11 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                 Some(Hit::Privacy) => open_policy(),
                 Some(Hit::Quit) => return Ok(false),
                 Some(Hit::Play) if state.playable() => return Ok(true),
-                _ => {}
+                Some(hit) => {
+                    let page = state.settings.iter_mut();
+                    page.for_each(|page| page.act(hit, user, |t| copy(&video, t)));
+                }
+                None => {}
             }
         }
     }

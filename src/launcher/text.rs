@@ -61,7 +61,8 @@ table! {
     SETTINGS = "Settings", "Réglages";
     TAB_GAME = "Game", "Jeu";
     TAB_PAD = "Gamepad", "Manette";
-    TAB_STREAM = "Streaming", "Streaming";
+    TAB_VIEWERS = "Viewers", "Spectateurs";
+    TAB_OBS = "OBS and bots", "OBS et bots";
     ENHANCED_ONLY = "These settings only work in Enhanced.", "Ces réglages ne marchent qu'avec « Amélioré ».";
     NOT_ENHANCED = "You picked Original. These settings only work in Enhanced.", "Vous avez choisi « Original ». Ces réglages ne marchent qu'avec « Amélioré ».";
     SAVED_AT_ONCE = "Changes are saved right away.", "Les changements sont enregistrés tout de suite.";
@@ -82,6 +83,17 @@ table! {
     PAD_NOTE = "The left stick moves the pointer and the right stick moves the view.", "Le stick gauche déplace le pointeur, le droit déplace la vue.";
     BOTS = "Allow stream bots and the OBS page", "Autoriser les bots de stream et la page OBS";
     PORT = "Port {}", "Port {}";
+    CHANNEL = "Your Twitch channel", "Votre chaîne Twitch";
+    CHANNEL_NOTE = "Viewers type !zoo or !animal in the chat. Leave empty to turn it off.", "Les spectateurs tapent !zoo ou !animal dans le chat. Laissez vide pour désactiver.";
+    CHANNEL_BAD = "This is not a Twitch channel name.", "Ce n'est pas un nom de chaîne Twitch.";
+    BLOCKED = "Blocked words in names", "Mots bloqués dans les pseudos";
+    EDIT = "Edit", "Modifier";
+    ADD = "Add", "Ajouter";
+    REMOVE = "Remove", "Retirer";
+    BLOCKED_NOTE = "A viewer whose name contains one of these words cannot come in.", "Un spectateur dont le pseudo contient un de ces mots ne peut pas entrer.";
+    BLOCKED_NONE = "No blocked words yet.", "Aucun mot bloqué pour l'instant.";
+    BLOCKED_TWICE = "This word is already in the list.", "Ce mot est déjà dans la liste.";
+    BLOCKED_UNREADABLE = "The list could not be read.", "Impossible de lire la liste.";
     GUESTS = "Maximum viewers in the zoo", "Nombre maximum de spectateurs dans le zoo";
     NOBODY = "None", "Aucun";
     WAIT = "Wait between a viewer's requests", "Délai entre deux demandes par spectateur";
@@ -211,7 +223,6 @@ mod tests {
             "OK_BUTTON",
             "APP_STORE",
             "GAME_CENTER",
-            "TAB_STREAM",
             "PORT",
             "SECONDS",
             "MINUTES",

@@ -81,6 +81,24 @@ impl Layout {
             axis(y, points.1, out.1, top, high, h),
         )
     }
+
+    /// [`Layout::point`] the other way: the rectangle `[l, t, r, b]` of the drawing in points of
+    /// the window, as left, top, width and height.
+    pub(super) fn area(
+        &self,
+        [l, t, r, b]: [i32; 4],
+        (points, out): ((u32, u32), (u32, u32)),
+        h: i32,
+    ) -> (i32, i32, i32, i32) {
+        let (left, top, w, high) = self.to;
+        let axis = |v: i32, points: u32, out: u32, from: u32, len: u32, logical: i32| {
+            let pixel = from as f32 + v as f32 * len as f32 / logical.max(1) as f32;
+            (pixel * points as f32 / out.max(1) as f32) as i32
+        };
+        let x = |v| axis(v, points.0, out.0, left, w, W);
+        let y = |v| axis(v, points.1, out.1, top, high, h);
+        (x(l), y(t), x(r + 1) - x(l), y(b + 1) - y(t))
+    }
 }
 
 #[cfg(test)]
@@ -194,6 +212,14 @@ mod tests {
             // The corners of the picture are the corners of the drawing, whatever the margins.
             assert_eq!(at(x, y), (0, 0), "h {h}");
             assert_eq!(at(x + w - 1.0, y + high - 1.0), (W - 1, h - 1), "h {h}");
+            // And back: a place of the drawing is found under the corners of its area.
+            let (ax, ay, aw, ah) = l.area([100, 50, 199, 69], sizes, h);
+            let near = |(px, py): (i32, i32), (wx, wy): (i32, i32)| {
+                (px - wx).abs() <= 1 && (py - wy).abs() <= 1
+            };
+            assert!(near(l.point((ax as f32, ay as f32), sizes, h), (100, 50)));
+            let end = ((ax + aw) as f32, (ay + ah) as f32);
+            assert!(near(l.point(end, sizes, h), (200, 70)), "h {h}");
             // A margin is outside the drawing, the home bar included.
             assert!(at(x - 1.0, y).0 < 0 && at(x + w, y).0 >= W, "h {h}");
             assert!(at(x, y - 1.0).1 < 0 && at(x, 1667.0).1 >= h, "h {h}");

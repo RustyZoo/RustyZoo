@@ -7,9 +7,12 @@ use std::path::Path;
 use crate::app::NAME_LIMIT;
 use crate::cheat::{self, Cheats};
 use crate::text::{from_cp1252, in_cp1252, to_cp1252, visible};
+use crate::userdir::write_atomic;
 
 /// The player's own words, in the user folder: one a line, `#` starts a comment line.
 pub const BLOCKLIST_FILE: &str = "viewer-blocklist.txt";
+/// What some editors write at the start of a file.
+const BOM: char = '\u{feff}';
 /// The FNV-1a hashes of a few words refused in every name, as [`fold`] writes them, and the
 /// lengths they have.
 const BLOCKED: [u64; 6] = [
@@ -85,19 +88,74 @@ pub(super) fn is_bot(name: &str) -> bool {
 /// The words of the player's file, folded; none without the file. It is read at each name, so a
 /// change counts at once.
 fn words(dir: &Path) -> io::Result<Vec<String>> {
+    Ok(entries(dir)?.iter().map(|word| fold(word)).collect())
+}
+
+/// The words of the player's file as they are written there; none without the file.
+pub fn entries(dir: &Path) -> io::Result<Vec<String>> {
+    let text = read(dir)?;
+    let lines = text.trim_start_matches(BOM).lines();
+    let words = lines.filter(|l| is_entry(l)).map(|l| l.trim().into());
+    Ok(words.collect())
+}
+
+/// The line that blocks what a player `typed`; none when it would block nothing.
+pub fn entry(typed: &str) -> Option<String> {
+    let word = clean(typed);
+    let word = word.trim_start_matches(|c: char| c == '#' || c.is_whitespace());
+    is_entry(word).then(|| word.into())
+}
+
+/// Adds the line `word` (from [`entry`]) at the end of the player's file, which is made if it is
+/// missing; false, and nothing is written, when a line there blocks the same already.
+pub fn add(dir: &Path, word: &str) -> io::Result<bool> {
+    if words(dir)?.contains(&fold(word)) {
+        return Ok(false);
+    }
+    let mut text = read(dir)?;
+    let end = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push_str(end);
+    }
+    std::fs::create_dir_all(dir)?;
+    write_atomic(&dir.join(BLOCKLIST_FILE), (text + word + end).as_bytes())?;
+    Ok(true)
+}
+
+/// Removes the first line `word` (one of [`entries`]) of the player's file and keeps the others.
+pub fn remove(dir: &Path, word: &str) -> io::Result<()> {
+    let text = read(dir)?;
+    let start = text.len() - text.trim_start_matches(BOM).len();
+    let mut lines = text[start..].split_inclusive('\n');
+    let mut kept = text[..start].to_string();
+    kept.extend(
+        lines
+            .by_ref()
+            .take_while(|l| !is_entry(l) || l.trim() != word),
+    );
+    kept.extend(lines);
+    if kept.len() == text.len() {
+        return Ok(());
+    }
+    write_atomic(&dir.join(BLOCKLIST_FILE), kept.as_bytes())
+}
+
+/// Whether the `line` of the player's file blocks something: no comment, and a letter or a digit.
+fn is_entry(line: &str) -> bool {
+    !line.trim_start().starts_with('#')
+        && line.contains(char::is_alphanumeric)
+        && !fold(line).is_empty()
+}
+
+/// The text of the player's file; empty without the file.
+fn read(dir: &Path) -> io::Result<String> {
     let bytes = match std::fs::read(dir.join(BLOCKLIST_FILE)) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(String::new()),
         read => read?,
     };
     // An old editor writes Windows-1252.
-    let text = String::from_utf8(bytes)
-        .unwrap_or_else(|e| e.as_bytes().iter().map(|&b| from_cp1252(b)).collect());
-    let lines = text.trim_start_matches('\u{feff}').lines();
-    Ok(lines
-        .filter(|l| !l.trim_start().starts_with('#') && l.contains(char::is_alphanumeric))
-        .map(fold)
-        .filter(|w| !w.is_empty())
-        .collect())
+    Ok(String::from_utf8(bytes)
+        .unwrap_or_else(|e| e.as_bytes().iter().map(|&b| from_cp1252(b)).collect()))
 }
 
 /// Whether `name` holds one of `words` or of the built-in ones, however it is written.

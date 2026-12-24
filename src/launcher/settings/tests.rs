@@ -16,10 +16,10 @@ const SETS: [Set; 8] = [
 ];
 
 /// A settings folder with `ini` under `[RustyZoo]`, removed on drop.
-struct User(PathBuf);
+pub(super) struct User(pub(super) PathBuf);
 
 impl User {
-    fn new(name: &str, ini: &str) -> User {
+    pub(super) fn new(name: &str, ini: &str) -> User {
         let name = format!("rustyzoo-settings-{name}-{}", std::process::id());
         let dir = std::env::temp_dir().join(name);
         let _ = std::fs::remove_dir_all(&dir);
@@ -28,7 +28,7 @@ impl User {
         User(dir)
     }
 
-    fn page(&self) -> Page {
+    pub(super) fn page(&self) -> Page {
         Page::open(Some(&self.0))
     }
 
@@ -124,7 +124,7 @@ fn a_change_is_kept_at_once_and_nothing_else_is_written() {
     let mut page = user.page();
     let file = || std::fs::read_to_string(user.0.join("zoo.ini")).unwrap();
     let before = file();
-    for tab in [Tab::Pad, Tab::Stream, Tab::Game] {
+    for tab in [Tab::Pad, Tab::Viewers, Tab::Obs, Tab::Game] {
         user.click(&mut page, Hit::Tab(tab));
     }
     assert_eq!(file(), before, "looking writes nothing");
@@ -188,7 +188,7 @@ fn the_box_of_the_bots_writes_a_port_and_keeps_one_set_by_hand() {
 fn the_address_and_the_key_are_copied_from_the_files_of_the_game_and_not_drawn() {
     let user = User::new("copy", "streamApi=8123\n");
     let mut page = user.page();
-    user.click(&mut page, Hit::Tab(Tab::Stream));
+    user.click(&mut page, Hit::Tab(Tab::Obs));
     let copy = |page: &mut Page, what| {
         let mut text = String::new();
         page.act(Hit::Copy(what), Some(&user.0), |t| {
@@ -222,7 +222,7 @@ fn the_address_and_the_key_are_copied_from_the_files_of_the_game_and_not_drawn()
     let first = shot(page);
     let other = User::new("copy-other", "streamApi=8123\n");
     let mut page = other.page();
-    other.click(&mut page, Hit::Tab(Tab::Stream));
+    other.click(&mut page, Hit::Tab(Tab::Obs));
     page.act(Hit::Copy(Copied::Key), Some(&other.0), |t| {
         assert_ne!(t, key);
         Ok(())
@@ -240,7 +240,7 @@ fn the_address_and_the_key_are_copied_from_the_files_of_the_game_and_not_drawn()
 /// Every page the launcher can show: each tab, the bots allowed or not, in each window height.
 fn each_page(mut check: impl FnMut(&Page, usize, i32)) {
     let mut page = Page::open(None);
-    for tab in [Tab::Game, Tab::Pad, Tab::Stream] {
+    for &tab in Tab::all(false) {
         for bots in [0, 1] {
             (page.tab, page.values[Set::Bots as usize]) = (tab, bots);
             for n in 0..=2 {
@@ -286,19 +286,24 @@ fn a_click_and_the_focus_reach_every_place_of_the_page() {
         assert_eq!(seen.len(), places.len());
         // The address and the key only once the bots are allowed.
         let copies = places.iter().filter(|p| matches!(p.0, Hit::Copy(_)));
-        let on = page.tab == Tab::Stream && page.value(Set::Bots) != 0;
+        let on = page.tab == Tab::Obs && page.value(Set::Bots) != 0;
         assert_eq!(copies.count(), if on { 2 } else { 0 });
     });
 }
 
 #[test]
-fn an_ios_app_has_no_streaming_tab() {
+fn an_ios_app_has_the_viewers_tab_but_not_the_one_of_the_bots() {
     let page = Page::open(None);
     let tabs = |ios| {
         let places = page.places_of(Tab::all(ios), 2, 0).into_iter();
-        places.filter(|p| matches!(p.0, Hit::Tab(_))).count()
+        let tabs = places.filter_map(|p| match p.0 {
+            Hit::Tab(tab) => Some(tab),
+            _ => None,
+        });
+        tabs.collect::<Vec<_>>()
     };
-    assert_eq!((tabs(false), tabs(true)), (3, 2));
+    assert_eq!(tabs(false), [Tab::Game, Tab::Pad, Tab::Viewers, Tab::Obs]);
+    assert_eq!(tabs(true), [Tab::Game, Tab::Pad, Tab::Viewers]);
 }
 
 #[test]
@@ -313,9 +318,9 @@ fn every_label_fits_in_both_languages_at_every_scale() {
         for fr in [false, true] {
             let say = |tr: &Tr| to_cp1252(tr.get(fr));
             let mut page = Page::open(None);
-            for tab in [Tab::Game, Tab::Pad, Tab::Stream] {
+            for &tab in Tab::all(false) {
                 let width = fonts.bold.at(&fb).width(&say(tab.label()));
-                assert!(width <= room(86 - 8), "{tab:?} {fr} {pixels}");
+                assert!(width <= room(tab.width() - 8), "{tab:?} {fr} {pixels}");
                 for &set in tab.sets().0 {
                     let left = if set.steps().is_empty() { 44 } else { 24 };
                     let end = if set.steps().is_empty() {
@@ -347,6 +352,11 @@ fn every_label_fits_in_both_languages_at_every_scale() {
                 &text::AUTOSAVE_NOTE,
                 &text::PAD_NOTE,
                 &text::OVERLAY_NOTE,
+                &text::CHANNEL_NOTE,
+                &text::CHANNEL_BAD,
+                &text::BLOCKED_NOTE,
+                &text::BLOCKED_TWICE,
+                &text::BLOCKED_UNREADABLE,
                 &text::ALLOW_FIRST,
                 &text::COPIED,
                 &text::COPY_FAILED,
@@ -357,17 +367,41 @@ fn every_label_fits_in_both_languages_at_every_scale() {
             }
             let width = fonts.body.at(&fb).width(&say(&text::SAVED_AT_ONCE));
             assert!(width <= room(W - 24 - 140), "{fr} {pixels}");
-            let width = fonts.bold.at(&fb).width(&say(&text::SETTINGS));
-            assert!(width <= room(186 - 24 - 6), "{fr} {pixels}");
+            // The label, and how many pixels it has: up to the first tab, a field or a button.
+            let tabs = page.places(2, 0)[0].1[0];
+            for (tr, pixels_of) in [
+                (&text::SETTINGS, tabs - 24 - 6),
+                (&text::BLOCKED, W - 48),
+                (&text::EDIT, 86 - 8),
+                (&text::ADD, 82 - 8),
+                (&text::REMOVE, 68 - 8),
+            ] {
+                let width = fonts.bold.at(&fb).width(&say(tr));
+                assert!(width <= room(pixels_of), "{} {pixels}", tr.get(fr));
+            }
+            for (tr, pixels_of) in [
+                (&text::CHANNEL, FIELD_LEFT - 24 - 6),
+                (&text::BLOCKED, W - 110 - 24 - 6),
+                (&text::BLOCKED_NONE, W - 48 - 12),
+            ] {
+                let width = fonts.body.at(&fb).width(&say(tr));
+                assert!(width <= room(pixels_of), "{} {pixels}", tr.get(fr));
+            }
         }
     }
     for ink in [NOTE, AMBER[1], LEAF[2], RED] {
         assert!(contrast(ink, SAND[0]) >= 4.5, "{ink:?}");
     }
-    // The last line stays on the panel, in the lowest window too.
-    each_page(|_, n, extra| {
-        let (top, _) = Page::row(5, n, extra);
-        assert!(top + 6 + 8 <= height(n, extra) - 50, "{n} {extra}");
+    // The last row and the line of help stay on the panel, in the lowest window too, and the line
+    // touches nothing.
+    each_page(|page, n, extra| {
+        let (end, help) = (height(n, extra) - 50, page.tab.help(n, extra));
+        assert!(help + 8 <= end, "{:?} {n} {extra}", page.tab);
+        for (hit, [_, t, _, b]) in page.places(n, extra) {
+            let at = format!("{hit:?} {n} {extra}");
+            assert!(hit == Hit::Back || b + 3 <= end, "{at}");
+            assert!(b + 1 < help - 5 || help + 5 < t - 1, "{at}");
+        }
     });
 }
 
