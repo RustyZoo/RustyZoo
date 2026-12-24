@@ -539,6 +539,60 @@ fn pan_moves_by_exact_pixels_and_repaints_between_draw_ticks_without_changing_dr
 }
 
 #[test]
+fn a_replay_that_draws_nothing_between_two_draws_logs_the_same() {
+    // The time of each pass, a pan and whether the interface changes. The draw timer fires every
+    // 20 ms.
+    let sessions = [
+        // The finger trembles by a pixel, and the view is back where it was at the draw.
+        vec![
+            (0, 0, false),
+            (8, 1, false),
+            (20, -1, false),
+            (40, 0, false),
+        ],
+        // It is back before the draw, but a picture showed a change of the interface meanwhile.
+        vec![(0, 0, false), (8, 1, true), (14, -1, false), (20, 0, false)],
+        // Everything at once, a pass each 3 ms.
+        (0..3_000)
+            .map(|n| {
+                let roll = (n * n + 7 * n) % 23;
+                (3 * n, [-1, 1, 0, 0][(roll % 4) as usize], roll == 5)
+            })
+            .collect(),
+    ];
+    for passes in sessions {
+        // The draw lines, and what the screen shows after each draw.
+        let play = |window: bool| {
+            let (mut lines, mut screens, mut moved) = (Vec::new(), Vec::new(), false);
+            with_app("app-between", |app, _| {
+                app.set_interface(interface("between"));
+                let mut screen = Vec::new();
+                for (n, &(now, dx, changes)) in passes.iter().enumerate() {
+                    if changes {
+                        app.interface().unwrap().touch();
+                    }
+                    let painted = app.pass(now, &[Command::Pan(dx, 0)]).is_some();
+                    if painted || (window && app.repaint_scroll()) {
+                        moved |= n > 0 && screen != app.frame().pixels;
+                        screen.clone_from(&app.frame().pixels);
+                    }
+                    if app.fired().draw {
+                        lines.extend(app.log_lines(n as u64, now));
+                        screens.push(screen.clone());
+                    }
+                }
+            });
+            lines.retain(|l| l.contains(" draw "));
+            (lines, screens, moved)
+        };
+        let (window, replay) = (play(true), play(false));
+        assert!(window.2, "a picture between two draws shows the pan");
+        assert_eq!(window.0, replay.0, "{} passes", passes.len());
+        assert!(window.1 == replay.1, "the screen, {} passes", passes.len());
+    }
+}
+
+#[test]
 fn a_turn_there_and_back_with_a_pan_draws_the_whole_map() {
     with_app("app-turn-pan", |app, _| {
         assert!(app.pass(0, &[]).is_some());

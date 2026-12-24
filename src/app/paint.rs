@@ -3,16 +3,44 @@
 
 use super::*;
 
+/// What the log must not see of the pictures drawn between two firings of the draw timer: a replay
+/// draws none of them, and must log the same.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Between {
+    /// The look of the last picture before them, which a replay has too.
+    look: Look,
+    /// One of the pictures showed a change of the interface, which a replay has yet to paint.
+    interface: bool,
+}
+
 impl App<'_> {
+    /// Paints at a firing of the draw timer. The screen needs it when its picture is out of date.
+    /// The log tells it when a replay paints: its picture is still the last one before those that
+    /// [`App::repaint_scroll`] drew, and it has yet to paint what they showed of the interface.
+    pub(super) fn draw(&mut self) {
+        let last = self.between;
+        let changed = self.painted.is_none() || self.stale.is_some() || self.interface_changed();
+        let painted = self.paint();
+        self.logged = last.map_or(painted, |last| {
+            changed || last.interface || Some(last.look) != self.look()
+        });
+        self.drew = painted || self.logged;
+    }
+
+    /// Whether the interface changed since it was painted last.
+    fn interface_changed(&self) -> bool {
+        self.ui.as_ref().is_some_and(Interface::dirty)
+    }
+
     /// Paints the window of the view if it differs from the last frame: the camera moved or the
     /// interface changed.
     pub(super) fn paint(&mut self) -> bool {
         let look = self.look();
         let moved = self.painted != look;
         let stale = std::mem::take(&mut self.stale);
-        let log_moved = std::mem::take(&mut self.scroll_from).is_some_and(|was| Some(was) != look);
-        if !moved && stale.is_none() && !self.ui.as_ref().is_some_and(Interface::dirty) {
-            return log_moved;
+        self.between = None;
+        if !moved && stale.is_none() && !self.interface_changed() {
+            return false;
         }
         // The one place that draws the map; the zoom of the camera applies here.
         let target = match self.ui {
@@ -64,16 +92,21 @@ impl App<'_> {
     /// Draws the map where the view has moved to since the last picture, between two firings of the
     /// draw timer; whether it did. The timers, the animations and the log do not see it.
     pub fn repaint_scroll(&mut self) -> bool {
-        let (Some((old, z, r, g)), Some((now, nz, nr, ng))) = (self.painted, self.look()) else {
+        let (Some(look @ (old, z, r, g)), Some((now, nz, nr, ng))) = (self.painted, self.look())
+        else {
             return false;
         };
         if self.fired.draw || (nz, nr, ng) != (z, r, g) || now == old {
             return false;
         }
-        let saved = self.scroll_from.or(self.painted);
-        let drew = self.paint();
-        self.scroll_from = saved;
-        drew
+        let mut between = self.between.unwrap_or(Between {
+            look,
+            interface: false,
+        });
+        between.interface |= self.interface_changed();
+        let painted = self.paint();
+        self.between = Some(between);
+        painted
     }
 
     /// Stages the map again when an edit changed the world since the last draw: the picture is
