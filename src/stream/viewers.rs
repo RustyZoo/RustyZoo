@@ -123,7 +123,7 @@ impl Viewers {
             Intent::Restore => return self.give_back(|_| true, zoo),
             Intent::Subscribed(sub) => self.subscribed(sub),
             // Done where they were heard.
-            Intent::Vote(..) | Intent::StartVote | Intent::Pause(_) => {}
+            Intent::Vote(..) | Intent::StartVote | Intent::Pause(_) | Intent::Propose(_) => {}
             Intent::Ask(request) => {
                 let full = self.approval && self.pending.len() >= QUEUE;
                 let why = self.limit(&request, zoo, now);
@@ -168,7 +168,7 @@ impl Viewers {
     /// The number of the request that waits for the streamer under the number `who`, else of the
     /// oldest under the name `who`, in any case. A guest who waits for their turn can still be
     /// refused (not `yes`), after those.
-    fn called(&self, yes: bool, who: &str) -> Option<u32> {
+    pub(super) fn called(&self, yes: bool, who: &str) -> Option<u32> {
         let guests = self.waiting.iter().filter(|w| !yes && joins(w));
         let mut waiting = self.pending.iter().chain(guests).map(|p| &p.0);
         let number = who.parse().ok();
@@ -253,13 +253,29 @@ impl Viewers {
     }
 
     /// The commands that give the `newborns` (ids) the names that wait, first come first. A viewer
-    /// who has an animal by now, in a zoo loaded since, leaves the list without one.
-    pub(super) fn christen(&mut self, newborns: &[u32], zoo: &Names, now: u64) -> Vec<Command> {
+    /// who has an animal by now, in a zoo loaded since, leaves the list without one. The name that
+    /// `drawn` gives, if any, comes first; it is no viewer's and gets no row.
+    pub(super) fn christen(
+        &mut self,
+        newborns: &[u32],
+        drawn: impl Fn() -> Option<String>,
+        zoo: &Names,
+        now: u64,
+    ) -> Vec<Command> {
         let mut commands = Vec::new();
         for &id in newborns {
             let Some(own) = zoo.get(&(Kind::Animal, id)) else {
                 continue;
             };
+            if let Some(name) = drawn() {
+                commands.push(rename(id, name.clone()));
+                self.given.push(Given {
+                    kind: Kind::Animal,
+                    name,
+                    own: own.clone(),
+                });
+                continue;
+            }
             while let Some(at) = self.waiting.iter().position(|w| !joins(w)) {
                 let request = self.waiting.remove(at).0;
                 if self.lives(Kind::Animal, &request.viewer, zoo) {
@@ -311,15 +327,9 @@ impl Viewers {
 
     /// A line for the feed: `request` is now in this state.
     fn tell(&mut self, request: &Request, state: &str, why: Option<&str>) {
-        let mut fields = vec![
-            ("request".into(), Json::Num(request.number.into())),
-            ("intent".into(), Json::text(intent(request.kind))),
-            ("viewer".into(), Json::text(&*request.viewer)),
-            ("name".into(), Json::text(&*request.name)),
-            ("state".into(), Json::text(state)),
-        ];
-        fields.extend(why.map(|why| ("why".into(), Json::text(why))));
-        self.told += &format!("{}\n", Json::Obj(fields));
+        let intent = intent(request.kind);
+        let told = (request.number, intent, &*request.viewer, &*request.name);
+        self.told += &line(told, state, why);
     }
 
     /// A line for the feed, without the name when the filter refused it, and a card for the overlay.
@@ -413,6 +423,23 @@ impl Viewers {
             crate::logln!("rustyzoo: warning: cannot write {LIST_FILE}: {e}");
         }
     }
+}
+
+/// The line for the feed about a request: its number, its intent, the viewer's id and the name.
+pub(super) fn line(
+    (number, intent, viewer, name): (u32, &str, &str, &str),
+    state: &str,
+    why: Option<&str>,
+) -> String {
+    let mut fields = vec![
+        ("request".into(), Json::Num(number.into())),
+        ("intent".into(), Json::text(intent)),
+        ("viewer".into(), Json::text(viewer)),
+        ("name".into(), Json::text(name)),
+        ("state".into(), Json::text(state)),
+    ];
+    fields.extend(why.map(|why| ("why".into(), Json::text(why))));
+    format!("{}\n", Json::Obj(fields))
 }
 
 /// Whether one on the list waits for their turn to join, not for an animal.

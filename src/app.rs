@@ -257,6 +257,8 @@ pub struct App<'a> {
     applied: Vec<Command>,
     /// The guest of the last `external join` and the name it had, until the shell takes it.
     joined: Option<(u32, String)>,
+    /// The name ids of the animals the player adopted in the last pass.
+    adopted: Vec<i32>,
     fired: Pass,
     /// Whether the last pass painted a frame.
     drew: bool,
@@ -459,6 +461,7 @@ impl<'a> App<'a> {
             stale: None,
             applied: Vec::new(),
             joined: None,
+            adopted: Vec::new(),
             fired: IDLE,
             drew: false,
             ui_events: Vec::new(),
@@ -562,6 +565,7 @@ impl<'a> App<'a> {
         (self.applied, self.fired, self.drew) = (Vec::new(), IDLE, false);
         self.lines.begin_pass();
         (self.game.iter_mut()).for_each(|g| g.world.units.newborns.clear());
+        self.adopted.clear();
         (self.ui_events, self.ui_sounds, self.ui_actions) = (Vec::new(), Vec::new(), Vec::new());
         self.acted = 0;
         self.busy = false;
@@ -805,6 +809,8 @@ mod tests;
 #[cfg(test)]
 mod replay_tests;
 
+#[cfg(all(test, not(target_os = "emscripten")))]
+mod chat_rounds_tests;
 #[cfg(test)]
 mod external_tests;
 #[cfg(all(test, not(target_os = "emscripten")))]

@@ -40,8 +40,16 @@ const BOTS: [&str; 7] = [
 /// characters, a visible one, no text of `cheats` and no blocked word. `dir` is the user folder; a
 /// blocklist that is there but cannot be read lets no name in.
 pub(super) fn fit(text: &str, dir: &Path, cheats: &Cheats) -> Option<String> {
+    short(text).filter(|name| allowed(name, dir, cheats))
+}
+
+/// The name in `text` as [`fit`] would give it, but for what is not allowed, which takes the time
+/// to read a file.
+pub(super) fn short(text: &str) -> Option<String> {
     let name = clean(text);
-    (name.chars().count() <= NAME_LIMIT && allowed(&name, dir, cheats)).then_some(name)
+    (1..=NAME_LIMIT)
+        .contains(&name.chars().count())
+        .then_some(name)
 }
 
 /// As [`fit`] for the name of a viewer, which is not of a bot either: a longer name is cut, and

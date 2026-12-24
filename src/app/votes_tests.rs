@@ -12,28 +12,35 @@ use crate::fixtures::TempDir;
 use crate::mcp::json::{self, Json};
 use crate::stream::{Stream, tests, twitch};
 
-/// A run with a stream whose settings are `ini`.
-struct Run {
-    stream: Stream,
-    pass: u64,
-    log: Vec<String>,
-    _dir: TempDir,
+/// A run with a stream whose settings are `ini`, without the events that go on in the chat unless
+/// it names them.
+pub(super) struct Run {
+    pub(super) stream: Stream,
+    pub(super) pass: u64,
+    pub(super) log: Vec<String>,
+    pub(super) dir: TempDir,
 }
 
 impl Run {
-    fn new(name: &str, ini: &str) -> Run {
+    pub(super) fn new(name: &str, ini: &str) -> Run {
         let dir = TempDir::new(&format!("votes-{name}"));
-        dir.write("zoo.ini", format!("[RustyZoo]\n{ini}").as_bytes());
+        let mut ini = format!("[RustyZoo]\n{ini}");
+        for key in ["voteName", "voteExhibit"] {
+            if !ini.contains(key) {
+                ini += &format!("{key}=0\n");
+            }
+        }
+        dir.write("zoo.ini", ini.as_bytes());
         Run {
             stream: tests::start_in(&dir.0),
             pass: 0,
             log: Vec::new(),
-            _dir: dir,
+            dir,
         }
     }
 
     /// A pass when the clock of the votes is at `at` seconds; what the streamer is told.
-    fn at(&mut self, app: &mut App, at: u64) -> Vec<String> {
+    pub(super) fn at(&mut self, app: &mut App, at: u64) -> Vec<String> {
         let commands = self.stream.commands_at(app, Duration::from_secs(at));
         app.pass(self.pass * 70, &commands);
         self.stream.passed(app);
@@ -47,24 +54,24 @@ impl Run {
     }
 
     /// The same after the key that starts a vote.
-    fn start(&mut self, app: &mut App, at: u64) -> Vec<String> {
+    pub(super) fn start(&mut self, app: &mut App, at: u64) -> Vec<String> {
         self.stream.press(true, false);
         self.at(app, at)
     }
 
     /// The same after the key that suspends the viewers.
-    fn suspend(&mut self, app: &mut App, at: u64) -> Vec<String> {
+    pub(super) fn suspend(&mut self, app: &mut App, at: u64) -> Vec<String> {
         self.stream.press(false, true);
         self.at(app, at)
     }
 
-    fn vote(&self, viewer: &str, choice: u32) {
+    pub(super) fn vote(&self, viewer: &str, choice: u32) {
         let body = format!(r#"{{"intent":"vote","viewer":"{viewer}","choice":{choice}}}"#);
         assert!(posted(&self.stream, &body));
     }
 
     /// The outside commands of the run so far, but the words to the streamer.
-    fn given(&self) -> Vec<String> {
+    pub(super) fn given(&self) -> Vec<String> {
         let all = read_back(&self.log).into_iter();
         let all = all.map(|c| c.1.to_string());
         all.filter(|c| !c.starts_with("external say ")).collect()
@@ -316,7 +323,7 @@ fn a_result_that_is_no_longer_possible_is_told_and_changes_nothing() {
 }
 
 /// The map view with the message line of a game over it.
-fn message_line() -> Interface {
+pub(super) fn message_line() -> Interface {
     struct NoTexts;
     impl crate::ui::draw::Strings for NoTexts {
         fn string(&self, _: i32) -> String {
@@ -652,13 +659,18 @@ fn a_rush_in_the_chat_does_not_hold_the_streamer_up() {
 }
 
 /// The next message about the vote on the feed of an overlay.
-fn vote_shown(feed: &mut impl BufRead) -> Json {
+pub(super) fn vote_shown(feed: &mut impl BufRead) -> Json {
+    shown(feed, "vote")
+}
+
+/// The next message about `what` there.
+pub(super) fn shown(feed: &mut impl BufRead, what: &str) -> Json {
     loop {
         let mut lines = [String::new(), String::new(), String::new()];
         lines
             .iter_mut()
             .for_each(|l| assert!(feed.read_line(l).unwrap() > 0));
-        if lines[0] == "event: vote\n" {
+        if lines[0] == format!("event: {what}\n") {
             return json::parse(lines[1].strip_prefix("data: ").unwrap()).unwrap();
         }
     }

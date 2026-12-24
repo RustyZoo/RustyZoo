@@ -67,6 +67,7 @@ impl App<'_> {
                 rating::react(&mut game.world, cat, before, change, rand);
                 if place::unit::is_animal(ty) {
                     game.world.units.newborns.push(id);
+                    self.adopted.push(ty.name_id);
                 }
                 let name = game
                     .world

@@ -238,7 +238,7 @@ fn christen(v: &mut Viewers, zoo: &mut Names, newborns: &[u32], now: u64) -> Vec
     for &id in newborns {
         zoo.insert((Kind::Animal, id), format!("Lion {id}"));
     }
-    let commands = v.christen(newborns, zoo, now);
+    let commands = v.christen(newborns, || None, zoo, now);
     for command in &commands {
         let Command::External(External::Name(id, name)) = *command else {
             panic!("{command}");
@@ -263,7 +263,7 @@ fn newborns_take_the_waiting_names_first_come_first() {
     }
     assert_eq!(told(&mut v), ["1 waiting", "2 waiting", "3 refused asked"]);
     // One that is gone by now takes no name; more young than viewers keep their own.
-    assert_eq!(v.christen(&[5], &zoo, T), []);
+    assert_eq!(v.christen(&[5], || None, &zoo, T), []);
     assert_eq!(
         christen(&mut v, &mut zoo, &[6, 7, 8], T),
         ["external name 6 Ann", "external name 7 Bob"]
