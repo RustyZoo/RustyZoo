@@ -231,6 +231,10 @@ fn an_intent_about_a_viewer_needs_an_id_and_a_name_of_no_bot() {
         ),
         (r#"{"intent":"forget"}"#, None),
         (r#"{"intent":"restore"}"#, Some(Intent::Restore)),
+        (r#"{"intent":"vote_start"}"#, Some(Intent::StartVote)),
+        (r#"{"intent":"pause"}"#, Some(Intent::Pause(true))),
+        (r#"{"intent":"resume"}"#, Some(Intent::Pause(false))),
+        (r#"{"intent":"Pause"}"#, None),
         (
             r#"{"intent":"vote","viewer":" 12 ","choice":3}"#,
             Some(Intent::Vote("12".into(), 3)),

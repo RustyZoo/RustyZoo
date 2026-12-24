@@ -7,11 +7,12 @@
 //! - `POST /intent` asks for one thing ([`Intent`]): `{"intent":"name","id":ID,"text":TEXT}`,
 //!   `{"intent":"join","viewer":ID,"text":NAME}`, `{"intent":"animal","viewer":ID,"text":NAME}`,
 //!   `{"intent":"accept","request":N}`, `{"intent":"refuse","request":N}`,
-//!   `{"intent":"vote","viewer":ID,"choice":N}`, `{"intent":"forget","viewer":ID}` or
-//!   `{"intent":"restore"}`. Every name passes one filter
-//!   ([`names`]), the viewers have limits ([`viewers`]), and what is left is an `external` command
-//!   that the game takes or refuses at its next pass, and logs. A `join` or an `animal` is
-//!   answered with its number, `{"request":N}`.
+//!   `{"intent":"vote","viewer":ID,"choice":N}`, `{"intent":"forget","viewer":ID}`,
+//!   `{"intent":"restore"}`, `{"intent":"vote_start"}`, `{"intent":"pause"}` or
+//!   `{"intent":"resume"}`. Every name passes one filter ([`names`]), the viewers have limits
+//!   ([`viewers`]), and what is left is an `external` command that the game takes or refuses at
+//!   its next pass, and logs. A `join` or an `animal` is answered with its number,
+//!   `{"request":N}`.
 //! - `GET /events`: the events as JSON lines `{"pass":N,"t":MS,"event":LINE}`, `LINE` a log line
 //!   without its pass: `animal escape`, `animal birth`, `sim donation`, `sim scenario end` and
 //!   `external`; and what became of the viewers' requests, `{"request":N,"intent":"join",
@@ -92,6 +93,10 @@ pub enum Intent {
     Restore,
     /// The viewer votes for a choice, from 1.
     Vote(String, usize),
+    /// The streamer or a moderator starts a vote.
+    StartVote,
+    /// They pause the viewers if true, else let them back.
+    Pause(bool),
     /// Someone subscribed to the channel: for the feeds, the game does nothing.
     Subscribed(Sub),
 }
@@ -623,9 +628,8 @@ impl Server {
                         request.number = self.next.fetch_add(1, Ordering::Relaxed);
                         answer = format!("{{\"request\":{}}}", request.number).into();
                     }
-                    match intent {
-                        Intent::Vote(viewer, choice) => self.ballot.cast(&viewer, choice),
-                        intent => drop(self.sender.send(intent)),
+                    if let Some(intent) = self.ballot.take(intent) {
+                        let _ = self.sender.send(intent);
                     }
                     "202 Accepted"
                 }
@@ -691,6 +695,9 @@ fn intent(body: &[u8], dir: &Path) -> Option<Intent> {
         "refuse" => Some(Intent::Refuse(whole(value.get("request")?)?)),
         "forget" => Some(Intent::Forget(viewer_id(viewer()?)?)),
         "restore" => Some(Intent::Restore),
+        "vote_start" => Some(Intent::StartVote),
+        "pause" => Some(Intent::Pause(true)),
+        "resume" => Some(Intent::Pause(false)),
         "vote" => {
             let choice = whole(value.get("choice")?)? as usize;
             let viewer = viewer_id(viewer()?)?;

@@ -106,15 +106,16 @@ impl Tab {
     /// The top of row `row` and the height of its buttons: closer together in the low window of a
     /// build without questions.
     fn row(self, row: usize, n: usize, extra: i32) -> (i32, i32) {
-        // Five rows and the line of help above the end of the panel.
-        let pitch = ((height(n, extra) - 48 - TOP) / 6).clamp(18, 26);
+        // Five rows and the line of help above the end of the panel, two lines for the votes.
+        let second = if self == Tab::Votes { LINE } else { 0 };
+        let pitch = ((height(n, extra) - 48 - TOP - second) / 6).clamp(16, 26);
         // The help of the viewers is about the channel, the first row, and stands under it.
         let help = if self == Tab::Viewers && row > 0 {
             pitch * 2 / 3
         } else {
             0
         };
-        let top = TOP + pitch - 18 + pitch * row as i32 + help;
+        let top = TOP + (pitch - 18).max(0) + pitch * row as i32 + help;
         (top, (pitch - 2).min(20))
     }
 
@@ -389,6 +390,11 @@ impl Page {
         }
     }
 
+    /// The line under the one about the keys of the votes.
+    fn second_line(&self) -> Option<&'static Tr> {
+        (*self.line().0 == text::VOTE_NOTE).then_some(&text::VOTE_CHAT)
+    }
+
     /// Where everything on the page is; a click and the focus land there.
     pub(super) fn places(&self, n: usize, extra: i32) -> Vec<(Hit, [i32; 4])> {
         self.places_of(Tab::all(cfg!(target_os = "ios")), n, extra)
@@ -451,6 +457,8 @@ const TOP: i32 = 104;
 /// The right end of the place of a box, and the left end of the - button.
 const BOX_RIGHT: i32 = 340;
 const LESS: i32 = 300;
+/// From the middle of the line of help to that of the line under it.
+const LINE: i32 = 12;
 /// The left end of the field of the channel.
 const FIELD_LEFT: i32 = 200;
 /// The colours of a button that does nothing now.
@@ -558,8 +566,12 @@ pub(super) fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State, page
         }
     }
     let (line, ink) = page.line();
-    let line_at = (&mut fonts.note, 24, W, page.tab.help(n, extra));
-    write(fb, line_at, &words(line), ink, left);
+    let mid = page.tab.help(n, extra);
+    write(fb, (&mut fonts.note, 24, W, mid), &words(line), ink, left);
+    if let Some(line) = page.second_line() {
+        let at = (&mut fonts.note, 24, W, mid + LINE);
+        write(fb, at, &words(line), ink, left);
+    }
 }
 
 /// What the page asks of the stream API.

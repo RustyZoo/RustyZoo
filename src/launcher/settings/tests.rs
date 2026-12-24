@@ -413,6 +413,7 @@ fn every_label_fits_in_both_languages_at_every_scale() {
                 &text::CHANNEL_NOTE,
                 &text::CHANNEL_BAD,
                 &text::VOTE_NOTE,
+                &text::VOTE_CHAT,
                 &text::VOTE_NEEDS,
                 &text::BLOCKED_NOTE,
                 &text::BLOCKED_TWICE,
@@ -456,11 +457,12 @@ fn every_label_fits_in_both_languages_at_every_scale() {
     // touches nothing.
     each_page(|page, n, extra| {
         let (end, help) = (height(n, extra) - 50, page.tab.help(n, extra));
-        assert!(help + 8 <= end, "{:?} {n} {extra}", page.tab);
+        let last = page.second_line().map_or(help, |_| help + LINE);
+        assert!(last + 8 <= end, "{:?} {n} {extra}", page.tab);
         for (hit, [_, t, _, b]) in page.places(n, extra) {
             let at = format!("{hit:?} {n} {extra}");
             assert!(hit == Hit::Back || b + 3 <= end, "{at}");
-            assert!(b + 1 < help - 5 || help + 5 < t - 1, "{at}");
+            assert!(b + 1 < help - 5 || last + 5 < t - 1, "{at}");
         }
     });
 }
