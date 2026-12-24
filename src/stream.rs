@@ -353,10 +353,10 @@ impl Stream {
         commands
     }
 
-    /// What the viewers' requests ask of the zoo as it is now: the names of the animals the last pass brought, else the guest whose turn it is, else those of
-    /// the next intent received that is not refused. The others wait for their pass.
-    /// While the viewers are suspended nobody comes in and nothing is named, but the names can
-    /// still be given back.
+    /// What the viewers' requests ask of the zoo as it is now: the names of the animals the last
+    /// pass brought, else the guest whose turn it is, else the commands of the next intent received
+    /// that is not refused. The others wait for their pass. While the viewers are suspended nobody
+    /// comes in and nothing is named, but the names can still be given back.
     fn requests(&mut self, app: &App) -> Vec<Command> {
         let now = now();
         let suspended = self.votes.suspended;
@@ -433,8 +433,8 @@ impl Stream {
         }
     }
 
-    /// Sends the message `zoo` and the vote to the overlays that do not have them yet, and `cards` to all; one
-    /// that cannot take them at once is closed, and its page comes back.
+    /// Sends the message `zoo` and the vote to the overlays that do not have them yet, and `cards`
+    /// to all; one that cannot take them at once is closed, and its page comes back.
     fn tell(&self, zoo: &str, cards: &str) {
         let Ok(mut overlays) = self.overlays.lock() else {
             return;

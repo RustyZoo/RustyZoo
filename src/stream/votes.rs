@@ -295,18 +295,14 @@ impl Votes {
         let words = |e: Event| (e, e.text(app, self.french));
         let choices: Vec<_> = choices.into_iter().map(words).collect();
         self.ballot.open(choices.len());
-        let list = |line: &dyn Fn(usize, &(Event, String)) -> String| {
-            let lines = choices.iter().enumerate();
-            lines.map(|(i, c)| line(i + 1, c)).collect::<Vec<_>>()
-        };
-        let texts = list(&|n, (_, text)| format!("{n} = {text}")).join(", ");
+        let texts = choices.iter().enumerate();
+        let texts: Vec<_> = texts.map(|(i, c)| format!("{} = {}", i + 1, c.1)).collect();
         let lead = if self.french {
-            "Vote dans le chat"
+            "Vote dans le chat :"
         } else {
-            "Vote in the chat"
+            "Vote in the chat:"
         };
-        let colon = if self.french { " :" } else { ":" };
-        self.said.push(format!("{lead}{colon} {texts}."));
+        self.said.push(format!("{lead} {}.", texts.join(", ")));
         let told = choices.iter().enumerate().map(|(i, (event, text))| {
             Json::obj([
                 ("choice", Json::Num((i + 1) as f64)),
