@@ -61,8 +61,6 @@ fn a_viewer_has_one_living_guest_and_waits_before_the_next() {
     let dir = TempDir::new("viewers-one");
     let (mut v, mut zoo) = (Viewers::open(&dir.0, T), zoo(&[]));
     assert!(join(&mut v, &mut zoo, ("a", "Ann", 7), T));
-    // The pause between two joins, for everybody.
-    assert!(!join(&mut v, &mut zoo, ("b", "Bob", 8), T + PAUSE - 1));
     assert!(join(&mut v, &mut zoo, ("b", "Bob", 8), T + PAUSE));
     // The guest lives, under another display name too.
     assert!(!join(&mut v, &mut zoo, ("a", "Anna", 9), T + 20));
@@ -132,7 +130,7 @@ fn the_limits_come_from_the_settings() {
     let mut v = Viewers::open(&dir.0, T);
     assert!(join(&mut v, &mut zoo(&[]), ("a", "Ann", 7), T));
     assert!(!join(&mut v, &mut zoo(&[]), ("a", "Ann", 8), T + PAUSE - 1));
-    assert!(join(&mut v, &mut zoo(&[]), ("a", "Ann", 8), T + PAUSE));
+    assert_eq!(v.turn(&zoo(&[]), T + PAUSE).len(), 1);
 }
 
 #[test]
@@ -408,18 +406,18 @@ fn a_request_waits_for_the_streamer_when_the_setting_says_so() {
     );
     v.note(Some((7, "Guest 7".into())), T);
     zoo.insert((Kind::Guest, 7), "Ann".into());
-    // Too soon after it: the request stays, and is taken when it is accepted again.
+    // Too soon after it: the request stays accepted, and is taken when its turn comes.
     assert_eq!(v.decide(Intent::Accept(2), &zoo, T), []);
     assert_eq!(v.decide(Intent::Refuse(3), &zoo, T), []);
     assert_eq!(v.decide(Intent::Accept(3), &zoo, T), []);
-    assert_eq!(v.decide(Intent::Accept(2), &zoo, T + PAUSE).len(), 1);
+    assert_eq!(v.turn(&zoo, T + PAUSE).len(), 1);
     v.note(Some((8, "Guest 8".into())), T + PAUSE);
     v.decide(Intent::Accept(5), &zoo, T + PAUSE);
     assert_eq!(
         told(&mut v),
         [
             "1 taken",
-            "2 approval pause",
+            "2 waiting",
             "3 refused streamer",
             "2 taken",
             "5 waiting"
@@ -511,4 +509,167 @@ fn a_line_of_the_feed_names_the_request_and_the_viewer() {
             "\n",
         )
     );
+}
+
+impl Viewers {
+    /// Makes the names given and the requests `seconds` older.
+    pub(in crate::stream) fn age(&mut self, seconds: u64) {
+        self.recent.iter_mut().for_each(|r| r.2 -= seconds);
+        let requests = self.pending.iter_mut().chain(&mut self.waiting);
+        requests.for_each(|w| w.1 -= seconds);
+    }
+}
+
+/// Who comes in at `now` because it is their turn, as the guest `id`.
+fn turn(v: &mut Viewers, zoo: &mut Names, id: u32, now: u64) -> Vec<String> {
+    let commands = v.turn(zoo, now);
+    if let [Command::External(External::Join(name))] = commands[..] {
+        zoo.insert((Kind::Guest, id), name.into());
+        v.note(Some((id, format!("Guest {id}"))), now);
+    }
+    texts(commands)
+}
+
+/// The zoo at [`T`], where Ann just came in (the request 0) and each of `names`, a viewer of that
+/// name, asked after her (from 1), accepted at once when the settings want it.
+fn queue(dir: &TempDir, names: &[&str]) -> (Viewers, Names) {
+    let (mut v, mut zoo) = (Viewers::open(&dir.0, T), zoo(&[]));
+    for (n, name) in (0..).zip([&["Ann"], names].concat()) {
+        let mut commands = v.decide(ask(n, Kind::Guest, name, name), &zoo, T);
+        commands.extend(v.decide(Intent::Accept(n), &zoo, T));
+        assert_eq!(commands.len(), usize::from(n == 0), "{name}");
+        if n == 0 {
+            zoo.insert((Kind::Guest, 100), name.into());
+            v.note(Some((100, "Guest 100".into())), T);
+        }
+    }
+    (v, zoo)
+}
+
+#[test]
+fn joins_within_the_pause_come_in_one_by_one_in_their_order() {
+    let dir = TempDir::new("viewers-turns");
+    for approval in [0, 1] {
+        setting(&dir, &format!("viewerApproval={approval}"));
+        let (mut v, mut zoo) = queue(&dir, &["Bob", "Cid"]);
+        let mut lines = told(&mut v);
+        lines.retain(|l| !l.ends_with("approval"));
+        assert_eq!(lines, ["0 taken", "1 waiting", "2 waiting"]);
+        // They cannot ask twice, and a newborn takes none of them.
+        v.decide(ask(3, Kind::Guest, "Bob", "Bob"), &zoo, T);
+        assert_eq!(told(&mut v), ["3 refused asked"]);
+        assert!(christen(&mut v, &mut zoo, &[50], T).is_empty());
+        assert_eq!(turn(&mut v, &mut zoo, 1, T + PAUSE - 1), [""; 0]);
+        let bob = T + PAUSE + 1;
+        assert_eq!(turn(&mut v, &mut zoo, 1, bob), ["external join Bob"]);
+        assert_eq!(turn(&mut v, &mut zoo, 2, bob + PAUSE - 1), [""; 0]);
+        let cid = bob + PAUSE;
+        assert_eq!(turn(&mut v, &mut zoo, 2, cid), ["external join Cid"]);
+        assert_eq!(turn(&mut v, &mut zoo, 3, cid + PAUSE), [""; 0]);
+        assert_eq!(told(&mut v), ["1 taken", "2 taken"]);
+    }
+}
+
+#[test]
+fn a_guest_who_waits_is_refused_forgotten_or_expires() {
+    let dir = TempDir::new("viewers-turns-end");
+    let (mut v, mut zoo) = queue(&dir, &["Bob", "Cid", "Dan", "Eve"]);
+    // The wish of the same viewer for an animal stays through all of it.
+    v.decide(ask(9, Kind::Animal, "Bob", "Bob"), &zoo, T);
+    v.take_told();
+    for yes in [true, false, false] {
+        v.decide(Intent::Answer(yes, "bob".into()), &zoo, T);
+    }
+    v.decide(Intent::Refuse(2), &zoo, T);
+    v.decide(Intent::Refuse(9), &zoo, T);
+    v.decide(Intent::Forget("Dan".into()), &zoo, T);
+    v.expire(T + PATIENCE - 1);
+    assert_eq!(
+        told(&mut v),
+        [
+            "1 refused streamer",
+            "2 refused streamer",
+            "3 refused forgotten"
+        ]
+    );
+    v.expire(T + PATIENCE);
+    assert_eq!(told(&mut v), ["4 expired"]);
+    assert_eq!(turn(&mut v, &mut zoo, 1, T + PATIENCE), [""; 0]);
+    let named = christen(&mut v, &mut zoo, &[50], T + PATIENCE);
+    assert_eq!(named, ["external name 50 Bob"]);
+}
+
+#[test]
+fn those_who_wait_count_against_the_cap_and_their_number_is_bounded() {
+    let dir = TempDir::new("viewers-turns-cap");
+    setting(&dir, "viewerGuests=3");
+    let (mut v, mut zoo) = queue(&dir, &["Bob", "Cid", "Dan"]);
+    assert_eq!(told(&mut v)[3], "3 refused full");
+    for (id, now) in [(1, T + 10), (2, T + 20)] {
+        assert_eq!(turn(&mut v, &mut zoo, id, now).len(), 1);
+    }
+    assert_eq!(told(&mut v), ["1 taken", "2 taken"]);
+    setting(&dir, "viewerGuests=1000");
+    let names: Vec<_> = (0..=QUEUE).map(|n| n.to_string()).collect();
+    let names: Vec<_> = names.iter().map(String::as_str).collect();
+    let (mut v, zoo) = queue(&dir, &names);
+    assert_eq!(v.waiting.len(), QUEUE);
+    let last = format!("{} refused full", QUEUE + 1);
+    assert_eq!(told(&mut v).pop(), Some(last));
+    // The list for an animal is apart.
+    v.decide(ask(999, Kind::Animal, "a", "Ann"), &zoo, T);
+    assert_eq!(told(&mut v), ["999 waiting"]);
+}
+
+#[test]
+fn the_limits_are_checked_again_when_the_turn_comes() {
+    let dir = TempDir::new("viewers-turns-limits");
+    setting(&dir, "viewerGuests=3");
+    let (mut v, _) = queue(&dir, &["Bob"]);
+    for (n, viewer) in [(2, "Cid"), (3, "Dan")] {
+        v.decide(ask(n, Kind::Guest, viewer, viewer), &zoo(&[]), T);
+    }
+    v.take_told();
+    // A zoo loaded since has the guest of Bob and another: one more fits, the first in the list.
+    let row = |viewer: &str, id| Row {
+        viewer: viewer.into(),
+        name: viewer.into(),
+        kind: Kind::Guest,
+        id,
+        original: "Guest".into(),
+        date: T,
+    };
+    v.rows = vec![row("Bob", 7), row("Zed", 8)];
+    let mut loaded = zoo(&[(7, "Bob"), (8, "Zed")]);
+    let late = T + PAUSE;
+    assert_eq!(turn(&mut v, &mut loaded, 9, late), ["external join Cid"]);
+    assert_eq!(turn(&mut v, &mut loaded, 10, late + PAUSE), [""; 0]);
+    assert_eq!(
+        told(&mut v),
+        ["1 refused here", "2 taken", "3 refused full"]
+    );
+}
+
+#[test]
+fn nobody_has_a_turn_and_no_time_runs_while_the_game_stands_still() {
+    let dir = TempDir::new("viewers-turns-held");
+    let (mut v, mut zoo) = queue(&dir, &["Bob"]);
+    // Bob waited for 100 seconds of a game that ran, then for an hour of a pause.
+    v.hold(false, T + 100);
+    let end = T + 100 + 3600;
+    for now in [T + 101, T + 1000, end] {
+        v.hold(true, now);
+        v.expire(now);
+        assert_eq!(turn(&mut v, &mut zoo, 1, now), [""; 0]);
+    }
+    assert_eq!(v.decide(ask(2, Kind::Guest, "Cid", "Cid"), &zoo, end), []);
+    assert_eq!(told(&mut v), ["0 taken", "1 waiting", "2 waiting"]);
+    // A clock that was set back moves nothing.
+    v.hold(true, T);
+    v.hold(false, end);
+    v.expire(end + PATIENCE - 101);
+    assert_eq!(told(&mut v), [""; 0]);
+    v.expire(end + PATIENCE - 100);
+    assert_eq!(told(&mut v), ["1 expired"]);
+    assert_eq!(turn(&mut v, &mut zoo, 1, end), ["external join Cid"]);
 }

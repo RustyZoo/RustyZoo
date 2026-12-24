@@ -305,6 +305,85 @@ fn a_viewer_joins_over_the_stream_api_and_is_forgotten() {
 
 #[cfg(not(target_os = "emscripten"))]
 #[test]
+fn viewers_who_join_at_once_come_in_one_by_one_and_the_run_replays_without_the_api() {
+    let dir = crate::fixtures::TempDir::new("external-turns");
+    let mut stream = crate::stream::tests::start_in(&dir.0);
+    let ask = |stream: &crate::stream::Stream, name: &str| {
+        let body = format!(r#"{{"intent":"join","viewer":"id-{name}","text":"{name}"}}"#);
+        assert!(posted(stream, &body));
+    };
+    let (log, hash) = zoo_game(true, |app| {
+        for name in ["Ann", "Bob", "Cid"] {
+            ask(&stream, name);
+        }
+        let mut log = Vec::new();
+        for (n, came) in (0..).zip([1, 1, 2, 2, 3, 3]) {
+            if n == 2 || n == 4 {
+                // The pause is over; Dan, who asks now, is behind those who wait.
+                crate::stream::tests::age(&mut stream, 5);
+                ask(&stream, "Dan");
+            }
+            log.extend(streamed(&mut stream, app, n, &[]));
+            assert_eq!(guests(app), ["Ann", "Bob", "Cid"][..came], "{n}");
+        }
+        (log, state(app))
+    });
+    let script = read_back(&log);
+    let came = [(0, join("Ann")), (2, join("Bob")), (4, join("Cid"))];
+    assert_eq!(script, came);
+    assert!(log.iter().all(|l| !l.contains("id-") && !l.contains("Dan")));
+    zoo_game(true, |app| {
+        let mut again = Vec::new();
+        for n in 0..6 {
+            let due: Vec<_> = script.iter().filter(|c| c.0 == n).map(|c| c.1).collect();
+            app.pass(n * 70, &due);
+            again.extend(app.log_lines(n, n * 70));
+        }
+        assert_eq!((state(app), again), (hash, log));
+    });
+}
+
+#[cfg(not(target_os = "emscripten"))]
+#[test]
+fn viewers_who_join_during_a_pause_come_in_after_it_and_the_run_replays() {
+    let pause = |app: &mut App, on| app.game.as_mut().unwrap().paused = on;
+    for names in [&["Ann"][..], &["Ann", "Bob", "Cid"]] {
+        let dir = crate::fixtures::TempDir::new("external-held");
+        let mut stream = crate::stream::tests::start_in(&dir.0);
+        let (log, hash) = zoo_game(true, |app| {
+            pause(app, true);
+            for name in names {
+                let body = format!(r#"{{"intent":"join","viewer":"{name}","text":"{name}"}}"#);
+                assert!(posted(&stream, &body));
+            }
+            let mut log = Vec::new();
+            for (n, came) in (0..).zip([0, 0, 1, 1, 2, 3]) {
+                pause(app, n < 2);
+                if n > 3 {
+                    crate::stream::tests::age(&mut stream, 5);
+                }
+                log.extend(streamed(&mut stream, app, n, &[]));
+                assert_eq!(guests(app), names[..names.len().min(came)], "{n}");
+            }
+            (log, state(app))
+        });
+        let script = read_back(&log);
+        assert_eq!(script.len(), names.len());
+        zoo_game(true, |app| {
+            let mut again = Vec::new();
+            for n in 0..6 {
+                pause(app, n < 2);
+                let due: Vec<_> = script.iter().filter(|c| c.0 == n).map(|c| c.1).collect();
+                app.pass(n * 70, &due);
+                again.extend(app.log_lines(n, n * 70));
+            }
+            assert_eq!((state(app), again), (hash, log));
+        });
+    }
+}
+
+#[cfg(not(target_os = "emscripten"))]
+#[test]
 fn a_viewer_joins_from_the_chat_alone_and_the_run_replays_without_it() {
     use crate::stream::{tests, twitch::tests::Server, twitch::tests::said};
     let dir = crate::fixtures::TempDir::new("external-chat");

@@ -85,6 +85,11 @@ pub(crate) fn chat(stream: &mut Stream, server: &twitch::tests::Server) -> twitc
     server.client()
 }
 
+/// Makes what the viewers of `stream` were given and asked for `seconds` older.
+pub(crate) fn age(stream: &mut Stream, seconds: u64) {
+    stream.viewers.age(seconds);
+}
+
 /// A server without a user folder.
 pub(crate) fn start() -> Stream {
     start_in(&TempDir::absent("stream").0)

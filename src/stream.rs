@@ -322,23 +322,31 @@ impl Stream {
     }
 
     /// The commands for the start of the pass that comes, decided on the zoo as it is now: the
-    /// names of the animals the last pass brought, else those of the next intent received that is
-    /// not refused. The others wait for their pass.
+    /// names of the animals the last pass brought, else the guest whose turn it is, else those of
+    /// the next intent received that is not refused. The others wait for their pass.
     pub fn commands(&mut self, app: &App) -> Vec<Command> {
-        self.viewers.expire(now());
+        let now = now();
+        self.viewers.hold(app.held(), now);
+        self.viewers.expire(now);
         self.viewers.given.clear();
         self.viewers.subs.clear();
         if !app.newborns().is_empty() {
-            let commands = (self.viewers).christen(app.newborns(), &app.unit_names(), now());
+            let commands = (self.viewers).christen(app.newborns(), &app.unit_names(), now);
             if !commands.is_empty() {
                 return commands;
             }
         }
         // Made once: a busy chat has many intents a pass.
         let mut zoo = None;
+        if self.viewers.next(now).is_some() {
+            let commands = self.viewers.turn(zoo.insert(app.unit_names()), now);
+            if !commands.is_empty() {
+                return commands;
+            }
+        }
         while let Some(intent) = self.intent() {
             let zoo = zoo.get_or_insert_with(|| app.unit_names());
-            let commands = self.viewers.decide(intent, zoo, now());
+            let commands = self.viewers.decide(intent, zoo, now);
             if !commands.is_empty() {
                 return commands;
             }
