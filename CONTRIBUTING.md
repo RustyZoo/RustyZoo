@@ -67,7 +67,7 @@ Tests that need real game data are marked `#[ignore]` and read the install path 
 
 - Every CI job runs on a GitHub-hosted runner. The full game never goes to one: the checks that need it run with `ci/gate.sh`. Never use `pull_request_target`.
 - No `upload-artifact` step may pick up a folder that holds game data, and only the extracted trials are cached. The executables of a run with more than Linux are kept 3 days.
-- The job `checks` runs `ci/check-trials.sh` in two halves side by side: `SHARD=<i>/<n>` keeps every n-th check (`ci/shard.sh`, also read by `ci/check-scenarios.sh`). A check never relies on a file or state another check leaves: a shard runs only some of them.
+- The job `checks` runs `ci/check-trials.sh` in three parts side by side: `SHARD=<i>/<n>` keeps every n-th check (`ci/shard.sh`, also read by `ci/check-scenarios.sh`). A check never relies on a file or state another check leaves: a shard runs only some of them.
 
 ## Versions
 

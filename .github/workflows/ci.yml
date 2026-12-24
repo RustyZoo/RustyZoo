@@ -417,7 +417,7 @@ jobs:
           done
           exit "$status"
 
-      # The asset commands (ci/check-trials.sh, about 9 minutes on Linux in one piece): two halves side by side
+      # The asset commands (ci/check-trials.sh, about 9 minutes on Linux in one piece): three parts side by side
       # (ci/shard.sh), each command runs once.
       - name: Run the asset commands on the official trials
         if: contains(matrix.run, 'trials')
@@ -428,9 +428,12 @@ jobs:
             exit 0
           fi
           status=0
-          SHARD=1/2 ci/check-trials.sh ${{ matrix.bin }} "$trials" &
-          SHARD=2/2 ci/check-trials.sh ${{ matrix.bin }} "$trials" || status=1
-          wait $! || status=1
+          pids=()
+          for i in 1 2 3; do
+            SHARD=$i/3 ci/check-trials.sh ${{ matrix.bin }} "$trials" &
+            pids+=($!)
+          done
+          for pid in "${pids[@]}"; do wait "$pid" || status=1; done
           exit "$status"
 
       # Our cabinet reader against 7-Zip: the same names and SHA-256 for every file of both
