@@ -1,32 +1,38 @@
 name: CI
 
 on:
-  push:
-    branches: [master]
   pull_request:
     types: [opened, synchronize, reopened, labeled]
+  # Every system: once a night on master, and before a release.
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-# One run per pull request or master ref: a new push cancels the one in progress. A label waits for it instead (both
-# run on the same head, which would keep the cancelled jobs as failed checks).
+# One run per pull request or branch: a new push cancels the one in progress. A label waits for it instead (it reads
+# its result, and both run on the same head, which would keep the cancelled jobs as failed checks).
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.action != 'labeled') }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'labeled' }}
 
 jobs:
-  # The legs this run builds: `all` on master and on a pull request with the label `full-ci` (merge-queue
-  # adds it before it waits for CI), else `linux`; `none` when a pull request changes only Markdown files
-  # (but docs/usage.md, which the executable embeds) or the licence.
+  # The legs this run builds, and the matrices of `build` and `checks` for them:
+  #   linux      a pull request
+  #   platform   Windows x64, macOS and iOS: a pull request with the label `full-ci` (merge-queue adds it)
+  #   all        the other systems, and the trials and games beside Linux: `workflow_dispatch`, with the two above
+  #   none       a pull request that changes only Markdown files (but docs/usage.md, which the executable
+  #              embeds) or the licence, or a label that asks for nothing new
+  # A label starts a run on a head that may have passed already: what passed is not run again.
   scope:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: read
+      checks: read
     outputs:
       legs: ${{ steps.legs.outputs.legs }}
-      shards: ${{ steps.legs.outputs.shards }}
-      shard_list: ${{ steps.legs.outputs.shard_list }}
-      fullgame: ${{ steps.legs.outputs.fullgame }}
+      build: ${{ steps.legs.outputs.build }}
+      checks: ${{ steps.legs.outputs.checks }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,68 +42,79 @@ jobs:
       # HEAD is the pull request merged into master, HEAD^ is master.
       - id: legs
         env:
-          FULL: ${{ github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'full-ci') }}
-          REF_NAME: ${{ github.ref_name }}
-          HEAD_REF: ${{ github.head_ref }}
-          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-          PR_USER: ${{ github.event.pull_request.user.login }}
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          ACTION: ${{ github.event.action }}
+          LABEL: ${{ github.event.label.name }}
+          FULL: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}
         run: |
-          files=$(git diff --name-only HEAD^ HEAD)
-          if [ "$GITHUB_EVENT_NAME" = pull_request ] && ! grep -qvxE '.*\.md|LICENSE' <<<"$files" &&
-            ! grep -qx docs/usage.md <<<"$files"; then
-            legs=none
-          elif [ "$FULL" = true ]; then
-            legs=all
+          # passed <check>: its last finished run on this head succeeded (this run's own is not finished; false when
+          # the answer cannot be read). `ci` is green only if the run before was, or if it ran everything again.
+          passed() {
+            [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/check-runs?check_name=$1&filter=all&per_page=100" \
+              --jq '[.check_runs[] | select(.status == "completed" and .conclusion != "skipped")] | max_by(.completed_at).conclusion')" = success ]
+          }
+          legs=linux
+          [ "$FULL" != true ] || legs="linux platform"
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            legs="linux platform all"
           else
-            legs=linux
+            files=$(git diff --name-only HEAD^ HEAD)
+            if ! grep -qvxE '.*\.md|LICENSE' <<<"$files" && ! grep -qx docs/usage.md <<<"$files"; then
+              legs=none
+            elif [ "$ACTION" = labeled ] && passed ci; then
+              legs=none
+              # Another label can replace a waiting `full-ci` run: then this one does its work.
+              if [ "$LABEL" = full-ci ] || { [ "$FULL" = true ] && ! passed hashes; }; then legs=platform; fi
+            fi
           fi
           echo "legs=$legs" | tee -a "$GITHUB_OUTPUT"
-          # The asset commands on the trials run in this many parallel shards (see ci/shard.sh): the one place
-          # that sets it, so the matrices always cover every shard.
-          shards=3
-          echo "shards=$shards" | tee -a "$GITHUB_OUTPUT"
-          echo "shard_list=[$(seq -s, 1 "$shards")]" | tee -a "$GITHUB_OUTPUT"
-          # The job `full-game` runs on the one self-hosted runner, which holds the full game installs: on a push
-          # (not a Dependabot branch), and on a pull request by the owner from this repository that touches src/,
-          # Cargo.* or ci/ and nothing under .github/ (its own workflow would run on the game data before any review).
-          # Never a fork, never `pull_request_target`.
-          fullgame=false
-          if [ "$GITHUB_EVENT_NAME" = push ]; then
-            [[ $REF_NAME == dependabot/* ]] || fullgame=true
-          elif [ "$HEAD_REPO" = "$GITHUB_REPOSITORY" ] && [ "$PR_USER" = SlendyMilky ] &&
-            [[ $HEAD_REF != dependabot/* ]] && ! grep -q '^\.github/' <<<"$files" &&
-            grep -qE '^(src/|Cargo\.|ci/)' <<<"$files"; then
-            fullgame=true
-          fi
-          echo "fullgame=$fullgame" | tee -a "$GITHUB_OUTPUT"
 
-  # The Linux leg, then the other systems (only with the legs `all`): the same job. Every job but `full-game`
-  # runs on a GitHub-hosted runner: the full game installs never go to one.
+          matrix() { # matrix <output>: the rows of the standard input whose `leg` this run builds
+            rows=$(jq -sc --arg legs "$legs" 'map(select(.leg as $leg | $legs | split(" ") | index($leg)))')
+            echo "$1=$rows" | tee -a "$GITHUB_OUTPUT"
+          }
+          # The Linux build runs in an Ubuntu 22.04 container (glibc 2.35, the baseline of the Linux builds) on a
+          # newer runner; the image is pinned by digest (the same one as release.yml).
+          # windows32: a pointer-width bug (the many `as usize` / `as u32` casts) would go unseen otherwise.
+          # linuxarm, windowsarm: the simulation must give the same hashes there (job `hashes`).
+          # macos-15-intel is 2.3 times slower than macos-15, so only the build and the smoke test (`smoke`).
+          matrix build <<'END'
+          {"leg": "linux", "os": "ubuntu-24.04", "system": "linux", "artifact": "rustyzoo-linux-x86_64", "path": "target/release/rustyzoo", "container": "ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb"}
+          {"leg": "platform", "os": "windows-2025", "system": "windows", "artifact": "rustyzoo-windows-x86_64", "path": "target/release/rustyzoo.exe"}
+          {"leg": "platform", "os": "macos-15", "system": "macos", "artifact": "rustyzoo-macos-universal", "path": "target/universal/rustyzoo"}
+          {"leg": "all", "os": "windows-2025", "system": "windows32", "artifact": "rustyzoo-windows-i686", "path": "target/i686-pc-windows-msvc/release/rustyzoo.exe", "target": "i686-pc-windows-msvc"}
+          {"leg": "all", "os": "ubuntu-24.04-arm", "system": "linuxarm", "artifact": "rustyzoo-linux-aarch64", "path": "target/release/rustyzoo"}
+          {"leg": "all", "os": "windows-11-arm", "system": "windowsarm", "artifact": "rustyzoo-windows-aarch64", "path": "target/release/rustyzoo.exe"}
+          {"leg": "all", "os": "macos-15-intel", "system": "macosintel", "artifact": "rustyzoo-macos-x86_64", "path": "target/release/rustyzoo", "smoke": true}
+          END
+          # Two jobs on Linux, to end with the build; the time does not matter on the others.
+          matrix checks <<'END'
+          {"leg": "linux", "os": "ubuntu-22.04", "system": "linux", "run": "games", "bin": "target/release/rustyzoo"}
+          {"leg": "linux", "os": "ubuntu-22.04", "system": "linux", "run": "trials", "bin": "target/release/rustyzoo"}
+          {"leg": "all", "os": "windows-2025", "system": "windows", "run": "games, trials", "bin": "target/release/rustyzoo.exe"}
+          {"leg": "all", "os": "macos-15", "system": "macos", "run": "games, trials", "bin": "target/release/rustyzoo"}
+          {"leg": "all", "os": "ubuntu-24.04-arm", "system": "linuxarm", "run": "games", "bin": "target/release/rustyzoo"}
+          {"leg": "all", "os": "windows-11-arm", "system": "windowsarm", "run": "games", "bin": "target/release/rustyzoo.exe"}
+          END
+
   build:
     name: build (${{ matrix.os }})
     needs: scope
     if: needs.scope.outputs.legs != 'none'
     runs-on: ${{ matrix.os }}
-    # The Linux leg builds in an Ubuntu 22.04 container (glibc 2.35, the baseline of the Linux builds)
-    # on a newer runner; the other legs have no container.
-    container: ${{ matrix.container }}
+    container: ${{ matrix.container }} # none but on the Linux leg
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # The container image is pinned by digest (the same one as release.yml).
-          - os: ubuntu-24.04
-            container: ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
-            system: linux
-            artifact: rustyzoo-linux-x86_64
-            path: target/release/rustyzoo
+        include: ${{ fromJSON(needs.scope.outputs.build) }}
     defaults: &bash
       run:
         shell: bash
     # The state hashes of the simulation, one output per system: a leg sets only its own, and the
     # job `hashes` compares them.
-    outputs: &build-outputs
+    outputs:
       linux: ${{ steps.simhash.outputs.linux }}
       windows: ${{ steps.simhash.outputs.windows }}
       macos: ${{ steps.simhash.outputs.macos }}
@@ -113,7 +130,7 @@ jobs:
       SDL_RENDER_DRIVER: software
       SDL_AUDIO_DRIVER: dummy
       RUSTYZOO_ENGLISH_DATES: 1
-    steps: &build-steps
+    steps:
       # The container is a bare Ubuntu: the tools the runner image has, and a non-interactive apt.
       # It runs as root, so `sudo` is a shim for the install step below.
       - name: Install the build tools in the container
@@ -138,10 +155,11 @@ jobs:
 
       # The SDL3 build dependencies from SDL's docs/README-linux.md (Ubuntu 22.04+ list),
       # without the build tools the runner already has. They make SDL build its real
-      # X11, Wayland, ALSA, PulseAudio and PipeWire backends.
+      # X11, Wayland, ALSA, PulseAudio and PipeWire backends. The job `checks` runs headless and builds
+      # without them, but on ARM it shares the cache of `build`, whose SDL must have them.
       - &sdl-dependencies
         name: Install SDL build dependencies
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && (github.job == 'build' || runner.arch == 'ARM64')
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -164,8 +182,7 @@ jobs:
 
       # Every cargo command of the leg then builds, tests and runs for the target (SDL builds
       # the same way as on the 64-bit leg).
-      - &rust-target
-        name: Add the Rust target
+      - name: Add the Rust target
         if: matrix.target
         run: |
           rustup target add ${{ matrix.target }}
@@ -254,7 +271,7 @@ jobs:
 
       # On a cache hit the script finds the folders and does nothing. When Microsoft's download
       # is unavailable (status 3) the step warns and passes, and the steps that need the trials skip.
-      # The asset commands run on them in the jobs `trials` and `trials-full`.
+      # The asset commands run on them in the job `checks`.
       - &fetch-trials
         name: Fetch the official trials
         if: ${{ !matrix.smoke }}
@@ -320,84 +337,38 @@ jobs:
             grep -q "hash $last\$" "$tmp/window.out" || { echo "the picture read back is not the last frame painted ($last)"; exit 1; }
           fi
 
+      # Nobody takes the executable of a run with the Linux leg alone.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: needs.scope.outputs.legs != 'linux'
         with:
           name: ${{ matrix.artifact }}
           path: ${{ matrix.path }}
           if-no-files-found: error
+          retention-days: 3
 
-  build-full:
-    name: build (${{ matrix.os }})
+  # The checks on the official trials, beside the build. `games`: the two games of the exit test of milestone M6,
+  # played by script (docs/playing.md), each twice at the same time, the freeform game of the base trial to the
+  # thirteenth month and the tank of the expansion trial for three months; the last frame and state hashes of each
+  # are kept as a job output (nothing is uploaded) for the job `hashes`. `trials`: the asset commands.
+  checks:
+    name: checks (${{ matrix.system }}, ${{ matrix.run }})
     needs: scope
-    if: needs.scope.outputs.legs == 'all'
+    if: contains(needs.scope.outputs.legs, 'linux')
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-2025
-            system: windows
-            artifact: rustyzoo-windows-x86_64
-            path: target/release/rustyzoo.exe
-          # 32-bit: a pointer-width bug (the many `as usize` / `as u32` casts) would go unseen
-          # otherwise. The runner is 64-bit Windows, which runs the 32-bit executables.
-          - os: windows-2025
-            system: windows32
-            target: i686-pc-windows-msvc
-            artifact: rustyzoo-windows-i686
-            path: target/i686-pc-windows-msvc/release/rustyzoo.exe
-          - os: macos-15
-            system: macos
-            artifact: rustyzoo-macos-universal
-            path: target/universal/rustyzoo
-          # The ARM legs: the simulation must give the same hashes there (job `hashes`).
-          - os: ubuntu-24.04-arm
-            system: linuxarm
-            artifact: rustyzoo-linux-aarch64
-            path: target/release/rustyzoo
-          - os: windows-11-arm
-            system: windowsarm
-            artifact: rustyzoo-windows-aarch64
-            path: target/release/rustyzoo.exe
-          # Intel macOS: 2.3 times slower than macos-15, so only the build and the smoke test.
-          - os: macos-15-intel
-            system: macosintel
-            smoke: true
-            artifact: rustyzoo-macos-x86_64
-            path: target/release/rustyzoo
+        include: ${{ fromJSON(needs.scope.outputs.checks) }}
     defaults: *bash
-    outputs: *build-outputs
-    env: *headless
-    steps: *build-steps
-
-  # The two games of the exit test of milestone M6, played by script (docs/playing.md) on the real data,
-  # beside the build: each twice at the same time, the freeform game of the base trial to the
-  # thirteenth month and the tank of the expansion trial for three months (about eight and two
-  # minutes). The last frame and state hashes of each game are kept as a job output (nothing is
-  # uploaded) for the job `hashes`.
-  play:
-    name: play (${{ matrix.os }})
-    needs: scope
-    if: needs.scope.outputs.legs != 'none'
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-22.04
-            system: linux
-            bin: target/release/rustyzoo
-    defaults: *bash
-    outputs: &play-outputs
+    outputs:
       linux: ${{ steps.play.outputs.linux }}
       windows: ${{ steps.play.outputs.windows }}
       macos: ${{ steps.play.outputs.macos }}
       linuxarm: ${{ steps.play.outputs.linuxarm }}
       windowsarm: ${{ steps.play.outputs.windowsarm }}
     env: *headless
-    steps: &play-steps
+    steps:
       - *checkout
       - *user-folder
       - *sdl-dependencies
@@ -410,6 +381,7 @@ jobs:
 
       - name: Play the freeform and tank games
         id: play
+        if: contains(matrix.run, 'games')
         run: |
           trials="${RUNNER_TEMP//\\//}/trials"
           if [ ! -d "$trials/base-trial" ] || [ ! -d "$trials/expansion-trial" ]; then
@@ -431,7 +403,7 @@ jobs:
       # Every scenario and map of the trials plays a month, and a made-up scenario is won and another lost
       # (about one minute). Linux only: the checks read the same log on every system.
       - name: Play the scenarios of the trials and win and lose one
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && contains(matrix.run, 'games')
         run: |
           trials="${RUNNER_TEMP//\\//}/trials"
           if [ ! -d "$trials/base-trial" ] || [ ! -d "$trials/expansion-trial" ]; then
@@ -445,79 +417,26 @@ jobs:
           done
           exit "$status"
 
-  play-full:
-    name: play (${{ matrix.os }})
-    needs: scope
-    if: needs.scope.outputs.legs == 'all'
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-2025
-            system: windows
-            bin: target/release/rustyzoo.exe
-          - os: macos-15
-            system: macos
-            bin: target/release/rustyzoo
-          - os: ubuntu-24.04-arm
-            system: linuxarm
-            bin: target/release/rustyzoo
-          - os: windows-11-arm
-            system: windowsarm
-            bin: target/release/rustyzoo.exe
-    defaults: *bash
-    outputs: *play-outputs
-    env: *headless
-    steps: *play-steps
-
-  # The asset commands on the official trials (ci/check-trials.sh, about 8 minutes on Linux and 12 on Windows
-  # in one piece): the list is split in `shards` parts (see `scope`), one job each, that build the executable
-  # beside the job `build`. Every other system is in `trials-full`.
-  trials:
-    name: trials (${{ matrix.system }} ${{ matrix.shard }})
-    needs: scope
-    if: needs.scope.outputs.legs != 'none'
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: ${{ fromJSON(needs.scope.outputs.shard_list) }}
-        include:
-          - os: ubuntu-22.04
-            system: linux
-            path: target/release/rustyzoo
-    defaults: *bash
-    env: *headless
-    steps: &trials-steps
-      - *checkout
-      - *user-folder
-      - *sdl-dependencies
-      - *toolchain
-      - *rust-target
-      - *cargo-cache
-      - run: cargo build --release
-      - *trials-cache
-      - *fetch-trials
-
+      # The asset commands (ci/check-trials.sh, about 9 minutes on Linux in one piece): two halves side by side
+      # (ci/shard.sh), each command runs once.
       - name: Run the asset commands on the official trials
-        env:
-          SHARD: ${{ matrix.shard }}/${{ needs.scope.outputs.shards }}
+        if: contains(matrix.run, 'trials')
         run: |
           trials="${RUNNER_TEMP//\\//}/trials"
           if [ ! -d "$trials/base-trial" ] || [ ! -d "$trials/expansion-trial" ]; then
             echo "::warning title=Trials skipped::No trial data on this runner."
             exit 0
           fi
-          ci/check-trials.sh ${{ matrix.path }} "$trials"
+          status=0
+          SHARD=1/2 ci/check-trials.sh ${{ matrix.bin }} "$trials" &
+          SHARD=2/2 ci/check-trials.sh ${{ matrix.bin }} "$trials" || status=1
+          wait $! || status=1
+          exit "$status"
 
       # Our cabinet reader against 7-Zip: the same names and SHA-256 for every file of both
       # installers (the cache keeps only the extracted folders, so the installers come again).
-      # Only the Linux leg runs it, once; the job `trials-full` shares these steps.
       - name: Check the cabinet reader on the official installers
-        if: matrix.system == 'linux' && matrix.shard == 1
+        if: matrix.system == 'linux' && contains(matrix.run, 'trials')
         run: |
           trials="${RUNNER_TEMP//\\//}/trials"
           if [ ! -d "$trials/base-trial" ] || [ ! -d "$trials/expansion-trial" ]; then
@@ -534,123 +453,12 @@ jobs:
           ci/check-cab.sh "$trials/download/ZooTycoon.exe" "$trials/base-trial" "$RUNNER_TEMP/cab-base"
           ci/check-cab.sh "$trials/download/mardinotrial.exe" "$trials/expansion-trial" "$RUNNER_TEMP/cab-expansion"
 
-  trials-full:
-    name: trials (${{ matrix.system }} ${{ matrix.shard }})
-    needs: scope
-    if: needs.scope.outputs.legs == 'all'
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: ${{ fromJSON(needs.scope.outputs.shard_list) }}
-        system: [windows, windows32, macos, linuxarm, windowsarm]
-        include:
-          - system: windows
-            os: windows-2025
-            path: target/release/rustyzoo.exe
-          - system: windows32
-            os: windows-2025
-            target: i686-pc-windows-msvc
-            path: target/i686-pc-windows-msvc/release/rustyzoo.exe
-          - system: macos
-            os: macos-15
-            path: target/release/rustyzoo
-          - system: linuxarm
-            os: ubuntu-24.04-arm
-            path: target/release/rustyzoo
-          - system: windowsarm
-            os: windows-11-arm
-            path: target/release/rustyzoo.exe
-    defaults: *bash
-    env: *headless
-    steps: *trials-steps
-
-  # The checks that need the full English and French installs, on the one self-hosted runner that holds them
-  # (see `fullgame` in `scope`): the two installs run one after the other (side by side the French test binary was
-  # killed), each one the ignored tests, the scenario sweep with the made-up win and loss, and the freeform game
-  # of ci/playable-full.txt. Only status lines are printed
-  # (a panic message or a game text can quote a game file), the game folders are masked in the logs, nothing is
-  # uploaded or cached.
-  full-game:
-    needs: scope
-    if: needs.scope.outputs.fullgame == 'true'
-    runs-on: [self-hosted, linux, x64, gamedata, rustyzoo]
-    timeout-minutes: 60
-    defaults: *bash
-    env: *headless
-    steps:
-      - *checkout
-      - *user-folder
-      - name: Mask the game data folders in the logs
-        run: |
-          for path in /opt/gamedata "$ZT_DATA_DIR" "$ZT_DATA_DIR_FR"; do echo "::add-mask::$path"; done
-      # Jobs share /cache/rustup, so concurrent installs are serialised; under the same lock the other toolchains
-      # are removed (none if the pinned channel cannot be read), and a cleanup error never fails the job.
-      - name: Install the Rust toolchain from rust-toolchain.toml
-        run: |
-          flock /cache/rustup.lock bash -c '
-            rustup toolchain install --profile minimal || exit 1
-            keep=$(sed -n "s/^channel *= *\"\([^\"]*\)\".*/\1/p" rust-toolchain.toml | head -n 1)
-            [ -n "$keep" ] || exit 0
-            for t in $(rustup toolchain list | awk "{print \$1}"); do
-              case $t in "$keep"|"$keep"-*) ;; *) rustup toolchain uninstall "$t" || true ;; esac
-            done'
-      # The runner keeps its workspace: a nearly full disk starts from a clean target/.
-      - name: Free the disk when it is low
-        run: |
-          free=$(df -Pk . | awk 'NR==2 {print int($4 / 1048576)}')
-          if [ "$free" -lt 20 ]; then echo "only $free GB free, removing target/"; rm -rf target; fi
-      - run: cargo build --release
-      # The English install, then the French one (French runs even after an English failure), each with its own
-      # home, temp and user folders. Each check's status lines go to the job log as they end, prefixed `en:` or
-      # `fr:`, so a timeout shows how far it got. Only status lines and cargo's crash reason, never game text.
-      - name: Check the full English and French installs
-        run: |
-          : "${ZT_DATA_DIR:?}" "${ZT_DATA_DIR_FR:?}"
-          export CARGO_HOME=${CARGO_HOME:-$HOME/.cargo} RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}
-          bin=target/release/rustyzoo
-          export SCENARIO_JOBS=6
-          keep='^(ok|skipped|pending|FAILED|shard)|^test result:|\.\.\. FAILED$|^error|^exit|^Caused by:|^ +process didn.t exit'
-          install() ( # install <name> <folder> <test mode>: status 1 if a check failed (a subshell: its variables stay its own)
-            set +e
-            name=$1 dir=$2 mode=$3 status=0 home=$RUNNER_TEMP/$1
-            rm -rf "$home"
-            mkdir -p "$home/tmp" "$home/config" "$home/cache" "$home/data"
-            export HOME=$home TMPDIR=$home/tmp XDG_CONFIG_HOME=$home/config XDG_CACHE_HOME=$home/cache \
-              XDG_DATA_HOME=$home/data RUSTYZOO_USER_DIR=$home/user
-            run() {
-              echo "$name: == $1 $(date +%T)"
-              # The job log is lost on these runners, annotations are kept: failure lines are repeated as ::error::.
-              "$@" 2>&1 | K=$keep awk -v p="$name: " '$0 ~ ENVIRON["K"] {
-                l = p substr($0, 1, 300); print l
-                if ($0 ~ /FAILED|^error|panicked|^exit [1-9]|^Caused by:|^ +process didn.t exit/) { gsub(/%/, "%25", l); gsub(/\r/, "%0D", l); print "::error::" l }
-                fflush() }'
-              [ "${PIPESTATUS[0]}" = 0 ] || { status=1; echo "::error::$name: $1 failed"; }
-            }
-            run ci/full-tests.sh "$dir" "$mode"
-            run ci/check-scenarios.sh "$bin" "$dir"
-            run ci/check-ends.sh "$bin" "$dir"
-            run ci/check-playable.sh "$bin" "$dir" ci/playable-full.txt
-            rm -rf "$home"
-            echo "$name: done, status $status $(date +%T)"
-            return "$status"
-          )
-          status=0
-          install en "$ZT_DATA_DIR" --include-ignored || status=1
-          install fr "$ZT_DATA_DIR_FR" --ignored || status=1
-          exit "$status"
-      # The per-install homes stay after a failure, timeout or cancel.
-      - name: Remove the per-install homes
-        if: always()
-        run: rm -rf "$RUNNER_TEMP/en" "$RUNNER_TEMP/fr"
-
   # The web build (docs/web.md) still builds: Emscripten pinned by version and emsdk commit, both cached.
   # It never reads game data: a GitHub-hosted runner, no trials.
   web:
     name: web
     needs: scope
-    if: needs.scope.outputs.legs != 'none'
+    if: contains(needs.scope.outputs.legs, 'linux')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -695,7 +503,7 @@ jobs:
   ios:
     name: ios (simulator and device)
     needs: scope
-    if: needs.scope.outputs.legs == 'all'
+    if: contains(needs.scope.outputs.legs, 'platform')
     runs-on: macos-15
     timeout-minutes: 60
     env:
@@ -719,6 +527,7 @@ jobs:
           name: rustyzoo-ios-simulator
           path: target/ios/RustyZoo.app
           if-no-files-found: error
+          retention-days: 3
       - run: ios/build.sh device target/ios-device
       # The store wants a camera purpose string for any camera API: SDL is built without its camera.
       - run: '! nm -u target/ios-device/RustyZoo.app/rustyzoo | grep -q AVCaptureDevice'
@@ -727,30 +536,31 @@ jobs:
           name: rustyzoo-ios-device
           path: target/ios-device/RustyZoo.app
           if-no-files-found: error
+          retention-days: 3
 
   # The simulation is deterministic: the state hash of every map of the trials after 1000 steps (short
   # and long) is the same on the three systems, on 32-bit Windows and on ARM Linux and Windows, and no map
   # fails to run; so are the last frame and state hashes of each played game. Only the hashes present are
-  # compared: a leg that was skipped or had no trial data gives none. Only with the legs `all`, and not after
-  # a failed or cancelled job it needs (a skipped one is fine: `build` and `play` can be).
+  # compared: a leg that was skipped or had no trial data gives none. Only with the leg `platform` (merge-queue
+  # knows a full run by this job), and not after a failed job it needs (a skipped one is fine: `checks` can be).
   hashes:
     name: hashes
-    needs: [scope, build, build-full, play, play-full]
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && needs.scope.outputs.legs == 'all' }}
+    needs: [scope, build, checks]
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && contains(needs.scope.outputs.legs, 'platform') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
       LINUX: ${{ needs.build.outputs.linux }}
-      WINDOWS: ${{ needs.build-full.outputs.windows }}
-      MACOS: ${{ needs.build-full.outputs.macos }}
-      WINDOWS32: ${{ needs.build-full.outputs.windows32 }}
-      LINUXARM: ${{ needs.build-full.outputs.linuxarm }}
-      WINDOWSARM: ${{ needs.build-full.outputs.windowsarm }}
-      PLAY_LINUX: ${{ needs.play.outputs.linux }}
-      PLAY_WINDOWS: ${{ needs.play-full.outputs.windows }}
-      PLAY_MACOS: ${{ needs.play-full.outputs.macos }}
-      PLAY_LINUXARM: ${{ needs.play-full.outputs.linuxarm }}
-      PLAY_WINDOWSARM: ${{ needs.play-full.outputs.windowsarm }}
+      WINDOWS: ${{ needs.build.outputs.windows }}
+      MACOS: ${{ needs.build.outputs.macos }}
+      WINDOWS32: ${{ needs.build.outputs.windows32 }}
+      LINUXARM: ${{ needs.build.outputs.linuxarm }}
+      WINDOWSARM: ${{ needs.build.outputs.windowsarm }}
+      PLAY_LINUX: ${{ needs.checks.outputs.linux }}
+      PLAY_WINDOWS: ${{ needs.checks.outputs.windows }}
+      PLAY_MACOS: ${{ needs.checks.outputs.macos }}
+      PLAY_LINUXARM: ${{ needs.checks.outputs.linuxarm }}
+      PLAY_WINDOWSARM: ${{ needs.checks.outputs.windowsarm }}
     steps:
       - run: |
           failed=0
@@ -782,10 +592,11 @@ jobs:
 
   # The single required status check: fails unless `scope` succeeded and every other job succeeded or was
   # skipped. A job is skipped only when `scope` left its legs out, or after a job it needs failed (and then
-  # that one fails this check). A pull request is merged only after a run with the legs `all` (merge-queue).
+  # that one fails this check). A pull request is merged only after a run with the leg
+  # `platform` (merge-queue).
   ci:
     name: ci
-    needs: [scope, build, build-full, play, play-full, trials, trials-full, full-game, web, ios, hashes]
+    needs: [scope, build, checks, web, ios, hashes]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

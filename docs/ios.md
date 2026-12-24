@@ -15,7 +15,7 @@ xcrun simctl install booted target/ios/RustyZoo.app
 xcrun simctl launch --console booted com.rustyzoo.game
 ```
 
-CI builds the same app (the job `ios`, a macOS runner, no game data) and keeps it as the artifact `rustyzoo-ios-simulator`: unzip it and `simctl install` it. SDL is built from source as on the other systems; the build needs only the Xcode command line tools, CMake and the target. `.cargo/config.toml` tells CMake which SDK (simulator or device) SDL is built for.
+CI builds the same app (the job `ios` of a run with macOS, no game data) and keeps it 3 days as the artifact `rustyzoo-ios-simulator`: unzip it and `simctl install` it. SDL is built from source as on the other systems; the build needs only the Xcode command line tools, CMake and the target. `.cargo/config.toml` tells CMake which SDK (simulator or device) SDL is built for.
 
 ## Giving it the game
 
@@ -61,7 +61,7 @@ Checked on the iPhone 18 Pro and iPhone 16e simulators (the launcher and a game 
 
 To check with a Pencil: hover over the map with a tool held (the ghost follows, and goes when the Pencil is lifted away), tap, hold still (right click), drag a path, rest the palm while drawing. With the fingers: pan, pinch, twist, double tap, drag a path with a finger before the Pencil is used, then pan with a finger after it.
 
-CI also builds the device app (`aarch64-apple-ios`, `ios/build.sh device`) and keeps it as the artifact `rustyzoo-ios-device` of the `ios` job: unsigned, with no game files. It is not installable as it is: sign it with your own Apple developer account (a free account installs on one's own devices for seven days). Download and unzip the artifact (or build it yourself: `rustup target add aarch64-apple-ios`, `ios/build.sh device`), then on a Mac with Xcode:
+CI also builds the device app (`aarch64-apple-ios`, `ios/build.sh device`) and keeps it 3 days as the artifact `rustyzoo-ios-device` of the `ios` job: unsigned, with no game files. It is not installable as it is: sign it with your own Apple developer account (a free account installs on one's own devices for seven days). Download and unzip the artifact (or build it yourself: `rustup target add aarch64-apple-ios`, `ios/build.sh device`), then on a Mac with Xcode:
 
 ```sh
 APP=RustyZoo.app                                   # the unzipped artifact

@@ -51,13 +51,23 @@ Tests that need real game data are marked `#[ignore]` and read the install path 
 
 ## Windows CI
 
-- The trials and playable checks also run on Windows (on a pull request only once it has the label `full-ci`, added by the merge queue). Do not use process substitution (`<(...)`) in a check line: the native Windows program cannot open it. Write a temporary file instead (see `scripted` in `ci/check-trials.sh`).
+- The trials and playable checks also run on Windows (not on a pull request: in the run on every system, see below). Do not use process substitution (`<(...)`) in a check line: the native Windows program cannot open it. Write a temporary file instead (see `scripted` in `ci/check-trials.sh`).
 
 ## CI runners
 
-- Every CI job runs on a GitHub-hosted runner except `full-game`, which runs on the one self-hosted runner (labels `self-hosted, linux, x64, gamedata, rustyzoo`) that holds the full English and French installs (`ZT_DATA_DIR`, `ZT_DATA_DIR_FR`). It runs, with the English install, then the French one (each with its own home, temp and user folders; the status lines stream to the log prefixed `en:` or `fr:`), the ignored tests (`ci/full-tests.sh`), the scenario sweep and the made-up win and loss (`ci/check-scenarios.sh`, `ci/check-ends.sh`) and the freeform game of `ci/playable-full.txt`. The job `scope` decides whether it runs (output `fullgame`): on every push to master, and on a pull request by the maintainer from this repository that touches `src/`, `Cargo.*` or `ci/` and nothing under `.github/`; never for a fork or a Dependabot branch, so their code never meets the game data. The `ci` check accepts it skipped. Never use `pull_request_target`.
-- The game data never leaves the runner: no `upload-artifact` or `actions/cache` step may pick up a folder that holds it, and a step prints no game text (`full-game` prints only test names, totals and status lines, and masks the folders in the logs). The trials are the only game data on the hosted runners.
-- The asset commands of `ci/check-trials.sh` run in parallel shards on the hosted runners (job `trials`): `SHARD=<i>/<n>` keeps every n-th check (`ci/shard.sh`, also read by `ci/check-scenarios.sh`), and the job `scope` sets the number of shards in one place. A check never relies on a file or state another check leaves: a shard runs only some of them.
+- What `ci.yml` runs (the job `scope` decides, and a label never runs again what passed on the same commit):
+
+  | when | what |
+  |---|---|
+  | push to a pull request | Linux: build, tests, trials, games, web (nothing when only Markdown files or the licence change) |
+  | label `full-ci` (added by the merge queue), once Linux passed on the commit | build and tests on Windows x64 and macOS, iOS, `hashes` |
+  | push to a pull request that has the label | the two rows above |
+  | push to master | nothing |
+  | `gh workflow run ci.yml --ref master`: once a night if master moved, and before a release | every system, with the trials on Linux, Windows and macOS |
+
+- Every CI job runs on a GitHub-hosted runner. The full game never goes to one: the checks that need it run with `ci/gate.sh`. Never use `pull_request_target`.
+- No `upload-artifact` step may pick up a folder that holds game data, and only the extracted trials are cached. The executables of a run with more than Linux are kept 3 days.
+- The job `checks` runs `ci/check-trials.sh` in two halves side by side: `SHARD=<i>/<n>` keeps every n-th check (`ci/shard.sh`, also read by `ci/check-scenarios.sh`). A check never relies on a file or state another check leaves: a shard runs only some of them.
 
 ## Versions
 
