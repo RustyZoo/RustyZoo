@@ -809,6 +809,8 @@ mod tests;
 #[cfg(test)]
 mod replay_tests;
 
+#[cfg(all(test, not(target_os = "emscripten")))]
+mod chat_rounds_tests;
 #[cfg(test)]
 mod external_tests;
 #[cfg(all(test, not(target_os = "emscripten")))]

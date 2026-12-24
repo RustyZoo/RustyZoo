@@ -249,6 +249,26 @@ fn an_intent_about_a_viewer_needs_an_id_and_a_name_of_no_bot() {
         (r#"{"intent":"vote","viewer":"12","choice":1.5}"#, None),
         (r#"{"intent":"vote","viewer":"12"}"#, None),
         (r#"{"intent":"vote","choice":1}"#, None),
+        (
+            r#"{"intent":"propose","viewer":" 12 ","text":" Leo\n the 1st "}"#,
+            Some(Intent::Propose(Proposal {
+                number: 0,
+                viewer: "12".into(),
+                by: String::new(),
+                name: "Leo the 1st".into(),
+            })),
+        ),
+        (r#"{"intent":"propose","viewer":"12","text":" "}"#, None),
+        (
+            r#"{"intent":"propose","viewer":"12","text":"Leo Eighteen chars"}"#,
+            None,
+        ),
+        (
+            r#"{"intent":"propose","viewer":"Nightbot","text":"Leo"}"#,
+            None,
+        ),
+        (r#"{"intent":"propose","viewer":"12"}"#, None),
+        (r#"{"intent":"propose","text":"Leo"}"#, None),
     ] {
         assert_eq!(intent(body.as_bytes(), Path::new("")), wanted, "{body}");
     }

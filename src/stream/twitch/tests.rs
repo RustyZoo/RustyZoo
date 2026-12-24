@@ -187,6 +187,34 @@ fn a_command_is_the_whole_first_word() {
 }
 
 #[test]
+fn a_proposed_name_is_what_follows_the_command() {
+    let ann = |text| asked(&said("12", "Ann_with_a_long_name", "", text));
+    let name = |name: &str| {
+        Some(Intent::Propose(super::Proposal {
+            number: 0,
+            viewer: "12".into(),
+            by: "Ann_with_a_long_n".into(),
+            name: name.into(),
+        }))
+    };
+    assert_eq!(ann("!name Leo"), name("Leo"));
+    assert_eq!(ann("!NAME  Leo the 1st "), name("Leo the 1st"));
+    assert_eq!(ann("!name Zoé \u{1f981}"), name("Zoé"));
+    assert_eq!(ann("!name Leo Seventeen 17c"), name("Leo Seventeen 17c"));
+    for text in [
+        "!name",
+        "!name ",
+        "!name 動物園",
+        "!names Leo",
+        "name Leo",
+        "!name Leo Eighteen chars",
+    ] {
+        assert_eq!(ann(text), None, "{text:?}");
+    }
+    assert_eq!(asked(&said("12", "Nightbot", "", "!name Leo")), None);
+}
+
+#[test]
 fn only_the_broadcaster_and_the_moderators_answer_a_request() {
     let by = |badges: &str, text: &str| asked(&said("12", "Ann", badges, text));
     let answer = |yes, who: &str| Some(Intent::Answer(yes, who.into()));
