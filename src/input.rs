@@ -243,7 +243,7 @@ mod tests {
             (Scancode::T, ctrl, true),
             (Scancode::U, ctrl, true),
             (Scancode::T, ctrl | Mod::RALTMOD, false),
-            (Scancode::Y, ctrl, false),
+            (Scancode::K, ctrl, false),
         ] {
             assert_eq!(down(key, keymod, repeat), (false, false), "{key:?}");
         }
