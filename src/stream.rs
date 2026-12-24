@@ -9,9 +9,10 @@
 //!   `{"intent":"accept","request":N}`, `{"intent":"refuse","request":N}`,
 //!   `{"intent":"vote","viewer":ID,"choice":N}`, `{"intent":"forget","viewer":ID}`,
 //!   `{"intent":"restore"}`, `{"intent":"vote_start"}`, `{"intent":"pause"}` or
-//!   `{"intent":"resume"}`. Every name passes one filter ([`names`]), the viewers have limits ([`viewers`]), and what is left is an `external` command
-//!   that the game takes or refuses at its next pass, and logs. A `join` or an `animal` is
-//!   answered with its number, `{"request":N}`.
+//!   `{"intent":"resume"}`. Every name passes one filter ([`names`]), the viewers have limits
+//!   ([`viewers`]), and what is left is an `external` command that the game takes or refuses at
+//!   its next pass, and logs. A `join` or an `animal` is answered with its number,
+//!   `{"request":N}`.
 //! - `GET /events`: the events as JSON lines `{"pass":N,"t":MS,"event":LINE}`, `LINE` a log line
 //!   without its pass: `animal escape`, `animal birth`, `sim donation`, `sim scenario end` and
 //!   `external`; and what became of the viewers' requests, `{"request":N,"intent":"join",
