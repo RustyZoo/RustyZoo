@@ -182,7 +182,7 @@ pub(super) struct Votes {
     pub(super) board: String,
     /// The lines for the feed and the words for the streamer, since they were last taken.
     pub(super) told: String,
-    pub(super) said: Vec<String>,
+    said: Vec<String>,
 }
 
 impl Votes {
@@ -253,7 +253,19 @@ impl Votes {
             _ => {}
         }
         let won = self.won.take_if(|_| !app.held())?;
+        // It was possible when the vote started.
+        if !won.possible(app) {
+            self.say(IMPOSSIBLE);
+            return None;
+        }
         Some(Command::External(won.command()))
+    }
+
+    /// The words to the streamer since the last call, as one text: a second one would drive the
+    /// first off the message line. They are a command, so that a replay shows them too.
+    pub(super) fn words(&mut self) -> Option<Command> {
+        let text = std::mem::take(&mut self.said).join(" ");
+        (!text.is_empty()).then(|| Command::External(External::Say(Box::leak(text.into()))))
     }
 
     fn wait(&self) -> Duration {
@@ -415,8 +427,8 @@ impl Votes {
 }
 
 const SUSPENDED: (&str, &str) = (
-    "Viewers are suspended: they cannot vote or join. Press Ctrl+U to resume.",
-    "Les spectateurs sont suspendus : ils ne peuvent ni voter ni entrer. Ctrl+U pour reprendre.",
+    "Viewers are paused: they can't vote or come in. Press Ctrl+U to let them back.",
+    "Les spectateurs sont en pause : ils ne peuvent ni voter ni entrer. Ctrl+U pour les laisser revenir.",
 );
 const RESUMED: (&str, &str) = (
     "Viewers can take part again.",
@@ -424,16 +436,20 @@ const RESUMED: (&str, &str) = (
 );
 const ALREADY: (&str, &str) = ("A vote is already running.", "Un vote est déjà en cours.");
 const UNPAUSE: (&str, &str) = (
-    "The last result is waiting. Unpause the game first.",
-    "Le dernier résultat attend. Reprenez d'abord la partie.",
+    "The last result is still waiting. Unpause the game first.",
+    "Le dernier résultat attend encore. Reprenez d'abord la partie.",
 );
 const WAIT: (&str, &str) = (
     "The next vote can start in {}.",
     "Le prochain vote sera possible dans {}.",
 );
 const TOO_FEW: (&str, &str) = (
-    "No vote: it needs two ticked events that can happen now.",
-    "Pas de vote : il faut deux événements cochés et possibles maintenant.",
+    "No vote: at least two of the events you ticked must be possible right now.",
+    "Pas de vote : il faut au moins deux événements cochés et possibles en ce moment.",
+);
+const IMPOSSIBLE: (&str, &str) = (
+    "It can't happen right now, so nothing changes.",
+    "C'est impossible pour l'instant, donc rien ne change.",
 );
 
 /// `time` in whole seconds, up.

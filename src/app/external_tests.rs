@@ -109,6 +109,7 @@ fn an_external_name_reads_back_from_its_text() {
         "external cash 2147483647",
         "external guests 0",
         "external guests 4294967295",
+        "external say 1 = Zoé,  2 = \"Leo\".",
     ] {
         let command: Command = text.parse().unwrap();
         assert_eq!(command.to_string(), text);
@@ -134,6 +135,8 @@ fn an_external_name_reads_back_from_its_text() {
         "external cash 1 2",
         "external guests",
         "external guests -1",
+        "external say",
+        "external say a\tb",
         "external guests 4294967296",
     ] {
         assert!(bad.parse::<Command>().is_err(), "{bad:?}");

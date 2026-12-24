@@ -36,11 +36,14 @@ impl Run {
     fn at(&mut self, app: &mut App, at: u64) -> Vec<String> {
         let commands = self.stream.commands_at(app, Duration::from_secs(at));
         app.pass(self.pass * 70, &commands);
-        let said = tests::said(&self.stream);
         self.stream.passed(app);
         self.log.extend(app.log_lines(self.pass, self.pass * 70));
         self.pass += 1;
-        said
+        let said = commands.iter().filter_map(|c| match c {
+            Command::External(External::Say(text)) => Some(text.to_string()),
+            _ => None,
+        });
+        said.collect()
     }
 
     /// The same after the key that starts a vote.
@@ -60,15 +63,17 @@ impl Run {
         assert!(posted(&self.stream, &body));
     }
 
-    /// The outside commands of the run so far.
+    /// The outside commands of the run so far, but the words to the streamer.
     fn given(&self) -> Vec<String> {
         let all = read_back(&self.log).into_iter();
-        all.map(|c| c.1.to_string()).collect()
+        let all = all.map(|c| c.1.to_string());
+        all.filter(|c| !c.starts_with("external say ")).collect()
     }
 }
 
 const STARTED: &str = "Vote in the chat: 1 = Donation of $1,000, 2 = Group of 10 guests.";
-const SUSPENDED: &str = "Viewers are suspended: they cannot vote or join. Press Ctrl+U to resume.";
+const SUSPENDED: &str =
+    "Viewers are paused: they can't vote or come in. Press Ctrl+U to let them back.";
 const NONE: [&str; 0] = [];
 
 fn cash(app: &App) -> f32 {
@@ -200,7 +205,7 @@ fn votes_start_by_themselves_after_each_wait_when_the_box_is_ticked() {
 
 #[test]
 fn a_vote_needs_two_ticked_events_that_can_happen() {
-    let few = "No vote: it needs two ticked events that can happen now.";
+    let few = "No vote: at least two of the events you ticked must be possible right now.";
     let mut run = Run::new("few", "voteGuests=0\n");
     zoo_game(true, |app| assert_eq!(run.start(app, 1), [few]));
     let mut run = Run::new("broke", "voteGuests=0\nvoteExpense=1\n");
@@ -232,7 +237,7 @@ fn a_vote_goes_on_in_a_pause_and_its_result_waits_for_the_game() {
         run.at(app, 62);
         assert_eq!(
             run.start(app, 130),
-            ["The last result is waiting. Unpause the game first."]
+            ["The last result is still waiting. Unpause the game first."]
         );
         assert_eq!((run.given(), cash(app)), (vec![], 0.0));
         pause(app, false);
@@ -280,6 +285,127 @@ fn another_zoo_or_none_cancels_the_vote_and_a_result_that_waits() {
         assert_eq!(run.suspend(app, 500), NONE);
         assert_eq!(run.start(app, 501), NONE);
     });
+}
+
+#[test]
+fn a_result_that_is_no_longer_possible_is_told_and_changes_nothing() {
+    let sorry = "It can't happen right now, so nothing changes.";
+    for paused in [false, true] {
+        let mut run = Run::new("impossible", "");
+        zoo_game(true, |app| {
+            run.start(app, 1);
+            run.vote("a", 2);
+            run.at(app, 2);
+            // The zoo fills up during the vote.
+            app.sim.ai.max_guests = 0;
+            pause(app, paused);
+            let chose = "The chat chose: Group of 10 guests.";
+            if paused {
+                assert_eq!(run.at(app, 61), [chose]);
+                pause(app, false);
+                assert_eq!(run.at(app, 62), [sorry]);
+            } else {
+                // One text: both are read.
+                assert_eq!(run.at(app, 61), [format!("{chose} {sorry}")]);
+            }
+            assert_eq!(run.at(app, 63), NONE);
+            assert_eq!((run.given().len(), guests(app).len()), (0, 0));
+        });
+    }
+}
+
+/// The map view with the message line of a game over it.
+fn message_line() -> Interface {
+    struct NoTexts;
+    impl crate::ui::draw::Strings for NoTexts {
+        fn string(&self, _: i32) -> String {
+            String::new()
+        }
+        fn text_entry(&self, _: &[u8]) -> Vec<u8> {
+            vec![]
+        }
+    }
+    let root = "[LayoutInfo]\nid=1\nx=0\ny=0\ndx=whole\ndy=whole\n\
+        [a]\ntype=ZTMapView\nid=7000\ndx=whole\ndy=whole\n\
+        [b]\ntype=ZTMessageQueue\nid=7001\nx=2\ny=2\ndx=60\ndy=20\ntransparent=0\ntimed=1\n\
+        timerDuration=400\nstate=1025\n";
+    let files = [("ui/root.lyt", root.as_bytes().to_vec())];
+    let install = crate::fixtures::Install::new("votes-line", &files);
+    let vfs = crate::vfs::Vfs::open(&install.0).unwrap();
+    let mut tree = crate::ui::layout::Tree::load(&vfs, "ui/root.lyt", 0);
+    tree.resolve(64, 48, |_| 12);
+    Interface::new(tree, Box::new(NoTexts))
+}
+
+#[test]
+fn a_click_on_the_words_to_the_streamer_replays_with_the_same_pictures() {
+    let mut run = Run::new("line", "");
+    let hash = zoo_game(true, |app| {
+        app.set_interface(message_line());
+        run.start(app, 1);
+        assert_eq!(app.interface().unwrap().text(7001), Some(STARTED.into()));
+        let click = ["mouse 10 10", "down", "up"].map(|c| c.parse().unwrap());
+        app.pass(run.pass * 70, &click);
+        run.log.extend(app.log_lines(run.pass, run.pass * 70));
+        run.pass += 1;
+        run.vote("a", 1);
+        run.at(app, 30);
+        run.at(app, 61);
+        for at in 62..70 {
+            run.at(app, at);
+        }
+        state(app)
+    });
+    let script: Vec<(u64, Command)> = (run.log.iter())
+        .filter_map(|line| {
+            let mut words = line.splitn(4, ' ');
+            let pass = words.nth(1)?.parse().ok()?;
+            Some((pass, words.nth(1)?.parse().ok()?))
+        })
+        .collect();
+    let replay = |script: &[(u64, Command)]| {
+        zoo_game(true, |app| {
+            app.set_interface(message_line());
+            let mut log = Vec::new();
+            for n in 0..run.pass {
+                let due: Vec<_> = script.iter().filter(|c| c.0 == n).map(|c| c.1).collect();
+                app.pass(n * 70, &due);
+                log.extend(app.log_lines(n, n * 70));
+            }
+            (log, state(app))
+        })
+    };
+    assert!(run.log.iter().any(|l| l.contains(" draw ")));
+    let on_map = |log: &[String]| log.iter().any(|l| l.contains(" tool down "));
+    assert!(!on_map(&run.log), "the line takes the click");
+    let mut silent = script.clone();
+    silent.retain(|c| !matches!(c.1, Command::External(External::Say(_))));
+    assert_eq!(script.len() - silent.len(), 2);
+    assert!(on_map(&replay(&silent).0), "without it the map does");
+    assert_eq!(replay(&script), (run.log.clone(), hash));
+}
+
+#[test]
+fn the_words_to_the_streamer_have_a_limit_and_need_the_enhanced_profile() {
+    let long = |n: usize| -> &'static str { Box::leak("é".repeat(n).into()) };
+    for (enhanced, text, taken) in [
+        (true, "Zoé", true),
+        (true, long(SAY_LIMIT), true),
+        (true, long(SAY_LIMIT + 1), false),
+        (true, "", false),
+        (true, " a", false),
+        (true, "a\nb", false),
+        (false, "Zoé", false),
+    ] {
+        zoo_game(enhanced, |app| {
+            app.pass(0, &[external(External::Say(text))]);
+            let logged = app.log_lines(0, 0).iter().any(|l| l.contains("external"));
+            assert_eq!(logged, taken, "{enhanced} {text:?}");
+            app.game = None;
+            app.pass(0, &[external(External::Say(text))]);
+            assert!(app.log_lines(0, 0).iter().all(|l| !l.contains("external")));
+        });
+    }
 }
 
 #[test]

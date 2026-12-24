@@ -70,7 +70,7 @@ macro_rules! playing {
     };
 }
 
-pub use command::{Command, External, Key, Mouse, NAME_LIMIT};
+pub use command::{Command, External, Key, Mouse, NAME_LIMIT, SAY_LIMIT};
 pub use external::{Kind, Names};
 pub use options::OPTIONS_BUTTON;
 pub use told::UnitSound;

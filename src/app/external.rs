@@ -4,11 +4,10 @@
 
 use std::collections::HashMap;
 
-use super::{App, Command, External, NAME_LIMIT, kinds};
+use super::{App, Command, External, NAME_LIMIT, SAY_LIMIT, kinds};
 use crate::behaviour::Library;
 use crate::money::{BUILDING_UPKEEP, DONATIONS, SYMBOL, Symbol};
 use crate::text::to_cp1252;
-use crate::ui::interface::Message;
 
 /// The most guests of a group.
 const GROUP_LIMIT: u32 = 100;
@@ -25,20 +24,21 @@ pub type Names = HashMap<(Kind, u32), String>;
 
 impl App<'_> {
     /// Applies the outside event `event`; whether it was taken, a refusal being a warning. It needs
-    /// the enhanced profile, a text the log reads back as it and a name that fits the game's name
-    /// fields, and the others need a zoo that can take them now.
+    /// the enhanced profile, a text the log reads back as it and that fits (a name in the game's
+    /// name fields), and the others need a zoo that can take them now.
     pub(super) fn external(&mut self, event: External) -> bool {
-        let (kind, name) = match event {
-            External::Name(_, name) => ("name", name),
-            External::Join(name) => ("join", name),
-            External::Cash(_) => ("cash", ""),
-            External::Guests(_) => ("guests", ""),
+        let (kind, text, limit) = match event {
+            External::Name(_, name) => ("name", name, NAME_LIMIT),
+            External::Join(name) => ("join", name, NAME_LIMIT),
+            External::Say(text) => ("say", text, SAY_LIMIT),
+            External::Cash(_) => ("cash", "", 0),
+            External::Guests(_) => ("guests", "", 0),
         };
         let command = Command::External(event);
         let why = if !self.options.external {
             "not in this profile"
-        } else if name.chars().count() > NAME_LIMIT || command.to_string().parse() != Ok(command) {
-            "not a name the game can keep"
+        } else if text.chars().count() > limit || command.to_string().parse() != Ok(command) {
+            "not a text the game can keep"
         } else {
             let taken = match event {
                 External::Name(id, name) => {
@@ -48,6 +48,7 @@ impl App<'_> {
                 External::Join(name) => self.join(name),
                 External::Cash(units) => self.outside_cash(units),
                 External::Guests(n) => self.group(n),
+                External::Say(text) => self.say_outside(text),
             };
             if !taken {
                 // Not in the log of the crash reports, which a busy chat would fill.
@@ -55,7 +56,7 @@ impl App<'_> {
             }
             return taken;
         };
-        // Without the name: the last warnings go into the crash reports.
+        // Without the text: the last warnings go into the crash reports.
         crate::logln!("rustyzoo: warning: external {kind} refused: {why}");
         false
     }
@@ -153,12 +154,12 @@ impl App<'_> {
         self.game.as_ref().map(|_| self.opened)
     }
 
-    /// Shows `text` on the message line for its usual time. It is a word of the program to its
-    /// player: not in the log, and it does not stay in the list of the messages.
-    pub fn tell(&mut self, text: &str) {
+    /// Shows `text` on the message line, a pause or not. Whether a game is open.
+    fn say_outside(&mut self, text: &str) -> bool {
         if let (Some(_), Some(ui)) = (&self.game, &mut self.ui) {
-            ui.post(Message::new(&to_cp1252(text), kinds::PLAIN).replacing());
+            ui.message_after_pause(&to_cp1252(text), kinds::PLAIN);
         }
+        self.game.is_some()
     }
 
     /// Whether a game is open and stands still: a pause, a question or a scenario's popup to come.

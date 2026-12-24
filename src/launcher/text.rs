@@ -104,12 +104,12 @@ table! {
     APPROVAL = "I approve each request myself", "Je valide chaque demande moi-même";
     VOTE_LENGTH = "Length of a vote", "Durée d'un vote";
     VOTE_WAIT = "Wait between two votes", "Délai entre deux votes";
-    VOTE_AUTO = "Votes start by themselves", "Les votes démarrent tout seuls";
+    VOTE_AUTO = "Start votes automatically", "Lancer les votes automatiquement";
     VOTE_DONATION = "Donation of $1,000", "Don de 1 000 $";
     VOTE_GUESTS = "Group of 10 guests", "Groupe de 10 visiteurs";
     VOTE_EXPENSE = "Surprise expense of $1,000", "Dépense surprise de 1 000 $";
-    VOTE_NOTE = "In the game, Ctrl+T starts a vote. Ctrl+U suspends the viewers.", "Dans le jeu, Ctrl+T lance un vote. Ctrl+U suspend les spectateurs.";
-    VOTE_NEEDS = "Votes need your Twitch channel or a stream bot. Set one first.", "Il faut d'abord votre chaîne Twitch ou un bot de stream.";
+    VOTE_NOTE = "In the game, Ctrl+T starts a vote and Ctrl+U pauses the viewers.", "Dans le jeu, Ctrl+T lance un vote et Ctrl+U met les spectateurs en pause.";
+    VOTE_NEEDS = "Votes need your Twitch channel or a stream bot. Set one up first.", "Les votes ont besoin de votre chaîne Twitch ou d'un bot de stream. Réglez-en un d'abord.";
     COPY_OVERLAY = "Copy the address for OBS", "Copier l'adresse pour OBS";
     COPY_KEY = "Copy the key for bots", "Copier la clé pour les bots";
     OVERLAY_NOTE = "In OBS, add a Browser source and paste the address.", "Dans OBS, ajoutez une source « Navigateur » et collez l'adresse.";

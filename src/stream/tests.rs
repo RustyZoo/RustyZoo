@@ -91,11 +91,6 @@ pub(crate) fn age(stream: &mut Stream, seconds: u64) {
     stream.viewers.age(seconds);
 }
 
-/// What the streamer is about to be told of the votes.
-pub(crate) fn said(stream: &Stream) -> Vec<String> {
-    stream.votes.said.clone()
-}
-
 /// The votes counted so far.
 pub(crate) fn votes(stream: &Stream) -> [u32; votes::MOST] {
     stream.votes.ballot.votes()
@@ -275,6 +270,7 @@ fn the_feed_gives_the_events_of_the_log() {
         "pass 3 t=210 animal likes 5".into(),
         "pass 4 t=280 sim donation 12".into(),
         "pass 9 t=630 sim scenario end won".into(),
+        "pass 9 t=630 external say Vote in the chat".into(),
         "pass 9 t=630 external name 1 \"Al\"".into(),
     ]);
     feed.set_read_timeout(Some(Duration::from_secs(5))).unwrap();

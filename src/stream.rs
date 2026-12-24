@@ -339,8 +339,8 @@ impl Stream {
         self.votes.press(vote, suspend);
     }
 
-    /// The commands for the start of the pass that comes: those of the viewers' requests, then the
-    /// result of a vote.
+    /// The commands for the start of the pass that comes: those of the viewers' requests, the
+    /// result of a vote, then the words to the streamer about the votes.
     pub fn commands(&mut self, app: &App) -> Vec<Command> {
         self.commands_at(app, self.began.elapsed())
     }
@@ -350,6 +350,7 @@ impl Stream {
         let vote = self.votes.tick(app, at);
         let mut commands = self.requests(app);
         commands.extend(vote);
+        commands.extend(self.votes.words());
         commands
     }
 
@@ -392,14 +393,11 @@ impl Stream {
     }
 
     /// Notes what the pass made of them, and tells the open feeds what became of the requests and
-    /// the votes, and the streamer how the votes go.
+    /// the votes.
     pub fn passed(&mut self, app: &mut App) {
         self.viewers.note(app.take_joined(), now());
         let told = self.viewers.take_told() + &std::mem::take(&mut self.votes.told);
         self.feed(&told);
-        for text in self.votes.said.drain(..) {
-            app.tell(&text);
-        }
     }
 
     /// Whether a feed is open; the feeds whose client has gone are closed.
@@ -503,7 +501,9 @@ fn event(line: &str) -> Option<String> {
     let pass: u64 = words.nth(1)?.parse().ok()?;
     let t: u64 = words.next()?.strip_prefix("t=")?.parse().ok()?;
     let rest = words.next()?;
-    EVENTS.iter().any(|e| rest.starts_with(e)).then(|| {
+    // The feed tells the votes in lines of its own.
+    let told = EVENTS.iter().any(|e| rest.starts_with(e)) && !rest.starts_with("external say ");
+    told.then(|| {
         let event = Json::obj([
             ("pass", Json::Num(pass as f64)),
             ("t", Json::Num(t as f64)),
