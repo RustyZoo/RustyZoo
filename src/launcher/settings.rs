@@ -106,15 +106,16 @@ impl Tab {
     /// The top of row `row` and the height of its buttons: closer together in the low window of a
     /// build without questions.
     fn row(self, row: usize, n: usize, extra: i32) -> (i32, i32) {
-        // Five rows and the line of help above the end of the panel.
-        let pitch = ((height(n, extra) - 48 - TOP) / 6).clamp(18, 26);
+        // Five rows and the line of help above the end of the panel, two lines for the votes.
+        let second = if self == Tab::Votes { LINE } else { 0 };
+        let pitch = ((height(n, extra) - 48 - TOP - second) / 6).clamp(16, 26);
         // The help of the viewers is about the channel, the first row, and stands under it.
         let help = if self == Tab::Viewers && row > 0 {
             pitch * 2 / 3
         } else {
             0
         };
-        let top = TOP + pitch - 18 + pitch * row as i32 + help;
+        let top = TOP + (pitch - 18).max(0) + pitch * row as i32 + help;
         (top, (pitch - 2).min(20))
     }
 
@@ -457,7 +458,7 @@ const TOP: i32 = 104;
 const BOX_RIGHT: i32 = 340;
 const LESS: i32 = 300;
 /// From the middle of the line of help to that of the line under it.
-const LINE: i32 = 13;
+const LINE: i32 = 12;
 /// The left end of the field of the channel.
 const FIELD_LEFT: i32 = 200;
 /// The colours of a button that does nothing now.
