@@ -6,7 +6,7 @@
 //! - `GET /overlay.css?key=KEY`: `overlay.css` of the user folder, read at each request.
 //! - `GET /overlay/events?key=KEY`: server-sent events; `zoo` with the rating and the cash when
 //!   they change (`null` without a game), `vote` with the vote that runs and then its result
-//!   (`null` after it), and `card` for each thing that happens.
+//!   (`null` after it), `challenge` with the next exhibit they chose (`null` after it), and `card` for each thing that happens.
 //!
 //! The names are looked up here, after the pass, and go to the page only. A viewer's id never does,
 //! nor a request that waits for the streamer.

@@ -52,6 +52,8 @@ pub(super) enum Set {
     VoteDonation,
     VoteGuests,
     VoteExpense,
+    VoteName,
+    VoteExhibit,
 }
 
 /// What a button copies to the clipboard.
@@ -96,6 +98,8 @@ impl Tab {
                     Set::VoteDonation,
                     Set::VoteGuests,
                     Set::VoteExpense,
+                    Set::VoteName,
+                    Set::VoteExhibit,
                 ],
                 &text::VOTE_NOTE,
             ),
@@ -106,9 +110,12 @@ impl Tab {
     /// The top of row `row` and the height of its buttons: closer together in the low window of a
     /// build without questions.
     fn row(self, row: usize, n: usize, extra: i32) -> (i32, i32) {
-        // Five rows and the line of help above the end of the panel, two lines for the votes.
-        let second = if self == Tab::Votes { LINE } else { 0 };
-        let pitch = ((height(n, extra) - 48 - TOP - second) / 6).clamp(16, 26);
+        // Five rows and the line of help above the end of the panel; six and two for the votes.
+        let (second, rows, least) = match self {
+            Tab::Votes => (LINE, 7, 13),
+            _ => (0, 6, 16),
+        };
+        let pitch = ((height(n, extra) - 48 - TOP - second) / rows).clamp(least, 26);
         // The help of the viewers is about the channel, the first row, and stands under it.
         let help = if self == Tab::Viewers && row > 0 {
             pitch * 2 / 3
@@ -128,17 +135,18 @@ impl Tab {
             }
             // Under the copy buttons.
             Tab::Obs => self.row(2, n, extra).0 + 6,
-            Tab::Votes => self.row(5, n, extra).0 + 6,
+            Tab::Votes => self.row(6, n, extra).0 + 6,
             _ => self.row(self.sets().0.len(), n, extra).0 + 6,
         }
     }
 
     /// The row of its setting `i`, and the ends of the place of a box: the events of a vote are
-    /// side by side.
+    /// side by side, but the last one, whose words are long.
     fn cell(self, i: usize) -> (usize, i32, i32) {
         match (self, i) {
             // The channel is above the settings of the viewers.
             (Tab::Viewers, _) => (i + 1, 24, BOX_RIGHT),
+            (Tab::Votes, 7) => (5, 24, BOX_RIGHT),
             (Tab::Votes, 3..) if i % 2 == 1 => (3 + (i - 3) / 2, 24, 236),
             (Tab::Votes, 3..) => (3 + (i - 3) / 2, 244, W - 24),
             _ => (i, 24, BOX_RIGHT),
@@ -173,6 +181,8 @@ impl Set {
             Set::VoteDonation => &text::VOTE_DONATION,
             Set::VoteGuests => &text::VOTE_GUESTS,
             Set::VoteExpense => &text::VOTE_EXPENSE,
+            Set::VoteName => &text::VOTE_NAME,
+            Set::VoteExhibit => &text::VOTE_EXHIBIT,
         }
     }
 
@@ -215,7 +225,7 @@ const LARGE: u32 = 3;
 pub(super) struct Page {
     tab: Tab,
     /// The value of each [`Set`]; 0 or 1 for a box.
-    values: [u32; 14],
+    values: [u32; 16],
     /// The interface scale read, for one set by hand.
     scale: UiScale,
     /// The port of the bots, the one of the file if it has one.
@@ -269,6 +279,8 @@ impl Page {
                 votes[3],
                 votes[4],
                 votes[5],
+                votes[6],
+                votes[7],
             ],
             scale,
             port: port.unwrap_or(PORT),
@@ -622,7 +634,7 @@ mod streaming {
     use std::path::Path;
 
     pub(super) const KEYS: [&str; 4] = [""; 4];
-    pub(super) const VOTES: [(&str, u32); 6] = [("", 0); 6];
+    pub(super) const VOTES: [(&str, u32); 8] = [("", 0); 8];
     pub(super) const CHANNEL: &str = "";
 
     pub(super) fn channel_name(_: &str) -> Option<String> {
@@ -654,8 +666,8 @@ mod streaming {
         (None, [0; 3])
     }
 
-    pub(super) fn votes(_: Option<&Path>) -> [u32; 6] {
-        [0; 6]
+    pub(super) fn votes(_: Option<&Path>) -> [u32; 8] {
+        [0; 8]
     }
 
     pub(super) fn secret(_: &Path, _: u16, _: super::Copied) -> Result<String, String> {

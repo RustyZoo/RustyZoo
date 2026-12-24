@@ -22,6 +22,19 @@ pub enum Kind {
 /// The names of the guests and the animals in the zoo, by kind and id.
 pub type Names = HashMap<(Kind, u32), String>;
 
+/// A species the player can adopt.
+pub struct Species {
+    /// The name id of its types.
+    pub id: i32,
+    /// Its name in the game's language.
+    pub name: String,
+    /// Whether the zoo has one.
+    pub had: bool,
+}
+
+/// The longest name of a species: a mod can give any text.
+const SPECIES_LIMIT: usize = 40;
+
 impl App<'_> {
     /// Applies the outside event `event`; whether it was taken, a refusal being a warning. It needs
     /// the enhanced profile, a text the log reads back as it and that fits (a name in the game's
@@ -170,6 +183,36 @@ impl App<'_> {
     /// The guest that the last `external join` made and the name it had before, once.
     pub fn take_joined(&mut self) -> Option<(u32, String)> {
         self.joined.take()
+    }
+
+    /// The species the player can adopt now in the open zoo, whatever the cash.
+    pub fn species(&self) -> Vec<Species> {
+        let (Some(game), Some(ui)) = (&self.game, &self.ui) else {
+            return Vec::new();
+        };
+        let cat = self.renderer.catalogue();
+        let animals = (game.world.zoo.entities.iter()).filter(|e| e.class == "animals");
+        let had: Vec<i32> = animals
+            .filter_map(|e| crate::entity::type_of(cat, e).map(|ty| ty.name_id))
+            .collect();
+        let mut all: Vec<Species> = Vec::new();
+        for ty in game.build.adoptable(cat) {
+            let id = cat.types[ty].name_id;
+            let name = ui.string(id);
+            let name = name.chars().filter(|c| !c.is_control());
+            let name: String = name.take(SPECIES_LIMIT).collect();
+            let name = name.trim().to_string();
+            if !name.is_empty() && all.iter().all(|s| s.id != id) {
+                let had = had.contains(&id);
+                all.push(Species { id, name, had });
+            }
+        }
+        all
+    }
+
+    /// The name ids of the animals the player adopted in the last pass, not those born.
+    pub fn adopted(&self) -> &[i32] {
+        &self.adopted
     }
 
     /// The names of the guests and the animals in the zoo.

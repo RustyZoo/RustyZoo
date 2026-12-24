@@ -109,6 +109,8 @@ table! {
     VOTE_DONATION = "Donation of $1,000", "Don de 1 000 $";
     VOTE_GUESTS = "Group of 10 guests", "Groupe de 10 visiteurs";
     VOTE_EXPENSE = "Surprise expense of $1,000", "Dépense surprise de 1 000 $";
+    VOTE_NAME = "Name of the next newborn", "Nom du prochain bébé";
+    VOTE_EXHIBIT = "Next exhibit to build (a challenge)", "Prochain enclos à construire (un défi)";
     VOTE_NOTE = "In the game, Ctrl+T starts a vote and Ctrl+U pauses the viewers.", "Dans le jeu, Ctrl+T lance un vote et Ctrl+U met les spectateurs en pause.";
     VOTE_CHAT = "In your Twitch chat, you and your moderators can type !vote, !pause and !resume.", "Dans le chat Twitch, vous et vos modérateurs pouvez taper !vote, !pause et !resume.";
     VOTE_NEEDS = "Votes need your Twitch channel or a stream bot. Set one up first.", "Les votes ont besoin de votre chaîne Twitch ou d'un bot de stream. Réglez-en un.";
