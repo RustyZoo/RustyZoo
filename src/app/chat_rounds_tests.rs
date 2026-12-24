@@ -376,13 +376,27 @@ fn the_chosen_exhibit_is_a_challenge_until_its_animal_is_adopted() {
         run.at(app, 140);
         run.stream.show(app, &[]);
         assert_eq!(shown(&mut overlay, "challenge").to_string(), "null");
-        let told: Vec<_> = (0..6).map(|_| line(&mut feed)).collect();
+        let told: Vec<_> = (0..5).map(|_| line(&mut feed)).collect();
         assert!(told[2].contains(r#"{"choice":3,"event":"species","text":"text5006"}"#));
         assert_eq!(
             told[3],
             r#"{"vote":"result","choice":3,"event":"species","votes":[0,0,1]}"#
         );
-        assert_eq!(told[5], r#"{"challenge":"done","text":"text5006"}"#);
+        assert_eq!(told[4], r#"{"challenge":"done","text":"text5006"}"#);
+    });
+}
+
+#[test]
+fn the_species_the_zoo_has_comes_last() {
+    with_app("rounds-had", |app| {
+        app.external_commands(true);
+        let mut run = Run::new("had", EXHIBITS);
+        adopt(&mut run, app, 11);
+        for i in 0..12 {
+            let said = win(&mut run, app, 1 + 200 * i);
+            assert!(said[0].ends_with(", 3 = text5006."), "{said:?}");
+            run.at(app, 121 + 200 * i);
+        }
     });
 }
 
@@ -424,12 +438,7 @@ fn a_challenge_ends_with_the_next_one_or_the_zoo() {
 #[test]
 fn the_longest_words_fit_what_the_game_takes() {
     let long = "é".repeat(40);
-    let name = "é".repeat(NAME_LIMIT);
-    let lead = "Which animal gets the next exhibit?";
-    for text in [
-        format!("{lead} 1 = {long}, 2 = {long}, 3 = {long}."),
-        format!("Challenge done! Les spectateurs peuvent de nouveau participer. {name}"),
-    ] {
-        assert!(text.chars().count() <= SAY_LIMIT, "{text}");
-    }
+    let lead = "Challenge done! Which animal gets the next exhibit?";
+    let text = format!("{lead} 1 = {long}, 2 = {long}, 3 = {long}.");
+    assert!(text.chars().count() <= SAY_LIMIT, "{text}");
 }

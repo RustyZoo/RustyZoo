@@ -9,7 +9,7 @@
 //!   (`null` after it), `challenge` with the next exhibit they chose (`null` after it), and `card` for each thing that happens.
 //!
 //! The names are looked up here, after the pass, and go to the page only. A viewer's id never does,
-//! nor a request that waits for the streamer.
+//! nor a request that waits for the streamer, nor a proposed name before it is drawn.
 
 use super::Sub;
 use super::viewers::Given;

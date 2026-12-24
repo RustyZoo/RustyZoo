@@ -38,9 +38,8 @@ body {
 .overlay-meter { display: block; height: .3rem; margin-top: .25rem; border-radius: 1rem; background: rgb(255 255 255 / .22); overflow: hidden; }
 .overlay-meter::before { content: ""; display: block; height: 100%; width: calc(var(--overlay-rating, 0) * 1%); border-radius: inherit; background: #8fd46a; }
 
-.overlay-challenge { padding: .5rem 1rem .6rem; border-left: .35rem solid #8fd46a; overflow-wrap: anywhere; }
+.overlay-challenge { padding: .5rem 1rem .6rem; overflow-wrap: anywhere; }
 .overlay-species { display: block; font-size: 1.15rem; font-weight: 700; line-height: 1.15; }
-.overlay-challenge.overlay-done { border-color: #ffd25e; }
 .overlay-done .overlay-label { color: #ffd25e; font-size: 1rem; }
 
 .overlay-vote { width: 19rem; padding: .65rem 1rem .8rem; overflow-wrap: anywhere; }
