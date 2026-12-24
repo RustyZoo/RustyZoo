@@ -1,7 +1,8 @@
 //! The votes of the viewers on what happens in the zoo. The streamer starts one with a key, or
 //! they start by themselves; the viewers type the number of a choice in the chat, or a bot sends
 //! it. All of it (the draw, the count, the clock) is decided here, outside the simulation and with
-//! random numbers of its own; the game gets the result only, as an `external` command.
+//! random numbers of its own; the game gets the result and the words to the streamer only, as
+//! `external` commands.
 //!
 //! The clock is real time: a vote goes on while the game stands still, and its result waits until
 //! the game runs. Another zoo, or none, cancels it. The threads that hear the votes count them
