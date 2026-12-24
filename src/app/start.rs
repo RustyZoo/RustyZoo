@@ -124,6 +124,7 @@ impl App<'_> {
         );
         terrain.set_size(brush);
         self.ui.iter_mut().for_each(Interface::clear_messages);
+        self.opened = self.opened.wrapping_add(1);
         self.game = Some(Game {
             world,
             staged,

@@ -4,10 +4,14 @@
 
 use std::collections::HashMap;
 
-use super::{App, Command, External, NAME_LIMIT};
+use super::{App, Command, External, NAME_LIMIT, kinds};
 use crate::behaviour::Library;
-use crate::money::{SYMBOL, Symbol};
+use crate::money::{BUILDING_UPKEEP, DONATIONS, SYMBOL, Symbol};
 use crate::text::to_cp1252;
+use crate::ui::interface::Message;
+
+/// The most guests of a group.
+const GROUP_LIMIT: u32 = 100;
 
 /// The units that can carry a viewer's name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -22,11 +26,13 @@ pub type Names = HashMap<(Kind, u32), String>;
 impl App<'_> {
     /// Applies the outside event `event`; whether it was taken, a refusal being a warning. It needs
     /// the enhanced profile, a text the log reads back as it and a name that fits the game's name
-    /// fields, and a guest that joins needs a zoo that can take it now.
+    /// fields, and the others need a zoo that can take them now.
     pub(super) fn external(&mut self, event: External) -> bool {
         let (kind, name) = match event {
             External::Name(_, name) => ("name", name),
             External::Join(name) => ("join", name),
+            External::Cash(_) => ("cash", ""),
+            External::Guests(_) => ("guests", ""),
         };
         let command = Command::External(event);
         let why = if !self.options.external {
@@ -34,16 +40,23 @@ impl App<'_> {
         } else if name.chars().count() > NAME_LIMIT || command.to_string().parse() != Ok(command) {
             "not a name the game can keep"
         } else {
-            match event {
-                External::Name(id, name) => self.name_unit(id, name),
-                External::Join(name) if !self.join(name) => {
-                    // Not in the log of the crash reports, which a busy chat would fill.
-                    eprintln!("rustyzoo: warning: external join refused: no guest can come in now");
-                    return false;
+            let taken = match event {
+                External::Name(id, name) => {
+                    self.name_unit(id, name);
+                    true
                 }
-                External::Join(_) => {}
+                External::Join(name) => self.join(name),
+                External::Cash(units) => self.outside_cash(units),
+                // How many come in is up to the zoo.
+                External::Guests(n) => {
+                    (0..n.min(GROUP_LIMIT)).fold(false, |came, _| self.arrive().is_some() || came)
+                }
+            };
+            if !taken {
+                // Not in the log of the crash reports, which a busy chat would fill.
+                eprintln!("rustyzoo: warning: external {kind} refused: the zoo cannot take it now");
             }
-            return true;
+            return taken;
         };
         // Without the name: the last warnings go into the crash reports.
         crate::logln!("rustyzoo: warning: external {kind} refused: {why}");
@@ -62,20 +75,49 @@ impl App<'_> {
         }
     }
 
-    /// A guest comes in as the new guest check makes one, without its draw for the rating and the
-    /// price, and takes the name. Whether one did: not while no step runs (no game, a pause, a
-    /// question), nor when the check would let nobody in (no animal on show, one loose, the zoo
-    /// full, no entrance).
-    fn join(&mut self, name: &str) -> bool {
-        if self.held() {
-            return false;
-        }
-        let Some(game) = &mut self.game else {
+    /// The cash goes up by `units`, booked as a donation, or down by at most what there is, booked
+    /// with the upkeep of the buildings: the accounts have no line for a repair. Whether a game
+    /// runs.
+    fn outside_cash(&mut self, units: i32) -> bool {
+        let held = self.held();
+        let Some(game) = self.game.as_mut().filter(|_| !held) else {
             return false;
         };
+        let (money, amount) = (&mut game.money, units.unsigned_abs() as f32);
+        if units >= 0 {
+            money.refund(DONATIONS, amount);
+        } else {
+            money.spend(BUILDING_UPKEEP, amount.min(money.cash.max(0.0)));
+        }
+        true
+    }
+
+    /// A guest comes in and takes the name; whether one did.
+    fn join(&mut self, name: &str) -> bool {
+        let Some(id) = self.arrive() else {
+            return false;
+        };
+        if let Some(game) = &mut self.game
+            && let Some(at) = game.world.find(id)
+        {
+            let made = game.world.zoo.entities[at].common.as_ref();
+            self.joined = made.map(|c| (id, c.name.clone()));
+            game.world.rename_entity(at, &to_cp1252(name));
+        }
+        true
+    }
+
+    /// A guest comes in as the new guest check makes one, without its draw for the rating and the
+    /// price; its id. None while no step runs (no game, a pause, a question), nor when the check
+    /// would let nobody in (no animal on show, one loose, the zoo full, no entrance).
+    fn arrive(&mut self) -> Option<u32> {
+        if self.held() {
+            return None;
+        }
+        let game = self.game.as_mut()?;
         let cat = self.renderer.catalogue();
         if !crate::guest::occupied(&game.world, cat) {
-            return false;
+            return None;
         }
         let data = Library {
             catalogue: cat,
@@ -84,21 +126,35 @@ impl App<'_> {
         };
         let (season, vehicles) = (&mut self.cheats.season, &mut game.vehicles);
         let (world, money) = (&mut game.world, &mut game.money);
-        let Some(id) = self
+        let id = self
             .sim
             .guest_arrives(world, cat, money, &mut |sim, world| {
                 crate::cheat::guest_flights(season, &data, cat, sim, world, vehicles);
-            })
-        else {
-            return false;
-        };
-        if let Some(at) = world.find(id) {
-            let made = world.zoo.entities[at].common.as_ref();
-            self.joined = made.map(|c| (id, c.name.clone()));
-            world.rename_entity(at, &to_cp1252(name));
-        }
+            })?;
         self.guest_created(self.cheats.flags.lions_tigers_bears);
-        true
+        Some(id)
+    }
+
+    /// Whether the zoo has room and an animal on show for a guest, were it running.
+    pub fn takes_guests(&self) -> bool {
+        self.game.as_ref().is_some_and(|game| {
+            game.world.zoo.entrance != (0, 0)
+                && self.sim.status.sums.guests < self.sim.ai.max_guests
+                && crate::guest::occupied(&game.world, self.renderer.catalogue())
+        })
+    }
+
+    /// The number of the open zoo, another one each time a zoo opens; none in the menu.
+    pub fn zoo_number(&self) -> Option<u32> {
+        self.game.as_ref().map(|_| self.opened)
+    }
+
+    /// Shows `text` on the message line for its usual time. It is a word of the program to its
+    /// player: not in the log, and it does not stay in the list of the messages.
+    pub fn tell(&mut self, text: &str) {
+        if let (Some(_), Some(ui)) = (&self.game, &mut self.ui) {
+            ui.post(Message::new(&to_cp1252(text), kinds::PLAIN).replacing());
+        }
     }
 
     /// Whether a game is open and stands still: a pause, a question or a scenario's popup to come.
@@ -126,10 +182,14 @@ impl App<'_> {
         entities.filter_map(named).collect()
     }
 
+    /// The cash in whole units; `None` in the menu.
+    pub fn cash(&self) -> Option<i64> {
+        Some(self.game.as_ref()?.money.bar().0)
+    }
+
     /// The rating of the zoo and its cash as the status bar writes it; `None` in the menu.
     pub fn standing(&self) -> Option<(i32, String)> {
-        let game = self.game.as_ref()?;
-        Some((self.sim.status.rating, self.amount(game.money.bar().0)))
+        Some((self.sim.status.rating, self.amount(self.cash()?)))
     }
 
     /// An amount in whole units in the game's form of money.

@@ -174,6 +174,12 @@ pub enum External {
     /// `external join TEXT`: a guest comes in at the entrance as the game's own arrivals do and
     /// takes the name.
     Join(&'static str),
+    /// `external cash N`: N whole units more, as a donation, or less, as an expense that takes at
+    /// most the cash there is.
+    Cash(i32),
+    /// `external guests N`: a group of N guests comes in as [`External::Join`]'s does, each with
+    /// its own name.
+    Guests(u32),
 }
 
 impl fmt::Display for Command {
@@ -221,6 +227,8 @@ impl fmt::Display for Command {
             Command::Size(w, h) => write!(f, "size {w} {h}"),
             Command::External(External::Name(id, name)) => write!(f, "external name {id} {name}"),
             Command::External(External::Join(name)) => write!(f, "external join {name}"),
+            Command::External(External::Cash(n)) => write!(f, "external cash {n}"),
+            Command::External(External::Guests(n)) => write!(f, "external guests {n}"),
         }
     }
 }
@@ -260,6 +268,11 @@ impl FromStr for Command {
                 Command::External(External::Name(id, name_after(3, text)?))
             }
             ["external", "join", _, ..] => Command::External(External::Join(name_after(2, text)?)),
+            ["external", "cash", n] => Command::External(External::Cash(number(n)?)),
+            ["external", "guests", n] => {
+                let n = n.parse().map_err(|_| format!("not a number: {n:?}"))?;
+                Command::External(External::Guests(n))
+            }
             ["save", ..] => Command::Save(file("save")?),
             ["load", ..] => Command::Load(file("load")?),
             ["open", ..] => Command::Open(file("open")?),

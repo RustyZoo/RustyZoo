@@ -219,6 +219,8 @@ pub struct App<'a> {
     renderer: MapRenderer<'a>,
     /// The zoo being played; `None` in the main menu.
     game: Option<Game>,
+    /// How many zoos were opened.
+    opened: u32,
     /// The name cheats; its flags last as long as the program.
     cheats: crate::cheat::Cheats,
     /// The show panel's tab of the program's first showing (info-panels 19.3 point 4).
@@ -437,6 +439,7 @@ impl<'a> App<'a> {
         Ok(App {
             renderer,
             game: None,
+            opened: 0,
             cheats: Default::default(),
             show_tab: None,
             lists: Default::default(),
