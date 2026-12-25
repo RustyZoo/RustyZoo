@@ -117,7 +117,7 @@ impl App<'_> {
         lines.extend(self.lines.money.iter().map(|e| format!("{lead} money {e}")));
         lines.extend(self.lines.dev.iter().map(|e| format!("{lead} dev {e}")));
         if self.fired.draw {
-            let hash = match self.drew {
+            let hash = match self.logged {
                 true => hash(&self.frame),
                 false => "-".into(),
             };

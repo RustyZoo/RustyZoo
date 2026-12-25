@@ -262,6 +262,11 @@ pub struct App<'a> {
     fired: Pass,
     /// Whether the last pass painted a frame.
     drew: bool,
+    /// Whether the log says so (see [`App::draw`]).
+    logged: bool,
+    /// What the log must not see of the pictures drawn by [`App::repaint_scroll`] since the last
+    /// one that a replay draws too.
+    between: Option<Between>,
     /// What the interface did in the last pass (the lines of [`Interface::take_events`]) and the
     /// sounds it asked for.
     ui_events: Vec<String>,
@@ -464,6 +469,8 @@ impl<'a> App<'a> {
             adopted: Vec::new(),
             fired: IDLE,
             drew: false,
+            logged: false,
+            between: None,
             ui_events: Vec::new(),
             ui_sounds: Vec::new(),
             ui_actions: Vec::new(),
@@ -571,7 +578,8 @@ impl<'a> App<'a> {
     /// since the last frame. A `Quit` ends the game before the rest of the pass: the commands
     /// after it and the timers do not run (main loop 3.1), and neither does any later pass.
     fn run_pass(&mut self, now: u64, commands: &[Command]) -> Option<&Framebuffer> {
-        (self.applied, self.fired, self.drew) = (Vec::new(), IDLE, false);
+        (self.applied, self.fired) = (Vec::new(), IDLE);
+        (self.drew, self.logged) = (false, false);
         self.lines.begin_pass();
         (self.game.iter_mut()).for_each(|g| g.world.units.newborns.clear());
         self.adopted.clear();
@@ -615,7 +623,7 @@ impl<'a> App<'a> {
             if let Some(ui) = &mut self.ui {
                 ui.animate(now, paused);
             }
-            self.drew = self.paint();
+            self.draw();
             // After the picture, as the original does: the tint shows from the next draw.
             if self.active {
                 self.hover_aim();
@@ -759,6 +767,7 @@ mod settings_entry;
 #[cfg(test)]
 mod settings_entry_tests;
 mod view_buttons;
+use paint::Between;
 pub use paint::{frame_hash, frame_hashes};
 #[cfg(test)]
 mod cheat_staff_tests;

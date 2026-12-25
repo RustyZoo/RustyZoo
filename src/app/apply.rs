@@ -55,6 +55,9 @@ impl App<'_> {
             (Command::Scroll(x, y), Some(game)) if keys && !following => {
                 game.camera.key_scroll(&game.world.zoo, (x, y));
             }
+            (Command::Pan(x, y), Some(game)) if keys && !following => {
+                game.camera.scroll_by(&game.world.zoo, x, y);
+            }
             (Command::Rotate(cw), Some(_)) if keys => {
                 self.hotkey(if cw { ROTATE_CW } else { ROTATE_CCW })
             }
@@ -312,6 +315,8 @@ impl App<'_> {
             Ok(staged) => {
                 game.staged = staged;
                 game.extra = extra;
+                // Turned back before the next draw, the view would look as the last picture does.
+                self.painted = None;
             }
             Err(_) => game.camera = before,
         }

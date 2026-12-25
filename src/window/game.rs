@@ -497,6 +497,7 @@ impl Play<'_> {
             commands.push(Command::Open(Box::leak(path.into_boxed_str())));
         }
         state.mouse_commands(|at| screen.pointer(at), commands)?;
+        state.pan_command(|| screen.pan_scale(), commands)?;
         // Without the focus the sound is silent, the voices running on.
         sound.focus(focused(screen.canvas.window().window_flags().into()));
         // Minimised or hidden: nothing runs until something happens (a close request still
@@ -550,13 +551,13 @@ impl Play<'_> {
             commands.splice(0..0, stream.commands(&self.app));
         }
         let now = sdl3::timer::ticks() - self.start;
-        let painted = match self.app.pass(now, commands) {
-            Some(frame) => {
-                texture.update(None, &frame.pixels, size.0 as usize * 4)?;
-                true
-            }
-            None => false,
-        };
+        // Fingers move the view between two draws too; every other scroll waits for the draw timer.
+        let panned = commands.iter().any(|c| matches!(c, Command::Pan(..)));
+        let painted =
+            self.app.pass(now, commands).is_some() || (panned && self.app.repaint_scroll());
+        if painted {
+            texture.update(None, &self.app.frame().pixels, size.0 as usize * 4)?;
+        }
         commands.clear();
         self.typing
             .follow(screen, &mut self.app, take(&mut state.keyboard_hidden));
@@ -596,11 +597,17 @@ impl Play<'_> {
             return Ok((false, 0));
         }
         if BLOCKS {
-            self.wait.next(pump, &self.app, self.start, state, commands);
+            self.wait
+                .next(pump, &self.app, self.start, state, commands, now);
             return Ok((true, 0));
         }
         let now = sdl3::timer::ticks() - self.start;
-        Ok((true, self.app.next_due(now)))
+        let next = if state.touch.coasting() {
+            self.app.next_due(now).min(super::wait::COAST_WAIT_MS)
+        } else {
+            self.app.next_due(now)
+        };
+        Ok((true, next))
     }
 }
 
