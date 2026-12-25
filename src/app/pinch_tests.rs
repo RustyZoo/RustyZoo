@@ -705,7 +705,7 @@ fn a_pinch_reaches_the_goal_that_asks_for_a_press_of_a_zoom_button() {
 }
 
 #[test]
-fn a_pinch_does_not_end_the_lesson_of_a_zoom_button_that_the_tutorial_still_locks() {
+fn a_pinch_cannot_zoom_in_or_meet_the_goal_until_the_tutorial_allows_it() {
     // The goal of the test above, with the button locked from the start (trigger 12).
     let scn = b"[start]\ntriggers=t\ntriggers=lock\n[t]\ntrulea=2\n\
         [lock]\ntrulea=2\ntruleb=12\ntarga=9\n[9]\nid=1007\n[goals]\ngoal=z\n\
@@ -723,17 +723,37 @@ fn a_pinch_does_not_end_the_lesson_of_a_zoom_button_that_the_tutorial_still_lock
             for _ in 0..60 {
                 next(app, &mut now, &[]);
             }
-            assert_eq!(view(app).1, to, "the map follows the fingers all the same");
+            view(app)
         };
-        pinch(app, 8_000);
+        let start = view(app);
+        assert_eq!(pinch(app, 8_000), start, "zoom in is locked");
         assert!(disabled(app, 1007), "still locked");
         assert!(!app.interface().unwrap().modal_open(), "no press of it");
-        // The lesson begins: the tutorial gives the button.
-        app.interface().unwrap().unlock(1007, false);
-        pinch(app, 5_000);
+        assert!(app.interface().unwrap().unlock(1007, true));
+        assert_eq!(pinch(app, 6_000).1, 6_000);
+        assert_eq!(pinch(app, 5_000).1, 5_000);
         assert!(!app.interface().unwrap().modal_open(), "out is not in");
-        pinch(app, 9_000);
+        assert_eq!(pinch(app, 8_000).1, 8_000);
         assert!(app.interface().unwrap().modal_open(), "the goal is met");
+    });
+}
+
+#[test]
+fn a_zoom_lock_stops_only_that_direction_even_within_one_level() {
+    use super::main_buttons::{ZOOM_IN, ZOOM_OUT};
+    let ini = "[user]\nlastfile=saved.zoo\n";
+    with_game("pinch-direction", ini, &[], None, |app, _| {
+        let mut now = started(app);
+        for (button, blocked, allowed) in [(ZOOM_IN, 14_000, 8_000), (ZOOM_OUT, 8_000, 14_000)] {
+            next(app, &mut now, &[Command::Scale(32, 24, 10_000)]);
+            assert!(app.interface().unwrap().lock(button));
+            let before = view(app);
+            next(app, &mut now, &[Command::Scale(32, 24, blocked)]);
+            assert_eq!(view(app), before, "locked button {button}");
+            next(app, &mut now, &[Command::Scale(32, 24, allowed)]);
+            assert_eq!(view(app).1, allowed, "opposite direction");
+            assert!(app.interface().unwrap().unlock(button, true));
+        }
     });
 }
 
