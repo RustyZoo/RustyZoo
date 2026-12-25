@@ -107,24 +107,23 @@ impl App<'_> {
     }
 
     /// Two fingers ask for the map at the scale `to`, the ground under the window pixel `at`
-    /// staying there; while the view follows a unit it is about the middle of the view. A change
-    /// of the nearest level is told to the scenario as a press of its zoom button, for which the
-    /// lesson of a tutorial waits; not while the button is locked, which is before that lesson.
+    /// staying there; while the view follows a unit it is about the middle of the view.
     pub(super) fn rescale(&mut self, at: (i32, i32), to: Scale) {
         let following = self.following();
         let Some(game) = &mut self.game else { return };
         let camera = &mut game.camera;
+        let from = camera.scale();
+        let button = if to > from { ZOOM_IN } else { ZOOM_OUT };
+        if to != from && self.ui.as_ref().is_some_and(|ui| ui.locked(button)) {
+            return;
+        }
         let at = if following {
             (camera.size.0 / 2, camera.size.1 / 2)
         } else {
             at
         };
-        let was = camera.scale().nearest();
         camera.rescale(&game.world.zoo, at, to);
-        let is = camera.scale().nearest();
-        let button = if is > was { ZOOM_IN } else { ZOOM_OUT };
-        if is != was
-            && !self.ui.as_ref().is_some_and(|ui| ui.locked(button))
+        if to.nearest() != from.nearest()
             && let Some(scenario) = self.sim.scenario()
         {
             scenario.gui().pressed(button, None);
