@@ -1051,9 +1051,10 @@ check expansion-trial "duties_1111;duties_1011" "staff_duties maps/scn19.zoo"
 # as underscores, the id left out, joined by semicolons): the name, the five bars, the time in the
 # park (the arrival date the map stores is before the date it starts on: a short time),
 # the favourite and the thoughts.
+guest_script() { printf '1 pause\n2 mouse 658 606\n3 down\n4 up\n6 mouse 1005 667\n7 down\n8 up\n10 mouse 400 100\n11 down\n12 up\n'; }
 guest_panel() { # guest_panel <map>
   d=$(mktemp -d)
-  printf '1 pause\n2 mouse 658 606\n3 down\n4 up\n6 mouse 1005 667\n7 down\n8 up\n10 mouse 400 100\n11 down\n12 up\n' >"$d/script"
+  guest_script >"$d/script"
   rz run "$1" --headless --seed 3 --passes 14 --clock 67 --script "$d/script" 2>/dev/null |
     grep ' panel guest ' | cut -d' ' -f4- | sed 's/panel guest [0-9]* /panel guest /' |
     while IFS= read -r l; do # the thoughts are printed as their count and a checksum, not as text
@@ -1070,6 +1071,8 @@ guest_panel() { # guest_panel <map>
   rm -rf "${d:?}"
 }
 check expansion-trial 'panel_guest_"Guest_58"_happiness_70_drink_48_food_48_restroom_58_energy_64_time_"A_short_time"_favourite_"Polar_Bear"_thoughts_5_b193c13a;panel_guest_none' "guest_panel maps/scn19.zoo"
+# The log of that run, with its `panel` lines, replays to the same lines.
+check expansion-trial same 'd=$(mktemp -d); guest_script >"$d/script"; rz run maps/scn19.zoo --headless --seed 3 --passes 14 --clock 67 --script "$d/script" >"$d/log" 2>/dev/null; grep -q " panel guest " "$d/log" && rz run maps/scn19.zoo --headless --replay "$d/log" 2>/dev/null | cmp -s - "$d/log" && echo same; rm -rf "${d:?}"'
 
 # The building panel (information panels 4.1, guest buildings 7.2, 10.3): the game paused, the Objects
 # panel's second item (a burger stand, 3.50 within 1.00 and 6.50) is placed and clicked, then the up
