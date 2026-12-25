@@ -557,6 +557,15 @@ impl<'a> App<'a> {
                 .is_none_or(Interface::map_view_has_the_keys)
     }
 
+    /// Moves what the interface did since the last call into this pass's events, sounds and actions.
+    fn take_ui(&mut self) {
+        if let Some(ui) = &mut self.ui {
+            self.ui_events.extend(ui.take_events());
+            self.ui_sounds.extend(ui.take_sounds());
+            self.ui_actions.extend(ui.take_actions());
+        }
+    }
+
     /// One pass at the clock reading `now` (ms) with the commands that came before it. Returns
     /// the frame when this pass painted one: a due draw paints only when the camera has moved
     /// since the last frame. A `Quit` ends the game before the rest of the pass: the commands
@@ -584,11 +593,7 @@ impl<'a> App<'a> {
         }
         self.on_map = self.ui.as_mut().is_none_or(Interface::pointer_on_map);
         self.on_text = self.ui.as_mut().is_some_and(Interface::pointer_on_text);
-        if let Some(ui) = &mut self.ui {
-            self.ui_events.extend(ui.take_events());
-            self.ui_sounds.extend(ui.take_sounds());
-            self.ui_actions.extend(ui.take_actions());
-        }
+        self.take_ui();
         self.acts();
         if self.quit {
             self.lines.menu = std::mem::take(&mut self.menu_events);
@@ -628,10 +633,8 @@ impl<'a> App<'a> {
                 if let Some(menu) = &mut self.menu {
                     self.menu_events.extend(menu.update(ui, now));
                 }
-                self.ui_events.extend(ui.take_events());
-                self.ui_sounds.extend(ui.take_sounds());
-                self.ui_actions.extend(ui.take_actions());
             }
+            self.take_ui();
             if let Some(music) = &mut self.music {
                 self.music_changed = music.update(period);
             }
