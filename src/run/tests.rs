@@ -319,6 +319,8 @@ fn a_log_is_read_back_as_passes_with_their_clock_and_commands() {
                pass 5 t=80 tool up none\n\
                pass 5 t=80 world stage\n\
                pass 5 t=80 exhibit 2\n\
+               pass 5 t=80 panel guest 9 \"Guest 58\" happiness 70\n\
+               pass 5 t=80 sound exhibit 7\n\
                pass 5 t=80 terrain paint 4\n\
                pass 5 t=80 staff job 1 PutFood\n\
                pass 5 t=80 dev speed 1.1\n\
