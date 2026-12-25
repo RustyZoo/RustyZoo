@@ -161,6 +161,18 @@ impl Build {
         self.avail.is(cat, index)
     }
 
+    /// The animals that the Adopt panel lists under all the expansions, one type a species (its
+    /// male), whatever the cash.
+    pub(crate) fn adoptable(&self, cat: &Catalogue) -> Vec<usize> {
+        let all = Filter {
+            pick: None,
+            ..self.filter()
+        };
+        items_of(cat, &self.avail, "animals", all, |ty| {
+            ty.class == "animals" && ty.subtype == b"m"
+        })
+    }
+
     /// Applies availability triggers (scenarios 7.3), in order. Whether a flag changed.
     pub(crate) fn change(&mut self, cat: &Catalogue, made: &[Avail]) -> bool {
         let mut changed = false;

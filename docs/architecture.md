@@ -46,7 +46,7 @@ SDL3 is used only there, built from source and linked statically.
 - `panel`, `status`: the information panels; the zoo status window tabs.
 - `build`: the current tool and the construction and objects panels.
 - `input`: keyboard and mouse of the map view, turned into commands.
-- `touch`: fingers on a touch screen (tap, long press, drag, two-finger scroll) as mouse messages and scroll commands; no SDL.
+- `touch`: fingers on a touch screen (tap, long press, drag, pan, pinch, twist) as mouse messages and commands of the view; no SDL.
 - `app`: the game state of the map view and its pass, driven by commands: log, undo, saves, interface actions.
 - `timing`: the three timers of the main loop and the calendar.
 - `framelog`, `probe`: the run log with frame hashes; what a windowed run reports.
@@ -78,7 +78,7 @@ SDL3 is used only there, built from source and linked statically.
 - `ios/` (not a module): the Info.plist, the folder picker (Objective-C) and the build script of the iOS app (docs/ios.md); `ios.rs` is its entry and its import of the game folder.
 - `apple/` (not a module): the Objective-C of the macOS menu bar (Help menu, Check for Updates); `macos.rs` is its words and the check behind the item. Also the Game Center sign-in of the iOS and Mac App Store builds; `gamecenter` holds its switch and answer.
 - `mcp`: a Model Context Protocol server over stdio that drives a `sim::drive::Run`; a development aid.
-- `stream`: the local stream API of the enhanced profile: an HTTP server on the loopback address that hands intents to the main loop and streams the event log lines. It decides everything about the viewers outside the simulation: the filter of outside names (`names`), the limits, the requests that wait for the streamer or for a newborn animal, and the private list of the viewers' guests and animals (`viewers`); the game sees only logged `external` commands. It also serves the page a streaming program shows (`overlay`), reads the chat of a Twitch channel (`twitch`), whose commands take the same way as the intents, and holds the viewers' votes (`votes`), whose result is an `external` command.
+- `stream`: the local stream API of the enhanced profile: an HTTP server on the loopback address that hands intents to the main loop and streams the event log lines. It decides everything about the viewers outside the simulation: the filter of outside names (`names`), the limits, the requests that wait for the streamer or for a newborn animal, and the private list of the viewers' guests and animals (`viewers`); the game sees only logged `external` commands. It also serves the page a streaming program shows (`overlay`), reads the chat of a Twitch channel (`twitch`), whose commands take the same way as the intents, and holds the viewers' votes (`votes`), whose result is an `external` command, and the names they propose for a newborn (`proposals`).
 - `fixtures`: helpers shared by the unit tests.
 
 ## Data flow

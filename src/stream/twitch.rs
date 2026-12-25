@@ -3,6 +3,7 @@
 //! same rules hold for both; nothing is ever written to the chat.
 //!
 //! - `!zoo` and `!animal` ask for a guest and an animal, `!forgetme` forgets the sender.
+//! - `!name NAME` proposes a name for the next newborn animal, while the viewers can.
 //! - `1`, `2` or `3` as the first word is a vote, while one runs ([`super::votes`]).
 //! - `!accept NAME` and `!refuse NAME` answer the request of that viewer (its number does too),
 //!   from the broadcaster or a moderator only.
@@ -22,7 +23,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, SyncSender, channel, s
 use std::time::{Duration, Instant, SystemTime};
 
 use super::votes::Ballot;
-use super::{Intent, Sub, ask, names, viewer_id};
+use super::{Intent, Proposal, Sub, ask, names, viewer_id};
 use crate::app::Kind;
 
 /// The setting that names the channel, under `[RustyZoo]`.
@@ -263,6 +264,16 @@ impl Reader {
         };
         let kind = match &*command {
             "1" | "2" | "3" => return Some(Intent::Vote(viewer, command.parse().ok()?)),
+            "!name" => {
+                let (_, name) = message.text.trim_start().split_once(char::is_whitespace)?;
+                let by = names::cut(&message.name()?);
+                return Some(Intent::Propose(Proposal {
+                    number: 0,
+                    viewer: viewer_id(&viewer)?,
+                    by: Some(by).filter(|by| !names::is_bot(by))?,
+                    name: names::short(name)?,
+                }));
+            }
             "!zoo" => Kind::Guest,
             "!animal" => Kind::Animal,
             "!forgetme" => return Some(Intent::Forget(viewer_id(&viewer)?)),

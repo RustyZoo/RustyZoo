@@ -503,10 +503,123 @@ fn the_interface_pass_scrolls_at_the_edge_where_the_pointer_is() {
 }
 
 #[test]
+fn pan_moves_by_exact_pixels_and_repaints_between_draw_ticks_without_changing_draw_logs() {
+    with_app("app-pan", |app, _| {
+        // First draw at t=0.
+        assert!(app.pass(0, &[]).is_some());
+        let start = app.camera().unwrap().scroll;
+        // Between draw ticks (draw_period = 20): pass() does not fire draw, repaint_scroll() does.
+        assert!(app.pass(8, &[Command::Pan(5, -3)]).is_none());
+        assert_eq!(app.camera().unwrap().scroll, (start.0 + 5, start.1 - 3));
+        assert!(app.repaint_scroll());
+        // Calling repaint_scroll again without moving is a no-op.
+        assert!(!app.repaint_scroll());
+        // At the next draw tick (t=20), draw still logs a frame hash (not `-`) even though
+        // repaint_scroll already painted the pixels.
+        let frame = app.pass(20, &[]).expect("draw tick still reports painted");
+        let hash = format!("{:016x}", frame_hash(frame));
+        let lines = app.log_lines(2, 20);
+        assert!(
+            lines.iter().any(|l| l.contains(&format!("draw {hash}"))),
+            "expected draw hash in {lines:?}"
+        );
+        // Panning away and back to the exact same scroll before the next draw tick logs `draw -`
+        // just as a headless run without mid-tick repaints would.
+        assert!(app.pass(28, &[Command::Pan(4, 2)]).is_none());
+        assert!(app.repaint_scroll());
+        assert!(app.pass(34, &[Command::Pan(-4, -2)]).is_none());
+        assert!(app.repaint_scroll());
+        assert!(app.pass(40, &[]).is_none());
+        let lines = app.log_lines(5, 40);
+        assert!(
+            lines.iter().any(|l| l.contains("draw - ")),
+            "expected unchanged draw in {lines:?}"
+        );
+    });
+}
+
+#[test]
+fn a_replay_that_draws_nothing_between_two_draws_logs_the_same() {
+    // The time of each pass, a pan and whether the interface changes. The draw timer fires every
+    // 20 ms.
+    let sessions = [
+        // The finger trembles by a pixel, and the view is back where it was at the draw.
+        vec![
+            (0, 0, false),
+            (8, 1, false),
+            (20, -1, false),
+            (40, 0, false),
+        ],
+        // It is back before the draw, but a picture showed a change of the interface meanwhile.
+        vec![(0, 0, false), (8, 1, true), (14, -1, false), (20, 0, false)],
+        // Everything at once, a pass each 3 ms.
+        (0..3_000)
+            .map(|n| {
+                let roll = (n * n + 7 * n) % 23;
+                (3 * n, [-1, 1, 0, 0][(roll % 4) as usize], roll == 5)
+            })
+            .collect(),
+    ];
+    for passes in sessions {
+        // The draw lines, and what the screen shows after each draw.
+        let play = |window: bool| {
+            let (mut lines, mut screens, mut moved) = (Vec::new(), Vec::new(), false);
+            with_app("app-between", |app, _| {
+                app.set_interface(interface("between"));
+                let mut screen = Vec::new();
+                for (n, &(now, dx, changes)) in passes.iter().enumerate() {
+                    if changes {
+                        app.interface().unwrap().touch();
+                    }
+                    let painted = app.pass(now, &[Command::Pan(dx, 0)]).is_some();
+                    if painted || (window && app.repaint_scroll()) {
+                        moved |= n > 0 && screen != app.frame().pixels;
+                        screen.clone_from(&app.frame().pixels);
+                    }
+                    if app.fired().draw {
+                        lines.extend(app.log_lines(n as u64, now));
+                        screens.push(screen.clone());
+                    }
+                }
+            });
+            lines.retain(|l| l.contains(" draw "));
+            (lines, screens, moved)
+        };
+        let (window, replay) = (play(true), play(false));
+        assert!(window.2, "a picture between two draws shows the pan");
+        assert_eq!(window.0, replay.0, "{} passes", passes.len());
+        assert!(window.1 == replay.1, "the screen, {} passes", passes.len());
+    }
+}
+
+#[test]
+fn a_turn_there_and_back_with_a_pan_draws_the_whole_map() {
+    with_app("app-turn-pan", |app, _| {
+        assert!(app.pass(0, &[]).is_some());
+        // What the last picture shows is out of date.
+        app.frame.fill([9, 9, 9, 255]);
+        let turned = [
+            Command::Rotate(true),
+            Command::Rotate(false),
+            Command::Pan(5, -3),
+        ];
+        assert!(app.pass(20, &turned).is_some());
+        let game = app.game.as_ref().unwrap();
+        let mut want = Framebuffer::new(app.frame.width, app.frame.height);
+        let (x, y) = game.camera.scroll;
+        game.staged
+            .draw(&mut want, x, y, game.camera.zoom, game.grid);
+        assert!(app.frame.pixels == want.pixels);
+    });
+}
+
+#[test]
 fn commands_have_a_text_form_that_reads_back() {
     for command in [
         Command::Scroll(-1, 1),
         Command::Scroll(0, 0),
+        Command::Pan(-13, 27),
+        Command::Pan(0, 0),
         Command::Pointer(Some((-3, 700))),
         Command::Pointer(None),
         Command::Rotate(true),

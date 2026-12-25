@@ -46,15 +46,15 @@ fn a_flood_of_viewers_is_bounded_and_those_counted_can_change() {
 
 #[test]
 fn a_draw_keeps_three_events_in_their_order() {
-    use Event::{Donation, Expense, Guests};
+    use Event::{Donation, Expense, Guests, Name};
     assert_eq!(drawn(vec![Guests]), [Guests]);
     let mut seen = Vec::new();
     for _ in 0..200 {
-        let some = drawn(vec![Donation, Guests, Expense, Expense]);
+        let some = drawn(vec![Donation, Guests, Expense, Name]);
         assert_eq!(some.len(), MOST);
         if !seen.contains(&some) {
             seen.push(some);
         }
     }
-    assert_eq!(seen.len(), 3, "{seen:?}");
+    assert_eq!(seen.len(), 4, "{seen:?}");
 }

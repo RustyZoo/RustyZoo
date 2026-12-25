@@ -157,6 +157,16 @@ fn with_staff(name: &str, sexes: &[&str], test: impl FnOnce(&mut App)) {
             ..animal(sub, 500)
         });
     }
+    // From 10, three species on the list of the Adopt panel; the other animals are on none.
+    for (name, id) in [("okapi", 5005), ("lynx", 5006), ("ibex", 5007)] {
+        let ini = "[Global]\nDefaultSubtype=m\n[Member]\nanimals\n[m/Characteristics/Integers]\ncPurchaseCost=100\n";
+        catalogue.push(EntityType {
+            type_name: name.into(),
+            config: Some(std::sync::Arc::new(Config::parse(ini.as_bytes()).unwrap())),
+            name_id: id,
+            ..animal("m", 100)
+        });
+    }
     let mut app = App::new(
         MapRenderer::new(&vfs, &catalogue),
         map(),

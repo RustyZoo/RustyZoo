@@ -1349,6 +1349,40 @@ fn a_selected_filter_shows_its_panel_and_the_sell_button_refunds_its_own_price()
 }
 
 #[test]
+fn a_refund_that_follows_the_pointer_after_a_pan_is_logged_as_a_replay_paints_it() {
+    let play = |window: bool| {
+        let mut lines = Vec::new();
+        with_game("refund-between", "", |s| {
+            s.fence(1, 20, 20, 0);
+            // The refund is written in the colour of the map view, which is black here.
+            let ui = s.app.interface().unwrap();
+            let view = ui.tree.find(7000).unwrap();
+            ui.tree.elements[view].look.fore_color = [255; 3];
+            let over = s.at(20, 20, 32, 4);
+            s.pass(&[DELETE]);
+            s.pass(&[over]);
+            // A picture between two draws shows the refund. Then the pointer moves on the same
+            // fence, which marks no change of the interface.
+            let now = s.now;
+            s.app.pass(now + 8, &[Command::Pan(1, 0)]);
+            assert!(!s.app.fired().draw);
+            if window {
+                assert!(s.app.repaint_scroll());
+            }
+            let Command::Mouse(Mouse::Move(x, y)) = over else {
+                panic!("{over:?}");
+            };
+            s.app
+                .pass(now + 20, &[Command::Mouse(Mouse::Move(x + 1, y))]);
+            assert!(s.app.fired().draw && s.cost().is_some());
+            lines = s.app.log_lines(1, now + 20);
+        });
+        lines
+    };
+    assert_eq!(play(true), play(false));
+}
+
+#[test]
 fn the_filter_panel_refreshes_every_second_of_the_clock() {
     with_game("filter-panel-clock", "", |s| {
         let id = filter_at(s, 10);

@@ -4,7 +4,7 @@ use super::*;
 use crate::launcher::{contrast, focus, page_hit, picture_size, spots, tests_state};
 use rustyzoo::stream;
 
-const SETS: [Set; 14] = [
+const SETS: [Set; 16] = [
     Set::Autosave,
     Set::Size,
     Set::Speed,
@@ -19,6 +19,8 @@ const SETS: [Set; 14] = [
     Set::VoteDonation,
     Set::VoteGuests,
     Set::VoteExpense,
+    Set::VoteName,
+    Set::VoteExhibit,
 ];
 
 /// A settings folder with `ini` under `[RustyZoo]`, removed on drop.
@@ -53,7 +55,7 @@ impl Drop for User {
     }
 }
 
-fn shown(page: &Page) -> [String; 14] {
+fn shown(page: &Page) -> [String; 16] {
     SETS.map(|set| page.shown(set, false))
 }
 
@@ -75,6 +77,8 @@ fn the_page_shows_what_the_game_reads_from_the_file() {
         "1",
         "1",
         "0",
+        "1",
+        "1",
     ];
     assert_eq!(shown(&page("")), defaults);
     assert_eq!(shown(&Page::open(None)), defaults);
@@ -82,7 +86,8 @@ fn the_page_shows_what_the_game_reads_from_the_file() {
     let hand = page(
         "autosaveMonths=7\nuiScale=1.75\npadSpeed=137\npadInvertY=1\nstreamApi=8123\n\
          viewerGuests=33\nviewerCooldown=95\nviewerApproval=2\nvoteSeconds=75\nvoteWait=7200\n\
-         voteAuto=1\nvoteDonation=0\nvoteGuests=2\nvoteExpense=1\n",
+         voteAuto=1\nvoteDonation=0\nvoteGuests=2\nvoteExpense=1\n\
+         voteName=0\nvoteExhibit=2\n",
     );
     let want = [
         "Every 7 months",
@@ -99,6 +104,8 @@ fn the_page_shows_what_the_game_reads_from_the_file() {
         "0",
         "1",
         "1",
+        "0",
+        "1",
     ];
     assert_eq!(shown(&hand), want);
     assert_eq!(hand.port, 8123);
@@ -106,16 +113,17 @@ fn the_page_shows_what_the_game_reads_from_the_file() {
     let zero = page(
         "autosaveMonths=0\nuiScale=1\npadSpeed=0\npadInvertY=0\nstreamApi=0\nviewerGuests=0\n\
          viewerCooldown=0\nviewerApproval=0\nvoteSeconds=0\nvoteWait=0\nvoteAuto=0\n\
-         voteDonation=0\nvoteGuests=0\nvoteExpense=0\n",
+         voteDonation=0\nvoteGuests=0\nvoteExpense=0\nvoteName=0\nvoteExhibit=0\n",
     );
     let want = [
         "Off", "Small", "10%", "0", "0", "None", "None", "0", "10 s", "1 min", "0", "0", "0", "0",
+        "0", "0",
     ];
     assert_eq!(shown(&zero), want);
     let below = page(
         "autosaveMonths=-3\nuiScale=-1\npadSpeed=-5\nstreamApi=-1\nviewerGuests=-1\n\
          viewerCooldown=-1\nviewerApproval=-1\nvoteSeconds=-1\nvoteWait=-1\nvoteAuto=-1\n\
-         voteDonation=-1\nvoteGuests=-1\nvoteExpense=-1\n",
+         voteDonation=-1\nvoteGuests=-1\nvoteExpense=-1\nvoteName=-1\nvoteExhibit=-1\n",
     );
     let want = [
         "Off",
@@ -132,13 +140,16 @@ fn the_page_shows_what_the_game_reads_from_the_file() {
         "1",
         "1",
         "0",
+        "1",
+        "1",
     ];
     assert_eq!(shown(&below), want);
     let huge = page(
         "autosaveMonths=2000000000\nuiScale=max\npadSpeed=2000000000\nstreamApi=70000\n\
          viewerGuests=4294967295\nviewerCooldown=99999999999\nviewerApproval=4294967295\nvoteSeconds=4294967295\n\
          voteWait=4294967295\nvoteAuto=4294967295\nvoteDonation=99999999999\n\
-         voteGuests=99999999999\nvoteExpense=99999999999\n",
+         voteGuests=99999999999\nvoteExpense=99999999999\nvoteName=99999999999\n\
+         voteExhibit=4294967295\n",
     );
     let want = [
         "Every 2000000000 months",
@@ -155,12 +166,15 @@ fn the_page_shows_what_the_game_reads_from_the_file() {
         "1",
         "1",
         "0",
+        "1",
+        "1",
     ];
     assert_eq!(shown(&huge), want);
     assert_eq!(huge.port, PORT, "a port that is none is not kept");
     let bad = page(
         "autosaveMonths=x\nuiScale=x\npadSpeed=x\nstreamApi=x\nviewerGuests=x\n\
-         voteSeconds=x\nvoteWait=x\nvoteAuto=x\nvoteDonation=x\nvoteGuests=x\nvoteExpense=x\n",
+         voteSeconds=x\nvoteWait=x\nvoteAuto=x\nvoteDonation=x\nvoteGuests=x\nvoteExpense=x\nvoteName=x\n\
+         voteExhibit=x\n",
     );
     assert_eq!(shown(&bad), defaults);
 }
@@ -204,6 +218,8 @@ fn a_change_is_kept_at_once_and_nothing_else_is_written() {
         (Set::VoteDonation, "0"),
         (Set::VoteGuests, "0"),
         (Set::VoteExpense, "1"),
+        (Set::VoteName, "0"),
+        (Set::VoteExhibit, "0"),
     ] {
         user.click(&mut page, Hit::Flip(set));
         assert_eq!(user.setting(set).as_deref(), Some(want), "{set:?}");
