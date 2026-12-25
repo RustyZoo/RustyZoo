@@ -101,6 +101,10 @@ pub struct State {
     /// A script drives the run: the real mouse is ignored, as a headless run has none (its
     /// moves and clicks would land between the script's `mouse` and `down`).
     pub scripted: bool,
+    /// The pointer is not a mouse's: a finger has landed since a real mouse moved or clicked (or,
+    /// in the browser, none has yet). The mouse that SDL makes of a finger stays where the finger
+    /// was, so the view does not scroll under it at the edge of the screen.
+    pub no_mouse: bool,
     /// The gamepads of the enhanced profile, which add to the mouse messages and the commands.
     pub pad: Option<super::pad::Pad>,
     /// The fingers on a touch screen.
@@ -241,6 +245,17 @@ impl State {
             commands.push(Command::Shift(on));
         }
         self.keyboard_hidden |= keyboard_hidden(&event);
+        match event {
+            Event::FingerDown { window_id: 1.., .. } => self.no_mouse = true,
+            Event::MouseMotion { .. }
+            | Event::MouseButtonDown { .. }
+            | Event::MouseButtonUp { .. }
+                if !from_touch(&event) =>
+            {
+                self.no_mouse = false;
+            }
+            _ => {}
+        }
         self.toggle |= input::alt_enter(&event);
         self.alternate ^= input::ctrl_c(&event);
         let (vote, suspend) = input::viewer_keys(&event);
