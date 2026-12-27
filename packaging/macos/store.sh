@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds the Mac App Store RustyZoo.app (cargo feature `store` without the default `indeo`, so no
-# NihAV and no intro movies; sandbox entitlements, games category)
+# NihAV and no intro movies; sandbox entitlements with network client and server, games category)
 # as a universal binary. Usage: store.sh <version> <min-macos> <out-dir> [identity]
 # Needs macOS, both Rust targets and target/THIRD-PARTY-NOTICES.txt (see bundle.sh). The identity
 # defaults to an ad-hoc seal (Apple Distribution for the store). Environment: TEAM_ID adds the two
