@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::ui::interface::Message;
+use crate::zoom::Scale;
 
 pub(super) const ZOOM_IN: i32 = 1007;
 pub(super) const ZOOM_OUT: i32 = 1023;
@@ -89,7 +90,8 @@ impl App<'_> {
             ui.disable(ZOOM_OUT, false);
             ui.disable(ZOOM_IN, zoom == 2 || (zoom == 0 && narrow));
         } else {
-            ui.disable(ZOOM_IN, false);
+            // Out from a pinch above normal size, full screen at 800 keeps zoom in greyed.
+            ui.disable(ZOOM_IN, zoom >= 0 && narrow);
             ui.disable(ZOOM_OUT, zoom == -2);
         }
         self.aim(false);
@@ -104,18 +106,55 @@ impl App<'_> {
         self.aim(false);
     }
 
-    /// The zoom check (camera 8.4 point 5): the zoom buttons for the zoom the game has, after a
-    /// game opens or the screen mode changes; full screen at a width of 800 zooms 2 out to 0.
+    /// Two fingers ask for the map at the scale `to`, the ground under the window pixel `at`
+    /// staying there; while the view follows a unit it is about the middle of the view.
+    pub(super) fn rescale(&mut self, at: (i32, i32), to: Scale) {
+        let following = self.following();
+        let Some(game) = &mut self.game else { return };
+        let camera = &mut game.camera;
+        let from = camera.scale();
+        let button = if to > from { ZOOM_IN } else { ZOOM_OUT };
+        if to != from && self.ui.as_ref().is_some_and(|ui| ui.locked(button)) {
+            return;
+        }
+        let at = if following {
+            (camera.size.0 / 2, camera.size.1 / 2)
+        } else {
+            at
+        };
+        camera.rescale(&game.world.zoo, at, to);
+        if to.nearest() != from.nearest()
+            && let Some(scenario) = self.sim.scenario()
+        {
+            scenario.gui().pressed(button, None);
+        }
+        self.zoom_buttons();
+        self.aim(false);
+    }
+
+    /// The zoom check (camera 8.4 point 5), after a game opens, the screen mode changes or the
+    /// size does: full screen at a width of 800 takes a view above normal size back to normal,
+    /// then the zoom buttons follow. Not after a pinch, which may go past that limit.
     pub(super) fn zoom_check(&mut self) {
         let Some(game) = &mut self.game else { return };
-        let (zoom, narrow) = (game.camera.zoom, game.camera.narrow());
-        if narrow {
+        if game.camera.narrow() {
             let at = game.selected_point();
             game.camera.set_fullscreen(&game.world.zoo, at, true);
         }
+        self.zoom_buttons();
+    }
+
+    /// The two zoom buttons as the scale leaves them: greyed at their limit, and full screen at a
+    /// width of 800 offers zoom in below normal size only (8.3).
+    fn zoom_buttons(&mut self) {
+        let Some(game) = &self.game else { return };
+        let (scale, narrow) = (game.camera.scale(), game.camera.narrow());
         if let Some(ui) = &mut self.ui {
-            ui.disable(ZOOM_OUT, zoom < -1);
-            ui.disable(ZOOM_IN, zoom >= 2 || (zoom >= -1 && narrow));
+            ui.disable(ZOOM_OUT, scale == Scale::OUT);
+            ui.disable(
+                ZOOM_IN,
+                scale == Scale::IN || (narrow && scale >= Scale::NORMAL),
+            );
         }
     }
 

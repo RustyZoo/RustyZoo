@@ -2,8 +2,7 @@ name: deny
 
 on:
   pull_request:
-  push:
-    branches: [master]
+    paths: [Cargo.toml, Cargo.lock, deny.toml, .github/workflows/deny.yml]
   schedule:
     - cron: '17 5 * * 1'
 
