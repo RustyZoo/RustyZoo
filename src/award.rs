@@ -23,8 +23,11 @@ pub(crate) struct Definitions(BTreeMap<i32, Definition>);
 impl Definitions {
     /// The definitions of the `award*.cfg` files of the install, merged by id: the files in
     /// ascending order of their names, a later one replacing an earlier definition of the same id.
+    /// An install with no versioned file (the base game alone) gets those of the old `awards.cfg`
+    /// (3.4).
     pub(crate) fn load(vfs: &Vfs) -> Definitions {
         let mut found = Definitions::default();
+        let mut versioned = false;
         for file in vfs.list(Some("award*.cfg")) {
             let Some(config) = vfs.read(&file).ok().and_then(|b| Config::parse(&b).ok()) else {
                 continue;
@@ -36,9 +39,33 @@ impl Definitions {
             if version.is_none_or(|v| v <= 0) {
                 continue;
             }
+            versioned = true;
             found.read(&config);
         }
+        if !versioned {
+            found.read_old(vfs);
+        }
         found
+    }
+
+    /// The old `awards/awards.cfg`: every `award = N` is the name string `29000 + N`, the picture
+    /// `awards/award<N>.tga` and no help (3.4 point 2).
+    fn read_old(&mut self, vfs: &Vfs) {
+        let Some(config) = (vfs.read("awards/awards.cfg").ok()).and_then(|b| Config::parse(&b).ok())
+        else {
+            return;
+        };
+        let ids = config.section("Awards").map(|s| s.get_all("award").to_vec());
+        for id in ids.unwrap_or_default().iter().filter_map(|v| to_int(v)) {
+            if id > 0 {
+                let definition = Definition {
+                    name: id.saturating_add(29000),
+                    tooltip: 0,
+                    icon: format!("awards/award{id}.tga"),
+                };
+                self.0.insert(id, definition);
+            }
+        }
     }
 
     /// Adds the `[Awards]` entries of a file: each names a section, which gives the id, the name

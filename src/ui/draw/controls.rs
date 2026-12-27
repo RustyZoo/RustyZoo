@@ -78,7 +78,7 @@ impl Painter {
         let heights = self.row_heights(pictures, e, l, strings);
         // The columns: the icon from 0, the text from the width of the slot (0 without one) to
         // the width less two borders.
-        let (text_left, right) = (l.minicon_width, w.saturating_sub(2 * e.x_border));
+        let right = w.saturating_sub(2 * e.x_border);
         let line = self.line_height(e, strings);
         // Whole rows only, inside the borders.
         let mut y = e.y_border;
@@ -90,6 +90,7 @@ impl Painter {
                 break;
             }
             let rect = (0, y, w, y.saturating_add(row_height));
+            let text_left = text_left(pictures, l, row);
             let selected = l.highlight_selection && l.rows.selected == Some(n);
             if selected && let Some(fill) = l.select_back_color {
                 // Shown even where it is the colour of the background: not the 255 of a pixel
@@ -212,7 +213,7 @@ impl Painter {
         strings: &dyn Strings,
     ) -> Heights {
         let (dx, dy) = e.placed.map_or((0, 0), |p| (p.dx, p.dy));
-        let width = dx.saturating_sub(e.x_border.saturating_mul(2)) - l.minicon_width;
+        let width = dx.saturating_sub(e.x_border.saturating_mul(2));
         let shown: Vec<_> = (l.rows.rows.iter().enumerate())
             .filter(|&(n, _)| !l.rows.hidden(n))
             .collect();
@@ -224,6 +225,7 @@ impl Painter {
                     return 0;
                 }
                 let icon = row.icon.map_or(0, |p| pictures.size(p).1);
+                let width = width - text_left(pictures, l, row);
                 self.text_height(e, strings, &row.text, width)
                     .max(l.minicon_height.max(icon))
             })
@@ -313,5 +315,14 @@ impl Painter {
             bottom: sy + h,
         };
         self.text(e, strings, text, frame, rect, color, true);
+    }
+}
+
+/// The left edge of a row's text: the slot `miniconwidth`, or in a list without one the width of
+/// the row's picture (ui layout 4.8 point 7).
+fn text_left(pictures: &Pictures, l: &ListBox, row: &crate::ui::widgets::Row) -> i32 {
+    match (l.minicon_width, row.icon) {
+        (0, Some(icon)) => pictures.size(icon).0,
+        (slot, _) => slot,
     }
 }

@@ -233,8 +233,12 @@ impl Tree {
         };
         if !layout {
             let (animation, normal) = match s.get_all("animation") {
+                // An image set without `animation` shows its `image` pictures (ui layout 4.9).
                 [] => (
-                    Vec::new(),
+                    match &kind {
+                        Kind::ImageSet(levels) => levels.images.clone(),
+                        _ => Vec::new(),
+                    },
                     match kind {
                         Kind::Image
                         | Kind::Button(_)
