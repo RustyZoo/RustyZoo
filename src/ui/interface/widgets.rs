@@ -224,14 +224,12 @@ impl Interface {
         true
     }
 
-    /// Selects or deselects the button `id` without running its actions and leaving it enabled or
-    /// disabled as it is; `false` if there is no such element.
-    pub(crate) fn set_selected(&mut self, id: i32, selected: bool) -> bool {
-        let Some(i) = self.tree.find(id) else {
-            return false;
-        };
-        self.flag(i, SELECTED, selected);
-        true
+    /// Selects or deselects the button `id` without running its actions, leaving it enabled or
+    /// disabled as it is.
+    pub(crate) fn set_selected(&mut self, id: i32, selected: bool) {
+        if let Some(i) = self.tree.find(id) {
+            self.flag(i, SELECTED, selected);
+        }
     }
 
     /// Deselects the button `id` if it is selected, telling it as a release would. Whether it was.
