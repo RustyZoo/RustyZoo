@@ -375,18 +375,7 @@ fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, form: &Form) {
     };
     label(fb, fonts, 74, &text::FORM_WHAT);
     if form.trial {
-        let words = text::FORM_TRIAL.get(form.french);
-        for (i, line) in wrap(&fonts.note, words, W - 48).iter().take(2).enumerate() {
-            let mid = 90 + 11 * i as i32;
-            let bytes = to_cp1252(line);
-            write(
-                fb,
-                (&mut fonts.note, 24, W, mid),
-                &bytes,
-                INK,
-                Justify::Left,
-            );
-        }
+        paint_trial(fb, fonts, form.french);
     }
     let area = form.text_area();
     bevel(fb, area, [FIELD, SAND[2], SAND[1]], 2);
@@ -507,6 +496,17 @@ fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, form: &Form) {
     );
     if let Status::Sent(id) = &form.status {
         paint_sent(fb, fonts, form, id);
+    }
+}
+
+/// The note of a trial's form, in the room above the text field.
+fn paint_trial(fb: &mut Framebuffer, fonts: &mut Fonts, french: bool) {
+    let words = text::FORM_TRIAL.get(french);
+    for (i, line) in wrap(&fonts.note, words, W - 48).iter().take(2).enumerate() {
+        let mid = 90 + 11 * i as i32;
+        let bytes = to_cp1252(line);
+        let at = (&mut fonts.note, 24, W, mid);
+        write(fb, at, &bytes, INK, Justify::Left);
     }
 }
 
