@@ -4,10 +4,10 @@
 use super::*;
 use crate::install::Data;
 
-const NOT_IN: (&str, &str) = ("Not in the free trial", "Absent de la démo gratuite");
-const MALES: (&str, &str) = (
-    "The free trial has male animals only",
-    "La démo gratuite n'a que des animaux mâles",
+const NOT_IN: (&str, &str) = ("Not in the free trial", "Pas dans la démo gratuite");
+const NO_FEMALES: (&str, &str) = (
+    "No female animals in the free trial",
+    "Pas de femelles dans la démo gratuite",
 );
 /// The Female button of the Adopt panel.
 const FEMALE: i32 = 2001;
@@ -19,9 +19,9 @@ fn whys(data: Data) -> &'static [(i32, (&'static str, &'static str))] {
         Data::BaseTrial => &[
             (crate::panel::research::BUTTON, NOT_IN),
             (view_buttons::SNAPSHOT, NOT_IN),
-            (FEMALE, MALES),
+            (FEMALE, NO_FEMALES),
         ],
-        Data::ExpansionTrial => &[(options::BIT16, NOT_IN), (FEMALE, MALES)],
+        Data::ExpansionTrial => &[(options::BIT16, NOT_IN), (FEMALE, NO_FEMALES)],
     }
 }
 

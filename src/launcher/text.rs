@@ -212,7 +212,7 @@ table! {
     FORM_NOTE_2 = "is the full game or a trial, and what you ticked. Folder paths are left out.", "(complet ou démo) et ce que vous avez coché. Les chemins de dossiers sont omis.";
     FORM_NOTE_3 = "No game file is sent. Your save goes only if you tick it.", "Aucun fichier du jeu n'est envoyé. Votre sauvegarde ne part que si vous la cochez.";
     FORM_NOTE_4 = "Your text may be a public GitHub issue: no personal data. Email is never published.", "Votre texte peut être public sur GitHub : pas de donnée personnelle. E-mail jamais publié.";
-    FORM_TRIAL = "You are playing the free trial. It has only a few animals (males only), few staff and few maps: that is not a bug.", "Vous jouez à la démo gratuite. Elle n'a que quelques animaux (mâles uniquement), peu d'employés et peu de cartes : ce n'est pas un bug.";
+    FORM_TRIAL = "You are playing the free trial. It has no female animals, and many animals, staff and maps are only in the full game.", "Vous jouez à la démo gratuite. Il n'y a pas de femelles, et beaucoup d'animaux, d'employés et de cartes ne sont que dans le jeu complet.";
     FORM_PRIVACY = "Privacy policy: {}", "Politique de confidentialité : {}";
     FORM_SAY = "Say what happened first.", "Dites d'abord ce qui s'est passé.";
     FORM_BAD_EMAIL = "The email address does not look right.", "L'adresse e-mail ne semble pas correcte.";
