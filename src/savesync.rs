@@ -73,6 +73,10 @@ pub enum Action {
     Push(String),
     /// Synced folder to local.
     Pull(String),
+    /// Two saves of one name but for its letter case, one on each side: a file system that ignores
+    /// the case holds only one of them, so copying either would replace the other. Nothing is
+    /// copied; they stay as they are, with a warning.
+    Clash(String),
     /// Both changed since the last sync: the newest keeps `name` on both sides, the other version
     /// is kept beside it as `sibling`, also on both sides.
     Conflict {
@@ -144,9 +148,17 @@ pub fn plan(local_dir: &Path, remote_dir: &Path, manifest: &Manifest) -> Vec<Act
     let (local, remote) = (scan(local_dir), scan(remote_dir));
     let waiting = placeholders(remote_dir);
     let names: BTreeSet<&String> = local.keys().chain(remote.keys()).chain(&waiting).collect();
+    let mut folded: BTreeMap<String, usize> = BTreeMap::new();
+    for name in &names {
+        *folded.entry(name.to_lowercase()).or_default() += 1;
+    }
     let mut taken: BTreeSet<String> = names.iter().map(|n| (*n).clone()).collect();
     let mut actions = Vec::new();
     for name in names {
+        if folded[&name.to_lowercase()] > 1 {
+            actions.push(Action::Clash(name.clone()));
+            continue;
+        }
         let last = manifest.0.get(name);
         let moved = |now: Sig, was: Option<Sig>| was != Some(now);
         let action = match (local.get(name), remote.get(name)) {
@@ -204,7 +216,9 @@ fn sibling_name(name: &str, mtime: u64, taken: &BTreeSet<String>) -> String {
         } else {
             format!("{base} {n}).zoo")
         };
-        if !taken.contains(&name) {
+        // The case of a name is not told apart by every file system.
+        let lower = name.to_lowercase();
+        if !taken.iter().any(|t| t.to_lowercase() == lower) {
             return name;
         }
         n += 1;
@@ -352,7 +366,7 @@ pub fn apply(
     for action in actions {
         let (l, r) = (local_dir, remote_dir);
         let name = match action {
-            Action::Nothing(n) | Action::Push(n) | Action::Pull(n) => n,
+            Action::Nothing(n) | Action::Push(n) | Action::Pull(n) | Action::Clash(n) => n,
             Action::Conflict { name, .. } => name,
         };
         // What the sources look like before they are copied: a save written during the copy
@@ -360,6 +374,10 @@ pub fn apply(
         let sig = |d: &Path, n: &str| fs::metadata(d.join(n)).ok().map(|m| sig_of(&m));
         let (before_l, before_r) = (sig(l, name), sig(r, name));
         let done = match action {
+            Action::Clash(n) => {
+                eprintln!("rustyzoo: warning: {n} is on both sides under names that differ in case");
+                Ok(false)
+            }
             // The container's save stays as it is, but its versions are kept: once this device's
             // save is the one left, nothing else shows the others.
             Action::Nothing(n) => unpulled(copier, (l, r), n).map(|()| true),
@@ -405,7 +423,7 @@ pub fn apply(
             Ok(false) => {}
             Ok(true) => {
                 let (local, remote) = match action {
-                    Action::Nothing(_) => (before_l, before_r),
+                    Action::Nothing(_) | Action::Clash(_) => (before_l, before_r),
                     Action::Push(_)
                     | Action::Conflict {
                         local_wins: true, ..
