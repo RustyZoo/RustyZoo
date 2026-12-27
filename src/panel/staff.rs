@@ -56,7 +56,10 @@ const OLD_CHECKS: [&str; 2] = ["ui/sharedui/checkbxN.tga", "ui/sharedui/checkbxS
 /// The pictures of a check box off and on: `checkbx1`, `checkbx2` when the data has both, else the
 /// old pair (research 8.3 point 2).
 pub(crate) fn checks(vfs: &Vfs) -> [&'static str; 2] {
-    match CHECKS.iter().all(|name| vfs.contains(&format!("{name}.ani"))) {
+    match CHECKS
+        .iter()
+        .all(|name| vfs.contains(&format!("{name}.ani")))
+    {
         true => CHECKS,
         false => OLD_CHECKS,
     }
@@ -395,7 +398,9 @@ impl Panel {
                 let rows = (0..kinds)
                     .map(|k| Row {
                         text: to_cp1252(&ui.string(DUTY_STRING + k as i32)),
-                        icon: ui.tree.picture(vfs, checks(vfs)[usize::from(!staff.off[k])]),
+                        icon: ui
+                            .tree
+                            .picture(vfs, checks(vfs)[usize::from(!staff.off[k])]),
                         ..Row::default()
                     })
                     .collect();

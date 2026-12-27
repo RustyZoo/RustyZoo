@@ -877,6 +877,37 @@ fn an_image_set_draws_the_picture_the_game_chooses() {
 }
 
 #[test]
+fn an_image_set_without_animation_shows_its_image_pictures() {
+    let root = "[LayoutInfo]\nid=1\nx=0\ny=0\ndx=whole\ndy=whole\n\
+        [a]\ntype=ZTMapView\nid=7000\ndx=whole\ndy=whole\n\
+        [b]\ntype=UIImageSet\nid=62\nx=2\ny=3\ntransparent=0\nimage=ui/red.tga\nimage=ui/blue.tga\n";
+    let install = Install::new(
+        "widgets-imageset-images",
+        &[
+            ("ui/root.lyt", root.as_bytes().to_vec()),
+            ("ui/red.tga", solid(5, 3, [255, 0, 0])),
+            ("ui/blue.tga", solid(5, 3, [0, 0, 255])),
+        ],
+    );
+    let vfs = Vfs::open(&install.0).unwrap();
+    let mut tree = Tree::load(&vfs, "ui/root.lyt", 0);
+    tree.resolve(100, 80, |_| 12);
+    let mut ui = Interface::new(tree, Box::new(NoTexts));
+    ui.show(1);
+    let pixel = |ui: &mut Interface| {
+        let mut frame = Framebuffer::new(100, 80);
+        ui.paint(&mut frame, &mut |_, _| {});
+        let at = (3 * 100 + 2) * 4;
+        frame.pixels[at..at + 3].to_vec()
+    };
+    assert_eq!(pixel(&mut ui), [255, 0, 0], "the first picture");
+    assert!(ui.set_image(62, 1));
+    assert_eq!(pixel(&mut ui), [0, 0, 255]);
+    assert!(!ui.set_image(62, 2) && !ui.set_image(62, usize::MAX));
+    assert_eq!(pixel(&mut ui), [0, 0, 255]);
+}
+
+#[test]
 fn an_image_with_animations_draws_the_one_the_game_chooses() {
     chosen_picture("UIImage", "widgets-image-choice");
 }
