@@ -178,12 +178,16 @@ fn copied(code: c_int) -> io::Result<()> {
 }
 
 /// Whether this build has iCloud: iOS, and the Mac App Store build.
-pub(crate) const BUILT: bool = cfg!(icloud);
+const BUILT: bool = cfg!(icloud);
+
+/// Whether iCloud is asked and synced for real: not in the tests of a build that has it, which
+/// answer by hand, draw the launcher meanwhile and must never copy the player's saves.
+const ACTIVE: bool = BUILT && !cfg!(test);
 
 /// Syncs the saves with the container, on a thread of its own, when iCloud is on; it returns at
 /// once.
 pub(crate) fn sync() {
-    if !BUILT || !matches!(answer().0, Icloud::Ready(_)) {
+    if !ACTIVE || !matches!(answer().0, Icloud::Ready(_)) {
         return;
     }
     let (Some(local), Some(user)) = (rustyzoo::userdir::saved_games(), rustyzoo::userdir::dir())
@@ -318,7 +322,7 @@ pub(crate) fn start() {
 
 /// The state now.
 pub(crate) fn status() -> Icloud {
-    current(BUILT)
+    current(ACTIVE)
 }
 
 fn current(built: bool) -> Icloud {
