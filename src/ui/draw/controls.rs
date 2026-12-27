@@ -125,7 +125,10 @@ impl Painter {
                 && let Some(cut) = self.cut(pictures, icon, 0, 0)
             {
                 // An animation is anchored half its width from the left of the column and at the
-                // middle of the slot's height, an image at the corner.
+                // middle of the slot's height, an image at the corner. In a list without
+                // `miniconwidth` an image is centred in its row and its top left colour is
+                // transparent (ui layout 4.8, point 2 of the lists without `miniconwidth`).
+                let old = l.minicon_width == 0;
                 let slot_h = match l.minicon_height {
                     0 => row_height,
                     h => h,
@@ -135,9 +138,11 @@ impl Painter {
                         cut.pixels.width as i32 / 2 + cut.origin.0,
                         y + slot_h / 2 + cut.origin.1,
                     ),
+                    false if old => (0, y + (row_height - cut.pixels.height as i32).max(0) / 2),
                     false => (0, y),
                 };
-                blit(canvas, &cut.pixels, at, None);
+                let key = (old && !cut.animation).then(|| top_left(&cut.pixels));
+                blit(canvas, &cut.pixels, at, key);
             }
             // Text on one line is centred in its row; a wrapped text fills it.
             let down =

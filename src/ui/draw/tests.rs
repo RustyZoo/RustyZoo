@@ -966,6 +966,44 @@ fn text_follows_the_picture_in_a_list_without_miniconwidth() {
 }
 
 #[test]
+fn a_still_picture_of_a_list_without_miniconwidth_is_centred_and_keyed_out() {
+    // 3 x 1 pixels: magenta (the key, top left), red, red.
+    let mut tga = vec![0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 1, 0, 24, 0x20];
+    tga.extend([255, 0, 255, 0, 0, 255, 0, 0, 255]);
+    for (slot, keyed) in [("", true), ("miniconwidth=4\n", false)] {
+        let root = format!(
+            "[LayoutInfo]\nid=1\n{FULL}\
+             [a]\ntype=UIListBox\nid=2\nx=0\ny=0\ndx=40\ndy=48\nborder=0\n\
+             backcolor=0\nbackcolor=0\nbackcolor=0\n{slot}\
+             [b]\ntype=UIImage\nid=3\nx=60\ny=40\nnormal=ui/k.tga\n"
+        );
+        let mut tree = tree("keyed", &root, &[("ui/k.tga".into(), tga.clone())]);
+        show_all(&mut tree);
+        let icon = tree.elements[2].look.normal;
+        assert!(matches!(icon, Some(Picture::Image(_))));
+        tree.elements[2].state |= HIDDEN;
+        let Kind::ListBox(list) = &mut tree.elements[1].kind else {
+            panic!("not a list");
+        };
+        list.rows.rows = vec![Row {
+            text: b"H".to_vec(),
+            icon,
+            ..Row::default()
+        }];
+        let (mut painter, texts) = (Painter::default(), Texts::default());
+        let frame = paint(&mut tree, &mut painter, &texts);
+        let line = painter.line_height(&tree.elements[1], &texts) as u32;
+        let y = if keyed { (line - 1) / 2 } else { 0 };
+        assert_eq!(at(&frame, 1, y), [255, 0, 0], "{slot}");
+        assert_eq!(
+            at(&frame, 0, y),
+            if keyed { [0, 0, 0] } else { [255, 0, 255] },
+            "{slot}"
+        );
+    }
+}
+
+#[test]
 fn a_transparent_list_skips_its_background_even_when_a_row_covers_the_top_left_pixel() {
     let root = format!(
         "[LayoutInfo]\nid=1\n{FULL}\
