@@ -2138,3 +2138,77 @@ fn another_panel_shown_takes_the_place_of_the_developer_panel_and_hiding_it_drop
     assert_eq!((build.open, build.tool()), (None, None));
     assert_eq!(text(&ui, 5010), "");
 }
+
+#[test]
+fn a_game_opened_leaves_the_sex_buttons_and_the_tab_flags_as_they_were() {
+    let (mut ui, ..) = interface("open-keeps");
+    // The layout of a trial: Female grey. The panel's first tab is grey too.
+    assert!(ui.set_button(2000, true, true) && ui.set_button(2001, false, false));
+    assert!(ui.set_button(2075, true, false) && ui.set_button(3255, false, true));
+    assert!(ui.set_button(3251, true, true) && ui.set_button(3056, false, false));
+    Build::first_tabs(&mut ui);
+    let set = |ui: &Interface, id| state_of(ui, id) & (SELECTED | DISABLED);
+    assert_eq!(set(&ui, 2001), DISABLED, "Female stays grey and unpressed");
+    assert_eq!(set(&ui, 2000), SELECTED);
+    assert_eq!(set(&ui, 2075), DISABLED, "a grey first tab stays grey, unselected");
+    assert_eq!(set(&ui, 3255), SELECTED, "the next enabled tab is selected");
+    assert_eq!(set(&ui, 3251), SELECTED, "an enabled first tab is selected");
+    assert_eq!(set(&ui, 3056), DISABLED, "a grey tab is not enabled");
+    // Every tab is grey: the first is selected.
+    assert!(ui.set_button(3050, false, false) && ui.set_button(3053, true, false));
+    Build::first_tabs(&mut ui);
+    assert_eq!(set(&ui, 3050), SELECTED | DISABLED);
+    assert_eq!(set(&ui, 3053), DISABLED);
+}
+
+#[test]
+fn the_pressed_sex_carries_into_the_next_game() {
+    let (mut ui, ..) = interface("open-sex");
+    assert!(ui.set_button(2000, false, true) && ui.set_button(2001, true, true));
+    Build::first_tabs(&mut ui);
+    assert_eq!(state_of(&ui, 2001) & (SELECTED | DISABLED), SELECTED);
+    assert_eq!(state_of(&ui, 2000) & (SELECTED | DISABLED), 0);
+    assert_eq!(Build::tab(&ui, 0), Some(0));
+}
+
+#[test]
+fn a_tab_a_scenario_locked_is_enabled_in_the_next_game() {
+    use crate::scenario::{Effect, Marks, Op};
+    let (mut ui, vfs, _install) = interface("open-lock");
+    let mut marks = Marks::default();
+    let effect = Effect::Set {
+        ops: vec![(3056, Op::Disable), (3251, Op::Disable)],
+        popup: None,
+        always: false,
+    };
+    marks.apply(effect, &mut ui, &vfs, &mut vec![]);
+    assert_eq!(state_of(&ui, 3251) & DISABLED, DISABLED);
+    // A new game: the clean-up gives the tabs back, the reset only selects.
+    marks.clean(&mut ui);
+    Build::first_tabs(&mut ui);
+    assert_eq!(state_of(&ui, 3056) & DISABLED, 0);
+    assert_eq!(state_of(&ui, 3251) & (SELECTED | DISABLED), SELECTED);
+}
+
+#[test]
+fn the_lock_of_the_base_trial_skips_a_grey_button_so_the_clean_up_keeps_it_grey() {
+    use crate::scenario::{Effect, Marks, Op};
+    let (mut ui, vfs, _install) = interface("open-trial-lock");
+    let trial = Install::new("open-trial-lock-exe", &[]).loose("zoodemo.exe", b"x");
+    let trial = Vfs::open(&trial.0).unwrap();
+    assert!(!vfs.is_base_trial() && trial.is_base_trial());
+    assert!(ui.set_button(2001, false, false));
+    for (vfs, grey) in [(&trial, true), (&vfs, false)] {
+        let mut marks = Marks::default();
+        let effect = Effect::Set {
+            ops: vec![(2001, Op::Disable)],
+            popup: None,
+            always: false,
+        };
+        marks.apply(effect, &mut ui, vfs, &mut vec![]);
+        assert_eq!(ui.locked(2001), !grey);
+        marks.clean(&mut ui);
+        assert_eq!(!ui.is_enabled(2001), grey, "after the clean-up");
+        ui.set_button(2001, false, false);
+    }
+}
