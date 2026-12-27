@@ -1,5 +1,6 @@
-// Whether the app's iCloud container can be used (docs/ios.md): asked at launch, at each return to
-// the foreground and when the account changes; each answer goes to the engine (src/icloud.rs),
+// Whether the app's iCloud container can be used (docs/ios.md), on iOS and in the Mac App Store
+// build: asked at launch, at each return to the foreground (on a Mac, each time the app becomes the
+// active one) and when the account changes; each answer goes to the engine (src/icloud.rs),
 // which then syncs the saves both ways. No account, or iCloud Drive off for the app: no
 // identity token. An unsigned build, or iCloud unreachable: no container. Both leave iCloud off;
 // the game runs on its local files either way. Reads and writes of the container go through a
@@ -7,8 +8,15 @@
 // never the token itself: the engine compares it with the one of its last sync.
 #include <errno.h>
 #include <string.h>
+#include <TargetConditionals.h>
 #import <Foundation/Foundation.h>
+#if TARGET_OS_IPHONE
 #import <UIKit/UIKit.h>
+#define RZ_FOREGROUND UIApplicationWillEnterForegroundNotification
+#else
+#import <AppKit/AppKit.h>
+#define RZ_FOREGROUND NSApplicationDidBecomeActiveNotification
+#endif
 
 // The states of src/icloud.rs.
 #define RZ_NO_ACCOUNT 1
@@ -112,7 +120,7 @@ void rustyzoo_icloud_start(void) {
                                                     usingBlock:^(__unused NSNotification *note) {
                                                         check();
                                                     }];
-        [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationWillEnterForegroundNotification
+        [NSNotificationCenter.defaultCenter addObserverForName:RZ_FOREGROUND
                                                         object:nil
                                                          queue:NSOperationQueue.mainQueue
                                                     usingBlock:^(__unused NSNotification *note) {

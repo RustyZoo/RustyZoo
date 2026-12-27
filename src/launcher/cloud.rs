@@ -1,5 +1,5 @@
-//! The iCloud line of the launcher, on iOS: on, or off and why, or what the last sync could not do
-//! (see [`crate::icloud`]).
+//! The iCloud line of the launcher, on iOS and in the Mac App Store build: on, or off and why, or
+//! what the last sync could not do (see [`crate::icloud`]).
 
 use rustyzoo::Framebuffer;
 use rustyzoo::text::{Justify, to_cp1252};
@@ -8,8 +8,8 @@ use super::{Fonts, Hit, INK, Shown, State, W, checkbox, place, text, write};
 use crate::icloud::{self, Fault, Icloud, Why};
 use std::path::Path;
 
-/// The words of `state`, with the box `on` or not and what the last sync could not do; none off
-/// iOS.
+/// The words of `state`, with the box `on` or not and what the last sync could not do; none in a
+/// build without iCloud.
 fn words(state: &Icloud, on: bool, fault: Option<Fault>) -> Option<&'static text::Tr> {
     match state {
         Icloud::Ready(_) if !on => Some(&text::ICLOUD_SYNC_OFF),
@@ -56,7 +56,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn each_state_has_its_line_right_of_the_title_and_none_off_ios() {
+    fn each_state_has_its_line_right_of_the_title_and_none_where_not_built() {
         let ready = Icloud::Ready("/c".into());
         for on in [false, true] {
             assert!(words(&Icloud::Off(Why::Platform), on, Some(Fault::Full)).is_none());

@@ -61,6 +61,7 @@ fn start() -> u8 {
     console::attach();
     #[cfg(target_os = "macos")]
     macos::install();
+    icloud::start();
     gamecenter::start(rustyzoo::userdir::dir().as_deref());
     let mut args: Vec<_> = std::env::args_os().skip(1).collect();
     // `--setup` alone, or a start without arguments with Shift held, reopens the launcher.

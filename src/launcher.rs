@@ -6,8 +6,8 @@
 //! the game, Quit or closing the window ends the run. A "Game version" choice, Original or
 //! Enhanced (the rules profile, `[RustyZoo] profile`), sits above the questions. It draws with the embedded fonts and loads
 //! nothing from the game. The picture keeps its proportions in any window, inside the safe area (see
-//! [`layout`]); on iOS there is no Quit, the folder is a short line and a line says whether iCloud
-//! is on ([`cloud`]). While it is, a "Sync saves with iCloud" box beside the line under the folder
+//! [`layout`]); on iOS there is no Quit and the folder is a short line; on iOS and in the Mac App
+//! Store build a line says whether iCloud is on ([`cloud`]). While it is, a "Sync saves with iCloud" box beside the line under the folder
 //! switches the sync of the saves, kept at once in the user settings (`[RustyZoo] icloudSync`).
 //! The Apple store builds add a "Game Center" box left of the privacy link ([`gamecenter`]).
 //!

@@ -1,7 +1,7 @@
-//! Portable planner for mirroring the saved games (`.zoo`) with a synced folder (the iOS iCloud
-//! container later): what to push, pull or keep as a conflict, from the two folders and a small
-//! manifest of what the last sync left. Plain files only; nothing is ever deleted. The iOS build
-//! runs [`sync`] after each save ([`on_save`]) and when iCloud answers.
+//! Portable planner for mirroring the saved games (`.zoo`) with a synced folder (the iCloud
+//! container of iOS and of the Mac App Store build): what to push, pull or keep as a conflict, from
+//! the two folders and a small manifest of what the last sync left. Plain files only; nothing is
+//! ever deleted. Those builds run [`sync`] after each save ([`on_save`]) and when iCloud answers.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -224,7 +224,7 @@ fn civil(days: u64) -> (u64, u64, u64) {
     (yoe + era * 400 + u64::from(m <= 2), m, d)
 }
 
-/// How one file is copied between the two folders; the iOS build replaces it with a coordinated
+/// How one file is copied between the two folders; the iCloud builds replace it with a coordinated
 /// copy.
 pub trait Copier {
     fn copy(&self, from: &Path, to: &Path) -> io::Result<()>;
