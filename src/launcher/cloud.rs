@@ -22,6 +22,10 @@ fn words(state: &Icloud, on: bool, fault: Option<Fault>) -> Option<&'static text
         }),
         Icloud::Off(Why::Platform) => None,
         Icloud::Off(Why::Checking) => Some(&text::ICLOUD_CHECKING),
+        // The Mac launcher has its own "Settings" button beside this line.
+        Icloud::Off(Why::NoAccount) if cfg!(target_os = "macos") => {
+            Some(&text::ICLOUD_NO_ACCOUNT_MAC)
+        }
         Icloud::Off(Why::NoAccount) => Some(&text::ICLOUD_NO_ACCOUNT),
         Icloud::Off(Why::NoContainer) => Some(&text::ICLOUD_NO_CONTAINER),
     }
@@ -103,6 +107,16 @@ mod tests {
         let off = Icloud::Off(Why::NoAccount);
         let off_words = |on, fault| words(&off, on, fault).unwrap().get(false);
         assert_eq!(off_words(true, Some(Fault::Full)), off_words(false, None));
+        // Both systems' sign-in words fit, whatever the host, with a gap of at least 8 px.
+        for tr in [&text::ICLOUD_NO_ACCOUNT, &text::ICLOUD_NO_ACCOUNT_MAC] {
+            for french in [false, true] {
+                let line = tr.get(french);
+                let title = fonts.bold.width(&to_cp1252(text::GAME_FOLDER.get(french)));
+                let width = fonts.body.width(&to_cp1252(line));
+                let gap = (W - 24 - width) - (24 + title);
+                assert!(gap >= 8, "{line}");
+            }
+        }
         lines.sort();
         lines.dedup();
         assert_eq!(lines.len(), 18);
