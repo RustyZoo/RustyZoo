@@ -94,11 +94,14 @@ impl Marks {
                 (popup, true)
             }
             Effect::Set { ops, popup, always } => {
+                let base = vfs.is_base_trial();
                 let mut changed = false;
                 for (id, op) in ops {
                     let did = match op {
                         Op::Disable => {
-                            let did = ui.lock(id);
+                            // The base trial's lock leaves an element the layout greys alone and
+                            // forgets it, so the clean-up never enables it (unit placing 3.2).
+                            let did = !(base && !ui.is_enabled(id)) && ui.lock(id);
                             if did && !self.disabled.contains(&id) {
                                 self.disabled.push(id);
                             }

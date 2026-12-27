@@ -482,7 +482,9 @@ impl Build {
         self.drag = None;
     }
 
-    /// A game was opened: both panels reopen on their first tab (placing 3.5).
+    /// A game was opened: the panels reopen on their first tab (placing 3.5). The reset writes no
+    /// enabled flag: a disabled first tab gives the next enabled one, and the sex buttons are left
+    /// as they are, grey in a trial and pressed as the last game left them (unit placing 3.2).
     pub(crate) fn first_tabs(ui: &mut Interface) {
         for panel in &PANELS {
             Self::first_tab(ui, panel);
@@ -490,11 +492,10 @@ impl Build {
     }
 
     fn first_tab(ui: &mut Interface, panel: &Panel) {
-        for (n, &tab) in panel.tabs.iter().chain(panel.other_tabs).enumerate() {
-            ui.set_button(tab, n == 0, true);
-        }
-        for (n, &sex) in panel.sexes.iter().enumerate() {
-            ui.set_button(sex, n == 0, true);
+        let tabs: Vec<i32> = panel.tabs.iter().chain(panel.other_tabs).copied().collect();
+        let first = tabs.iter().position(|&t| ui.is_enabled(t)).unwrap_or(0);
+        for (n, &tab) in tabs.iter().enumerate() {
+            ui.set_selected(tab, n == first);
         }
     }
 

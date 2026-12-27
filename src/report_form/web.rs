@@ -41,6 +41,7 @@ impl Open {
         let textures: &'static _ = Box::leak(Box::new(canvas.texture_creator()));
         let mut form = Form::new(bugreport::french(install));
         form.has_save = true;
+        form.trial = bugreport::trial(install);
         form.has_log = !crash::recent_log().is_empty();
         Ok(Open {
             id: canvas.window().id(),

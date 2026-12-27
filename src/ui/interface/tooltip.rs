@@ -10,7 +10,7 @@ use super::Interface;
 use crate::config::Config;
 use crate::timing::ini_whole;
 use crate::ui::draw::Strings;
-use crate::ui::layout::{HIDDEN, Kind, NOT_HIT};
+use crate::ui::layout::{DISABLED, HIDDEN, Kind, LOCKED, NOT_HIT};
 
 /// The id of the tooltip element.
 const TOOLTIP_ID: i32 = 7003;
@@ -92,6 +92,8 @@ pub(super) struct Tip {
     /// Milliseconds left of the delay; `None` when no tooltip is due.
     left: Option<i64>,
     text: Vec<u8>,
+    /// Why a button stays disabled, by id (see [`Interface::set_why`]).
+    why: Vec<(i32, Vec<u8>)>,
 }
 
 impl Interface {
@@ -122,6 +124,30 @@ impl Interface {
         self.strings.replaced.insert(key, text.clone());
         self.tree.elements[i].help_id = if text.is_empty() { vec![] } else { vec![key] };
         true
+    }
+
+    /// Says why the button `id` is disabled for good (a free trial leaves it out): while it is
+    /// disabled and not locked by a scenario, `text` is its tooltip and the message line says it
+    /// when the button is pressed.
+    pub(crate) fn set_why(&mut self, id: i32, text: &str) {
+        self.tip.why.retain(|w| w.0 != id);
+        self.tip.why.push((id, crate::text::to_cp1252(text)));
+    }
+
+    /// Whether any button has a reason set.
+    pub(crate) fn has_why(&self) -> bool {
+        !self.tip.why.is_empty()
+    }
+
+    /// The reason element `i` is disabled, if it is a disabled button with one.
+    pub(super) fn why(&self, i: usize) -> Option<Vec<u8>> {
+        let e = &self.tree.elements[i];
+        let id = self.id(i);
+        let off = e.state & (DISABLED | LOCKED) == DISABLED;
+        let found = self.tip.why.iter().find(|w| w.0 == id);
+        found
+            .filter(|_| off && matches!(e.kind, Kind::Button(_)))
+            .map(|w| w.1.clone())
     }
 
     /// Makes string `help` the tooltip of the element `id`, as its layout's `helpid` would be.
@@ -189,7 +215,7 @@ impl Interface {
             (Kind::ListBox(l), r) => r.and_then(|r| l.rows.rows.get(r)).map_or(0, |r| r.help),
             _ => e.help_id.first().copied().unwrap_or(0),
         };
-        let text = self.help_text(help);
+        let text = self.why(t).unwrap_or_else(|| self.help_text(help));
         self.arm(text);
     }
 
