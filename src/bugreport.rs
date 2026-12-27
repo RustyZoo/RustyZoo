@@ -47,6 +47,11 @@ pub fn french(install_dir: &Path) -> bool {
     changelog::french(language, changelog::system_locale().as_deref())
 }
 
+/// Whether the game data in `install_dir` is one of the free trials.
+pub fn trial(install_dir: &Path) -> bool {
+    install::Data::of(install_dir) != install::Data::Full
+}
+
 /// Why no report can be sent in this run, or `None` when one can.
 pub fn unavailable() -> Option<&'static str> {
     if crash::disabled() {

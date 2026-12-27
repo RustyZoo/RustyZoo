@@ -215,6 +215,9 @@ impl Interface {
         } else if self.is_button(t) {
             if state & (DISABLED | READ_ONLY) == 0 {
                 self.press(t);
+            } else if let Some(why) = self.why(t) {
+                // The general kind of message, which is never dropped as a repeat.
+                self.message(&why, 3);
             }
         } else {
             self.input.capture = Some(t);

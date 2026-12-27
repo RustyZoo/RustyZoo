@@ -455,3 +455,76 @@ fn an_element_gets_a_tooltip_of_its_own_and_an_empty_text_takes_it_away() {
     assert_eq!(help(&ui, 22), Vec::<i32>::new());
     assert_eq!(ui.string(help(&ui, 23)[0]), "Later");
 }
+
+/// The map view, the message line 7001 and the buttons 20 (disabled), 21 (disabled, then locked by
+/// a scenario) and 22 (enabled), each with the help string 5.
+fn disabled(name: &str) -> Interface {
+    let root = "[LayoutInfo]\nid=1\nx=0\ny=0\ndx=whole\ndy=whole\n\
+        [a]\ntype=ZTMapView\nid=7000\ndx=whole\ndy=whole\ntransparent=0\n\
+        [b]\ntype=ZTMessageQueue\nid=7001\nx=0\ny=40\ndx=60\ndy=20\ntransparent=0\ntimed=1\n\
+        timerDuration=100\n\
+        [c]\ntype=UIText\nid=7003\nlayer=10\nx=0\ny=0\ndx=1\ndy=1\nstate=1025\n";
+    let button = |id: i32, x: i32, state: i32| {
+        format!(
+            "[b{id}]\ntype=UIButton\nid={id}\nx={x}\ny=0\ndx=10\ndy=10\ncolorasicon=1\n\
+             state={state}\nhelpid=5\n"
+        )
+    };
+    let panel = format!(
+        "[LayoutInfo]\nid=10\nlayer=1\nx=0\ny=0\ndx=whole\ndy=whole\n{}{}{}",
+        button(20, 0, 2),
+        button(21, 12, 2),
+        button(22, 24, 0),
+    );
+    let install = Install::new(
+        &format!("why-{name}"),
+        &[
+            (
+                "ui/root.lyt",
+                format!("{root}[d]\ntype=UILayout\nlayout=ui/p.lyt\n").into_bytes(),
+            ),
+            ("ui/p.lyt", panel.into_bytes()),
+        ],
+    );
+    let mut tree = Tree::load(&Vfs::open(&install.0).unwrap(), "ui/root.lyt", 0);
+    assert_eq!(tree.failure, None);
+    tree.resolve(100, 80, |_| 12);
+    let mut ui = Interface::new(tree, Box::new(Texts([(5, "help five")].into())));
+    ui.show(10);
+    ui
+}
+
+#[test]
+fn a_disabled_button_with_a_reason_says_it_in_its_tooltip_and_on_the_message_line() {
+    let mut ui = disabled("say");
+    ui.set_why(20, "no way");
+    ui.set_why(21, "none either");
+    ui.set_why(22, "not disabled");
+    assert!(ui.has_why());
+    ui.lock(21);
+    // The tooltip of 20 is the reason; those of a locked and an enabled button stay the help.
+    for (x, due) in [(5, "no way"), (17, "help five"), (29, "help five")] {
+        ui.mouse(Mouse::Move(x, 5));
+        assert_eq!(ui.tip_due().as_deref(), Some(due), "{x}");
+    }
+    // Pressing the disabled button posts the reason; the others post nothing.
+    for x in [17, 29, 5] {
+        ui.mouse(Mouse::Move(x, 5));
+        ui.mouse(Mouse::Down);
+        ui.mouse(Mouse::Up);
+        assert_eq!(
+            ui.history(),
+            if x == 5 {
+                vec![b"no way".to_vec()]
+            } else {
+                vec![]
+            }
+        );
+    }
+    // Without a reason nothing changes.
+    let mut plain = disabled("plain");
+    plain.mouse(Mouse::Move(5, 5));
+    assert_eq!(plain.tip_due().as_deref(), Some("help five"));
+    plain.mouse(Mouse::Down);
+    assert!(plain.history().is_empty());
+}

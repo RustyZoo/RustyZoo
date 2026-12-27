@@ -58,7 +58,7 @@ const FULL_SCREEN: i32 = 1588;
 const TERRAIN: i32 = 1590;
 const HIGH: i32 = 1539;
 const LOW: i32 = 1546;
-const BIT16: i32 = 1551;
+pub(super) const BIT16: i32 = 1551;
 const BIT8: i32 = 1552;
 const COLORED: i32 = 1555;
 const MONO: i32 = 1556;
@@ -116,6 +116,8 @@ pub(crate) struct Options {
     pub(super) fixes: bool,
     /// Outside events are applied (the enhanced profile's `external_commands`).
     pub(super) external: bool,
+    /// Which game data the install holds, read once (for [`App::trial_whys`]).
+    pub(super) data: Option<crate::install::Data>,
     /// The `mouseScrollY` the ini had at the start, before the faithful start copies the
     /// horizontal step over it.
     scroll_y: i32,
@@ -143,6 +145,7 @@ impl Options {
             in_map: false,
             fixes: false,
             external: false,
+            data: None,
             scroll_y: 32,
             scale: String::new(),
             scale_request: None,
@@ -325,6 +328,9 @@ impl App<'_> {
         self.options_start();
         if self.game.is_some() && self.options.follows {
             self.report_button();
+        }
+        if self.options.follows {
+            self.trial_whys();
         }
         self.settings_entry();
         if self.game.is_none() {

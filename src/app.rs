@@ -788,6 +788,7 @@ pub(crate) use start::continued_save;
 mod tank_panel;
 mod terrain;
 mod told;
+mod trial_why;
 mod undo;
 mod unit_lists;
 mod zoo_window;

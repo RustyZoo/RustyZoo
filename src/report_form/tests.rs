@@ -507,3 +507,31 @@ fn an_event_that_ends_the_form_or_types_into_it_is_told_apart() {
     assert!(matches!(react(&mut form, mouse(false)), Reaction::Go));
     assert!(matches!(react(&mut form, mouse(true)), Reaction::Send(_)));
 }
+
+#[test]
+fn a_trial_form_has_a_note_of_two_lines_above_a_lower_text_field() {
+    let mut fonts = Fonts::new();
+    for french in [false, true] {
+        let words = text::FORM_TRIAL.get(french);
+        let lines = wrap(&fonts.note, words, W - 48);
+        assert!(lines.len() <= 2, "{words}: {lines:?}");
+        let mut form = Form::new(french);
+        let full = (form.text_area(), picture(&mut fonts, &form));
+        assert_eq!(full.0, place(Hit::Text));
+        form.trial = true;
+        let area = form.text_area();
+        assert_eq!(area[1], place(Hit::Text)[1] + TRIAL_ROOM);
+        assert!(area[1] < area[3] - 40);
+        // The note is in the room above the field, and a click there hits nothing.
+        assert_ne!(picture(&mut fonts, &form), full.1);
+        assert_eq!(form.target(100, area[1] - 1), None);
+        assert_eq!(form.target(100, area[1]), Some(Hit::Text));
+    }
+}
+
+/// The form drawn, as bytes.
+fn picture(fonts: &mut Fonts, form: &Form) -> Vec<u8> {
+    let mut fb = Framebuffer::new(W as u32, H as u32);
+    paint(&mut fb, fonts, form);
+    fb.pixels
+}

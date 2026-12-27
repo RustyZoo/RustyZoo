@@ -69,6 +69,9 @@ const PLACES: [(Hit, [i32; 4]); 7] = [
     (Hit::Send, [W - 145, 372, W - 25, 402]),
 ];
 
+/// The height the trial's note takes from the top of the text field: two lines of the note font.
+const TRIAL_ROOM: i32 = 24;
+
 /// The dialog shown when the report went out, and its OK button.
 const DIALOG: [i32; 4] = [50, 110, W - 51, 300];
 const OK: [i32; 4] = [W / 2 - 50, 256, W / 2 + 50, 284];
@@ -125,6 +128,8 @@ struct Form {
     has_log: bool,
     /// The save box is offered: a game is running, so a save can be built.
     has_save: bool,
+    /// The game data is a free trial: a note above the text field says what it leaves out.
+    trial: bool,
     /// The save was over [`SAVE_MAX`] at the last Send and is left out.
     save_left_out: bool,
     status: Status,
@@ -149,6 +154,7 @@ impl Form {
             save: false,
             has_log: true,
             has_save: true,
+            trial: false,
             save_left_out: false,
             status: Status::Editing,
         }
@@ -221,12 +227,19 @@ impl Form {
         hit
     }
 
+    /// Where the text field is: lower in a trial's form, under its note.
+    fn text_area(&self) -> [i32; 4] {
+        let [l, t, r, b] = place(Hit::Text);
+        [l, if self.trial { t + TRIAL_ROOM } else { t }, r, b]
+    }
+
     /// What a click at `(x, y)` lands on: only the OK while the dialog is shown.
     fn target(&self, x: i32, y: i32) -> Option<Hit> {
         if !self.done() {
             return hit(x, y).filter(|h| match h {
                 Hit::Log => self.has_log,
                 Hit::Save => self.has_save,
+                Hit::Text => y >= self.text_area()[1],
                 _ => true,
             });
         }
@@ -361,7 +374,21 @@ fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, form: &Form) {
         write(fb, (&mut fonts.bold, 24, W, y), &bytes, INK, Justify::Left)
     };
     label(fb, fonts, 74, &text::FORM_WHAT);
-    let area = place(Hit::Text);
+    if form.trial {
+        let words = text::FORM_TRIAL.get(form.french);
+        for (i, line) in wrap(&fonts.note, words, W - 48).iter().take(2).enumerate() {
+            let mid = 90 + 11 * i as i32;
+            let bytes = to_cp1252(line);
+            write(
+                fb,
+                (&mut fonts.note, 24, W, mid),
+                &bytes,
+                INK,
+                Justify::Left,
+            );
+        }
+    }
+    let area = form.text_area();
     bevel(fb, area, [FIELD, SAND[2], SAND[1]], 2);
     let focus = |f| form.focus == f;
     let caret = |on: bool| if on { "|" } else { "" };
@@ -666,6 +693,7 @@ fn looped(
     let mut form = Form::new(french);
     form.has_save = save.is_some();
     form.has_log = !crash::recent_log().is_empty();
+    form.trial = bugreport::trial(install);
     let sent: Arc<Mutex<Option<Result<String, String>>>> = Arc::new(Mutex::new(None));
     let install: PathBuf = install.to_path_buf();
     loop {
