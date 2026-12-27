@@ -2150,7 +2150,11 @@ fn a_game_opened_leaves_the_sex_buttons_and_the_tab_flags_as_they_were() {
     let set = |ui: &Interface, id| state_of(ui, id) & (SELECTED | DISABLED);
     assert_eq!(set(&ui, 2001), DISABLED, "Female stays grey and unpressed");
     assert_eq!(set(&ui, 2000), SELECTED);
-    assert_eq!(set(&ui, 2075), DISABLED, "a grey first tab stays grey, unselected");
+    assert_eq!(
+        set(&ui, 2075),
+        DISABLED,
+        "a grey first tab stays grey, unselected"
+    );
     assert_eq!(set(&ui, 3255), SELECTED, "the next enabled tab is selected");
     assert_eq!(set(&ui, 3251), SELECTED, "an enabled first tab is selected");
     assert_eq!(set(&ui, 3056), DISABLED, "a grey tab is not enabled");

@@ -51,7 +51,7 @@ mod tests {
         assert!(whys(Data::Full).is_empty());
         for data in [Data::BaseTrial, Data::ExpansionTrial] {
             let ids: Vec<i32> = whys(data).iter().map(|w| w.0).collect();
-            assert!(!ids.is_empty());
+            assert!(ids.contains(&FEMALE), "both trials hold males only");
             assert!(
                 ids.iter()
                     .all(|i| ids.iter().filter(|j| *j == i).count() == 1)
