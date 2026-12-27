@@ -193,10 +193,12 @@ pub(crate) fn sync() {
     std::thread::spawn(move || sync_queued(&local, &user, &Coordinated));
 }
 
-/// Waits for the sync before it, then syncs ([`sync_now`]) with the shim's answer of that time:
-/// a sync queued before another account signed in runs with the new one.
+/// Waits for the sync before it, in this game and in another one of the same user folder (a Mac
+/// can run two games), then syncs ([`sync_now`]) with the shim's answer of that time: a sync queued
+/// before another account signed in runs with the new one.
 fn sync_queued(local: &Path, user: &Path, copier: &dyn Copier) {
     let _one = SYNCING.lock();
+    let _other = other_games(user);
     let (state, account) = answer();
     sync_now((&state, &account), local, user, copier);
 }
@@ -538,7 +540,10 @@ mod tests {
         let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         let root = root("lock");
         let free = || {
-            let file = fs::File::options().write(true).open(root.join(LOCK)).unwrap();
+            let file = fs::File::options()
+                .write(true)
+                .open(root.join(LOCK))
+                .unwrap();
             file.try_lock().is_ok()
         };
         let held = other_games(&root);
@@ -547,6 +552,26 @@ mod tests {
         assert!(free(), "and let go");
         // A folder that is not there: a warning, the sync goes on without a lock.
         assert!(other_games(&root.join("missing")).is_none());
+        // A sync of this game waits for the other game's.
+        let local = root.join("Saved Games");
+        put(&local, "A.zoo", "a", 1000);
+        let c = CString::new(root.join("container").to_str().unwrap()).unwrap();
+        let account = CString::new(A).unwrap();
+        rustyzoo_icloud_status(READY, c.as_ptr(), account.as_ptr());
+        let held = other_games(&root);
+        let queued = {
+            let (local, root) = (local.clone(), root.clone());
+            std::thread::spawn(move || sync_queued(&local, &root, &Coordinated))
+        };
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert!(
+            !root.join(MANIFEST).exists(),
+            "waits while the lock is held"
+        );
+        drop(held);
+        queued.join().unwrap();
+        assert!(root.join(MANIFEST).exists());
+        *ANSWER.lock().unwrap_or_else(|e| e.into_inner()) = None;
         fs::remove_dir_all(&root).unwrap();
     }
 
