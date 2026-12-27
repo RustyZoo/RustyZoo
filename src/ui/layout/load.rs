@@ -235,10 +235,7 @@ impl Tree {
             let (animation, normal) = match s.get_all("animation") {
                 // An image set without `animation` shows its `image` pictures (ui layout 4.9).
                 [] => (
-                    match &kind {
-                        Kind::ImageSet(levels) => levels.images.clone(),
-                        _ => Vec::new(),
-                    },
+                    set_images(&kind),
                     match kind {
                         Kind::Image
                         | Kind::Button(_)
@@ -360,4 +357,12 @@ fn owns_background(kind: &Kind) -> bool {
         kind,
         Kind::Text(_) | Kind::ListBox(_) | Kind::ScrollBar(_) | Kind::Graph(_)
     )
+}
+
+/// The pictures of an image set (the ones of its `image` keys), none for any other element.
+fn set_images(kind: &Kind) -> Vec<Option<Picture>> {
+    match kind {
+        Kind::ImageSet(levels) => levels.images.clone(),
+        _ => Vec::new(),
+    }
 }
