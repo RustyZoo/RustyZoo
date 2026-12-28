@@ -4,7 +4,9 @@
 //! drops it. Reading never fails: a part that cannot be used is left out and said in [`Addition::notes`].
 //!
 //! [`add`] is the one function that puts the addition behind the bytes of the zoo writer; every way
-//! of saving goes through [`Zoo::save`](super::Zoo::save).
+//! of saving goes through [`Zoo::save`](super::Zoo::save). The reader walks at most
+//! [`MAX_SECTIONS`] sections and says at most one line for each, so its time and its notes do not
+//! grow with a hostile file.
 
 use super::MAX_SIZE;
 use crate::profile::{Profile, SWITCHES};
@@ -21,6 +23,9 @@ const MAX_VERS: usize = 256 * 1024;
 const VERS: &[u8; 4] = b"VERS";
 /// The longest text of a section (the `str` of the zoo format).
 const MAX_TEXT: usize = 4096;
+/// The most sections the reader walks; the rest is left out with one note, so that a hostile file
+/// of tiny sections costs a fixed time and a few log lines.
+const MAX_SECTIONS: usize = 64;
 
 /// The game that wrote the file: the profile and the switches that were on, in the order of the
 /// switch table.
@@ -142,6 +147,12 @@ pub(crate) fn read(rest: &[u8]) -> Addition {
     }
     let mut seen: Vec<[u8; 4]> = Vec::new();
     while !rest.is_empty() {
+        if seen.len() == MAX_SECTIONS {
+            found.notes.push(format!(
+                "the addition has over {MAX_SECTIONS} sections and the rest is left out"
+            ));
+            break;
+        }
         let (head, body) = rest.split_at_checked(HEAD).unwrap_or((&[], &[]));
         let len = head
             .get(4..8)
@@ -156,10 +167,12 @@ pub(crate) fn read(rest: &[u8]) -> Addition {
         let check = u64::from_le_bytes(head[8..16].try_into().unwrap());
         let content = &body[..len];
         rest = &body[len..];
-        if seen.contains(&tag) {
+        // Every section counts, a repeated tag too.
+        let again = seen.contains(&tag);
+        seen.push(tag);
+        if again {
             continue;
         }
-        seen.push(tag);
         let mut sum = Fnv::default();
         sum.put(content);
         let good = sum.finish() == check;

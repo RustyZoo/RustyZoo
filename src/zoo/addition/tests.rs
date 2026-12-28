@@ -251,3 +251,31 @@ fn a_version_section_over_its_bound_is_not_written() {
     let file = add(vec![1, 2, 3], &long);
     assert_eq!(file, [&[1, 2, 3][..], &frame(1, &[])].concat());
 }
+
+#[test]
+fn a_big_file_of_tiny_sections_is_walked_in_a_fixed_number_of_steps_and_notes() {
+    // Different tags, then one tag again and again: the walk stops at the same place.
+    let tag = |n: u32| (n.to_le_bytes(), n);
+    for distinct in [true, false] {
+        let mut tail = frame(1, &[]);
+        let count = (MAX_SIZE - tail.len()) / HEAD / 16;
+        for n in 0..count as u32 {
+            tail.extend(good(&tag(if distinct { n } else { 7 }).0, b""));
+        }
+        let read = super::read(&tail);
+        assert_eq!(read.vers, None);
+        assert!(read.notes.len() <= MAX_SECTIONS + 1, "{}", read.notes.len());
+        assert!(read.notes.last().unwrap().contains("over 64 sections"));
+    }
+}
+
+#[test]
+fn a_vers_after_the_last_section_the_reader_walks_is_not_read() {
+    let mut sections: Vec<_> = (0..MAX_SECTIONS as u32)
+        .map(|n| good(&n.to_le_bytes(), b""))
+        .collect();
+    sections.push(good(b"VERS", &vers("enhanced", &[])));
+    assert_eq!(super::read(&frame(1, &sections)).vers, None);
+    sections.remove(0);
+    assert!(super::read(&frame(1, &sections)).vers.is_some());
+}
