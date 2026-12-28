@@ -231,6 +231,8 @@ struct State {
     french: bool,
     /// What the mouse does to the buttons.
     pointer: press::Pointer,
+    /// Gets the keyboard back after a picker of the system closes.
+    refocus: refocus::Refocus,
     answers: [Option<bool>; 2],
     /// The rules profile chosen, Original (faithful) or Enhanced.
     profile: Profile,
@@ -284,6 +286,7 @@ impl State {
             data: install::Data::Full,
             french: false,
             pointer: press::Pointer::default(),
+            refocus: refocus::Refocus::default(),
             answers,
             profile: Profile::default(),
             asks,
@@ -410,6 +413,12 @@ impl State {
         } else {
             3
         }
+    }
+
+    /// Scrolls by `clicks` steps of the wheel, up when positive.
+    fn wheel(&mut self, clicks: i32, fonts: &Fonts, ne: (usize, i32)) {
+        let by = clicks.saturating_mul(-self.wheel_step(ne));
+        self.scroll(by, fonts, ne);
     }
 
     /// The extra height of the window: the row of trial buttons, reserved for the whole run.
@@ -559,7 +568,6 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
     let mut pads = watch_pads(&sdl);
     let (mut fonts, mut picture) = (Fonts::new(), Framebuffer::new(1, 1));
     let picked = pick::Inbox::default();
-    let mut refocus = refocus::Refocus::default();
     let mut field = None;
     let installed: Arc<Mutex<Option<Result<(), update::Failed>>>> = Arc::new(Mutex::new(None));
     loop {
@@ -578,7 +586,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
             state.told(told, Instant::now());
         }
         let adding = state.mods.as_mut().is_some_and(modpage::Page::tick);
-        refocus.tick(canvas.window_mut(), Instant::now());
+        state.refocus.tick(canvas.window_mut(), Instant::now());
         // Drawn in the safe area of the window, at one scale, again after a move to a screen of
         // another density or a turn of the device.
         let out = canvas.output_size()?;
@@ -625,8 +633,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                     ..
                 }) if !state.busy => return Ok(false),
                 Some(Event::MouseWheel { integer_y, .. }) => {
-                    let step = state.wheel_step((n, extra));
-                    state.scroll(integer_y.saturating_mul(-step), &fonts, (n, extra));
+                    state.wheel(integer_y, &fonts, (n, extra));
                 }
                 Some(Event::DropFile { ref filename, .. }) => {
                     state
