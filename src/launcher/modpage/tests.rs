@@ -152,7 +152,7 @@ fn what_the_page_writes_is_what_the_game_reads_back() {
     // A change that cannot be kept is said, and the page goes on.
     let mut lost = Page::open(Some(dirs.mods()), None);
     lost.change(ModHit::On(0));
-    assert!(matches!(lost.said, Some((_, _, true))));
+    assert!(matches!(lost.said, Some((_, _, true, _))));
 }
 
 #[test]
@@ -233,7 +233,7 @@ fn a_name_that_is_taken_is_asked_about_and_replaced_only_on_yes() {
         b"new content"
     );
     assert!(new.is_file());
-    assert!(matches!(page.said, Some((tr, _, false)) if *tr == text::MOD_REPLACED));
+    assert!(matches!(page.said, Some((tr, _, false, _)) if *tr == text::MOD_REPLACED));
     // Back on the page cancels the question before it leaves the page.
     page.dropped(new.to_str().unwrap());
     page.tick();
@@ -254,13 +254,13 @@ fn what_cannot_be_added_is_said_and_a_bad_archive_is_a_line_that_says_so() {
     );
     page.dropped(evil.to_str().unwrap());
     page.tick();
-    assert!(matches!(&page.said, Some((tr, _, true)) if **tr == text::MOD_UNSAFE));
+    assert!(matches!(&page.said, Some((tr, _, true, _)) if **tr == text::MOD_UNSAFE));
     assert!(page.lines.is_empty());
     assert!(!dirs.0.join("evil.ztd").exists());
     // A missing file: a warning and a line, no panic.
     page.dropped(dirs.0.join("picked").join("gone.ztd").to_str().unwrap());
     page.tick();
-    assert!(matches!(&page.said, Some((tr, _, true)) if **tr == text::MOD_NOT_ADDED));
+    assert!(matches!(&page.said, Some((tr, _, true, _)) if **tr == text::MOD_NOT_ADDED));
     // A file that is not a ZIP is added as it is, and its line says it cannot be used.
     page.dropped(dirs.picked("Old Lions.ztd", b"just text").to_str().unwrap());
     page.tick();
@@ -278,7 +278,7 @@ fn what_cannot_be_added_is_said_and_a_bad_archive_is_a_line_that_says_so() {
     none.tick();
     assert!(
         none.queue.is_empty()
-            && matches!(&none.said, Some((tr, _, true)) if **tr == text::NO_MODS_FOLDER)
+            && matches!(&none.said, Some((tr, _, true, _)) if **tr == text::NO_MODS_FOLDER)
     );
 }
 
@@ -301,7 +301,7 @@ fn a_mod_is_removed_after_a_question_and_only_from_the_mods_folder() {
     assert_eq!(names(&page), [("a.ztd", true), ("c.ztd", true)]);
     // Its entry left the saved list too: a mod of the same name starts as a new one.
     assert!(mods::read(&dirs.user()).iter().all(|e| e.name != "B.zip"));
-    assert!(matches!(&page.said, Some((tr, d, false)) if **tr == text::MOD_REMOVED && d == "B"));
+    assert!(matches!(&page.said, Some((tr, d, false, _)) if **tr == text::MOD_REMOVED && d == "B"));
     dirs.archive("B.zip");
     assert_eq!(
         names(&dirs.page()),
@@ -498,6 +498,7 @@ fn every_label_fits_in_both_languages_at_every_scale() {
                 (&text::ADD_MOD, 136 - 8),
                 (&text::OPEN_FOLDER, 136 - 8),
                 (&text::REMOVE, REMOVE[1] - REMOVE[0] - 8),
+                (&text::READ_ME, READ[1] - READ[0] - 8),
                 (&text::REPLACE, 100 - 8),
                 (&text::CANCEL, 100 - 8),
                 (&text::BACK, back[2] - back[0] - 8),
@@ -517,6 +518,8 @@ fn every_label_fits_in_both_languages_at_every_scale() {
                 &text::MOD_NAME,
                 &text::MOD_UNSAFE,
                 &text::MOD_TOO_BIG,
+                &text::MOD_NO_MOD,
+                &text::MOD_DAMAGED,
                 &text::NO_MODS_FOLDER,
                 &text::FOLDER_NOT_OPENED,
                 &text::NOT_KEPT,
@@ -554,12 +557,14 @@ fn every_label_fits_in_both_languages_at_every_scale() {
             for tr in [
                 &text::MOD_ADDING,
                 &text::MOD_ADDED,
+                &text::MOD_ADDED_1,
+                &text::MOD_ADDED_N,
                 &text::MOD_REPLACED,
                 &text::MOD_REMOVED,
                 &text::MOD_NOT_ADDED,
                 &text::MOD_NOT_REMOVED,
             ] {
-                said.said = Some((tr, long.repeat(2), true));
+                said.said = Some((tr, long.repeat(2), true, 12345));
                 let (line, _) = said.line(fr, &fonts.note);
                 let width = fonts.note.at(&fb).width(&line);
                 assert!(
@@ -577,7 +582,7 @@ fn every_label_fits_in_both_languages_at_every_scale() {
                 assert!(width <= room(room_of), "{} {pixels}", tr.get(fr));
             }
             // A name in a row, up to the reason.
-            let room_of = NAME_RIGHT - LEFT - 26 - 130;
+            let room_of = NAME_RIGHT_READ - LEFT - 26;
             let name = fit(&fonts.body, long, room_of);
             let width = fonts.body.at(&fb).width(&name);
             assert!(width <= room(room_of), "{pixels}");

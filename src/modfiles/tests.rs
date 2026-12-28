@@ -50,6 +50,11 @@ impl Setup {
     }
 
     fn add(&self, name: &str, bytes: &[u8]) -> Result<String, AddError> {
+        self.added(name, bytes).map(|a| a.name)
+    }
+
+    /// Adds the file and gives all that was made.
+    fn added(&self, name: &str, bytes: &[u8]) -> Result<Added, AddError> {
         let source = self.source(name, bytes);
         add(&self.mods, &source, false)
     }
@@ -230,7 +235,7 @@ fn a_folder_is_copied_with_what_is_in_it() {
     s.from.write("Lions/animals/lion.ai", b"ai");
     s.from.write("Lions/lang0.dll", b"dll");
     assert_eq!(
-        add(&s.mods, &s.from.0.join("Lions"), false).as_deref(),
+        add(&s.mods, &s.from.0.join("Lions"), false).map(|a| a.name).as_deref(),
         Ok("Lions")
     );
     assert_eq!(
@@ -248,7 +253,7 @@ fn a_name_that_is_taken_asks_and_replaces_only_when_told() {
     assert_eq!(s.add("Z.ztd", b"new"), Err(AddError::Taken("Z.ztd".into())));
     assert_eq!(read(&s.mods.join("Z.ztd")), b"old");
     assert_eq!(
-        add(&s.mods, &s.from.0.join("Z.ztd"), true).as_deref(),
+        add(&s.mods, &s.from.0.join("Z.ztd"), true).map(|a| a.name).as_deref(),
         Ok("Z.ztd")
     );
     assert_eq!(read(&s.mods.join("Z.ztd")), b"new");
@@ -259,7 +264,7 @@ fn a_name_that_is_taken_asks_and_replaces_only_when_told() {
     fs::write(s.mods.join("W").join("extra.txt"), b"x").unwrap();
     assert_eq!(s.add("W.zip", &wrapped), Err(AddError::Taken("W".into())));
     assert_eq!(
-        add(&s.mods, &s.from.0.join("W.zip"), true).as_deref(),
+        add(&s.mods, &s.from.0.join("W.zip"), true).map(|a| a.name).as_deref(),
         Ok("W")
     );
     assert_eq!(s.files_in("W"), ["a.ztd"]);
@@ -382,7 +387,7 @@ fn a_mod_added_from_the_mods_folder_itself_changes_nothing() {
     s.add("Z.ztd", b"mine").unwrap();
     // Replacing a mod by itself must not delete it.
     assert_eq!(
-        add(&s.mods, &s.mods.join("Z.ztd"), true).as_deref(),
+        add(&s.mods, &s.mods.join("Z.ztd"), true).map(|a| a.name).as_deref(),
         Ok("Z.ztd")
     );
     assert_eq!(read(&s.mods.join("Z.ztd")), b"mine");

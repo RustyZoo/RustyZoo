@@ -1,7 +1,7 @@
 //! The commands that list, read and check the files of the game.
 
 use std::io::{self, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use super::{CliError, Report, ignore_closed_pipe};
 use rustyzoo::behaviour::{self, Survey};
@@ -91,9 +91,9 @@ pub fn dump_strings(dir: PathBuf, dll: &str, text: Option<&str>) -> Result<(), C
     ignore_closed_pipe(written)
 }
 
-/// Prints the merged view of the `lang*.dll` libraries of the install folder.
-pub fn merged_strings(dir: &Path) -> Result<(), CliError> {
-    let tables = StringTables::open(dir)?;
+/// Prints the merged view of the `lang*.dll` libraries of the install folder and of the mods in use.
+pub fn merged_strings(vfs: &Vfs) -> Result<(), CliError> {
+    let tables = StringTables::of(vfs)?;
     if tables.mixed_case() {
         let _ = writeln!(
             io::stderr(),
