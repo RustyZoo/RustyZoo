@@ -80,7 +80,7 @@ impl App<'_> {
         camera.set_inside(&zoo, self.options.in_map);
         camera.set_fixes(self.options.fixes);
         let brush = (zoo.view.brush & 0xff) as usize;
-        let language = crate::strings::Language::of(self.renderer.vfs().root());
+        let language = crate::strings::Language::in_game(self.renderer.vfs());
         let mut world = World::with_language(zoo, |e| self.renderer.shape(e), language);
         world.fixes = self.options.fixes;
         let staged = self.renderer.stage(&world.zoo, camera.rotation, false)?;
@@ -220,16 +220,29 @@ impl App<'_> {
             Build::first_tabs(ui);
             zoo_window::reset_tabs(ui);
         }
-        // The load sets every exhibit's stored name again (cheats 2.2).
-        let names = self
-            .game
-            .as_ref()
-            .filter(|_| saved)
-            .map(|g| g.world.loaded_names());
-        for name in names.unwrap_or_default() {
+        self.name_exhibits(saved);
+        self.say_definitions_cut();
+        Ok(())
+    }
+
+    /// The load sets every exhibit's stored name again (cheats 2.2).
+    fn name_exhibits(&mut self, saved: bool) {
+        let game = self.game.as_ref().filter(|_| saved);
+        for name in game.map(|g| g.world.loaded_names()).unwrap_or_default() {
             self.name_hook(Subject::Exhibit, &name);
         }
-        Ok(())
+    }
+
+    /// Tells the player on the message line when the definition files were too many to read all.
+    fn say_definitions_cut(&mut self) {
+        if !self.renderer.catalogue().definitions_cut {
+            return;
+        }
+        let words = &crate::entity::DEFINITIONS_CUT;
+        let fr = crate::bugreport::french(self.renderer.vfs().root());
+        if let Some(ui) = &mut self.ui {
+            ui.message_after_pause(&to_cp1252(if fr { words.1 } else { words.0 }), kinds::PLAIN);
+        }
     }
 
     /// What a file just read sets over the defaults. The resume of a scenario sets them up again
@@ -527,7 +540,7 @@ pub(crate) fn continued_save(
     )
     .map_err(|e| e.to_string())?;
     // The window's interface, as `load_interface` of the program builds it (none when the install has none).
-    if let Ok(tables) = crate::strings::StringTables::open(vfs.root()) {
+    if let Ok(tables) = crate::strings::StringTables::of(vfs) {
         let mut tree =
             crate::ui::layout::Tree::load(vfs, "ui/gamescrn.lyt", installed_expansions(vfs));
         let mut fonts = crate::text::Fonts::default();

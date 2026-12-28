@@ -16,7 +16,7 @@ use rustyzoo::text::{Fonts, to_cp1252};
 use rustyzoo::ui::layout::{Tree, installed_expansions};
 use rustyzoo::vfs::Vfs;
 
-use crate::cli::{CliError, Report, game_folder, open_game};
+use crate::cli::{CliError, Report, open_game};
 
 /// The window of `dump-layout` without `--size`.
 const DEFAULT_SIZE: (i32, i32) = (1024, 768);
@@ -108,8 +108,8 @@ fn resolved_tree(
     size: (i32, i32),
     mask: Option<&str>,
 ) -> Result<(Tree, StringTables), CliError> {
-    let tables = StringTables::open(&game_folder(data_dir.clone())?)?;
     let vfs = open_game(data_dir)?;
+    let tables = StringTables::of(&vfs)?;
     let mask = expansions(&vfs, mask)?;
     Ok((resolve_tree(&vfs, &tables, size, mask), tables))
 }
@@ -137,7 +137,7 @@ pub fn load_interface(
         i32::try_from(size.0).unwrap_or(i32::MAX),
         i32::try_from(size.1).unwrap_or(i32::MAX),
     );
-    let made = StringTables::open(vfs.root())
+    let made = StringTables::of(vfs)
         .map_err(|e| e.to_string())
         .and_then(|tables| {
             let tree = resolve_tree(vfs, &tables, size, installed_expansions(vfs));

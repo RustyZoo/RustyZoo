@@ -6,8 +6,8 @@
 //! Linux, `%APPDATA%\RustyZoo` on Windows and `~/Library/Application Support/RustyZoo` on macOS.
 //! The saved games go in `Saved Games` in `$XDG_DATA_HOME/RustyZoo` (else
 //! `~/.local/share/RustyZoo`) on Linux, and in the folder of the settings elsewhere; the
-//! snapshots go in a folder next to it. The environment variable `RUSTYZOO_USER_DIR` replaces
-//! both folders, for tests and CI. On iOS the settings go in the app's `Library/Application Support`
+//! snapshots go in a folder next to it, and so do the mods (`Mods`, see `mods`). The environment
+//! variable `RUSTYZOO_USER_DIR` replaces both folders, for tests and CI. On iOS the settings go in the app's `Library/Application Support`
 //! and the saved games in its `Documents`, which the Files app shows.
 
 use std::ffi::OsString;
@@ -37,6 +37,13 @@ pub fn saved_games() -> Option<PathBuf> {
 fn saved_of(os: &str, env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     let base = folder(os, env, "XDG_DATA_HOME", ".local/share")?;
     Some(base.join("Saved Games"))
+}
+
+/// The folder of the mods, `Mods` next to the saved games, or `None` if the system does not say
+/// where. It is not created: the player does it (the Files app of iOS shows it beside `Saved
+/// Games`).
+pub fn mods() -> Option<PathBuf> {
+    saved_games().map(|saved| beside(&saved, "Mods"))
 }
 
 /// The folder where the snapshots go, named `name` (string 22006) next to the saved games, or

@@ -88,7 +88,7 @@ pub fn find_path(vfs: &Vfs, member: &str, words: &[&str]) -> Result<(), CliError
     let renderer = MapRenderer::new(vfs, &catalogue);
     let zoo =
         Zoo::parse_in(&vfs.read(member)?, &catalogue).map_err(|e| format!("{member}: {e}"))?;
-    let language = strings::Language::of(vfs.root());
+    let language = strings::Language::in_game(vfs);
     let mut world = World::with_language(zoo, |e| renderer.shape(e), language);
     world.set_water(place::water(&terrain::types(vfs)));
     let width = world.zoo.width as usize;

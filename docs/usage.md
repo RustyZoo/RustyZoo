@@ -11,8 +11,8 @@ rustyzoo --data "/path/to/Zoo Tycoon" dump-strings lang0.dll   # string table of
 rustyzoo --data "/path/to/Zoo Tycoon" dump-strings lang0.dll --text LION_GENERAL   # one long text, decoded by the language of the entry (UTF-8)
 rustyzoo --data "/path/to/Zoo Tycoon" strings   # the texts as the game resolves them, with the library that supplies each
 rustyzoo --data "/path/to/Zoo Tycoon" check-config   # read all configuration files (.ai, .cfg, .lyt, ...), report what is empty or ignored
-rustyzoo --data "/path/to/Zoo Tycoon" types   # the entity types (class, type, subtype, name id, footprint, base animation), then counts per class
-rustyzoo --data "/path/to/Zoo Tycoon" check-behaviours   # calls per operation name of the behaviour sets of every definition file, and the ambient tables; exit 1 on an unknown operation
+rustyzoo --data "/path/to/Zoo Tycoon" types   # the entity types (class, type, subtype, name id, footprint, base animation), then counts per class; the odd things in the definition files are warnings on standard error, once per run (a game prints them at its start too): a file that cannot be used, a call with an unknown operation, more than 64 MB of definition files (the types read after that have no settings, and a game says so on the message line)
+rustyzoo --data "/path/to/Zoo Tycoon" check-behaviours   # calls per operation name of the behaviour sets of every definition file, and the ambient tables; exit 1 on an unknown operation (a game only warns: the call fails when it runs, as in the original)
 rustyzoo --data "/path/to/Zoo Tycoon" check-behaviours --type lion   # the ambient rows and the calls of one type, as parsed
 rustyzoo check-sprites                            # decode every sprite file; a defective palette is a warning; exit 1 if one fails
 rustyzoo --data "/path/to/Zoo Tycoon" which animals/lion.ai   # which file or archive supplies it, and the copies it hides
@@ -380,6 +380,17 @@ Click the field of the channel (or press Return, or A on a gamepad, when it has 
 The list of blocked words has a field with Add (or Return), and Remove beside each word. Each change is written to `viewer-blocklist.txt` at once; the comments and the other lines of that file stay as they are. A word that is there already, in any spelling that the filter takes for the same, is not added. A list that cannot be read is said to be so and is never written.
 
 On the tab "OBS and bots", "Copy the address for OBS" and "Copy the key for bots" put the address for the streaming program and the key for a bot on the clipboard, once the bots are allowed. The files that hold them are made if they are missing, and neither is ever shown. iOS has no "OBS and bots" tab, and the web page has no Settings page.
+
+## Mods
+
+A mod is added content: one `.ztd` or `.zip` archive, or one folder, that you put in the `Mods` folder. RustyZoo never writes into the game folder, so mods go next to your saved games: the folder `Mods` beside `Saved Games` (see the table above; on iOS it is in the app's folder in the Files app). RustyZoo does not create it; make it yourself.
+
+- **What goes in it.** An archive directly in `Mods` (`Zebras.ztd`, `Tanks.zip`), or a sub-folder (`Mods/Old Lions`) with loose files and archives in it, and the language libraries `lang*.dll` of the mod, if it has some. Names that start with `.` and everything else are ignored. An archive inside a sub-folder of a mod folder works as part of that folder.
+- **Order.** The mods that are on come before every folder of the game, so they win over it. Of two mods the one earlier in your list wins; a mod that is not in your list is on and comes after the listed ones, in name order. Inside a mod folder, its loose files win over its archives, and the archives go by name, the last name first.
+- **Language libraries.** The `lang*.dll` of the mods that are on are sorted together with those of the game by the original's rule (the last name first, upper case before lower case), so a library meant only to add texts still only adds them. Of two libraries with the same name the earlier mod wins, then the game.
+- **On and off.** The list is one key of the `zoo.ini` of the user folder, `[RustyZoo] mods`: each mod as `+` (on) or `-` (off) and its file or folder name, separated by `|`, for example `mods=+Zebras.ztd|-Old Lions|+Tanks.zip`. A mod that is gone from the folder is ignored and keeps its place.
+- **A mod that does not work** (not a ZIP file, unreadable) is left out with one warning that names it; the game starts all the same.
+- **Only your own game reads `Mods`**: the window and the launcher's Play. Every other command (`run --headless`, a run with a script, a seed, a replay or a picture, `sim`, `mcp`, the checks) ignores it unless it is given `--mods DIR`, which takes the mods of `DIR` instead, all on, in name order (`--mods` and `--no-mods` go anywhere on the command line, like `--data`). `--no-mods` turns the mods off for `run`. With at least one mod on, a headless run prints, and `--log` writes, a line `startup mods N name, name` under the game files; with none the output is the same as without mods.
 
 ## Rules profile
 

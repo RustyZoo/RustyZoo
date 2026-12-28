@@ -122,7 +122,9 @@ impl<'v> Boot<'v> {
             Stage::Catalogue(mut loader) => {
                 let (screen, failure) = (&mut self.screen, &mut self.failure);
                 if loader.step(vfs, &mut || tick(screen, failure, present))? {
-                    self.stage = Stage::Interface(Box::new(loader.finish(vfs)));
+                    let catalogue = loader.finish(vfs);
+                    catalogue.print_warnings();
+                    self.stage = Stage::Interface(Box::new(catalogue));
                     tick(&mut self.screen, &mut self.failure, present);
                 } else {
                     self.stage = Stage::Catalogue(loader);
