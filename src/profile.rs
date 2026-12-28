@@ -33,7 +33,7 @@ pub struct Switch {
 /// Every switch. `fit_screen` is read by the window (`window::size::follows`), `view_in_map` by
 /// the camera (`App::view_in_map`), `fix_original_bugs` by the simulation and the interface
 /// (`World::fixes`, `App::fixes`), `external_commands` by the commands
-/// (`App::external_commands`).
+/// (`App::external_commands`), `game_speed` by the speed button and its key (`App::game_speed`).
 pub const SWITCHES: &[Switch] = &[
     Switch {
         name: "fit_screen",
@@ -52,6 +52,11 @@ pub const SWITCHES: &[Switch] = &[
     },
     Switch {
         name: "external_commands",
+        faithful: false,
+        enhanced: true,
+    },
+    Switch {
+        name: "game_speed",
         faithful: false,
         enhanced: true,
     },
@@ -147,6 +152,8 @@ mod tests {
         assert_eq!(Profile::Enhanced.on("fix_original_bugs"), Some(true));
         assert_eq!(Profile::Faithful.on("external_commands"), Some(false));
         assert_eq!(Profile::Enhanced.on("external_commands"), Some(true));
+        assert_eq!(Profile::Faithful.on("game_speed"), Some(false));
+        assert_eq!(Profile::Enhanced.on("game_speed"), Some(true));
         assert_eq!(Profile::Enhanced.on("nothing"), None);
     }
 }

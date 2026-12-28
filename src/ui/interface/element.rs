@@ -1,7 +1,9 @@
 //! What the scenarios do to elements by id: disable, hide, and read a row of a list.
 
 use super::Interface;
-use crate::ui::layout::{DISABLED, Dim, HIDDEN, Kind, LOCKED, NEVER_SHOWN, Pos, SELECTED};
+use crate::ui::layout::{
+    DISABLED, Dim, HIDDEN, Justify, Kind, LOCKED, NEVER_SHOWN, Pos, Rgb, SELECTED,
+};
 
 impl Interface {
     /// Adds a button `id` with the look of the button `template`, `step` pixels below it, in its
@@ -29,6 +31,50 @@ impl Interface {
         (e.x, e.y) = (Pos::Num(0), Pos::Num(step));
         (e.help_id, e.helps, e.text) = (Vec::new(), Vec::new(), Some(text.to_vec()));
         (e.action, e.target) = (0, 0);
+        self.dirty = true;
+        true
+    }
+
+    /// Adds a button made of its text alone, as the last child of the layout of the button
+    /// `template` and anchored to it: no picture, the font and shadow of the element `style`, the
+    /// colours of its text at rest, lit and pressed, at `at` from the top left of the template and
+    /// of the size `size`. Nothing is added for a missing element or an id already in use. The
+    /// caller resolves the tree again.
+    pub(crate) fn add_text_button(
+        &mut self,
+        (template, style): (i32, i32),
+        id: i32,
+        at: (i32, i32),
+        size: (i32, i32),
+        colors: [Rgb; 3],
+    ) -> bool {
+        let found = self.tree.find(template).zip(self.tree.find(style));
+        let Some((t, s)) = found.filter(|_| self.tree.find(id).is_none()) else {
+            return false;
+        };
+        let Some(parent) = self.tree.elements[t].parent else {
+            return false;
+        };
+        let font = self.tree.elements[s].look.clone();
+        let new = self.tree.add_copy(t, id, parent, t);
+        let e = &mut self.tree.elements[new];
+        // From the far edge of the template when negative: the template's own height is the
+        // caller's to count.
+        (e.x, e.y) = (Pos::Num(at.0), Pos::Num(at.1));
+        (e.dx, e.dy) = (Dim::Num(size.0), Dim::Num(size.1));
+        (e.help_id, e.helps, e.text) = (Vec::new(), Vec::new(), Some(Vec::new()));
+        (e.action, e.target, e.x_border, e.y_border) = (0, 0, 0, 0);
+        (e.look.animation, e.look.normal, e.look.icon) = (Vec::new(), None, None);
+        (e.look.font, e.look.justify, e.look.shadow_text) =
+            (font.font, Justify::Center, font.shadow_text);
+        // Any text id makes the button a text button, hit over its whole rectangle.
+        e.look.text_id = vec![0];
+        e.look.fore_color = colors[0];
+        e.look.highlight_color = colors[1];
+        if let Kind::Button(b) = &mut e.kind {
+            (b.highlighted, b.selected, b.grayed) = (None, None, None);
+            (b.select_color, b.gray_color) = (colors[2], colors[0]);
+        }
         self.dirty = true;
         true
     }

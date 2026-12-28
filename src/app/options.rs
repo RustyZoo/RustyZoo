@@ -116,6 +116,8 @@ pub(crate) struct Options {
     pub(super) fixes: bool,
     /// Outside events are applied (the enhanced profile's `external_commands`).
     pub(super) external: bool,
+    /// The speed button and its key are there (the enhanced profile's `game_speed`).
+    pub(super) speeds: bool,
     /// Which game data the install holds, read once (for [`App::trial_whys`]).
     pub(super) data: Option<crate::install::Data>,
     /// The `mouseScrollY` the ini had at the start, before the faithful start copies the
@@ -145,6 +147,7 @@ impl Options {
             in_map: false,
             fixes: false,
             external: false,
+            speeds: false,
             data: None,
             scroll_y: 32,
             scale: String::new(),
@@ -501,6 +504,17 @@ impl App<'_> {
     /// refused with a warning and left out of the log.
     pub fn external_commands(&mut self, on: bool) {
         self.options.external = on;
+    }
+
+    /// The `game_speed` switch: the game speed button and its key, else neither exists.
+    pub fn game_speed(&mut self, on: bool) {
+        self.options.speeds = on;
+    }
+
+    /// The most time a pass may spend on the steps of a game speed above x1 (a window only: a
+    /// headless run has none, so that its log never depends on the machine).
+    pub fn step_budget(&mut self, budget: Option<std::time::Duration>) {
+        self.step_budget = budget;
     }
 
     /// The `fix_original_bugs` switch (see [`World::fixes`]), in the open game and in the next ones.

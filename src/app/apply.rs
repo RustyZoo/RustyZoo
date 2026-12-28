@@ -99,6 +99,10 @@ impl App<'_> {
                     .dev
                     .push(format!("speed {}", self.timers.speed.factor()));
             }
+            // The game speed key (the enhanced profile only).
+            (Command::Char(game_speed::SPEED_KEY), Some(_)) if keys && self.options.speeds => {
+                self.hotkey(game_speed::SPEED_BUTTON)
+            }
             (Command::Fullscreen(on), Some(game)) => {
                 let at = game.selected_point();
                 game.camera.set_fullscreen(&game.world.zoo, at, on);

@@ -129,6 +129,7 @@ impl App<'_> {
             staged,
             camera,
             paused: false,
+            speed: Default::default(),
             grid: false,
             choice: false,
             money,
