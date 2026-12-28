@@ -582,10 +582,11 @@ fn every_label_fits_in_both_languages_at_every_scale() {
                 assert!(width <= room(room_of), "{} {pixels}", tr.get(fr));
             }
             // A name in a row, up to the reason.
-            let room_of = NAME_RIGHT_READ - LEFT - 26;
-            let name = fit(&fonts.body, long, room_of);
-            let width = fonts.body.at(&fb).width(&name);
-            assert!(width <= room(room_of), "{pixels}");
+            for room_of in [NAME_RIGHT - LEFT - 26 - 130, NAME_RIGHT_READ - LEFT - 26] {
+                let name = fit(&fonts.body, long, room_of);
+                let width = fonts.body.at(&fb).width(&name);
+                assert!(width <= room(room_of), "{pixels}");
+            }
         }
     }
     for ink in [NOTE, LEAF[2], RED] {
