@@ -445,7 +445,11 @@ impl Loader {
     /// The catalogue, once every file is loaded.
     pub fn finish(self, vfs: &Vfs) -> Catalogue {
         let (mut catalogue, trial) = (self.catalogue, self.trial);
+        let user: Vec<bool> = (catalogue.types.iter())
+            .map(|t| is_user_id(t.name_id))
+            .collect();
         let refused = number_user_names(&mut catalogue.types, usertext::NAMES);
+        super::stems::resolve(&mut catalogue.types, &user);
         if refused > 0 {
             catalogue.warn(|| format!("{refused} user names without an id: the ids are used up"));
         }
@@ -777,11 +781,7 @@ pub(super) fn number_user_names(types: &mut [EntityType], ids: RangeInclusive<i3
     let mut next = *ids.start();
     let mut refused = 0;
     for ty in types.iter_mut().filter(|t| is_user_id(t.name_id)) {
-        let name = if matches!(ty.class, "animals" | "guests") || is_of_class(ty.class, "staff") {
-            ty.type_name.clone()
-        } else {
-            ty.subtype.clone()
-        };
+        let name = super::stems::user_name(ty).to_vec();
         let id = match given.get(&name) {
             Some(&id) => id,
             None if next <= *ids.end() => {
