@@ -119,7 +119,10 @@ fn a_file_with_each_byte_of_the_addition_changed_loads_the_same_zoo() {
             let read = Zoo::addition(&bytes).unwrap();
             // A change in the mark or the layout drops the whole addition; one in the section
             // drops it or leaves a content that still decodes and passes its check word.
-            assert!(read.vers.is_none() || read.vers.as_ref() == Some(&want), "byte {at}");
+            assert!(
+                read.vers.is_none() || read.vers.as_ref() == Some(&want),
+                "byte {at}"
+            );
             assert!(read.vers.is_some() || !read.notes.is_empty(), "byte {at}");
         }
     }
@@ -127,7 +130,13 @@ fn a_file_with_each_byte_of_the_addition_changed_loads_the_same_zoo() {
 
 #[test]
 fn an_unknown_tag_is_skipped_and_the_next_section_read() {
-    let tail = frame(1, &[good(b"ZZZZ", b"later"), good(b"VERS", &vers("enhanced", &["a"]))]);
+    let tail = frame(
+        1,
+        &[
+            good(b"ZZZZ", b"later"),
+            good(b"VERS", &vers("enhanced", &["a"])),
+        ],
+    );
     let read = super::read(&tail);
     assert_eq!(read.vers.unwrap().switches, ["a"]);
     assert_eq!(read.notes.len(), 1);
@@ -141,7 +150,10 @@ fn an_unknown_tag_is_skipped_and_the_next_section_read() {
 fn a_tag_seen_before_is_skipped() {
     let tail = frame(
         1,
-        &[good(b"VERS", &vers("faithful", &[])), good(b"VERS", &vers("enhanced", &[]))],
+        &[
+            good(b"VERS", &vers("faithful", &[])),
+            good(b"VERS", &vers("enhanced", &[])),
+        ],
     );
     let read = super::read(&tail);
     assert_eq!(read.vers.unwrap().profile, "faithful");
@@ -199,7 +211,11 @@ fn a_section_that_fails_its_check_or_does_not_decode_is_dropped() {
     ] {
         let read = super::read(&frame(1, &[section, good(b"ZZZZ", b"")]));
         assert_eq!(read.vers, None, "{what}");
-        assert_eq!(read.notes.len(), 2, "{what}: the section and the unknown tag after it");
+        assert_eq!(
+            read.notes.len(),
+            2,
+            "{what}: the section and the unknown tag after it"
+        );
     }
 }
 
@@ -227,7 +243,10 @@ fn a_file_over_the_size_the_reader_accepts_is_left_without_the_addition() {
 
 #[test]
 fn a_version_section_over_its_bound_is_not_written() {
-    let long = Vers { profile: "enhanced".into(), switches: vec!["x".repeat(8); 40_000] };
+    let long = Vers {
+        profile: "enhanced".into(),
+        switches: vec!["x".repeat(8); 40_000],
+    };
     assert!(long.encode().len() > MAX_VERS);
     let file = add(vec![1, 2, 3], &long);
     assert_eq!(file, [&[1, 2, 3][..], &frame(1, &[])].concat());

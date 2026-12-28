@@ -90,6 +90,15 @@ SDL3 is used only there, built from source and linked statically.
    simulation clock: managers, units, goals, behaviours, money.
 3. Render: the same pass draws the map (`render`), then the interface (`ui`, `panel`, `menu`) into the framebuffer; the window presents it only when the pass painted a frame.
 
+## The two versions
+
+The rules profile (`profile`) is `faithful` (the original's behaviour) or `enhanced`; each improvement is a switch of the table there, with its default in each profile, and the launcher's "Game version" chooses the profile.
+The game carries it as `World::profile`.
+A saved zoo of ours ends with an addition behind the original's last section (`zoo::addition`): a mark, a layout number and sections that hold a tag, a length and a check word.
+`Zoo::save` is the one way a game saves: it puts the addition behind the bytes of `Zoo::write`, and its `VERS` section names the profile and its switches.
+Reading never fails because of it.
+The state hash feeds the profile and its switches only in `enhanced`, so the hash of `faithful` is the original's.
+
 ## Determinism
 
 `rustyzoo sim <map> --ticks N` steps a map with no interface and prints one hash of the state (`sim::hash`);

@@ -36,7 +36,11 @@ impl Vers {
         let on = |s: &&crate::profile::Switch| profile.on(s.name) == Some(true);
         Vers {
             profile: profile.to_string(),
-            switches: SWITCHES.iter().filter(on).map(|s| s.name.to_string()).collect(),
+            switches: SWITCHES
+                .iter()
+                .filter(on)
+                .map(|s| s.name.to_string())
+                .collect(),
         }
     }
 
@@ -56,7 +60,9 @@ impl Vers {
         if count > data.len() / 4 {
             return None;
         }
-        let switches = (0..count).map(|_| read_text(&mut data)).collect::<Option<_>>()?;
+        let switches = (0..count)
+            .map(|_| read_text(&mut data))
+            .collect::<Option<_>>()?;
         data.is_empty().then_some(Vers { profile, switches })
     }
 }
@@ -117,26 +123,36 @@ pub(crate) fn read(rest: &[u8]) -> Addition {
         return found;
     }
     let Some(mut rest) = rest.strip_prefix(&MARK[..]) else {
-        found.notes.push("bytes after the zoo are not ours and are ignored".into());
+        found
+            .notes
+            .push("bytes after the zoo are not ours and are ignored".into());
         return found;
     };
     match take(&mut rest, 4).map(|b| u32::from_le_bytes(b.try_into().unwrap())) {
         Some(LAYOUT) => {}
         Some(other) => {
-            found.notes.push(format!("the addition has layout {other}, which is ignored"));
+            found
+                .notes
+                .push(format!("the addition has layout {other}, which is ignored"));
             return found;
         }
         None => {
-            found.notes.push("the addition is cut before its layout number".into());
+            found
+                .notes
+                .push("the addition is cut before its layout number".into());
             return found;
         }
     }
     let mut seen: Vec<[u8; 4]> = Vec::new();
     while !rest.is_empty() {
         let (head, body) = rest.split_at_checked(HEAD).unwrap_or((&[], &[]));
-        let len = head.get(4..8).map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap()) as usize);
+        let len = head
+            .get(4..8)
+            .map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap()) as usize);
         if head.is_empty() || len > body.len() {
-            found.notes.push("the addition is cut and the rest is left out".into());
+            found
+                .notes
+                .push("the addition is cut and the rest is left out".into());
             break;
         }
         let tag: [u8; 4] = head[..4].try_into().unwrap();
@@ -153,12 +169,17 @@ pub(crate) fn read(rest: &[u8]) -> Addition {
         match (&tag, good) {
             (VERS, true) => match Vers::decode(content) {
                 Some(v) => found.vers = Some(v),
-                None => found.notes.push("a VERS section does not decode and is left out".into()),
+                None => found
+                    .notes
+                    .push("a VERS section does not decode and is left out".into()),
             },
-            (VERS, false) => found.notes.push("a VERS section fails its check and is left out".into()),
-            _ => found
+            (VERS, false) => found
                 .notes
-                .push(format!("a section {} is not known and is skipped", tag.escape_ascii())),
+                .push("a VERS section fails its check and is left out".into()),
+            _ => found.notes.push(format!(
+                "a section {} is not known and is skipped",
+                tag.escape_ascii()
+            )),
         }
     }
     found

@@ -65,7 +65,10 @@ impl Zoo {
     /// `profile` (mods 24 and 29 point 3). Every way of saving goes through here.
     pub(crate) fn save(&self, money: &Money, profile: Profile) -> Result<Vec<u8>, String> {
         let file = self.write(money)?;
-        Ok(super::addition::add(file, &super::addition::Vers::of(profile)))
+        Ok(super::addition::add(
+            file,
+            &super::addition::Vers::of(profile),
+        ))
     }
 
     /// The file of this zoo, with the cash and accounts of `money`, as version 106 (save games 6

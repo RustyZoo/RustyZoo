@@ -14,7 +14,8 @@
 //! (the habitat and show records, the body of every entity, the scenario, research, marketing
 //! and cheats; the thoughts are kept as five words each, the statistics of the habitats are
 //! patched in by [`Zoo::write`]). The awards are read into [`Zoo::awards`]. Bytes after the last
-//! section are ignored, as the original does.
+//! section are ignored, as the original does; [`Zoo::save`] adds ours there (`addition`), and
+//! the reader only says in the log what it cannot use.
 //!
 //! From version 70 every entity record states the size of its body, so a record whose class or
 //! layout is not understood is skipped (its [`Entity::common`] is `None`). Before version 70 the
