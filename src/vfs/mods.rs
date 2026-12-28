@@ -39,6 +39,21 @@ pub fn check_archive(path: &Path) -> Result<(), Unusable> {
 }
 
 impl Vfs {
+    /// The files of the mod at `path` alone, with none of the game: what a check of the mod sees.
+    /// A mod that cannot be used gives no file.
+    pub fn of_mod(path: &Path) -> Vfs {
+        let mut vfs = Vfs {
+            root: path.to_path_buf(),
+            ini: Vec::new(),
+            sources: Vec::new(),
+            warnings: Vec::new(),
+            mods: Vec::new(),
+            library_dirs: Vec::new(),
+        };
+        vfs.add_mods(&[path.to_path_buf()], &mut 0);
+        vfs
+    }
+
     /// Appends an archive. Only the first [`KEPT_OPEN`] stay open (`kept` counts them).
     pub(super) fn push_archive(&mut self, mut source: Source, kept: &mut usize) {
         if let Source::Archive { file, .. } = &mut source

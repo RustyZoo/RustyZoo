@@ -22,6 +22,7 @@ SDL3 is used only there, built from source and linked statically.
 - `userdir`: the per-user folder: settings, saved games, the `zoo.ini` laid over the game's.
 - `mods`: the `Mods` folder next to the saved games: which mods there are, on or off and in order (a key of the user `zoo.ini`); `vfs` puts the enabled ones before the search path and `strings` adds their language libraries.
 - `modfiles`: what the launcher's Mods page does to the `Mods` folder: add a mod from a file, a folder or a ZIP file that wraps one (unpacked strictly), remove one.
+- `modcheck`: what is wrong in the mods that are on and what clashes between them, as typed findings (`rustyzoo check-mods` prints them).
 - `autosave`: the enhanced profile's autosaves (interval, slot names, pruning) and the marker of a game being played, for the crash recovery of the main menu.
 - `savesync`: portable planner that mirrors the saved games with a synced folder (push, pull, conflict copies) from a small manifest; not wired in yet.
 - `snapshot`: the numbered JPEG or BMP file the snapshot button writes.
