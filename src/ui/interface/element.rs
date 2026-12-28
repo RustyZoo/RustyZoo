@@ -36,8 +36,9 @@ impl Interface {
         true
     }
 
-    /// Adds a button that is a plate with a text on it, as the last child of the layout of the
-    /// button `template` and anchored to it: the pictures are `plates` (at rest, lit, pressed;
+    /// Adds a button that is a plate with a text on it, in the layout of the button `template`
+    /// below all its other elements (the pictures of the layout cover it where they overlap it),
+    /// anchored to the template: the pictures are `plates` (at rest, lit, pressed;
     /// the pixels of the colour of the top left one are not part of the button), the font and
     /// shadow those of the element `style` (the template's own when there is none), the colours
     /// of the text at rest, lit and pressed `colors`, at `at` from the top left of the template.
@@ -79,6 +80,7 @@ impl Interface {
         e.look.text_id = vec![0];
         (e.look.fore_color, e.look.highlight_color) = (colors[0], colors[1]);
         e.transparent = true;
+        e.layer = -1;
         e.look.color_as_icon = false;
         if let Kind::Button(b) = &mut e.kind {
             (b.highlighted, b.selected, b.grayed) = (lit, pressed, normal);
@@ -86,6 +88,27 @@ impl Interface {
         }
         self.dirty = true;
         true
+    }
+
+    /// The rectangle of the element `id` on the screen (left, top, width, height).
+    pub(crate) fn rect_of(&self, id: i32) -> Option<(i32, i32, i32, i32)> {
+        Some(self.tree.rect(self.tree.find(id)?))
+    }
+
+    /// Puts the element `id` at `y` from the far edge of its anchor (negative, as
+    /// [`Interface::add_plate_button`] sets it) and shows it or not; whether something changed.
+    /// The caller resolves the tree again when it did.
+    pub(crate) fn slide_plate(&mut self, id: i32, y: i32, shown: bool) -> bool {
+        let Some(i) = self.tree.find(id) else {
+            return false;
+        };
+        let was = (self.tree.elements[i].y, self.tree.elements[i].state);
+        self.tree.elements[i].y = Pos::Num(y);
+        self.reveal(id, shown);
+        let e = &self.tree.elements[i];
+        let changed = was != (e.y, e.state);
+        self.dirty |= changed;
+        changed
     }
 
     /// Widens the button `id` (one added by [`Interface::add_button_below`], resolved) to hold its

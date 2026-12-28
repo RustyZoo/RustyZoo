@@ -231,6 +231,8 @@ pub struct App<'a> {
     pause_said: bool,
     /// The game speed of the game played, x1 when one starts (the enhanced profile).
     speed: game_speed::Speed,
+    /// How far out of the bar the speed plate is, and for how long (interface only).
+    drawer: game_speed::Drawer,
     /// The time a pass may spend on the steps of a speed above x1; `None`: no bound.
     step_budget: Option<std::time::Duration>,
     pointer: Option<(i32, i32)>,
@@ -458,6 +460,7 @@ impl<'a> App<'a> {
             quit: false,
             pause_said: false,
             speed: Default::default(),
+            drawer: Default::default(),
             step_budget: None,
             pointer: None,
             active: true,
@@ -593,6 +596,7 @@ impl<'a> App<'a> {
         self.acted = 0;
         self.busy = false;
         (self.music_changed, self.music_restarted) = (false, false);
+        self.drawer.now = now;
         if let Some(ui) = &mut self.ui {
             ui.set_time(now);
         }
@@ -639,6 +643,7 @@ impl<'a> App<'a> {
             self.scroll_view(now);
             self.pause_message();
             self.speed_button();
+            self.speed_drawer();
             self.minimap_pass(now);
             if let Some(ui) = &mut self.ui {
                 if let Some(game) = &self.game {

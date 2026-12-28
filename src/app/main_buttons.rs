@@ -11,7 +11,7 @@ pub(super) const ZOOM_OUT: i32 = 1023;
 pub(super) const ROTATE_CCW: i32 = 1008;
 pub(super) const ROTATE_CW: i32 = 1009;
 pub(super) const PAUSE: i32 = 1071;
-const PLAY: i32 = 1072;
+pub(super) const PLAY: i32 = 1072;
 const ALL: [i32; 6] = [ZOOM_IN, ZOOM_OUT, ROTATE_CCW, ROTATE_CW, PAUSE, PLAY];
 
 impl App<'_> {

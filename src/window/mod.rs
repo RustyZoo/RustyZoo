@@ -179,6 +179,7 @@ fn options<'t>(
         }
         app.resized(want, ok);
     }
+    app.touch_pointer(state.no_mouse);
     screen.refit(video);
     if take(&mut state.display_changed) {
         screen.remember_display();
@@ -251,6 +252,7 @@ fn make_app<'c>(
             && (flags.log.is_none() && flags.shot.is_none() && flags.seed.is_none());
         if player {
             app.step_budget(Some(rustyzoo::app::STEP_BUDGET));
+            app.slide_speed_plate();
             let folders = (userdir::dir(), userdir::saved_games());
             app.enable_autosave(flags.profile, folders, local_time);
         }

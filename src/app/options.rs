@@ -511,6 +511,17 @@ impl App<'_> {
         self.options.speeds = on;
     }
 
+    /// The speed plate slides out of the bar and back (a player's window; a scripted run shows
+    /// or hides it at once).
+    pub fn slide_speed_plate(&mut self) {
+        self.drawer.slides = true;
+    }
+
+    /// The pointer is a finger's (or not): it is no hover, and only a tap brings the plate out.
+    pub fn touch_pointer(&mut self, touch: bool) {
+        self.drawer.touch = touch;
+    }
+
     /// The most time a pass may spend on the steps of a game speed above x1 (a window only: a
     /// headless run has none, so that its log never depends on the machine).
     pub fn step_budget(&mut self, budget: Option<std::time::Duration>) {

@@ -255,8 +255,11 @@ impl App<'_> {
     /// A mouse event. A press or release that belongs to the map view is logged with the tile it
     /// is on, and the terrain tool, if it is the map view's tool, acts on the mouse.
     fn mouse(&mut self, mouse: Mouse, listing: bool) {
-        let game = &mut self.game;
         let on_map = self.ui.as_mut().is_some_and(|ui| ui.mouse(mouse)) && !listing;
+        if matches!(mouse, Mouse::Down | Mouse::Double) {
+            self.speed_tap();
+        }
+        let game = &mut self.game;
         let phase = match mouse {
             Mouse::Down | Mouse::Double => Some("down"),
             Mouse::Up => Some("up"),

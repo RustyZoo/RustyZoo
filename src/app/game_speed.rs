@@ -8,7 +8,7 @@
 
 use std::time::{Duration, Instant};
 
-use super::main_buttons::PAUSE;
+use super::main_buttons::{PAUSE, PLAY};
 use super::*;
 use crate::tga::Texture;
 
@@ -21,10 +21,20 @@ pub(super) const SPEED_BUTTON: i32 = 1_100_000_005;
 /// The key that presses it: the typed character x.
 pub(super) const SPEED_KEY: u8 = b'x';
 
-/// The plate's place, from the top left of the pause button: right of it, on the top edge of the
-/// bar (the plate is 22 high and the pause button 32, the offset counts from the far edge).
-const AT: (i32, i32) = (34, -(32 + PLATE.1 as i32));
-const PLATE: (usize, usize) = (44, 22);
+/// The plate's size, at least a finger's (40 by 20), and its place: right of the pause button,
+/// resting on the top edge of the bar (the pause button is 32 high and the bar's edge one pixel
+/// above it; the offset counts from the far edge of the button and grows as the plate slides out).
+const PLATE: (usize, usize) = (40, 20);
+const X_AT: i32 = 34;
+const SLIDE_MS: u64 = 150;
+
+/// The plate's `y` from the far edge of the pause button when `px` pixels of it are out.
+fn plate_y(px: i32) -> i32 {
+    -(33 + px)
+}
+/// How long the plate stays out after the pointer left, and after a tap (real time).
+const STAY_MS: u64 = 1500;
+const TAP_MS: u64 = 4000;
 /// The colours of the text: the bar's quiet green at x1, gold above it; lit and pressed.
 const QUIET: [u8; 3] = [96, 176, 96];
 const GOLD: [u8; 3] = [240, 200, 90];
@@ -57,23 +67,23 @@ impl Speed {
     }
 }
 
-/// The three plates (at rest, lit, pressed): dark green with a light top and left edge and a dark
-/// bottom and right one (the other way round when pressed), the top corners cut, the bottom row
-/// the bar's own rim so that the plate is a part of the bar. The key colour is not drawn.
+/// The three plates (at rest, lit, pressed): a slot in the colours of the bar, framed by its rim
+/// (the top and the two sides, the top corners cut) and one darker line inside. Nothing is drawn
+/// on the bar's own top edge, which the sides run into, so the plate is a part of it. The key
+/// colour is not drawn.
 fn plates() -> [Texture; 3] {
     const KEY: [u8; 3] = [255, 0, 255];
-    const RIM: [u8; 3] = [123, 125, 90];
-    let make = |fill: [u8; 3], light: [u8; 3], dark: [u8; 3]| {
+    const RIM: [u8; 3] = [115, 121, 82];
+    let make = |fill: [u8; 3], shade: [u8; 3]| {
         let (w, h) = PLATE;
         let mut rgb = Vec::with_capacity(w * h * 3);
         for y in 0..h {
             for x in 0..w {
-                let cut = y + x < 3 || y + (w - 1 - x) < 3;
+                let cut = x + y < 2 || (w - 1 - x) + y < 2;
                 rgb.extend(match () {
                     _ if cut => KEY,
-                    _ if y == h - 1 => RIM,
-                    _ if y == 0 || x == 0 => light,
-                    _ if y == h - 2 || x == w - 1 => dark,
+                    _ if y == 0 || x == 0 || x == w - 1 => RIM,
+                    _ if y == 1 || x == 1 || x == w - 2 => shade,
                     _ => fill,
                 });
             }
@@ -84,12 +94,38 @@ fn plates() -> [Texture; 3] {
             rgb,
         }
     };
-    let (light, dark) = ([120, 145, 92], [16, 28, 16]);
     [
-        make([33, 48, 24], light, dark),
-        make([52, 74, 38], [150, 175, 118], dark),
-        make([20, 30, 14], dark, light),
+        make([30, 44, 22], [57, 60, 41]),
+        make([48, 68, 36], [74, 85, 58]),
+        make([18, 26, 12], [33, 32, 24]),
     ]
+}
+
+/// The plate's drawer: how far out of the bar it is and how long it stays. Interface only: no
+/// step, no log line, nothing saved.
+#[derive(Default)]
+pub(super) struct Drawer {
+    /// The clock (ms) up to which it stays out, and how far out it is, in ms of the slide.
+    stay: u64,
+    out: u64,
+    /// The clock of the last pass, and of the one before.
+    pub(super) now: u64,
+    seen: u64,
+    /// A window of a player slides it; a scripted run shows or hides it at once.
+    pub(super) slides: bool,
+    /// The pointer is a finger's: it stays where the finger was, so it is no hover.
+    pub(super) touch: bool,
+}
+
+impl Drawer {
+    fn keep(&mut self, ms: u64) {
+        self.stay = self.stay.max(self.now.saturating_add(ms));
+    }
+
+    /// How many pixels of the plate are out.
+    fn pixels(&self) -> i32 {
+        (self.out * PLATE.1 as u64 / SLIDE_MS) as i32
+    }
 }
 
 impl App<'_> {
@@ -97,6 +133,7 @@ impl App<'_> {
     pub(super) fn restart_simulation(&mut self) {
         self.timers.forget_simulation();
         self.speed = Speed::default();
+        (self.drawer.stay, self.drawer.out) = (0, 0);
     }
 
     /// The steps a due step runs now: 1 except in a game of the enhanced profile at a faster
@@ -120,13 +157,15 @@ impl App<'_> {
         let Some(ui) = &mut self.ui else { return };
         if ui.text(SPEED_BUTTON).is_none() {
             let colors = [QUIET, LIT, PRESSED];
+            let at = (X_AT, plate_y(0));
             let added =
-                ui.add_plate_button((PAUSE, STATUS_DATE), SPEED_BUTTON, AT, plates(), colors);
+                ui.add_plate_button((PAUSE, STATUS_DATE), SPEED_BUTTON, at, plates(), colors);
             if !added {
                 return;
             }
             ui.set_tip(SPEED_BUTTON, (if fr { TIP.1 } else { TIP.0 }).into());
-            ui.reveal(SPEED_BUTTON, true);
+            // Behind the bar until the drawer says (`speed_drawer`).
+            ui.reveal(SPEED_BUTTON, false);
             ui.resize(size.0, size.1);
         }
         if ui.text(SPEED_BUTTON).as_deref() != Some(&label) {
@@ -144,6 +183,76 @@ impl App<'_> {
         self.speed = self.speed.next();
         self.lines.dev.push(format!("steps {}", self.speed.steps()));
         self.speed_button();
+        // Back at x1 the plate stays a moment, then goes; above it, it stays out.
+        self.drawer.keep(STAY_MS);
+    }
+
+    /// Whether the pointer is over the pause (or play) button, the date slot or the part of the
+    /// plate that is out.
+    fn pointer_over_drawer(&self) -> bool {
+        let Some(ui) = &self.ui else { return false };
+        let (px, py) = (i64::from(ui.pointer().0), i64::from(ui.pointer().1));
+        let inside = |r: Option<(i32, i32, i32, i32)>| {
+            r.is_some_and(|(x, y, w, h)| {
+                (i64::from(x)..i64::from(x) + i64::from(w)).contains(&px)
+                    && (i64::from(y)..i64::from(y) + i64::from(h)).contains(&py)
+            })
+        };
+        let plate = ui
+            .rect_of(SPEED_BUTTON)
+            .map(|(x, y, w, _)| (x, y, w, self.drawer.pixels()));
+        [PAUSE, PLAY, STATUS_DATE]
+            .iter()
+            .any(|&id| inside(ui.rect_of(id)))
+            || inside(plate)
+    }
+
+    /// A press of the pointer: on a touch screen, a tap on the pause button, the date slot or the
+    /// plate brings the plate out for a while (the hover of a mouse does that otherwise).
+    pub(super) fn speed_tap(&mut self) {
+        if self.options.speeds && self.drawer.touch && self.pointer_over_drawer() {
+            self.drawer.keep(TAP_MS);
+        }
+    }
+
+    /// The plate's drawer, at the clock of the pass: out while the speed is above x1, while the
+    /// pointer is over the pause button, the date slot or the plate and for a moment after, and
+    /// after a tap; it slides out of the bar and back in `SLIDE_MS` (at once in a run that is not
+    /// a player's window), so that the picture of a scripted run does not depend on the machine.
+    pub(super) fn speed_drawer(&mut self) {
+        if self.game.is_none() || !self.options.speeds {
+            return;
+        }
+        let hovered = !self.drawer.touch && self.pointer_over_drawer();
+        let fast = self.speed.steps() > 1;
+        let d = &mut self.drawer;
+        let now = d.now;
+        // A clock that went back (a new script) cannot keep it out for long.
+        d.stay = d.stay.min(now.saturating_add(TAP_MS));
+        let dt = now.saturating_sub(d.seen);
+        d.seen = now;
+        if hovered {
+            d.keep(STAY_MS);
+        }
+        let want = fast || now < d.stay;
+        d.out = match (d.slides, want) {
+            (false, _) => {
+                if want {
+                    SLIDE_MS
+                } else {
+                    0
+                }
+            }
+            (true, true) => (d.out + dt).min(SLIDE_MS),
+            (true, false) => d.out.saturating_sub(dt),
+        };
+        let px = d.pixels();
+        let size = (self.frame.width as i32, self.frame.height as i32);
+        if let Some(ui) = &mut self.ui
+            && ui.slide_plate(SPEED_BUTTON, plate_y(px), px > 0)
+        {
+            ui.resize(size.0, size.1);
+        }
     }
 
     /// The simulation's part of a pass: one step of `step` ms, then, at a faster speed, the
