@@ -30,6 +30,7 @@ pub mod guest;
 pub mod install;
 pub mod intro;
 pub mod lists;
+pub mod logfile;
 pub mod marketing;
 pub mod mcp;
 pub mod menu;

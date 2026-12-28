@@ -47,7 +47,7 @@ fn keep_offered() {
     let kept = (update::enabled(Some(&dir)) || update::set_enabled(&dir, true).is_ok())
         && update::skip(&dir, "").is_ok();
     if !kept {
-        eprintln!("rustyzoo: warning: the update is not offered at the next start");
+        rustyzoo::sayln!("rustyzoo: warning: the update is not offered at the next start");
     }
 }
 
@@ -100,7 +100,7 @@ mod sys {
                 BUSY.store(false, Ordering::SeqCst);
             });
         if let Err(e) = spawned {
-            eprintln!("rustyzoo: warning: no update check: {e}");
+            rustyzoo::sayln!("rustyzoo: warning: no update check: {e}");
             BUSY.store(false, Ordering::SeqCst);
         }
     }

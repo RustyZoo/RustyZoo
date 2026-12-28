@@ -44,7 +44,7 @@ pub(crate) fn line(vfs: &Vfs) -> String {
 /// Warns when `log` was made with other game files than those of `vfs`.
 pub(crate) fn check(log: &str, vfs: &Vfs) {
     if told(log).is_some_and(|told| told != line(vfs)) {
-        eprintln!(
+        rustyzoo::sayln!(
             "rustyzoo: warning: the log was made with other game files (add-ons, mods or another \
              edition): the replay can differ from it"
         );

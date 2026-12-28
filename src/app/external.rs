@@ -65,7 +65,9 @@ impl App<'_> {
             };
             if !taken {
                 // Not in the log of the crash reports, which a busy chat would fill.
-                eprintln!("rustyzoo: warning: external {kind} refused: the zoo cannot take it now");
+                crate::sayln!(
+                    "rustyzoo: warning: external {kind} refused: the zoo cannot take it now"
+                );
             }
             return taken;
         };
@@ -168,7 +170,7 @@ impl App<'_> {
     }
 
     /// Shows `text` on the message line, a pause or not. Whether a game is open.
-    fn say_outside(&mut self, text: &str) -> bool {
+    pub fn say_outside(&mut self, text: &str) -> bool {
         if let (Some(_), Some(ui)) = (&self.game, &mut self.ui) {
             ui.message_after_pause(&to_cp1252(text), kinds::PLAIN);
         }

@@ -230,6 +230,9 @@ pub(super) struct Page {
     scale: UiScale,
     /// The port of the bots, the one of the file if it has one.
     port: u16,
+    /// Whether the bots are on and the port cannot be opened; tested when the tab opens and when
+    /// the box changes, not at each frame.
+    blocked: bool,
     /// What the field of the Twitch channel holds, and the channel in the file.
     channel: String,
     kept: String,
@@ -284,6 +287,7 @@ impl Page {
             ],
             scale,
             port: port.unwrap_or(PORT),
+            blocked: false,
             kept: channel.clone(),
             channel,
             typing: false,
@@ -352,6 +356,7 @@ impl Page {
         let (set, value) = match hit {
             Hit::Tab(tab) => {
                 (self.tab, self.said) = (tab, None);
+                self.test_port();
                 return;
             }
             Hit::Step(set, up) => match self.next(set, up) {
@@ -365,7 +370,7 @@ impl Page {
                 self.said = Some(match done.and_then(|secret| clipboard(&secret)) {
                     Ok(()) => (&text::COPIED, false),
                     Err(e) => {
-                        eprintln!("rustyzoo: warning: nothing copied: {e}");
+                        rustyzoo::sayln!("rustyzoo: warning: nothing copied: {e}");
                         (&text::COPY_FAILED, true)
                     }
                 });
@@ -375,6 +380,13 @@ impl Page {
         };
         self.values[set as usize] = value;
         self.keep(user, set.key(), &self.written(set));
+        self.test_port();
+    }
+
+    /// Opens the port and closes it at once, when the tab of the bots is shown and they are on.
+    fn test_port(&mut self) {
+        let shown = self.tab == Tab::Obs && self.value(Set::Bots) != 0;
+        self.blocked = shown && streaming::busy(self.port);
     }
 
     /// Writes the setting `key` in the folder `user`; the page says when it cannot.
@@ -383,7 +395,7 @@ impl Page {
             .ok_or_else(|| NO_FOLDER.to_string())
             .and_then(|dir| userdir::save(dir, profile::SECTION, key, value));
         self.said = kept.err().map(|e| {
-            eprintln!("rustyzoo: warning: the setting is not kept: {e}");
+            rustyzoo::sayln!("rustyzoo: warning: the setting is not kept: {e}");
             (&text::NOT_KEPT, true)
         });
     }
@@ -395,6 +407,7 @@ impl Page {
             (Some((said, true)), _) => (said, RED),
             (None, Tab::Viewers) if self.bad_channel() => (&text::CHANNEL_BAD, RED),
             (None, Tab::Obs) if self.value(Set::Bots) == 0 => (&text::ALLOW_FIRST, NOTE),
+            (None, Tab::Obs) if self.blocked => (&text::PORT_BUSY, RED),
             (None, Tab::Votes) if self.kept.is_empty() && self.value(Set::Bots) == 0 => {
                 (&text::VOTE_NEEDS, NOTE)
             }
@@ -579,7 +592,8 @@ pub(super) fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State, page
     }
     let (line, ink) = page.line();
     let mid = page.tab.help(n, extra);
-    write(fb, (&mut fonts.note, 24, W, mid), &words(line), ink, left);
+    let line = to_cp1252(&line.fill(fr, &[&page.port.to_string()]));
+    write(fb, (&mut fonts.note, 24, W, mid), &line, ink, left);
     if let Some(line) = page.second_line() {
         let at = (&mut fonts.note, 24, W, mid + LINE);
         write(fb, at, &words(line), ink, left);
@@ -591,6 +605,7 @@ pub(super) fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State, page
 mod streaming {
     use std::path::Path;
 
+    pub(super) use rustyzoo::stream::busy;
     pub(super) use rustyzoo::stream::names;
     pub(super) use rustyzoo::stream::twitch::{KEY as CHANNEL, channel_name};
     pub(super) use rustyzoo::stream::votes::{SETTINGS as VOTES, read as votes};
@@ -664,6 +679,10 @@ mod streaming {
 
     pub(super) fn read(_: Option<&Path>) -> (Option<u16>, [u32; 3]) {
         (None, [0; 3])
+    }
+
+    pub(super) fn busy(_: u16) -> bool {
+        false
     }
 
     pub(super) fn votes(_: Option<&Path>) -> [u32; 8] {

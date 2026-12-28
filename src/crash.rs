@@ -18,6 +18,7 @@
 use std::collections::VecDeque;
 use std::fmt;
 use std::hash::{BuildHasher, RandomState};
+use std::io::Write;
 use std::panic::PanicHookInfo;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -52,21 +53,45 @@ pub fn recent_log() -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Prints a warning on the standard error, like `eprintln!`, and keeps it for the crash report.
+/// Prints a warning on the standard error, like `eprintln!` (a closed one is no panic), and keeps it
+/// for the crash report and the log file ([`crate::logfile`]).
 #[macro_export]
 macro_rules! logln {
     ($($t:tt)*) => { $crate::crash::log(format_args!($($t)*)) };
 }
 
+/// [`logln!`] for a line that must stay out of the crash reports: the standard error and the log
+/// file only.
+#[macro_export]
+macro_rules! sayln {
+    ($($t:tt)*) => { $crate::crash::say(format_args!($($t)*)) };
+}
+
 #[doc(hidden)]
 pub fn log(line: fmt::Arguments) {
-    eprintln!("{line}");
+    let text = line.to_string();
+    say_text(&text);
     if let Ok(mut log) = LOG.lock() {
         if log.len() == LOG_LINES {
             log.pop_front();
         }
-        log.push_back(line.to_string());
+        log.push_back(text);
     }
+}
+
+#[doc(hidden)]
+pub fn say(line: fmt::Arguments) {
+    say_text(&line.to_string());
+}
+
+fn say_text(text: &str) {
+    if cfg!(test) {
+        // The test harness captures only the print macros.
+        eprintln!("{text}");
+    } else {
+        let _ = writeln!(std::io::stderr(), "{text}");
+    }
+    crate::logfile::write(text);
 }
 
 /// A parsed server address: the project key and the URL events go to.
