@@ -21,7 +21,7 @@
 
 mod catalogue;
 pub(crate) use catalogue::is_of_class;
-pub use catalogue::{Catalogue, Loader};
+pub use catalogue::{Catalogue, Loader, is_registry, who};
 
 /// The type of an entity: the first type of its class with its names, `None` when there is none.
 /// A name outside ASCII is looked up by its low bytes (one byte per character).

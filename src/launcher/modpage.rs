@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use rustyzoo::modfiles::{self, AddError};
-use rustyzoo::mods::{self, Mod};
+use rustyzoo::mods::{self, Mod, display};
 use rustyzoo::text::{Font, Justify, to_cp1252};
 use rustyzoo::{Framebuffer, userdir, vfs};
 use sdl3::video::Window;
@@ -124,17 +124,6 @@ impl Line {
     /// The name of the mod as the player reads it.
     fn name(&self) -> &str {
         display(&self.m.name, self.m.folder)
-    }
-}
-
-/// The name of a mod as the player reads it: an archive without its ending.
-fn display(name: &str, folder: bool) -> &str {
-    let lower = name.to_ascii_lowercase();
-    let ending = lower.ends_with(".ztd") || lower.ends_with(".zip");
-    if ending && !folder {
-        &name[..name.len() - ".ztd".len()]
-    } else {
-        name
     }
 }
 
