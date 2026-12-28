@@ -18,7 +18,7 @@
 //! listed mod that is gone from the folder is ignored but keeps its place in the list, so that a
 //! mod that is put back finds its place and its state. A name that is listed twice counts once.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use crate::profile::SECTION;
@@ -134,7 +134,7 @@ pub fn list(dir: &Path, saved: &[Entry], warnings: &mut Vec<String>) -> Vec<Mod>
             return Vec::new();
         }
     };
-    let mut found: HashMap<String, Mod> = HashMap::new();
+    let mut found: BTreeMap<String, Mod> = BTreeMap::new();
     for entry in entries.flatten() {
         let path = entry.path();
         let Ok(name) = entry.file_name().into_string() else {
@@ -179,9 +179,7 @@ pub fn list(dir: &Path, saved: &[Entry], warnings: &mut Vec<String>) -> Vec<Mod>
             mods.push(m);
         }
     }
-    let mut rest: Vec<Mod> = found.into_values().collect();
-    rest.sort_by(|a, b| a.name.cmp(&b.name));
-    mods.extend(rest);
+    mods.extend(found.into_values());
     mods
 }
 
@@ -289,6 +287,16 @@ mod tests {
         assert!(warnings.is_empty());
     }
 
+    #[test]
+    fn only_a_name_the_settings_file_gives_back_as_written_can_be_listed() {
+        assert!(listable("Old Lions.ztd") && listable("a b"));
+        for bad in ["a|b.ztd", "a\tb", "a\nb", " a", "a ", "\u{a0}a"] {
+            assert!(!listable(bad), "{bad:?}");
+        }
+    }
+
+    // Windows cannot make a file named with `|`.
+    #[cfg(unix)]
     #[test]
     fn a_name_that_the_list_cannot_hold_is_left_out_with_a_warning() {
         let dir = TempDir::new("mods-names");
