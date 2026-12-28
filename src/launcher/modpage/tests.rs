@@ -534,8 +534,17 @@ fn every_label_fits_in_both_languages_at_every_scale() {
                 let width = fonts.note.at(&fb).width(&say(problem.words()));
                 assert!(width <= room(120), "{} {pixels}", problem.words().get(fr));
             }
+            // The lines at the bottom, right of the Back button.
+            let width = fonts.body.at(&fb).width(&say(&text::SAVED_AT_ONCE));
+            assert!(width <= room(W - 24 - 140), "{fr} {pixels}");
+            let width = fonts.note.at(&fb).width(&say(&text::MODS_RESTART));
+            assert!(width <= room(W - 24 - 140), "{fr} {pixels}");
             // The empty page, in the list, left of its end.
-            for tr in [&text::MODS_EMPTY_1, &text::MODS_EMPTY_2] {
+            for tr in [
+                &text::MODS_EMPTY_1,
+                &text::MODS_EMPTY_2,
+                &text::MODS_EMPTY_IOS,
+            ] {
                 let width = fonts.body.at(&fb).width(&say(tr));
                 assert!(width <= room(W - 48 - 16), "{} {pixels}", tr.get(fr));
             }
@@ -568,7 +577,7 @@ fn every_label_fits_in_both_languages_at_every_scale() {
                 assert!(width <= room(room_of), "{} {pixels}", tr.get(fr));
             }
             // A name in a row, up to the reason.
-            let room_of = NAME_RIGHT - 26 - 26 - 130;
+            let room_of = NAME_RIGHT - LEFT - 26 - 130;
             let name = fit(&fonts.body, long, room_of);
             let width = fonts.body.at(&fb).width(&name);
             assert!(width <= room(room_of), "{pixels}");
@@ -578,4 +587,57 @@ fn every_label_fits_in_both_languages_at_every_scale() {
         assert!(contrast(ink, FIELD) >= 4.5, "{ink:?}");
         assert!(contrast(ink, SAND[0]) >= 4.5, "{ink:?}");
     }
+}
+
+#[test]
+fn the_rows_keep_their_distance_from_the_edge_of_the_list_when_scrolled_too() {
+    let dirs = Dirs::new("edge");
+    for i in 0..40 {
+        dirs.archive(&format!("mod{i:02}.ztd"));
+    }
+    let mut page = dirs.page();
+    for n in 0..=2 {
+        for extra in [0, trial::ROW] {
+            let [l, t, _, b] = area(n, extra);
+            for top in [0, 7, usize::MAX] {
+                page.top = top;
+                let rows = page.shown(n, extra);
+                assert!(!rows.is_empty() && rows.len() < 40, "{n} {extra}");
+                for (hit, [hl, ht, _, hb]) in page.places(n, extra) {
+                    if matches!(hit, Hit::Mod(ModHit::On(_))) {
+                        assert!(hl >= l + 6, "{n} {extra}");
+                        // Whole rows only, four pixels from the top and clear of the bottom.
+                        assert!(ht >= t + 4 && hb <= b - 4, "{ht} {hb} {n} {extra}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn on_ios_there_is_no_folder_to_open_and_the_empty_page_speaks_of_a_tap() {
+    let dirs = Dirs::new("ios");
+    let (ios, other) = (dirs.page().on_ios(true), dirs.page().on_ios(false));
+    let opens = |page: &Page| {
+        page.places(2, 0)
+            .iter()
+            .any(|p| p.0 == Hit::Mod(ModHit::Open))
+    };
+    assert!(!opens(&ios) && opens(&other));
+    assert!(
+        !ios.places(2, 0)
+            .iter()
+            .any(|p| p.0 == Hit::Mod(ModHit::Open))
+    );
+    assert!(ios.empty_how() == &text::MODS_EMPTY_IOS && other.empty_how() == &text::MODS_EMPTY_2);
+    let mut fonts = Fonts::new();
+    let mut state = tests_state(true, [true, true]);
+    state.mods = Some(dirs.page().on_ios(true));
+    let a = drawn(&mut fonts, &state).pixels;
+    state.mods = Some(dirs.page().on_ios(false));
+    assert_ne!(drawn(&mut fonts, &state).pixels, a);
+    // Over a running game the page says when the changes count.
+    state.mods = Some(dirs.page().reopened(true));
+    assert_ne!(drawn(&mut fonts, &state).pixels, a);
 }

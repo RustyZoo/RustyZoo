@@ -61,12 +61,14 @@ table! {
     CHANGELOG = "Changelog", "Nouveautés";
     SETTINGS = "Settings", "Réglages";
     MODS = "Mods", "Mods";
-    MODS_NOTE = "The first mod wins. Changes apply the next time the game starts.", "Le premier mod l'emporte. Les changements comptent au prochain démarrage.";
+    MODS_NOTE = "If two mods change the same thing, the first one wins.", "Si deux mods changent la même chose, le premier de la liste gagne.";
     ADD_MOD = "Add a mod", "Ajouter un mod";
     OPEN_FOLDER = "Open the folder", "Ouvrir le dossier";
     MODS_EMPTY_1 = "Mods add or change things in the game, like animals.", "Les mods ajoutent ou changent des éléments du jeu, comme des animaux.";
     MODS_EMPTY_2 = "Click Add a mod, or drop a .ztd or .zip file here.", "Cliquez sur Ajouter un mod, ou déposez un fichier .ztd ou .zip ici.";
-    MOD_BAD_ZIP = "not a valid ZIP file", "fichier ZIP non valide";
+    MODS_EMPTY_IOS = "Tap Add a mod and pick a .ztd or .zip file.", "Touchez Ajouter un mod et choisissez un fichier .ztd ou .zip.";
+    MODS_RESTART = "Changes apply the next time the game starts.", "Les changements comptent au prochain démarrage du jeu.";
+    MOD_BAD_ZIP = "damaged, or not a mod", "abîmé, ou pas un mod";
     MOD_UNREADABLE = "cannot be read", "illisible";
     ASK_REMOVE = "Remove {}?", "Retirer {} ?";
     ASK_REMOVE_NOTE = "Its copy in the Mods folder is deleted. Nothing else is touched.", "Sa copie dans le dossier Mods est supprimée. Rien d'autre n'est touché.";
@@ -78,8 +80,8 @@ table! {
     MOD_REPLACED = "Replaced {}.", "{} remplacé.";
     MOD_REMOVED = "Removed {}.", "{} retiré.";
     NOT_A_MOD = "Only .ztd and .zip files and folders can be added.", "Seuls les fichiers .ztd et .zip et les dossiers peuvent être ajoutés.";
-    MOD_NAME = "Not added: this name cannot be used.", "Non ajouté : ce nom est inutilisable.";
-    MOD_UNSAFE = "Not added: this mod holds unsafe paths or links.", "Non ajouté : ce mod contient des chemins dangereux ou des liens.";
+    MOD_NAME = "Not added: this file name cannot be used. Rename the file.", "Non ajouté : ce nom de fichier ne convient pas. Renommez le fichier.";
+    MOD_UNSAFE = "Not added: this file could write outside the Mods folder.", "Non ajouté : ce fichier pourrait écrire hors du dossier Mods.";
     MOD_TOO_BIG = "Not added: too many files, or too big.", "Non ajouté : trop de fichiers, ou trop gros.";
     MOD_NOT_ADDED = "Not added: {}", "Non ajouté : {}";
     MOD_NOT_REMOVED = "Not removed: {}", "Non retiré : {}";

@@ -34,6 +34,9 @@ const ROW: i32 = 22;
 const BUTTON: i32 = 18;
 /// The right end of the box and the name, and the places of the arrows and of Remove.
 const NAME_RIGHT: i32 = 306;
+/// The room kept between the list's edge and the first box, and above the first row.
+const LEFT: i32 = 30;
+const ABOVE: i32 = 4;
 const UP: [i32; 2] = [316, 336];
 const DOWN: [i32; 2] = [340, 360];
 const REMOVE: [i32; 2] = [370, 440];
@@ -154,12 +157,26 @@ pub(super) struct Page {
     /// The files to add, one per frame.
     queue: VecDeque<PathBuf>,
     inbox: Inbox,
+    ios: bool,
+    back: bool,
 }
 
 impl Page {
     /// The page of the player's own mods folder, with the list saved in the settings folder `user`.
-    pub(super) fn opened(user: Option<&Path>) -> Page {
-        Page::open(userdir::mods(), user.map(Path::to_path_buf))
+    pub(super) fn opened(user: Option<&Path>, back: bool) -> Page {
+        Page::open(userdir::mods(), user.map(Path::to_path_buf)).reopened(back)
+    }
+
+    /// The page as an iOS app shows it, or not: no folder to open, and its own words to add a mod.
+    #[cfg(test)]
+    pub(super) fn on_ios(self, ios: bool) -> Page {
+        Page { ios, ..self }
+    }
+
+    /// The page of a launcher reopened over a running game (`back`): it says that the changes wait
+    /// for the next start of the game.
+    pub(super) fn reopened(self, back: bool) -> Page {
+        Page { back, ..self }
     }
 
     /// The page with the mods of the folder `dir` in the order saved in `user`.
@@ -173,6 +190,8 @@ impl Page {
             ask: None,
             queue: VecDeque::new(),
             inbox: Inbox::default(),
+            ios: cfg!(target_os = "ios"),
+            back: false,
         };
         page.reload();
         page
@@ -262,6 +281,15 @@ impl Page {
             },
             ModHit::No => self.ask = None,
             ModHit::On(_) | ModHit::Add | ModHit::Open => {}
+        }
+    }
+
+    /// How the empty page says to add a mod.
+    fn empty_how(&self) -> &'static Tr {
+        if self.ios {
+            &text::MODS_EMPTY_IOS
+        } else {
+            &text::MODS_EMPTY_2
         }
     }
 
@@ -395,7 +423,7 @@ impl Page {
     /// The numbers of the mods shown.
     fn shown(&self, n: usize, extra: i32) -> std::ops::Range<usize> {
         let [_, t, _, b] = area(n, extra);
-        let rows = ((b - t - 4) / ROW).max(1) as usize;
+        let rows = ((b - t - 2 * ABOVE) / ROW).max(1) as usize;
         let top = self.top.min(self.lines.len().saturating_sub(rows));
         top..(top + rows).min(self.lines.len())
     }
@@ -441,14 +469,14 @@ impl Page {
             ];
         }
         let mut all = vec![(Hit::Mod(ModHit::Add), [24, TOP + 1, 160, TOP + 19])];
-        if !cfg!(target_os = "ios") {
+        if !self.ios {
             all.push((Hit::Mod(ModHit::Open), [168, TOP + 1, 304, TOP + 19]));
         }
-        let top = area(n, extra)[1] + 2;
+        let top = area(n, extra)[1] + ABOVE;
         for (row, i) in self.shown(n, extra).enumerate() {
             let t = top + ROW * row as i32;
             let at = |[l, r]: [i32; 2]| [l, t, r, t + BUTTON];
-            all.push((Hit::Mod(ModHit::On(i)), [26, t, NAME_RIGHT, t + BUTTON]));
+            all.push((Hit::Mod(ModHit::On(i)), [LEFT, t, NAME_RIGHT, t + BUTTON]));
             all.push((Hit::Mod(ModHit::Up(i)), at(UP)));
             all.push((Hit::Mod(ModHit::Down(i)), at(DOWN)));
             all.push((Hit::Mod(ModHit::Remove(i)), at(REMOVE)));
@@ -513,14 +541,27 @@ fn file_url(path: &Path) -> String {
 pub(super) fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State, page: &Page) {
     let (n, extra, fr) = (state.asked().len(), state.extra(), state.french);
     let [_, t, r, b] = place(Hit::Quit, n, extra);
+    let mid = (t + b) / 2;
     let saved = to_cp1252(text::SAVED_AT_ONCE.get(fr));
+    let y = if page.back { mid - 7 } else { mid };
     write(
         fb,
-        (&mut fonts.body, r + 16, W, (t + b) / 2),
+        (&mut fonts.body, r + 16, W, y),
         &saved,
         CREAM,
         Justify::Left,
     );
+    // Reopened over a game, a second line says when the changes count.
+    if page.back {
+        let restart = to_cp1252(text::MODS_RESTART.get(fr));
+        write(
+            fb,
+            (&mut fonts.note, r + 16, W, mid + 8),
+            &restart,
+            CREAM,
+            Justify::Left,
+        );
+    }
     let words = |tr: &Tr| to_cp1252(tr.get(fr));
     write(
         fb,
@@ -538,7 +579,7 @@ pub(super) fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State, page
     match &page.ask {
         Some(ask) => paint_ask(fb, fonts, state, ask, list),
         None if page.lines.is_empty() => {
-            for (row, tr) in [&text::MODS_EMPTY_1, &text::MODS_EMPTY_2]
+            for (row, tr) in [&text::MODS_EMPTY_1, page.empty_how()]
                 .into_iter()
                 .enumerate()
             {

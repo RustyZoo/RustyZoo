@@ -637,7 +637,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                 Some(Hit::Back) if state.mods.iter_mut().any(modpage::Page::cancel) => {}
                 Some(Hit::Back) => (state.log, state.settings, state.mods) = (None, None, None),
                 Some(Hit::Settings) => state.settings = Some(settings::Page::open(user)),
-                Some(Hit::Mods) => state.mods = Some(modpage::Page::opened(user)),
+                Some(Hit::Mods) => state.mods = Some(modpage::Page::opened(user, state.back)),
                 Some(Hit::Report) => {
                     let form = (&video, &mut pump, state.folder.as_deref());
                     if report(form, (&mut canvas, &texture, &layout)) {
