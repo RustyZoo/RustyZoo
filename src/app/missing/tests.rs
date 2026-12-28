@@ -18,22 +18,25 @@ fn the_box_gives_the_count_and_what_to_do_and_nothing_else() {
     let m = missing(&[("animals", 7), ("building", 5), ("fences", 106)]);
     assert_eq!(
         box_text(m.records(), false),
-        "Some mods are missing: 118 things of this zoo are gone. Put the mods back before you save."
+        "The mods for 118 things in this zoo are missing. \
+         If you save without them, those things will be lost."
     );
     assert_eq!(
         box_text(m.records(), true),
-        "Il manque des mods : 118 éléments de ce zoo ont disparu. \
-         Remettez les mods avant de sauvegarder."
+        "Il manque les mods de 118 éléments de ce zoo. \
+         Si vous sauvegardez sans eux, ces éléments seront perdus."
     );
     // One thing is singular; ground tiles count as things.
     let one = missing(&[("animals", 1)]);
     assert_eq!(
         box_text(one.records(), false),
-        "A mod is missing: 1 thing of this zoo is gone. Put the mod back before you save."
+        "The mod for 1 thing in this zoo is missing. \
+         If you save without it, that thing will be lost."
     );
     assert_eq!(
         box_text(one.records(), true),
-        "Il manque un mod : 1 élément de ce zoo a disparu. Remettez le mod avant de sauvegarder."
+        "Il manque le mod d'un élément de ce zoo. \
+         Si vous sauvegardez sans lui, cet élément sera perdu."
     );
 }
 
@@ -287,11 +290,9 @@ fn a_map_of_the_games_own_files_gets_no_box_and_no_copy_and_neither_does_its_sav
         // The same file, opened as a saved game of the player's, does tell.
         assert!(app.load_saved(path.to_str().unwrap()));
         assert!(
-            app.menu_events
-                .iter()
-                .any(|e| e.starts_with("message Some mods")
-                    || e.starts_with("message A mod")
-                    || e.starts_with("message Il manque"))
+            app.menu_events.iter().any(|e| {
+                e.starts_with("message The mod") || e.starts_with("message Il manque")
+            })
         );
     });
 }
@@ -314,7 +315,7 @@ fn question_box(dir: &std::ffi::OsStr) -> crate::ui::interface::Interface {
     crate::ui::interface::Interface::new(tree, Box::new(tables))
 }
 
-/// Each text of the box, in English and in French, with a count of up to five digits, shows whole
+/// Each text of the box, in English and in French, with a count of up to six digits, shows whole
 /// in the question box of the game at 800 by 600: its scroll bar has nothing to scroll. Checked
 /// on the install of `ZT_DATA_DIR` and on the one of `ZT_DATA_DIR_FR` when it is set.
 #[test]
@@ -323,7 +324,7 @@ fn the_texts_of_the_box_fit_it_without_scrolling() {
     let dirs = ["ZT_DATA_DIR", "ZT_DATA_DIR_FR"].map(std::env::var_os);
     assert!(dirs[0].is_some(), "ZT_DATA_DIR is not set");
     for dir in dirs.iter().flatten() {
-        for n in [1, 2, 118, 99_999] {
+        for n in [1, 2, 118, 999_999] {
             for fr in [false, true] {
                 let mut ui = question_box(dir);
                 assert!(ui.ask(QUESTION, &to_cp1252(&box_text(n, fr)), Buttons::OK));

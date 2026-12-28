@@ -26,19 +26,19 @@ const STEM: usize = 120;
 /// The text of the box: the count of things, and what to do. The detail is in the log file.
 pub(super) fn box_text(n: u32, fr: bool) -> String {
     match (fr, n == 1) {
-        (false, true) => "A mod is missing: 1 thing of this zoo is gone. \
-             Put the mod back before you save."
+        (false, true) => "The mod for 1 thing in this zoo is missing. \
+             If you save without it, that thing will be lost."
             .to_string(),
         (false, false) => format!(
-            "Some mods are missing: {n} things of this zoo are gone. \
-             Put the mods back before you save."
+            "The mods for {n} things in this zoo are missing. \
+             If you save without them, those things will be lost."
         ),
-        (true, true) => "Il manque un mod : 1 élément de ce zoo a disparu. \
-             Remettez le mod avant de sauvegarder."
+        (true, true) => "Il manque le mod d'un élément de ce zoo. \
+             Si vous sauvegardez sans lui, cet élément sera perdu."
             .to_string(),
         (true, false) => format!(
-            "Il manque des mods : {n} éléments de ce zoo ont disparu. \
-             Remettez les mods avant de sauvegarder."
+            "Il manque les mods de {n} éléments de ce zoo. \
+             Si vous sauvegardez sans eux, ces éléments seront perdus."
         ),
     }
 }
