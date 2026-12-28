@@ -198,7 +198,7 @@ pub fn check(base: &Vfs, with: &Vfs, mods: &[Mod]) -> Result<Report, String> {
     // The first mod that holds a name is the one the game reads it from.
     let file_owner = |name: &str| files.iter().position(|held| held.contains(name));
 
-    let registries = same_files(&files, &names, &mut report);
+    let registries = same_files(&alone, &files, &names, &mut report);
 
     // The types: what each mod adds, and what the game makes of them all.
     let (base_cat, cat) = (
@@ -290,8 +290,9 @@ pub fn check(base: &Vfs, with: &Vfs, mods: &[Mod]) -> Result<Report, String> {
 }
 
 /// Files that two or more mods hold, grouped by the mods and the kind of file. Gives the groups of
-/// mods that hold the same registry.
+/// mods that hold a registry of the same name, its bytes the same or not.
 fn same_files(
+    alone: &[Vfs],
     files: &[BTreeSet<String>],
     names: &dyn Fn(&[usize]) -> Vec<String>,
     report: &mut Report,
@@ -302,25 +303,30 @@ fn same_files(
             .for_each(|n| owners.entry(n).or_default().push(i));
     }
     let mut groups: BTreeMap<(Vec<usize>, Clash), Vec<String>> = BTreeMap::new();
+    let mut registries = BTreeSet::new();
     for (name, ixs) in owners.into_iter().filter(|(_, ixs)| ixs.len() > 1) {
         let clash = match name {
             n if is_registry(n) => Clash::Registry,
             n if DEFINITIONS.iter().any(|e| n.ends_with(e)) => Clash::Definition,
             _ => Clash::Other,
         };
-        groups.entry((ixs, clash)).or_default().push(name.clone());
+        // The same bytes in every copy change nothing for the player.
+        let copies: Vec<_> = ixs.iter().map(|&i| alone[i].read(name).ok()).collect();
+        let same = copies[0].is_some() && copies.iter().all(|c| *c == copies[0]);
+        if clash == Clash::Registry {
+            registries.insert(ixs.clone());
+        }
+        if !same {
+            groups.entry((ixs, clash)).or_default().push(name.clone());
+        }
     }
-    let mut registries = Vec::new();
     for ((ixs, clash), files) in groups {
         let mods = names(&ixs);
-        if clash == Clash::Registry {
-            registries.push(ixs);
-        }
         report
             .findings
             .push(Finding::SameFile { mods, clash, files });
     }
-    registries
+    registries.into_iter().collect()
 }
 
 /// Added types of different species or kinds that carry one string number.
@@ -576,20 +582,21 @@ impl fmt::Display for Finding {
             }
             Finding::SameFile { mods, clash, files } => {
                 let (first, all) = (&mods[0], join(mods));
+                let both = if mods.len() == 2 { "both" } else { "all" };
                 let n = plural(files.len(), "definition file");
                 let others = plural(files.len(), "file");
                 let list = some(files);
                 match clash {
                     Clash::Registry => write!(
                         f,
-                        "{all} both have the registry {list}: only {first}'s is used, so the types of the other mods do not exist"
+                        "{all} {both} have the registry {list}: only {first}'s is used, so the types of the other mods do not exist"
                     ),
                     Clash::Definition => write!(
                         f,
-                        "{all} both have {n} ({list}): only {first}'s version is used, the other mods' versions are not used"
+                        "{all} {both} have {n} ({list}): only {first}'s version is used, the other mods' versions are not used"
                     ),
                     Clash::Other => {
-                        write!(f, "{all} both have {others} ({list}): {first}'s are used")
+                        write!(f, "{all} {both} have {others} ({list}): {first}'s are used")
                     }
                 }
             }

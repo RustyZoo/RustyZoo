@@ -272,7 +272,7 @@ pub fn check_mods(install: PathBuf) -> Result<(), CliError> {
     let with = open_with(&install, &mods::enabled(&on), false)?;
     let found = modcheck::check(&base, &with, &on)?;
     for m in &found.mods {
-        let (name, files, replaces) = (&m.name, m.files, m.replaces);
+        let (name, files, replaces) = (escape(&m.name), m.files, m.replaces);
         let (files, replaces) = (
             modcheck::plural(files, "file"),
             modcheck::plural(replaces, "file"),
@@ -290,10 +290,12 @@ pub fn check_mods(install: PathBuf) -> Result<(), CliError> {
         };
         report.line(format_args!("{kind}: {}", escape(&finding.to_string())));
     }
-    let (mods, all) = (found.mods.len(), found.findings.len());
+    let (mods, warnings) = (found.mods.len(), found.findings.len() - errors);
     report.line(format_args!(
-        "{mods} mods checked: {errors} errors, {} warnings",
-        all - errors
+        "{} checked: {}, {}",
+        modcheck::plural(mods, "mod"),
+        modcheck::plural(errors, "error"),
+        modcheck::plural(warnings, "warning")
     ));
     report.finish()?;
     match errors {

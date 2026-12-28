@@ -98,6 +98,15 @@ fn the_same_file_in_two_mods_says_which_wins_and_what_is_lost() {
         // Notes that mods carry along clash with nothing.
         mods.write(&format!("{dir}/readme.txt"), b"hello");
     }
+    // B's copies differ from A's, so that something is lost.
+    mods.write("B/food_zeb.cfg", b"[food]\nzeb = food/zeb.cfg\n; B\n");
+    mods.write("B/food/zeb.cfg", definition(5000, "; B\n").as_bytes());
+    mods.write(
+        "B/food/zeb/idle/idle.ani",
+        b"[animation]\ndir0=food\ndir1=zeb\nanimation=spr\n; B\n",
+    );
+    mods.write("B/food/zeb/spr", b"other sprite");
+    mods.write("B/sounds/roar.wav", b"other");
     let report = run(&game, &mods, "+B|+A");
     let got = lines(&report);
     assert_eq!(got.len(), 3, "{got:?}");
@@ -314,7 +323,10 @@ fn archive_mods_are_looked_at_and_shown_without_their_ending() {
     let (game, mods) = (game(), TempDir::new("mc-zip"));
     let members = |id: i32| {
         [
-            ("food_zeb.cfg", "[food]\nzeb = food/zeb.cfg\n".to_string()),
+            (
+                "food_zeb.cfg",
+                format!("[food]\nzeb = food/zeb.cfg\n; {id}\n"),
+            ),
             ("food/zeb.cfg", definition(id, "")),
             (
                 "food/zeb/idle/idle.ani",
@@ -329,4 +341,43 @@ fn archive_mods_are_looked_at_and_shown_without_their_ending() {
     let report = run(&game, &mods, "+Zebras.ztd|+Other.zip");
     assert!(lines(&report)[0].starts_with("Zebras and Other both have the registry"));
     assert_eq!(report.mods[0].files, 4);
+}
+
+#[test]
+fn the_same_bytes_in_two_mods_change_nothing_and_three_mods_are_all() {
+    let (game, mods) = (game(), TempDir::new("mc-bytes"));
+    for dir in ["A", "B"] {
+        good(&mods, &format!("{dir}/"), "zeb", 5000);
+        mods.write(&format!("{dir}/sounds/roar.wav"), b"same");
+    }
+    // The same registry, definition and sounds byte for byte: nothing for the player to lose,
+    // and the types they make are the same ones.
+    assert!(run(&game, &mods, "").findings.is_empty());
+    // One byte more in a definition: it is found again, with its types.
+    mods.write("B/food/zeb.cfg", definition(5000, "; B\n").as_bytes());
+    let got = lines(&run(&game, &mods, ""));
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert!(got[0].starts_with("A and B both have 1 definition file (food/zeb.cfg)"));
+    // The same names from registries of different names are still found.
+    food(&mods, "C/", "c", &definition(5001, ""));
+    mods.write("C/food_c.cfg", b"[food]\nzeb = food/c.cfg\n");
+    let got = lines(&run(&game, &mods, ""));
+    assert!(
+        got.iter()
+            .any(|l| l.contains("same class, type and subtype")),
+        "{got:?}"
+    );
+    // Three mods: "all", not "both".
+    mods.write("C/food/zeb.cfg", definition(5000, "; C\n").as_bytes());
+    mods.write("C/sounds/roar.wav", b"other");
+    mods.write("B/sounds/roar.wav", b"other");
+    let got = lines(&run(&game, &mods, ""));
+    assert!(
+        got.iter().any(|l| l.starts_with("A, B and C all have")),
+        "{got:?}"
+    );
+    assert!(
+        got.iter().all(|l| !l.contains("A, B and C both")),
+        "{got:?}"
+    );
 }
