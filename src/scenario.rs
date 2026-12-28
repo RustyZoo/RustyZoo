@@ -45,6 +45,8 @@ pub(crate) use tutorial::{end_text, is_tutorial, next_tutorial};
 #[cfg(test)]
 mod chain_tests;
 #[cfg(test)]
+mod keys_tests;
+#[cfg(test)]
 mod order_tests;
 #[cfg(test)]
 mod shipped_tests;

@@ -72,18 +72,15 @@ impl Scenario {
     /// scenario's.
     pub(crate) fn words_by_name(&self, saved: &Goals, words: &[u32]) -> Option<Vec<u32>> {
         let first = self.origin.files.first()?;
-        if saved.words.len() != words.len() || saved.files.first() != Some(first) {
+        let files: Vec<String> = saved.files.iter().map(|f| normalise(f)).collect();
+        if saved.words.len() != words.len() || files.first() != Some(first) {
             return None;
         }
         let mut waiting: HashMap<(&str, &str), VecDeque<u32>> = HashMap::new();
         for ((file, name), word) in saved.words.iter().zip(words) {
-            let Some(file) = saved.files.get(*file as usize) else {
-                continue;
-            };
-            waiting
-                .entry((file, name))
-                .or_default()
-                .push_back(*word);
+            if let Some(file) = files.get(*file as usize) {
+                waiting.entry((file, name)).or_default().push_back(*word);
+            }
         }
         let today = self.goal_names();
         Some(
