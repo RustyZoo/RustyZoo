@@ -86,6 +86,7 @@ impl App<'_> {
     /// failed save keeps the file that was there.
     fn write_zoo(&mut self, path: &Path) -> Result<(), String> {
         let bytes = self.saved_bytes()?;
+        self.keep_old(path)?;
         let done = crate::userdir::write_atomic(path, &bytes);
         if done.is_ok() {
             crate::savesync::saved();
@@ -284,7 +285,12 @@ impl App<'_> {
 
     /// Writes the game to `path` in `dir` (made if missing), then makes it the last file and goes
     /// on with the question it answers. A failed write shows its message.
-    fn write_named(&mut self, dir: &Path, path: &Path, then: Option<Asked>) {
+    pub(super) fn write_named(&mut self, dir: &Path, path: &Path, then: Option<Asked>) {
+        // The old file of a zoo read without all its content is copied first; when it cannot be,
+        // nothing is written over it and the player is told (the copy is made once).
+        if let Err(text) = self.keep_old(path) {
+            return self.say(&text);
+        }
         let written = std::fs::create_dir_all(dir)
             .map_err(|e| e.to_string())
             .and_then(|()| self.write_zoo(path));

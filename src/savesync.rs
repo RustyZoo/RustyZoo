@@ -226,7 +226,7 @@ fn sibling_name(name: &str, mtime: u64, taken: &BTreeSet<String>) -> String {
 }
 
 /// The date of a day count since 1970-01-01.
-fn civil(days: u64) -> (u64, u64, u64) {
+pub(crate) fn civil(days: u64) -> (u64, u64, u64) {
     let z = days + 719468;
     let era = z / 146097;
     let doe = z % 146097;

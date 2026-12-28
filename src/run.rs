@@ -435,6 +435,7 @@ fn load_game(
     if let Some(cash) = cash {
         money.set_cash(cash);
     }
+    rustyzoo::zoo::Missing::warn(&zoo, vfs, member);
     Ok((catalogue, zoo, money))
 }
 
