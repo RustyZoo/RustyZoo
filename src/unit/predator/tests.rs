@@ -525,3 +525,17 @@ fn a_staff_member_in_an_exhibit_is_no_prey() {
     w.place_unit(at, (x, y, 0), 0);
     assert_eq!(hunt_mode(&w, &cat, 60, 0), 0);
 }
+
+#[test]
+fn the_prey_of_a_user_type_comes_from_the_first_section_with_a_key_but_not_of_a_built_in_one() {
+    let ini = "[Global]\nDefaultSubtype=m\n[m/Characteristics/Integers]\ncPrey=9500\n\
+        [y/Characteristics/Integers]\ncBabiesAttack=1\n";
+    let young = |id| EntityType {
+        name_id: id,
+        ..crate::fixtures::ty("animals", "yeti", "y", ini)
+    };
+    // A built-in young without the key takes the list of the default subtype.
+    assert!(preys_on(&young(7001), 9500));
+    // A user-made one is left without prey, the section of the young having a key.
+    assert!(!preys_on(&young(19000), 9500));
+}
