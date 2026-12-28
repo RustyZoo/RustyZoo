@@ -170,7 +170,7 @@ impl App<'_> {
     }
 
     /// Shows `text` on the message line, a pause or not. Whether a game is open.
-    fn say_outside(&mut self, text: &str) -> bool {
+    pub fn say_outside(&mut self, text: &str) -> bool {
         if let (Some(_), Some(ui)) = (&self.game, &mut self.ui) {
             ui.message_after_pause(&to_cp1252(text), kinds::PLAIN);
         }

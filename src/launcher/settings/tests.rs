@@ -259,6 +259,58 @@ fn the_box_of_the_bots_writes_a_port_and_keeps_one_set_by_hand() {
     }
 }
 
+/// A port that is held by the listener, and the same port freed.
+fn held_port() -> (std::net::TcpListener, u16) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    (listener, port)
+}
+
+#[test]
+fn a_port_that_cannot_be_opened_is_said_on_the_tab_of_the_bots() {
+    let (held, port) = held_port();
+    let user = User::new("busy", &format!("streamApi={port}\n"));
+    let mut page = user.page();
+    // Not asked on the first tab, nor drawn there.
+    assert!(!page.blocked);
+    user.click(&mut page, Hit::Tab(Tab::Obs));
+    assert!(page.blocked);
+    assert!(*page.line().0 == text::PORT_BUSY);
+    assert_eq!(page.line().1, RED);
+    // Drawn in red under the buttons, with the port, in both languages.
+    let mut state = tests_state(true, [true, true]);
+    let mut shot = |user: &User, fr: bool| {
+        let mut page = user.page();
+        user.click(&mut page, Hit::Tab(Tab::Obs));
+        state.french = fr;
+        state.settings = Some(page);
+        crate::launcher::tests::drawn(&mut Fonts::new(), &state).pixels
+    };
+    let busy = [shot(&user, false), shot(&user, true)];
+    assert_ne!(busy[0], busy[1]);
+    // The box off: nothing to say. On again: asked again.
+    user.click(&mut page, Hit::Flip(Set::Bots));
+    assert!(!page.blocked);
+    assert!(*page.line().0 == text::ALLOW_FIRST);
+    user.click(&mut page, Hit::Flip(Set::Bots));
+    assert!(page.blocked);
+    // Another tab says nothing; the port is free when the tab comes back.
+    user.click(&mut page, Hit::Tab(Tab::Game));
+    assert!(!page.blocked);
+    drop(held);
+    user.click(&mut page, Hit::Tab(Tab::Obs));
+    assert!(!page.blocked);
+    assert!(page.line().0 == Tab::Obs.sets().1);
+    assert_ne!(shot(&user, false), busy[0]);
+    // A port held by a server of the game is as busy as one held by another program.
+    let again = User::new("busy-game", &format!("streamApi={port}\n"));
+    let mut page = again.page();
+    let listener = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
+    again.click(&mut page, Hit::Tab(Tab::Obs));
+    assert!(page.blocked);
+    drop(listener);
+}
+
 #[test]
 fn the_address_and_the_key_are_copied_from_the_files_of_the_game_and_not_drawn() {
     let user = User::new("copy", "streamApi=8123\n");
@@ -442,6 +494,10 @@ fn every_label_fits_in_both_languages_at_every_scale() {
                 let width = fonts.note.at(&fb).width(&say(tr));
                 assert!(width <= room(W - 48), "{} {pixels}", tr.get(fr));
             }
+            // The longest port.
+            let busy = to_cp1252(&text::PORT_BUSY.fill(fr, &["65535"]));
+            let width = fonts.note.at(&fb).width(&busy);
+            assert!(width <= room(W - 48), "{fr} {pixels}");
             let width = fonts.body.at(&fb).width(&say(&text::SAVED_AT_ONCE));
             assert!(width <= room(W - 24 - 140), "{fr} {pixels}");
             // The label, and how many pixels it has: up to the first tab, a field or a button.

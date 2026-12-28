@@ -118,6 +118,7 @@ table! {
     COPY_KEY = "Copy the key for bots", "Copier la clé pour les bots";
     OVERLAY_NOTE = "In OBS, add a Browser source and paste the address.", "Dans OBS, ajoutez une source « Navigateur » et collez l'adresse.";
     ALLOW_FIRST = "Tick the first box to copy these.", "Cochez la première case pour pouvoir les copier.";
+    PORT_BUSY = "Port {} cannot be opened. Close any other game or program using it.", "Impossible d'ouvrir le port {}. Fermez l'autre jeu ou programme qui l'utilise.";
     COPIED = "Copied. Don't show it on stream.", "Copié. Ne le montrez pas en stream.";
     COPY_FAILED = "Could not copy.", "La copie a échoué.";
     SCROLL = "Scroll with the mouse wheel", "Défilez avec la molette de la souris";
