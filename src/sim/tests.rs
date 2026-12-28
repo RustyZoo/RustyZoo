@@ -696,7 +696,13 @@ fn a_save_of_a_run_says_its_profile() {
     let (zoo, money) = Zoo::parse_money(&crate::zoo::tests::file(106, 8, 8, &[], &[])).unwrap();
     let world = World::with_language(zoo, |_| None, crate::strings::Language::shipped());
     let mut run = Run::new((b"", b""), own(), world, money, 1);
-    let said = |run: &mut Run| Zoo::addition(&run.save().unwrap()).unwrap().vers.unwrap().profile;
+    let said = |run: &mut Run| {
+        Zoo::addition(&run.save().unwrap())
+            .unwrap()
+            .vers
+            .unwrap()
+            .profile
+    };
     assert_eq!(said(&mut run), "faithful");
     run.world.profile = Profile::Enhanced;
     assert_eq!(said(&mut run), "enhanced");

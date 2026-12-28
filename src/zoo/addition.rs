@@ -56,10 +56,7 @@ impl Vers {
     fn decode(mut data: &[u8]) -> Option<Vers> {
         let profile = read_text(&mut data)?;
         let count = u32::from_le_bytes(take(&mut data, 4)?.try_into().ok()?) as usize;
-        // Each switch takes at least its length: the count is tested before anything is allocated.
-        if count > data.len() / 4 {
-            return None;
-        }
+        // A count past the bytes ends at the first string that is missing: nothing is reserved for it.
         let switches = (0..count)
             .map(|_| read_text(&mut data))
             .collect::<Option<_>>()?;
