@@ -172,8 +172,12 @@ pub(super) fn pad(
         },
         _ => return None,
     }?;
-    let page = state.settings.as_mut();
-    if let Some(to) = page.and_then(|page| page.roll(state.focus?, dir, spots)) {
+    let from = state.focus;
+    let words = state.settings.as_mut().zip(from);
+    let rolled = words.and_then(|(page, from)| page.roll(from, dir, spots));
+    let mods = state.mods.as_mut().zip(from);
+    let rolled = rolled.or_else(|| mods.and_then(|(page, from)| page.roll(from, dir, spots)));
+    if let Some(to) = rolled {
         state.focus = Some(to);
         return None;
     }
@@ -277,7 +281,8 @@ mod tests {
         // Down the page, top to bottom, each row once.
         assert_eq!(step(&spots, Hit::Changelog, Dir::Down), Some(Hit::Browse));
         let below = step(&spots, Hit::Browse, Dir::Down).unwrap();
-        assert!([faithful, enhanced].contains(&below), "{below:?}");
+        assert_eq!(below, Hit::Mods);
+        assert_eq!(step(&spots, below, Dir::Left), Some(enhanced));
         let bottom = step(&spots, below, Dir::Down).unwrap();
         assert!(
             [Hit::Quit, Hit::Show, Hit::Play].contains(&bottom),
@@ -285,8 +290,9 @@ mod tests {
         );
         // Along a row, and round it.
         assert_eq!(step(&spots, faithful, Dir::Right), Some(enhanced));
-        assert_eq!(step(&spots, enhanced, Dir::Right), Some(faithful));
-        assert_eq!(step(&spots, faithful, Dir::Left), Some(enhanced));
+        assert_eq!(step(&spots, enhanced, Dir::Right), Some(Hit::Mods));
+        assert_eq!(step(&spots, Hit::Mods, Dir::Right), Some(faithful));
+        assert_eq!(step(&spots, faithful, Dir::Left), Some(Hit::Mods));
         assert_eq!(go(&spots, Hit::Quit, &[Dir::Right, Dir::Right]), Hit::Play);
         assert_eq!(step(&spots, Hit::Play, Dir::Right), Some(Hit::Quit));
         assert_eq!(

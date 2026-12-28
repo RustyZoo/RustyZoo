@@ -6,6 +6,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use rustyzoo::{crash, update};
+use sdl3::EventPump;
+use sdl3::event::Event;
 use sdl3::video::Window;
 
 #[cfg(not(target_os = "emscripten"))]
@@ -14,7 +16,7 @@ use super::layout::Layout;
 use super::pick::Slot;
 #[cfg(not(target_os = "ios"))]
 use super::pick::{Told, tell};
-use super::{SCALE, State, W};
+use super::{SCALE, State, W, text};
 
 /// Set by a game that ended to show the settings: the launcher opens again (see [`start`]).
 static REOPEN: AtomicBool = AtomicBool::new(false);
@@ -158,4 +160,40 @@ pub(super) fn browse(from: Option<&Path>, window: &Window, slot: Slot) {
 #[cfg(target_os = "ios")]
 pub(super) fn browse(_from: Option<&Path>, _window: &Window, slot: Slot) {
     crate::ios::pick_folder(slot);
+}
+
+/// Flips the update box, and keeps the choice at once unless it is a reopened launcher (`setup`)
+/// outside the update page.
+pub(super) fn toggle_updates(state: &mut State, user: Option<&Path>, setup: bool) {
+    let on = !state.updates.unwrap_or(true);
+    state.updates = Some(on);
+    let now = !setup || state.offer.is_some();
+    if let Some(Err(e)) = user.filter(|_| now).map(|dir| update::set_enabled(dir, on)) {
+        eprintln!("rustyzoo: warning: the update choice is not kept: {e}");
+    }
+}
+
+/// What the update page says of an install that failed.
+pub(super) fn not_installed(failed: &update::Failed, french: bool) -> String {
+    match failed {
+        update::Failed::Untouched(e) => text::NOT_UPDATED.fill(french, &[&e.to_string()]),
+        update::Failed::NotStarted(e) => text::NOT_STARTED.fill(french, &[&e.to_string()]),
+    }
+}
+
+/// The gamepads, only to receive their events, plugged in at any time.
+pub(super) fn watch_pads(sdl: &sdl3::Sdl) -> Option<crate::window::pad::Pad> {
+    let settings = crate::window::pad::Settings {
+        speed: 100,
+        invert_y: false,
+    };
+    crate::window::pad::Pad::open(sdl, settings)
+}
+
+/// The events of one frame: the first within `wait` milliseconds (`None` on a timeout), then all
+/// that are already queued. Handled one per frame, a stream of mouse moves would hold a click back.
+pub(super) fn next_events(pump: &mut EventPump, wait: u32) -> Vec<Option<Event>> {
+    let mut events = vec![pump.wait_event_timeout_ms(wait)];
+    events.extend(pump.poll_iter().map(Some));
+    events
 }

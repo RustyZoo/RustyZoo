@@ -97,6 +97,8 @@ impl Shown {
             Hit::Quit => self.quit || self.back,
             Hit::Icloud => self.icloud && !self.trials && !self.copying,
             Hit::GameCenter => self.game_center,
+            // The web page has no window of its own, so no page of mods.
+            Hit::Mods => !cfg!(target_os = "emscripten"),
             _ => true,
         }
     }
@@ -128,7 +130,7 @@ pub(super) fn place(hit: Hit, n: usize, extra: i32) -> [i32; 4] {
     } else {
         match hit {
             Hit::Answer(..) => -extra - PROFILE_ROW,
-            Hit::Edition(_) => -extra,
+            Hit::Edition(_) | Hit::Mods => -extra,
             _ => 0,
         }
     };
@@ -186,6 +188,8 @@ pub(super) fn page_hit(state: &State, x: i32, y: i32, extra: i32) -> Option<Hit>
         log_hit(x, y, n, extra)
     } else if let Some(page) = &state.settings {
         page.hit(x, y, n, extra)
+    } else if let Some(page) = &state.mods {
+        page.hit(x, y, n, extra)
     } else if state.trials.license.is_some() {
         trial::hit(x, y, n, extra)
     } else {
@@ -208,6 +212,9 @@ pub(super) fn spots(state: &State, shown: &Shown, extra: i32) -> Vec<(Hit, [i32;
         return vec![(Hit::Back, place(Hit::Quit, n, extra))];
     }
     if let Some(page) = &state.settings {
+        return page.places(n, extra);
+    }
+    if let Some(page) = &state.mods {
         return page.places(n, extra);
     }
     if state.trials.license.is_some() {
