@@ -114,10 +114,22 @@ pub fn write(user_dir: &Path, shown: &[Mod]) -> Result<(), String> {
 
 /// Whether a file name can be kept in the list: no separator or control character, no space at
 /// either end (the settings file would not give it back as written).
-fn listable(name: &str) -> bool {
+pub fn listable(name: &str) -> bool {
     !name.contains(SEPARATOR)
         && !name.contains(char::is_control)
         && name == name.trim_matches(char::is_whitespace)
+}
+
+/// Takes `name` out of the saved list of `user_dir`, for a mod that was removed from the folder: a
+/// mod added again later starts as a new one. A name that is not listed changes nothing.
+pub fn forget(user_dir: &Path, name: &str) -> Result<(), String> {
+    let mut entries = read(user_dir);
+    let before = entries.len();
+    entries.retain(|entry| entry.name != name);
+    if entries.len() == before {
+        return Ok(());
+    }
+    userdir::save(user_dir, SECTION, KEY, &format(&entries))
 }
 
 /// The mods in `dir`, ordered and switched by `saved`. A folder that does not exist has none. What
