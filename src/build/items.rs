@@ -119,40 +119,16 @@ pub(crate) fn integer_text<'a>(ty: &'a EntityType, key: &str) -> Option<&'a [u8]
 }
 
 /// The preferred-object number of an animal type, the tooltip id of its preference icon (unit
-/// placing 17.4). A built-in type reads the integer of `cPrefIconID`. A user type keeps the
-/// value as text and resolves it once the catalogue is built: an integer of 100 or more is the
-/// number, anything smaller is the name of a user type, lower-cased, whose name id is the number
-/// (0 for an unknown name or a missing key).
+/// placing 17.4). A built-in type reads the integer of `cPrefIconID`. A user type reads the first
+/// value of the list (the sections of mods 17.4 point 13) as the number it is, or the name of a
+/// user type, whose name id is the number (0 for an unknown name or a missing key).
 pub(crate) fn preferred_object(cat: &Catalogue, ty: &EntityType) -> i32 {
     if !crate::usertext::NAMES.contains(&ty.name_id) {
         return number(ty, "cPrefIconID").map_or(0, |v| v as i32);
     }
-    let Some(text) = integer_text(ty, "cPrefIconID") else {
-        return 0;
-    };
-    // C atoi: no hexadecimal.
-    let leading = if text.trim_ascii_start().starts_with(b"0x") {
-        0
-    } else {
-        crate::config::to_int(text).unwrap_or(0)
-    };
-    if leading >= 100 {
-        return leading;
-    }
-    let name = text.to_ascii_lowercase();
-    let mut user = cat
-        .types
-        .iter()
-        .filter(|t| crate::usertext::NAMES.contains(&t.name_id));
-    user.find(|t| {
-        let own = if t.class == "animals" {
-            &t.type_name
-        } else {
-            &t.subtype
-        };
-        own.eq_ignore_ascii_case(&name)
-    })
-    .map_or(0, |t| t.name_id)
+    let list = crate::entity::user_list(ty, "cPrefIconID");
+    list.first()
+        .map_or(0, |v| crate::entity::user_number(&cat.types, v))
 }
 
 /// A number of the plain `[Characteristics/Integers]`, whatever the subtype (`cExpansionID`,

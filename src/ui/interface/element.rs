@@ -1,7 +1,10 @@
 //! What the scenarios do to elements by id: disable, hide, and read a row of a list.
 
 use super::Interface;
-use crate::ui::layout::{DISABLED, Dim, HIDDEN, Kind, LOCKED, NEVER_SHOWN, Pos, SELECTED};
+use crate::tga::Texture;
+use crate::ui::layout::{
+    DISABLED, Dim, HIDDEN, Justify, Kind, LOCKED, NEVER_SHOWN, Picture, Pos, Rgb, SELECTED,
+};
 
 impl Interface {
     /// Adds a button `id` with the look of the button `template`, `step` pixels below it, in its
@@ -31,6 +34,81 @@ impl Interface {
         (e.action, e.target) = (0, 0);
         self.dirty = true;
         true
+    }
+
+    /// Adds a button that is a plate with a text on it, in the layout of the button `template`
+    /// below all its other elements (the pictures of the layout cover it where they overlap it),
+    /// anchored to the template: the pictures are `plates` (at rest, lit, pressed;
+    /// the pixels of the colour of the top left one are not part of the button), the font and
+    /// shadow those of the element `style` (the template's own when there is none), the colours
+    /// of the text at rest, lit and pressed `colors`, at `at` from the top left of the template.
+    /// Nothing is added for a missing element or an id already in use. The caller resolves the
+    /// tree again.
+    pub(crate) fn add_plate_button(
+        &mut self,
+        (template, style): (i32, i32),
+        id: i32,
+        at: (i32, i32),
+        plates: [Texture; 3],
+        colors: [Rgb; 3],
+    ) -> bool {
+        let (t, s) = (self.tree.find(template), self.tree.find(style));
+        let Some(t) = t.filter(|_| self.tree.find(id).is_none()) else {
+            return false;
+        };
+        let s = s.unwrap_or(t);
+        let Some(parent) = self.tree.elements[t].parent else {
+            return false;
+        };
+        let font = self.tree.elements[s].look.clone();
+        let size = (plates[0].width as i32, plates[0].height as i32);
+        let first = self.tree.pictures.images.len();
+        self.tree.pictures.images.extend(plates);
+        let [normal, lit, pressed] = [0, 1, 2].map(|i| Some(Picture::Image(first + i)));
+        let new = self.tree.add_copy(t, id, parent, t);
+        let e = &mut self.tree.elements[new];
+        // From the far edge of the template when negative: the template's own height is the
+        // caller's to count.
+        (e.x, e.y) = (Pos::Num(at.0), Pos::Num(at.1));
+        (e.dx, e.dy) = (Dim::Num(size.0), Dim::Num(size.1));
+        (e.help_id, e.helps, e.text) = (Vec::new(), Vec::new(), Some(Vec::new()));
+        (e.action, e.target, e.x_border, e.y_border) = (0, 0, 0, 0);
+        (e.look.animation, e.look.normal, e.look.icon) = (Vec::new(), normal, None);
+        (e.look.font, e.look.justify, e.look.shadow_text) =
+            (font.font, Justify::Center, font.shadow_text);
+        // Any text id makes the button a text button.
+        e.look.text_id = vec![0];
+        (e.look.fore_color, e.look.highlight_color) = (colors[0], colors[1]);
+        e.transparent = true;
+        e.layer = -1;
+        e.look.color_as_icon = false;
+        if let Kind::Button(b) = &mut e.kind {
+            (b.highlighted, b.selected, b.grayed) = (lit, pressed, normal);
+            (b.select_color, b.gray_color) = (colors[2], colors[0]);
+        }
+        self.dirty = true;
+        true
+    }
+
+    /// The rectangle of the element `id` on the screen (left, top, width, height).
+    pub(crate) fn rect_of(&self, id: i32) -> Option<(i32, i32, i32, i32)> {
+        Some(self.tree.rect(self.tree.find(id)?))
+    }
+
+    /// Puts the element `id` at `y` from the far edge of its anchor (negative, as
+    /// [`Interface::add_plate_button`] sets it) and shows it or not; whether something changed.
+    /// The caller resolves the tree again when it did.
+    pub(crate) fn slide_plate(&mut self, id: i32, y: i32, shown: bool) -> bool {
+        let Some(i) = self.tree.find(id) else {
+            return false;
+        };
+        let was = (self.tree.elements[i].y, self.tree.elements[i].state);
+        self.tree.elements[i].y = Pos::Num(y);
+        self.reveal(id, shown);
+        let e = &self.tree.elements[i];
+        let changed = was != (e.y, e.state);
+        self.dirty |= changed;
+        changed
     }
 
     /// Widens the button `id` (one added by [`Interface::add_button_below`], resolved) to hold its

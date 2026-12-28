@@ -72,6 +72,7 @@ macro_rules! playing {
 
 pub use command::{Command, External, Key, Mouse, NAME_LIMIT, SAY_LIMIT};
 pub use external::{Kind, Names};
+pub use game_speed::STEP_BUDGET;
 pub use options::OPTIONS_BUTTON;
 pub use told::UnitSound;
 
@@ -228,6 +229,12 @@ pub struct App<'a> {
     quit: bool,
     /// The paused message (string 400) is on the message line (input 4.5).
     pause_said: bool,
+    /// The game speed of the game played, x1 when one starts (the enhanced profile).
+    speed: game_speed::Speed,
+    /// How far out of the bar the speed plate is, and for how long (interface only).
+    drawer: game_speed::Drawer,
+    /// The time a pass may spend on the steps of a speed above x1; `None`: no bound.
+    step_budget: Option<std::time::Duration>,
     pointer: Option<(i32, i32)>,
     /// The window is active (no `Pointer(None)` since the last `Pointer(Some)`).
     active: bool,
@@ -454,6 +461,9 @@ impl<'a> App<'a> {
             timers,
             quit: false,
             pause_said: false,
+            speed: Default::default(),
+            drawer: Default::default(),
+            step_budget: None,
             pointer: None,
             active: true,
             on_map: true,
@@ -589,6 +599,7 @@ impl<'a> App<'a> {
         self.acted = 0;
         self.busy = false;
         (self.music_changed, self.music_restarted) = (false, false);
+        self.drawer.now = now;
         if let Some(ui) = &mut self.ui {
             ui.set_time(now);
         }
@@ -634,6 +645,8 @@ impl<'a> App<'a> {
         if let Some(period) = self.fired.interface {
             self.scroll_view(now);
             self.pause_message();
+            self.speed_button();
+            self.speed_drawer();
             self.minimap_pass(now);
             if let Some(ui) = &mut self.ui {
                 if let Some(game) = &self.game {
@@ -658,51 +671,10 @@ impl<'a> App<'a> {
         }
         let modal = self.modal();
         let held = self.scenario_held();
-        let mut month_end = false;
+        let (mut month_end, mut hashes) = (false, Vec::new());
         self.scenario_sync();
-        if let Some(game) = &mut self.game
-            && let Some(step) = self.fired.step
-            && !(game.paused || modal || held)
-        {
-            let data = Library {
-                catalogue: self.renderer.catalogue(),
-                vfs: self.renderer.vfs(),
-                timings: &self.timings,
-            };
-            // The session flags go in with the step, and come back as the rules left them.
-            game.world.units.cheat = self.cheats.flags;
-            game.world.units.hearing = game.hearing();
-            game.world.units.eggs_hatch_fast = self.cheats.eggs_hatch_fast;
-            let (season, cat) = (&mut self.cheats.season, self.renderer.catalogue());
-            let (vehicles, mut trio) = (&mut game.vehicles, false);
-            let report = self.sim.step_hooked(crate::sim::Step {
-                data: &data,
-                cat,
-                world: &mut game.world,
-                money: &mut game.money,
-                ms: step,
-                update: &mut |_, _, _| {},
-                created: &mut |sim, world| {
-                    trio = world.units.cheat.lions_tigers_bears;
-                    crate::cheat::guest_flights(season, &data, cat, sim, world, vehicles)
-                },
-            });
-            self.cheats.flags = game.world.units.cheat;
-            month_end = report.month_end;
-            if report.month_end {
-                self.money_events.push(format!(
-                    "month {} year {}",
-                    game.money.month, game.money.year
-                ));
-            }
-            if report.water_moved {
-                self.exhibits_told();
-            }
-            self.status_told(report.bars);
-            if report.arrived {
-                self.guest_created(trio);
-            }
-            self.research_done();
+        if let Some(step) = self.fired.step {
+            (month_end, hashes) = self.run_steps(step, modal, held);
         }
         self.autosaves(month_end);
         self.scenario_effects();
@@ -716,6 +688,7 @@ impl<'a> App<'a> {
         self.tell_money(now);
         self.lines.menu = std::mem::take(&mut self.menu_events);
         self.lines.sim = self.sim.take_lines();
+        self.lines.sim.append(&mut hashes);
         // The state hash at each month change, so that two runs of a game can be compared by it.
         if month_end && let Some(game) = &self.game {
             let hash = crate::sim::hash::state(&self.sim, &game.world, &game.money);
@@ -752,6 +725,7 @@ mod command;
 mod exhibits;
 mod external;
 mod facts;
+mod game_speed;
 mod gates;
 mod guest_panel;
 mod help;
@@ -811,6 +785,8 @@ mod cheat_season_tests;
 mod cheat_tests;
 #[cfg(test)]
 mod colour_tab_tests;
+#[cfg(test)]
+mod game_speed_tests;
 #[cfg(test)]
 mod hover_tests;
 #[cfg(test)]

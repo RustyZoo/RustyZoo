@@ -908,3 +908,49 @@ fn a_smoothed_font_is_never_bilevel_and_keeps_it_when_resized() {
     }
     assert!(Font::request("Arial", "9").resized(17).bilevel());
 }
+
+/// How many stretches of rows with ink a glyph has (the dot and the stem of `i` are two).
+fn row_runs(g: &Glyph, min: u8) -> usize {
+    let mut runs = 0;
+    let mut inked = false;
+    for row in g.coverage.chunks(g.width.max(1)).take(g.height) {
+        let now = row.iter().any(|&c| c >= min);
+        runs += usize::from(now && !inked);
+        inked = now;
+    }
+    runs
+}
+
+/// The characters whose outline has a part apart from the rest: dots, accents, bars.
+const APART: &str = "ij:;!?éèêëàâäîïôöùûüñçå";
+
+/// Every size from 8 to 24 pixels per em, both weights: each separate part of these characters
+/// shows, at least one row high and one empty row from the next, as the outline draws it. The few
+/// loss left is the accents of `è ö ü` at 9 pixels per em, which the hinter draws too faint to
+/// show without smoothing: not a height the vertical fit took.
+#[test]
+fn separate_parts_of_a_glyph_stay_visible_and_apart() {
+    let mut lost = vec![];
+    for bold in [false, true] {
+        let big = Font::new(bold, 100, bold);
+        for ppem in 8..=24 {
+            let mut font = Font::new(bold, ppem, bold);
+            let min = if font.bilevel() { 128 } else { 64 };
+            let mut chars = String::new();
+            for c in APART.chars() {
+                let byte = to_cp1252_exact(c).unwrap();
+                let id = big.face.id(byte);
+                let outline = raster::glyph(&big.face.outlines, None, id, (bold, 100, false), 0);
+                if row_runs(font.glyph(byte), min) < row_runs(&outline, 128) {
+                    chars.push(c);
+                }
+            }
+            if !chars.is_empty() {
+                lost.push((bold, ppem, chars));
+            }
+        }
+    }
+    let known = [(false, 9, "èöü")];
+    let lost: Vec<_> = lost.iter().map(|(b, p, c)| (*b, *p, c.as_str())).collect();
+    assert_eq!(lost, known);
+}
