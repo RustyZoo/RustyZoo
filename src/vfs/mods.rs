@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use super::{Failure, KEPT_OPEN, Source, Vfs, index_directory, open_archive};
+use super::{Failure, Source, Vfs, index_directory, open_archive};
 
 /// The archives directly in a folder (`files` is its index), the greatest lower-cased name first.
 pub(super) fn archives_of(files: &HashMap<String, PathBuf>) -> Vec<PathBuf> {
@@ -40,7 +40,8 @@ pub fn check_archive(path: &Path) -> Result<(), Unusable> {
 
 impl Vfs {
     /// The files of the mod at `path` alone, with none of the game: what a check of the mod sees.
-    /// A mod that cannot be used gives no file.
+    /// A mod that cannot be used gives no file. No archive stays open, so that a check of many
+    /// mods at once does not reach the limit of open files.
     pub fn of_mod(path: &Path) -> Vfs {
         let mut vfs = Vfs {
             root: path.to_path_buf(),
@@ -49,15 +50,16 @@ impl Vfs {
             warnings: Vec::new(),
             mods: Vec::new(),
             library_dirs: Vec::new(),
+            keep: 0,
         };
         vfs.add_mods(&[path.to_path_buf()], &mut 0);
         vfs
     }
 
-    /// Appends an archive. Only the first [`KEPT_OPEN`] stay open (`kept` counts them).
+    /// Appends an archive. Only the first `keep` stay open (`kept` counts them).
     pub(super) fn push_archive(&mut self, mut source: Source, kept: &mut usize) {
         if let Source::Archive { file, .. } = &mut source
-            && *kept >= KEPT_OPEN
+            && *kept >= self.keep
         {
             *file = None;
         }
