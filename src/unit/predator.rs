@@ -37,6 +37,12 @@ pub(crate) fn escaped(world: &World) -> Vec<usize> {
 /// Whether the `cPrey` lines of an animal type hold `id`: the lines of its subtype, else of its
 /// default subtype, else the plain ones.
 fn preys_on(ty: &EntityType, id: i32) -> bool {
+    if crate::usertext::NAMES.contains(&ty.name_id) {
+        // A user type's first section with a key decides; its names are numbers by now.
+        return crate::entity::user_list(ty, "cPrey")
+            .iter()
+            .any(|v| to_int(v) == Some(id));
+    }
     let Some(config) = ty.config.as_deref() else {
         return false;
     };
