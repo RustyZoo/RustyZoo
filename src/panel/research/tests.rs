@@ -2,7 +2,7 @@ use super::*;
 use crate::fixtures::Install;
 use crate::research::{Category, Level, Program};
 use crate::ui::draw::Strings;
-use crate::ui::layout::{DISABLED, HIDDEN, Tree as Layout};
+use crate::ui::layout::{DISABLED, HIDDEN, Kind, Tree as Layout};
 
 struct Texts;
 
@@ -58,6 +58,8 @@ fn panel_in_game(name: &str) -> (Interface, Vfs) {
         ("ui/root.lyt", root.as_bytes().to_vec()),
         ("ui/p.lyt", layout.into_bytes()),
         ("ui/g.tga", tga()),
+        ("ui/sharedui/checkbxN.tga", tga()),
+        ("ui/sharedui/checkbxS.tga", tga()),
     ];
     let install = Install::new(name, &files);
     let vfs = Vfs::open(&install.0).unwrap();
@@ -280,4 +282,45 @@ fn the_selector_button_shows_the_selected_row_and_filters_the_list() {
     assert!(told.contains("ticks 1 "), "{told}");
     let (_, told) = ticks(3, "Aqua");
     assert!(told.contains("ticks  "), "{told}");
+}
+
+#[test]
+fn the_base_game_alone_draws_its_own_check_pair_without_a_warning() {
+    let (mut ui, vfs) = panel_in_game("research-panel-checks");
+    assert_eq!(
+        checks(&vfs),
+        ["ui/sharedui/checkbxN.tga", "ui/sharedui/checkbxS.tga"]
+    );
+    let t = tree();
+    ui.set_button(TABS[1], true, true);
+    Panel::default().refresh(&mut ui, Some(&t), &vfs, (0, ""));
+    let Kind::ListBox(l) = &ui.tree.elements[ui.tree.find(4022).unwrap()].kind else {
+        panic!("not a list");
+    };
+    assert!(!l.rows.rows.is_empty() && l.rows.rows.iter().all(|r| r.icon.is_some()));
+    assert_eq!(ui.tree.warnings, Vec::<String>::new());
+}
+
+#[test]
+fn the_check_pair_is_chosen_whole() {
+    let ani = "[animation]\nanimation=x\n";
+    let names = |files: &[&str]| {
+        let files: Vec<_> = files
+            .iter()
+            .map(|f| (*f, ani.as_bytes().to_vec()))
+            .collect();
+        let install = Install::new("research-check-pair", &files);
+        checks(&Vfs::open(&install.0).unwrap())
+    };
+    let old = ["ui/sharedui/checkbxN.tga", "ui/sharedui/checkbxS.tga"];
+    let new = [
+        "ui/sharedui/checkbx1/checkbx1",
+        "ui/sharedui/checkbx2/checkbx2",
+    ];
+    let one = "ui/sharedui/checkbx1/checkbx1.ani";
+    let two = "ui/sharedui/checkbx2/checkbx2.ani";
+    assert_eq!(names(&[]), old);
+    assert_eq!(names(&[one]), old, "half a pair is no pair");
+    assert_eq!(names(&[two]), old);
+    assert_eq!(names(&[one, two]), new);
 }

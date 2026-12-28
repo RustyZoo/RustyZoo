@@ -5,7 +5,7 @@
 //! tree and returns the `panel` log line when what they show changed.
 
 use crate::panel::exhibit::Clock;
-use crate::panel::staff::CHECKS;
+use crate::panel::staff::checks;
 use crate::research::{Branch, Tree};
 use crate::status::Words;
 use crate::text::format::{self, Arg};
@@ -172,7 +172,7 @@ fn category_page(ui: &mut Interface, vfs: &Vfs, shown: Option<(Vec<usize>, &Bran
                 .map(|c| Row {
                     text: to_cp1252(&ui.string(c.name)),
                     help: c.help,
-                    icon: ui.tree.picture(vfs, CHECKS[usize::from(c.tick)]),
+                    icon: ui.tree.picture(vfs, checks(vfs)[usize::from(c.tick)]),
                     ..Row::default()
                 })
                 .collect::<Vec<_>>()

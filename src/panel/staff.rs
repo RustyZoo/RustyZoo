@@ -46,10 +46,24 @@ const SALARY: i32 = 3503;
 const DUTY: i32 = 3505;
 /// The string of the first duty kind, and the pictures of a check box off and on.
 const DUTY_STRING: i32 = 3530;
-pub(crate) const CHECKS: [&str; 2] = [
+const CHECKS: [&str; 2] = [
     "ui/sharedui/checkbx1/checkbx1",
     "ui/sharedui/checkbx2/checkbx2",
 ];
+/// The pair of the base game alone (research 8.3 point 1).
+const OLD_CHECKS: [&str; 2] = ["ui/sharedui/checkbxN.tga", "ui/sharedui/checkbxS.tga"];
+
+/// The pictures of a check box off and on: `checkbx1`, `checkbx2` when the data has both, else the
+/// old pair (research 8.3 point 2).
+pub(crate) fn checks(vfs: &Vfs) -> [&'static str; 2] {
+    match CHECKS
+        .iter()
+        .all(|name| vfs.contains(&format!("{name}.ani")))
+    {
+        true => CHECKS,
+        false => OLD_CHECKS,
+    }
+}
 /// The interface clock time between two refreshes (ms).
 pub(crate) const PERIOD: u64 = 1000;
 
@@ -384,7 +398,9 @@ impl Panel {
                 let rows = (0..kinds)
                     .map(|k| Row {
                         text: to_cp1252(&ui.string(DUTY_STRING + k as i32)),
-                        icon: ui.tree.picture(vfs, CHECKS[usize::from(!staff.off[k])]),
+                        icon: ui
+                            .tree
+                            .picture(vfs, checks(vfs)[usize::from(!staff.off[k])]),
                         ..Row::default()
                     })
                     .collect();
