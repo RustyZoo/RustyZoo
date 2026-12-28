@@ -1,7 +1,8 @@
 //! What the Mods page of the launcher does to the files of the mods folder (see `mods`): it adds a
 //! mod from a file or a folder the player picked, and removes one. The original is never changed.
 //!
-//! An archive (`.ztd` or `.zip`) is copied as it is, except a `.zip` that wraps a mod: one that
+//! An archive (`.ztd` or `.zip`) is copied as it is, once the game can open it (a file that is no
+//! archive is refused and nothing is copied), except a `.zip` that wraps a mod: one that
 //! holds `.ztd` or `lang*.dll` files at any depth, possibly under a folder named `dlupdate` or
 //! `updates`, or another ZIP file that does. The game opens no archive inside a ZIP file, so such
 //! a file is unpacked to a folder named like the ZIP file, with the files of its shallowest level
@@ -19,6 +20,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::mods::listable;
+use crate::vfs::check_archive;
 
 mod wrapped;
 mod zipfile;
@@ -46,7 +48,7 @@ pub enum AddError {
     TooBig,
     /// A `.zip` file with no mod in it.
     NoMod,
-    /// A `.zip` file that is damaged, or not one this reads.
+    /// An archive that is damaged, or not one this reads.
     Damaged,
     /// The system or the content failed: the reason, in English.
     Io(String),
@@ -111,6 +113,13 @@ pub fn add(mods: &Path, source: &Path, replace: bool) -> Result<Added, AddError>
     };
     if name.is_empty() || name.starts_with('.') || !listable(name) {
         return Err(AddError::BadName);
+    }
+    // A `.ztd` that is no archive the game opens is refused, and nothing is copied.
+    if meta.is_file() && matches!(plan, Plan::Plain) {
+        check_archive(source).map_err(|u| match u.system {
+            true => AddError::Io(u.why),
+            false => AddError::Damaged,
+        })?;
     }
     let target = mods.join(name);
     let alone = |name: &str| Added {

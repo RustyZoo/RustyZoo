@@ -206,7 +206,7 @@ fn a_name_that_is_taken_is_asked_about_and_replaced_only_on_yes() {
     let dirs = Dirs::new("taken");
     dirs.archive("Zebras.ztd");
     let mut page = dirs.page();
-    let new = dirs.picked("Zebras.ztd", b"new content");
+    let new = dirs.picked("Zebras.ztd", &zip_of(&[("a.ai", b"new content")]));
     page.dropped(new.to_str().unwrap());
     // Another one waits behind the question.
     let other = dirs.picked("Lions.ztd", &zip_of(&[("a.ai", b"1")]));
@@ -230,7 +230,7 @@ fn a_name_that_is_taken_is_asked_about_and_replaced_only_on_yes() {
     page.change(ModHit::Yes);
     assert_eq!(
         std::fs::read(dirs.mods().join("Zebras.ztd")).unwrap(),
-        b"new content"
+        std::fs::read(&new).unwrap()
     );
     assert!(new.is_file());
     assert!(matches!(page.said, Some((tr, _, false, _)) if *tr == text::MOD_REPLACED));
@@ -261,9 +261,13 @@ fn what_cannot_be_added_is_said_and_a_bad_archive_is_a_line_that_says_so() {
     page.dropped(dirs.0.join("picked").join("gone.ztd").to_str().unwrap());
     page.tick();
     assert!(matches!(&page.said, Some((tr, _, true, _)) if **tr == text::MOD_NOT_ADDED));
-    // A file that is not a ZIP is added as it is, and its line says it cannot be used.
+    // A file that is no archive is refused with the words for a damaged one, and nothing is copied.
     page.dropped(dirs.picked("Old Lions.ztd", b"just text").to_str().unwrap());
     page.tick();
+    assert!(matches!(&page.said, Some((tr, _, true, _)) if **tr == text::MOD_DAMAGED));
+    assert!(!dirs.mods().join("Old Lions.ztd").exists());
+    // One that is in the folder already stays listed, and its line says so.
+    dirs.broken("Old Lions.ztd");
     dirs.archive("Good.ztd");
     page.reload();
     let problems: Vec<_> = page.lines.iter().map(|l| (l.name(), l.problem)).collect();

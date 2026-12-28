@@ -26,6 +26,11 @@ fn zip_of(entries: &[(&str, &[u8])]) -> Vec<u8> {
     zip.finish().unwrap().into_inner()
 }
 
+/// A `.ztd` file that opens: an archive with one file, whose content tells copies apart.
+fn ztd(content: &[u8]) -> Vec<u8> {
+    zip_of(&[("animals/a.ai", content)])
+}
+
 /// A folder for the sources and a path for the mods folder, which does not exist yet.
 struct Setup {
     from: TempDir,
@@ -94,7 +99,7 @@ fn an_archive_is_copied_as_it_is_and_the_original_stays() {
         let bytes = if name.ends_with("ZIP") {
             zip_of(&[("animals/zebra.ai", b"x")])
         } else {
-            b"not even a zip".to_vec()
+            ztd(b"zebra")
         };
         assert_eq!(s.add(name, &bytes).as_deref(), Ok(name));
         assert_eq!(read(&s.mods.join(name)), bytes);
@@ -262,16 +267,17 @@ fn a_folder_is_copied_with_what_is_in_it() {
 #[test]
 fn a_name_that_is_taken_asks_and_replaces_only_when_told() {
     let s = Setup::new("taken");
-    s.add("Z.ztd", b"old").unwrap();
-    assert_eq!(s.add("Z.ztd", b"new"), Err(AddError::Taken("Z.ztd".into())));
-    assert_eq!(read(&s.mods.join("Z.ztd")), b"old");
+    let (old, new) = (ztd(b"old"), ztd(b"new"));
+    s.add("Z.ztd", &old).unwrap();
+    assert_eq!(s.add("Z.ztd", &new), Err(AddError::Taken("Z.ztd".into())));
+    assert_eq!(read(&s.mods.join("Z.ztd")), old);
     assert_eq!(
         add(&s.mods, &s.from.0.join("Z.ztd"), true)
             .map(|a| a.name)
             .as_deref(),
         Ok("Z.ztd")
     );
-    assert_eq!(read(&s.mods.join("Z.ztd")), b"new");
+    assert_eq!(read(&s.mods.join("Z.ztd")), new);
     assert_eq!(s.names(), ["Z.ztd"]);
     // A folder made from a ZIP file is replaced whole: nothing of the old one stays.
     let wrapped = zip_of(&[("a.ztd", b"1")]);
@@ -293,7 +299,7 @@ fn what_is_no_mod_or_has_a_bad_name_or_is_a_bad_zip_is_refused() {
     let s = Setup::new("refused");
     assert_eq!(s.add("notes.txt", b"x"), Err(AddError::NotAMod));
     assert_eq!(s.add("rar.rar", b"x"), Err(AddError::NotAMod));
-    assert_eq!(s.add(".hidden.ztd", b"x"), Err(AddError::BadName));
+    assert_eq!(s.add(".hidden.ztd", &ztd(b"x")), Err(AddError::BadName));
     assert_eq!(
         s.add(".zip", &zip_of(&[("a.ztd", b"1")])),
         Err(AddError::BadName)
@@ -308,11 +314,14 @@ fn what_is_no_mod_or_has_a_bad_name_or_is_a_bad_zip_is_refused() {
     assert_eq!(s.add("cut.zip", &cut), Err(AddError::Damaged));
     assert_eq!(s.add("empty.zip", b""), Err(AddError::Damaged));
     assert!(s.names().is_empty(), "{:?}", s.names());
-    // A `.ztd` is copied as it is, whatever it holds: the page says on its line when it is bad.
-    assert_eq!(
-        s.add("broken.ztd", b"PK nothing").as_deref(),
-        Ok("broken.ztd")
-    );
+    // A `.ztd` that is no archive is refused as well, whatever it says it is, and nothing is
+    // copied; a file the game opens is copied.
+    for bytes in [&b"PK nothing"[..], b"just text", b""] {
+        assert_eq!(s.add("broken.ztd", bytes), Err(AddError::Damaged));
+    }
+    assert!(s.names().is_empty(), "{:?}", s.names());
+    assert!(!s.mods.join(".broken.ztd.adding").exists());
+    assert_eq!(s.add("good.ztd", &ztd(b"1")).as_deref(), Ok("good.ztd"));
 }
 
 #[test]
@@ -407,7 +416,8 @@ fn a_folder_with_a_link_in_it_is_refused() {
 #[test]
 fn a_mod_added_from_the_mods_folder_itself_changes_nothing() {
     let s = Setup::new("itself");
-    s.add("Z.ztd", b"mine").unwrap();
+    let mine = ztd(b"mine");
+    s.add("Z.ztd", &mine).unwrap();
     // Replacing a mod by itself must not delete it.
     assert_eq!(
         add(&s.mods, &s.mods.join("Z.ztd"), true)
@@ -415,7 +425,7 @@ fn a_mod_added_from_the_mods_folder_itself_changes_nothing() {
             .as_deref(),
         Ok("Z.ztd")
     );
-    assert_eq!(read(&s.mods.join("Z.ztd")), b"mine");
+    assert_eq!(read(&s.mods.join("Z.ztd")), mine);
     // A folder that holds the mods folder would be copied into itself.
     let held = s.mods.parent().unwrap();
     let inside = add(&s.mods, held, false);
@@ -423,14 +433,14 @@ fn a_mod_added_from_the_mods_folder_itself_changes_nothing() {
     assert_eq!(s.names(), ["Z.ztd"]);
     // The leftover of a run that was stopped does not matter.
     fs::write(s.mods.join(".Y.ztd.adding"), b"old").unwrap();
-    assert_eq!(s.add("Y.ztd", b"y").as_deref(), Ok("Y.ztd"));
+    assert_eq!(s.add("Y.ztd", &ztd(b"y")).as_deref(), Ok("Y.ztd"));
     assert_eq!(s.names(), ["Y.ztd", "Z.ztd"]);
 }
 
 #[test]
 fn remove_deletes_the_mod_and_never_leaves_the_folder() {
     let s = Setup::new("remove");
-    s.add("A.ztd", b"a").unwrap();
+    s.add("A.ztd", &ztd(b"a")).unwrap();
     s.add("B.zip", &zip_of(&[("a.ztd", b"1")])).unwrap();
     s.from.write("Folder/x.ai", b"x");
     add(&s.mods, &s.from.0.join("Folder"), false).unwrap();
