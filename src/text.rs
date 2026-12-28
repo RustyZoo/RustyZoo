@@ -49,6 +49,12 @@ pub(crate) struct Glyph {
     pub coverage: Vec<u8>,
 }
 
+/// Whether Arial's glyphs are drawn without smoothing at `ppem` pixels per em: bold at 9 and 10,
+/// regular at 9 to 17.
+pub(crate) fn bilevel(bold: bool, ppem: u32) -> bool {
+    (9..=if bold { 10 } else { 17 }).contains(&ppem)
+}
+
 /// One font at one pixel size.
 pub struct Font {
     face: &'static Face,
@@ -215,7 +221,7 @@ impl Font {
     /// Whether glyphs are drawn without smoothing at this size: Arial's rule, unless the font
     /// is [`Font::smoothed`].
     pub(crate) fn bilevel(&self) -> bool {
-        !self.smooth && (9..=if self.is_bold() { 10 } else { 17 }).contains(&self.ppem)
+        !self.smooth && bilevel(self.is_bold(), self.ppem)
     }
 
     /// Arial's ascent and descent on Windows at the six shipped sizes, from its per-size table

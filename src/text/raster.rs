@@ -6,7 +6,7 @@
 //! coverage of each pixel is computed (16 sub-rows, exact horizontally). The heights are then
 //! moved onto the rows Arial has at that size (text 6.6).
 
-use super::Glyph;
+use super::{Glyph, bilevel};
 use skrifa::GlyphId;
 use skrifa::instance::{LocationRef, Size};
 use skrifa::outline::{
@@ -110,14 +110,14 @@ pub(super) fn glyph(
     let Some(outline) = outlines.get(id) else {
         return Path::default().fill();
     };
-    let draw = |hinter: Option<&HintingInstance>, ppem: u32| {
+    let draw = |hinter: Option<&HintingInstance>, ppem: u32, moved: bool| {
         let settings = match hinter {
             Some(h) => DrawSettings::hinted(h, false),
             None => DrawSettings::unhinted(Size::new(ppem as f32), LocationRef::default()),
         };
         let mut path = Path::default();
         let mut fit = Fit {
-            rows: if fit && hinter.is_some() {
+            rows: if moved && hinter.is_some() {
                 fit_rows(bold, ppem)
             } else {
                 &[]
@@ -126,11 +126,12 @@ pub(super) fn glyph(
         };
         // A glyph that fails to draw stays empty.
         let _ = outline.draw(settings, &mut fit);
+        path.close();
         path
     };
-    let mut path = draw(hinter, ppem);
+    let mut path = draw(hinter, ppem, fit);
     if hinter.is_some() && path.right() >= advance as f32 + 1.0 {
-        let narrow = draw(self::hinter(outlines, ppem - 1).as_ref(), ppem - 1);
+        let narrow = draw(self::hinter(outlines, ppem - 1).as_ref(), ppem - 1, fit);
         if narrow.edges.len() == path.edges.len() {
             for (edge, n) in path.edges.iter_mut().zip(&narrow.edges) {
                 edge[0] = n[0];
@@ -138,18 +139,174 @@ pub(super) fn glyph(
             }
         }
     }
+    if fit && hinter.is_some() {
+        let min = if bilevel(bold, ppem) { 128 } else { 64 };
+        let (unfitted, raw) = (draw(hinter, ppem, false), draw(None, ppem, false));
+        keep_parts(&mut path, &unfitted, &raw, min);
+    }
     path.fill()
 }
 
-/// Line segments of a flattened outline, `(x0, y0, x1, y1)` with y up.
+/// A separate part of a glyph (a dot, an accent, the bar of `!`): the contours whose heights
+/// overlap, and their lowest and highest points.
+struct Part {
+    contours: Vec<usize>,
+    low: f32,
+    high: f32,
+}
+
+/// Keeps every part of a glyph that the outline draws apart (`i`, `:`, `!`, accents, cedillas) one
+/// row high at least and one empty row from the next part, as the font's own shapes have it.
+/// `unfitted` is the same hinted outline before the vertical fit and `raw` the unhinted one, which
+/// says which contours belong together. The tallest part never moves; the others go away from it.
+fn keep_parts(path: &mut Path, unfitted: &Path, raw: &Path, min: u8) {
+    let n = raw.starts.len();
+    if n == 0 || path.starts != raw.starts || unfitted.starts != raw.starts {
+        return;
+    }
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by(|&a, &b| raw.extent(a).0.total_cmp(&raw.extent(b).0));
+    let mut parts: Vec<Part> = vec![];
+    for c in order {
+        let (low, high) = raw.extent(c);
+        match parts.last_mut() {
+            Some(p) if low < p.high => {
+                p.contours.push(c);
+                p.high = p.high.max(high);
+            }
+            _ => parts.push(Part {
+                contours: vec![c],
+                low,
+                high,
+            }),
+        }
+    }
+    let main = (0..parts.len()).fold(0, |m, i| {
+        if parts[i].high - parts[i].low > parts[m].high - parts[m].low {
+            i
+        } else {
+            m
+        }
+    });
+    // A part the vertical fit squeezed, or left with no row of ink, keeps the height it has before
+    // it: its outer end stays where the fit put it.
+    for (i, part) in parts.iter().enumerate() {
+        let (fitted, before) = (
+            path.extent_of(&part.contours),
+            unfitted.extent_of(&part.contours),
+        );
+        let (lost, squeezed) = (
+            ink_rows(path, &part.contours, min).is_none(),
+            i != main && fitted.1 - fitted.0 < before.1 - before.0 - 0.001,
+        );
+        if lost || squeezed {
+            let shift = if i >= main {
+                fitted.1 - before.1
+            } else {
+                fitted.0 - before.0
+            };
+            path.copy_heights(unfitted, &part.contours, shift);
+        }
+        // A part still not drawn sits across two rows: put its lowest point on a row.
+        if ink_rows(path, &part.contours, min).is_none() {
+            let low = path.extent_of(&part.contours).0;
+            for snap in [low.round() - low, low.ceil() - low, low.floor() - low] {
+                path.shift(&part.contours, snap);
+                if ink_rows(path, &part.contours, min).is_some() {
+                    break;
+                }
+                path.shift(&part.contours, -snap);
+            }
+        }
+    }
+    for i in main + 1..parts.len() {
+        let below = ink_rows(path, &parts[i - 1].contours, min).map_or(0, |r| r.1);
+        let Some(rows) = ink_rows(path, &parts[i].contours, min) else {
+            continue;
+        };
+        path.shift(&parts[i].contours, (1 + below - rows.0).max(0) as f32);
+    }
+    for i in (0..main).rev() {
+        let above = ink_rows(path, &parts[i + 1].contours, min).map_or(0, |r| r.0);
+        let Some(rows) = ink_rows(path, &parts[i].contours, min) else {
+            continue;
+        };
+        path.shift(&parts[i].contours, -(1 + rows.1 - above).max(0) as f32);
+    }
+}
+
+/// The rows of the bitmap of some contours that show ink (coverage of `min` or more), as the first
+/// row and the one after the last, counted up from the baseline; `None` when no row shows any.
+fn ink_rows(path: &Path, contours: &[usize], min: u8) -> Option<(i32, i32)> {
+    let mut part = Path::default();
+    for &c in contours {
+        part.starts.push(part.edges.len());
+        part.edges.extend_from_slice(&path.edges[path.contour(c)]);
+    }
+    let g = part.fill();
+    let rows: Vec<i32> = (0..g.height)
+        .filter(|&r| {
+            g.coverage[r * g.width..][..g.width]
+                .iter()
+                .any(|&c| c >= min)
+        })
+        .map(|r| g.bottom + (g.height - 1 - r) as i32)
+        .collect();
+    Some((*rows.iter().min()?, rows.iter().max()? + 1))
+}
+
+/// Line segments of a flattened outline, `(x0, y0, x1, y1)` with y up, and where each contour
+/// starts in them.
 #[derive(Default)]
 struct Path {
     edges: Vec<[f32; 4]>,
+    starts: Vec<usize>,
+    open: bool,
     start: (f32, f32),
     at: (f32, f32),
 }
 
 impl Path {
+    /// The edges of contour `c`.
+    fn contour(&self, c: usize) -> std::ops::Range<usize> {
+        self.starts[c]..self.starts.get(c + 1).copied().unwrap_or(self.edges.len())
+    }
+
+    /// The lowest and highest y of the contours.
+    fn extent_of(&self, contours: &[usize]) -> (f32, f32) {
+        contours
+            .iter()
+            .flat_map(|&c| &self.edges[self.contour(c)])
+            .flat_map(|e| [e[1], e[3]])
+            .fold((f32::MAX, f32::MIN), |(lo, hi), y| (lo.min(y), hi.max(y)))
+    }
+
+    fn extent(&self, c: usize) -> (f32, f32) {
+        self.extent_of(&[c])
+    }
+
+    /// Moves the contours up by `dy`.
+    fn shift(&mut self, contours: &[usize], dy: f32) {
+        for &c in contours {
+            let range = self.contour(c);
+            for e in &mut self.edges[range] {
+                e[1] += dy;
+                e[3] += dy;
+            }
+        }
+    }
+
+    /// Takes the heights of the contours from `from` (same layout), moved up by `dy`.
+    fn copy_heights(&mut self, from: &Path, contours: &[usize], dy: f32) {
+        for &c in contours {
+            let range = self.contour(c);
+            for (e, f) in self.edges[range.clone()].iter_mut().zip(&from.edges[range]) {
+                (e[1], e[3]) = (f[1], f[3]);
+            }
+        }
+        self.shift(contours, dy);
+    }
+
     fn line(&mut self, x: f32, y: f32) {
         self.edges.push([self.at.0, self.at.1, x, y]);
         self.at = (x, y);
@@ -230,6 +387,8 @@ impl Path {
 impl OutlinePen for Path {
     fn move_to(&mut self, x: f32, y: f32) {
         self.close();
+        self.starts.push(self.edges.len());
+        self.open = true;
         self.start = (x, y);
         self.at = (x, y);
     }
@@ -263,8 +422,11 @@ impl OutlinePen for Path {
         }
     }
 
+    /// Closes the contour in progress, always with a last edge: the vertical fit can bring the
+    /// last point onto the first, and every contour has the same edges at every fit.
     fn close(&mut self) {
-        if self.at != self.start {
+        if self.open {
+            self.open = false;
             self.line(self.start.0, self.start.1);
         }
     }
