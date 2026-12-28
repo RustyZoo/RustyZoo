@@ -48,7 +48,10 @@ impl App<'_> {
         // Before the view toggles, which take every toggle that was deselected.
         self.warning_ticked();
         let (ids, speeds) = match &mut self.ui {
-            Some(ui) => (ui.take_selected_of(&ALL), ui.take_selected_of(&[SPEED_BUTTON])),
+            Some(ui) => (
+                ui.take_selected_of(&ALL),
+                ui.take_selected_of(&[SPEED_BUTTON]),
+            ),
             None => return,
         };
         speeds.iter().for_each(|_| self.main_button(SPEED_BUTTON));

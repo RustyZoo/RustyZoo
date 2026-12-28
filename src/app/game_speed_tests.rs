@@ -79,7 +79,7 @@ fn label(app: &mut App) -> String {
 }
 
 fn speed(app: &App) -> u32 {
-    app.game.as_ref().unwrap().speed.steps()
+    app.speed.steps()
 }
 
 /// A game of the profile (the enhanced one when `on`) with the speed key pressed `presses` times
@@ -161,8 +161,14 @@ fn the_original_has_no_speed_button_and_ignores_the_key() {
         assert_eq!(speed(app), 1);
     });
     // The switch is the profile's: on in the enhanced one only.
-    assert_eq!(crate::profile::Profile::Faithful.on("game_speed"), Some(false));
-    assert_eq!(crate::profile::Profile::Enhanced.on("game_speed"), Some(true));
+    assert_eq!(
+        crate::profile::Profile::Faithful.on("game_speed"),
+        Some(false)
+    );
+    assert_eq!(
+        crate::profile::Profile::Enhanced.on("game_speed"),
+        Some(true)
+    );
 }
 
 #[test]
@@ -196,7 +202,10 @@ fn a_pass_out_of_time_runs_fewer_steps_and_never_makes_them_up() {
     // No bound, or a huge one: all 16. None left: one, and the next pass is one more, not 31.
     let (full, steps, _) = play(true, 3, 4, None);
     assert_eq!(steps, 16);
-    assert_eq!(play(true, 3, 4, Some(Duration::MAX)), (full, 16, "x16".into()));
+    assert_eq!(
+        play(true, 3, 4, Some(Duration::MAX)),
+        (full, 16, "x16".into())
+    );
     let (late, steps, _) = play(true, 3, 4, Some(Duration::ZERO));
     assert_eq!(steps, 1);
     assert_eq!(late, play(true, 0, 4, None).0);

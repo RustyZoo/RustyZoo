@@ -54,22 +54,28 @@ impl Speed {
 }
 
 impl App<'_> {
+    /// A game opens: the simulation's clock starts again, and the speed is x1.
+    pub(super) fn restart_simulation(&mut self) {
+        self.timers.forget_simulation();
+        self.speed = Speed::default();
+    }
+
     /// The steps a due step runs now: 1 except in a game of the enhanced profile at a faster
     /// speed.
     fn speed_steps(&self) -> u32 {
-        match &self.game {
-            Some(game) if self.options.speeds => game.speed.steps(),
-            _ => 1,
+        match self.game.is_some() && self.options.speeds {
+            true => self.speed.steps(),
+            false => 1,
         }
     }
 
     /// The button, added once beside the pause button (the enhanced profile only), and its label,
     /// which follows the speed.
     pub(super) fn speed_button(&mut self) {
-        let Some(game) = self.game.as_ref().filter(|_| self.options.speeds) else {
+        if self.game.is_none() || !self.options.speeds {
             return;
-        };
-        let label = game.speed.label().into_bytes();
+        }
+        let label = self.speed.label().into_bytes();
         let size = (self.frame.width as i32, self.frame.height as i32);
         let fr = crate::bugreport::french(self.renderer.vfs().root());
         let Some(ui) = &mut self.ui else { return };
@@ -89,11 +95,11 @@ impl App<'_> {
 
     /// The speed after the one now (the button, the key, the pad).
     pub(super) fn cycle_speed(&mut self) {
-        let Some(game) = self.game.as_mut().filter(|_| self.options.speeds) else {
+        if self.game.is_none() || !self.options.speeds {
             return;
-        };
-        game.speed = game.speed.next();
-        self.lines.dev.push(format!("steps {}", game.speed.steps()));
+        }
+        self.speed = self.speed.next();
+        self.lines.dev.push(format!("steps {}", self.speed.steps()));
         self.speed_button();
     }
 
@@ -134,7 +140,10 @@ impl App<'_> {
     /// (the game is paused, a question is open or the scenario holds the game); else whether
     /// the step ended a month.
     fn one_step(&mut self, step: u32, modal: bool, held: bool) -> Option<bool> {
-        let game = self.game.as_mut().filter(|g| !(g.paused || modal || held))?;
+        let game = self
+            .game
+            .as_mut()
+            .filter(|g| !(g.paused || modal || held))?;
         let data = Library {
             catalogue: self.renderer.catalogue(),
             vfs: self.renderer.vfs(),

@@ -92,8 +92,6 @@ struct Game {
     staged: Staged,
     camera: Camera,
     paused: bool,
-    /// The game speed: how many steps a due step of the simulation runs (x1, x4, x8 or x16).
-    speed: game_speed::Speed,
     /// The tile grid is drawn (Ctrl+G; the terrain tools force it on), and what the player chose
     /// with Ctrl+G, which the grid goes back to when the tools are left (input 4.8).
     grid: bool,
@@ -231,6 +229,8 @@ pub struct App<'a> {
     quit: bool,
     /// The paused message (string 400) is on the message line (input 4.5).
     pause_said: bool,
+    /// The game speed of the game played, x1 when one starts (the enhanced profile).
+    speed: game_speed::Speed,
     /// The time a pass may spend on the steps of a speed above x1; `None`: no bound.
     step_budget: Option<std::time::Duration>,
     pointer: Option<(i32, i32)>,
@@ -457,6 +457,7 @@ impl<'a> App<'a> {
             timers,
             quit: false,
             pause_said: false,
+            speed: Default::default(),
             step_budget: None,
             pointer: None,
             active: true,
