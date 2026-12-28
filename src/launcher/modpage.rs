@@ -437,16 +437,19 @@ impl Page {
             None::<&Path>,
             true,
             window,
-            Box::new(move |result, _| match result {
-                Ok(files) => {
-                    if let Some(inbox) = slot.upgrade()
-                        && let Ok(mut inbox) = inbox.lock()
-                    {
-                        inbox.extend(files);
+            Box::new(move |result, _| {
+                super::refocus::closed();
+                match result {
+                    Ok(files) => {
+                        if let Some(inbox) = slot.upgrade()
+                            && let Ok(mut inbox) = inbox.lock()
+                        {
+                            inbox.extend(files);
+                        }
                     }
+                    Err(DialogError::Canceled) => {}
+                    Err(e) => rustyzoo::sayln!("rustyzoo: warning: no file picker: {e}"),
                 }
-                Err(DialogError::Canceled) => {}
-                Err(e) => rustyzoo::sayln!("rustyzoo: warning: no file picker: {e}"),
             }),
         );
         if let Err(e) = shown {

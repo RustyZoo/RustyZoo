@@ -58,6 +58,7 @@ pub(crate) mod pick;
 mod places;
 mod press;
 mod questions;
+mod refocus;
 mod settings;
 pub(crate) mod text;
 mod touch;
@@ -558,6 +559,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
     let mut pads = watch_pads(&sdl);
     let (mut fonts, mut picture) = (Fonts::new(), Framebuffer::new(1, 1));
     let picked = pick::Inbox::default();
+    let mut refocus = refocus::Refocus::default();
     let mut field = None;
     let installed: Arc<Mutex<Option<Result<(), update::Failed>>>> = Arc::new(Mutex::new(None));
     loop {
@@ -576,6 +578,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
             state.told(told, Instant::now());
         }
         let adding = state.mods.as_mut().is_some_and(modpage::Page::tick);
+        refocus.tick(canvas.window_mut(), Instant::now());
         // Drawn in the safe area of the window, at one scale, again after a move to a screen of
         // another density or a turn of the device.
         let out = canvas.output_size()?;
