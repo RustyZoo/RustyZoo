@@ -13,7 +13,7 @@ impl MapRenderer<'_> {
     /// The users the buildings draw themselves come with them (map drawing 9.5.1).
     pub(super) fn loaded_units(&self, zoo: &Zoo) -> (Vec<Shown>, Drawn) {
         let (vfs, cat) = (self.vfs, self.catalogue);
-        let language = crate::strings::Language::of(vfs.root());
+        let language = crate::strings::Language::in_game(vfs);
         let mut world = World::with_language(zoo.clone(), |e| self.shape(e), language);
         let mut sim = Sim::new(vfs.ini());
         let water = crate::place::water(&crate::terrain::types(vfs));

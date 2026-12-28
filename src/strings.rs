@@ -3,18 +3,20 @@
 //! Every `lang*.dll` of the install folder is loaded, whatever its name beyond the pattern.
 //! They are ordered by file name, descending, comparing the bytes of the names as stored on
 //! disk: `lang300.dll` first, `lang0.dll` last, so the base game is the fallback and each
-//! expansion overrides it. A string number or a `TEXT` name resolves to the first library that
+//! expansion overrides it. The libraries of the mods in use (`Vfs::library_dirs`) take part in
+//! the same order, so a library made to add strings still only adds; of two libraries with the
+//! same name the one of the earlier mod comes first, the install's last. A string number or a `TEXT` name resolves to the first library that
 //! has it non-empty; one that no library has is empty. The `[lib]` and `[language]` entries of
 //! the ini file are not used.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::error::Error;
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::pe;
 use crate::text::from_cp1252;
-use crate::vfs::MAX_MEMBER_SIZE;
+use crate::vfs::{MAX_MEMBER_SIZE, Vfs};
 
 /// The install language that the text of string 22015 gives: a decimal number, else (missing,
 /// zero or not a number) [`SHIPPED_LANGUAGE`].
@@ -49,7 +51,16 @@ impl Language {
     /// The language of the game folder `install_dir`. A folder whose libraries cannot be read is
     /// a warning and the shipped language.
     pub fn of(install_dir: &Path) -> Language {
-        match StringTables::open(install_dir) {
+        Language::of_tables(StringTables::open(install_dir))
+    }
+
+    /// The language of the game files of `vfs`, its mods' libraries included.
+    pub fn in_game(vfs: &Vfs) -> Language {
+        Language::of_tables(StringTables::of(vfs))
+    }
+
+    fn of_tables(tables: Result<StringTables, StringsError>) -> Language {
+        match tables {
             Ok(tables) => tables.language(),
             Err(why) => {
                 crate::logln!("rustyzoo: warning: install language: {why}");
@@ -156,12 +167,11 @@ fn first_time(warning: String) -> bool {
         .insert(warning)
 }
 
-/// The names of the files of the folder that match `<prefix>*.dll` (letter case ignored), the
-/// greatest first, comparing the names as stored: the order of lookup.
-pub(crate) fn library_names(install_dir: &Path, prefix: &str) -> Result<Vec<String>, StringsError> {
-    let listing = std::fs::read_dir(install_dir)
-        .map_err(|e| StringsError(format!("cannot read folder {}: {e}", install_dir.display())))?;
-    let names: BTreeSet<String> = listing
+/// The names of the files of the folder that match `<prefix>*.dll` (letter case ignored).
+fn names_in(dir: &Path, prefix: &str) -> Result<BTreeSet<String>, StringsError> {
+    let listing = std::fs::read_dir(dir)
+        .map_err(|e| StringsError(format!("cannot read folder {}: {e}", dir.display())))?;
+    Ok(listing
         .flatten()
         .filter(|entry| entry.path().is_file())
         .filter_map(|entry| entry.file_name().into_string().ok())
@@ -169,18 +179,23 @@ pub(crate) fn library_names(install_dir: &Path, prefix: &str) -> Result<Vec<Stri
             let lower = name.to_ascii_lowercase();
             lower.starts_with(prefix) && lower.ends_with(".dll")
         })
-        .collect();
-    Ok(names.into_iter().rev().collect())
+        .collect())
 }
 
-/// One file of the install folder as a library.
-fn read_library(install_dir: &Path, name: &str) -> Result<Library, String> {
-    let path = install_dir.join(name);
+/// The names of the files of the folder that match `<prefix>*.dll` (letter case ignored), the
+/// greatest first, comparing the names as stored: the order of lookup.
+pub(crate) fn library_names(install_dir: &Path, prefix: &str) -> Result<Vec<String>, StringsError> {
+    Ok(names_in(install_dir, prefix)?.into_iter().rev().collect())
+}
+
+/// One file of a folder as a library. `shown` is how warnings and listings name it.
+fn read_library(dir: &Path, name: &str, shown: &str) -> Result<Library, String> {
+    let path = dir.join(name);
     let size = std::fs::metadata(&path).map_err(|e| e.to_string())?.len();
     if size > MAX_MEMBER_SIZE {
         return Err(format!("it is {size} bytes, more than the limit"));
     }
-    Library::load(name, &std::fs::read(&path).map_err(|e| e.to_string())?)
+    Library::load(shown, &std::fs::read(&path).map_err(|e| e.to_string())?)
 }
 
 /// The `lang*.dll` libraries of one install, in lookup order.
@@ -206,15 +221,42 @@ impl StringTables {
     /// error and in [`warnings`](StringTables::warnings): like the original, the others load.
     /// The original loads a library as a program, the engine only reads its resources.
     pub fn open(install_dir: &Path) -> Result<StringTables, StringsError> {
-        let names = library_names(install_dir, "lang")?;
+        StringTables::open_with(install_dir, &[])
+    }
+
+    /// The libraries of the game files of `vfs`: those of its mods and of the install folder.
+    pub fn of(vfs: &Vfs) -> Result<StringTables, StringsError> {
+        StringTables::open_with(vfs.root(), vfs.library_dirs())
+    }
+
+    /// [`open`](StringTables::open) with the libraries of the folders `mods`, first mod first. A
+    /// mod folder that cannot be read has no library.
+    fn open_with(install_dir: &Path, mods: &[PathBuf]) -> Result<StringTables, StringsError> {
+        // Every file with its folder, the folders of the mods first, then sorted by name,
+        // descending: the sort is stable, so of equal names the earlier folder stays first.
+        let mut files: Vec<(String, &Path)> = Vec::new();
+        for dir in mods {
+            let names = names_in(dir, "lang").unwrap_or_default();
+            files.extend(names.into_iter().map(|name| (name, dir.as_path())));
+        }
+        let names = names_in(install_dir, "lang")?;
+        files.extend(names.into_iter().map(|name| (name, install_dir)));
+        files.sort_by(|a, b| b.0.cmp(&a.0));
         let mut libraries = Vec::new();
         let mut warnings = Vec::new();
-        for name in &names {
-            match read_library(install_dir, name) {
+        for (name, dir) in &files {
+            let shown = match mods.iter().any(|m| m == dir) {
+                true => format!(
+                    "{}/{name}",
+                    dir.file_name().unwrap_or_default().to_string_lossy()
+                ),
+                false => name.clone(),
+            };
+            match read_library(dir, name, &shown) {
                 Ok(library) => libraries.push(library),
                 Err(why) => {
-                    let line = format!("{name} is skipped: {why}");
-                    if first_time(format!("{}\0{line}", install_dir.display())) {
+                    let line = format!("{shown} is skipped: {why}");
+                    if first_time(format!("{}\0{line}", dir.display())) {
                         crate::logln!("rustyzoo: warning: {line}");
                     }
                     warnings.push(line);
@@ -247,7 +289,10 @@ impl StringTables {
     /// upper-case name sorts before the lower-case ones and is probably not where the user
     /// expects it.
     pub fn mixed_case(&self) -> bool {
-        let lower = |l: &Library| l.name == l.name.to_ascii_lowercase();
+        let lower = |l: &Library| {
+            let file = l.name.rsplit('/').next().unwrap_or_default();
+            file == file.to_ascii_lowercase()
+        };
         self.libraries.iter().any(lower) && !self.libraries.iter().all(lower)
     }
 
@@ -325,6 +370,9 @@ impl StringTables {
             .collect()
     }
 }
+
+#[cfg(test)]
+mod mods_tests;
 
 #[cfg(test)]
 mod tests {

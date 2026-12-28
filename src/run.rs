@@ -84,6 +84,20 @@ impl Flags {
     }
 }
 
+/// Whether the words after `run` start a player's own game, which reads the mods folder: a
+/// window with no script, seed, replay, picture or number of passes. `loose` is as in
+/// [`parse_flags`].
+pub(crate) fn player_game(words: &[&str], loose: bool) -> bool {
+    parse_flags(words, loose).is_ok_and(|f| {
+        !f.headless
+            && f.script.is_none()
+            && f.seed.is_none()
+            && f.replay.is_none()
+            && f.shot.is_none()
+            && f.passes.is_none()
+    })
+}
+
 #[cfg(test)]
 fn flags(words: &[&str]) -> Result<Flags, CliError> {
     parse_flags(words, false)
@@ -358,6 +372,9 @@ fn header(size: (u32, u32), profile: Profile, vfs: &Vfs) -> Report {
     report.line(format_args!("size {}x{}", size.0, size.1));
     report.line(format_args!("profile {profile}"));
     report.line(format_args!("{}", gamefiles::line(vfs)));
+    if let Some(mods) = gamefiles::mods_line(vfs) {
+        report.line(format_args!("{mods}"));
+    }
     report
 }
 
@@ -412,6 +429,7 @@ fn load_game(
     cash: Option<f32>,
 ) -> Result<(Catalogue, Zoo, rustyzoo::money::Money), CliError> {
     let catalogue = Catalogue::load(vfs)?;
+    catalogue.print_warnings();
     let (zoo, mut money) = Zoo::parse_money_in(&vfs.read(member)?, &catalogue)
         .map_err(|e| format!("{member}: {e}"))?;
     if let Some(cash) = cash {

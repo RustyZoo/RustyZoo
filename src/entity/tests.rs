@@ -354,6 +354,21 @@ fn user_names_get_their_own_ids_from_19000_and_a_name_keeps_its_id() {
 }
 
 #[test]
+fn user_guests_and_staff_are_numbered_by_type_name_like_animals() {
+    let mut types = vec![
+        typed("guests", b"clown", b"", 19000),
+        typed("guests", b"clown", b"", 19000),
+        typed("guests", b"mime", b"", 19000),
+        typed("keeper", b"keeper", b"f", 19000),
+        typed("keeper", b"vet", b"f", 19000),
+        typed("tour", b"vet", b"f", 19000),
+    ];
+    assert_eq!(number_user_names(&mut types, usertext::NAMES), 0);
+    let ids: Vec<i32> = types.iter().map(|t| t.name_id).collect();
+    assert_eq!(ids, [19000, 19000, 19001, 19002, 19003, 19003]);
+}
+
+#[test]
 fn a_user_name_past_the_last_id_gets_none_and_is_counted() {
     let mut types = vec![
         typed("objects", b"other", b"a", 19000),
@@ -628,23 +643,31 @@ fn behaviour_sets_are_looked_up_by_class() {
 }
 
 #[test]
-fn an_unknown_operation_fails_the_load_with_the_file_and_line() {
-    let install = install(
+fn an_unknown_operation_warns_with_the_file_and_line_and_fails_when_run() {
+    let c = catalogue(
         "bad-call",
         &[
             ("animals.cfg", "[animals]\nyak = y.ai\n"),
             (
                 "y.ai",
-                "[Global]\n\n[BehaviorSet\\bA]\nf = fHalt()\nf = fWait(3)\n",
+                "[Global]\n\n[BehaviorSet\\bA]\nf = fHalt()\nf = fWait(3)\nf = fWait(4)\n",
             ),
         ],
     );
-    let error = install.load().unwrap_err().to_string();
+    // One warning for the file, though it is read for every type that names it.
     assert_eq!(
-        error,
-        "y.ai line 5: section [BehaviorSet\\bA], call 2: unknown operation in fWait(3)"
+        c.warnings,
+        [
+            "y.ai line 5: section [BehaviorSet\\bA], call 2: unknown operation in fWait(3) \
+          (and 1 more); the call fails when it runs"
+        ]
     );
-    // The names of the data that fail when run, and bad arguments, load with a warning.
+    let yak = get(&c, "animals", "yak", "");
+    let calls = c.behaviour_set(yak, b"bA").unwrap();
+    assert_eq!(calls.len(), 3);
+    assert!(calls[1].op == crate::behaviour::Op::Fail);
+    // The names of the data that fail when run, and bad arguments, load with a warning of
+    // the behaviours.
     let good = catalogue(
         "bad-arguments",
         &[
@@ -657,6 +680,50 @@ fn an_unknown_operation_fails_the_load_with_the_file_and_line() {
     );
     let yak = get(&good, "animals", "yak", "");
     assert_eq!(good.behaviours(yak).unwrap().warnings.len(), 1);
+    assert!(good.warnings.is_empty());
+}
+
+#[test]
+fn definition_files_past_the_limit_are_left_out_once_and_the_earlier_ones_stay_whole() {
+    let members = [
+        (
+            "animals.cfg",
+            "[animals]\nyak = y.ai\nelk = e.ai\nox = o.ai\n",
+        ),
+        ("y.ai", "[Characteristics/Integers]\ncNameID = 1\n"),
+        ("e.ai", "[Characteristics/Integers]\ncNameID = 2\n"),
+        ("o.ai", "[Characteristics/Integers]\ncNameID = 3\n"),
+    ];
+    let install = install("limit", &members);
+    let vfs = Vfs::open(&install.0).unwrap();
+    let load = |limit: usize| {
+        let mut loader = Loader::new(&vfs);
+        loader.set_byte_limit(limit);
+        while !loader.step(&vfs, &mut || {}).unwrap() {}
+        loader.finish(&vfs)
+    };
+    // The whole limit is 64 MB, and one file stays within 1 MB.
+    assert_eq!(MAX_DEFINITION_BYTES, 64 << 20);
+    assert_eq!(crate::config::MAX_INPUT_LEN, 1 << 20);
+    // The limit is met after the first file (the keys come in byte order): the others have no
+    // settings.
+    let c = load(30);
+    assert!(c.definitions_cut);
+    let seen = |n: &str| {
+        let ty = get(&c, "animals", n, "");
+        (ty.name_id, ty.config.is_some())
+    };
+    assert_eq!(
+        [seen("elk"), seen("ox"), seen("yak")],
+        [(2, true), (0, false), (0, false)]
+    );
+    assert_eq!(c.warnings.len(), 1, "{:?}", c.warnings);
+    assert!(c.warnings[0].contains("more than"), "{:?}", c.warnings);
+    // Under the limit, and a limit of 0, which leaves out every file.
+    assert!(!load(1 << 20).definitions_cut);
+    assert!(load(1 << 20).warnings.is_empty());
+    let none = load(0);
+    assert!(none.definitions_cut && none.types.iter().all(|t| t.config.is_none()));
 }
 
 #[test]

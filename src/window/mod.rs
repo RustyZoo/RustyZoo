@@ -446,6 +446,9 @@ fn open_log(
     writeln!(log, "size {}x{}", size.0, size.1)?;
     writeln!(log, "profile {profile}")?;
     writeln!(log, "{}", crate::run::gamefiles::line(vfs))?;
+    if let Some(mods) = crate::run::gamefiles::mods_line(vfs) {
+        writeln!(log, "{mods}")?;
+    }
     Ok(Some(log))
 }
 
