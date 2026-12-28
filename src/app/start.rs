@@ -86,7 +86,7 @@ impl App<'_> {
         let staged = self.renderer.stage(&world.zoo, camera.rotation, false)?;
         self.drawn_at = Some(Look::of(&camera, false));
         self.painted = None;
-        self.timers.forget_simulation();
+        self.restart_simulation();
         self.scenario_clean();
         self.sim
             .start_game(world.zoo.tiles.len(), world.zoo.clocks.clone());

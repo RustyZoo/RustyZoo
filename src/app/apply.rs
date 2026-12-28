@@ -99,6 +99,10 @@ impl App<'_> {
                     .dev
                     .push(format!("speed {}", self.timers.speed.factor()));
             }
+            // The game speed key (the enhanced profile only).
+            (Command::Char(game_speed::SPEED_KEY), Some(_)) if keys && self.options.speeds => {
+                self.hotkey(game_speed::SPEED_BUTTON)
+            }
             (Command::Fullscreen(on), Some(game)) => {
                 let at = game.selected_point();
                 game.camera.set_fullscreen(&game.world.zoo, at, on);
@@ -251,8 +255,11 @@ impl App<'_> {
     /// A mouse event. A press or release that belongs to the map view is logged with the tile it
     /// is on, and the terrain tool, if it is the map view's tool, acts on the mouse.
     fn mouse(&mut self, mouse: Mouse, listing: bool) {
-        let game = &mut self.game;
         let on_map = self.ui.as_mut().is_some_and(|ui| ui.mouse(mouse)) && !listing;
+        if matches!(mouse, Mouse::Down | Mouse::Double) {
+            self.speed_tap();
+        }
+        let game = &mut self.game;
         let phase = match mouse {
             Mouse::Down | Mouse::Double => Some("down"),
             Mouse::Up => Some("up"),

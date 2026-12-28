@@ -111,6 +111,8 @@ pub fn press(button: Button) -> Option<Press> {
         Button::West => Press::Keys(&[Command::Pause]),
         // The Z key: the zoo status window.
         Button::North => Press::Keys(&[Command::Char(b'z')]),
+        // The game speed key: x1, x4, x8, x16 (a press of the right stick, which also scrolls).
+        Button::RightStick => Press::Keys(&[Command::Char(b'x')]),
         Button::Start => Press::Keys(&[Command::Press(OPTIONS_BUTTON)]),
         Button::Back => Press::Keys(&[Command::Key(Key::F8, false, false)]),
         Button::LeftShoulder => Press::Keys(&[Command::Rotate(false)]),
@@ -406,6 +408,11 @@ pub(crate) mod tests {
                 Command::Scroll(-1, 0),
                 Command::Key(Key::Left, false, false)
             ]))
+        );
+        assert_eq!(
+            press(Button::RightStick),
+            Some(Press::Keys(&[Command::Char(b'x')])),
+            "the game speed key"
         );
         assert_eq!(press(Button::Guide), None, "the system's own");
         assert_eq!(press(Button::Touchpad), None);
