@@ -34,12 +34,12 @@ impl App<'_> {
             .filter(|_| saved)
             .filter(|file| Scenario::prepare(self.renderer.vfs(), file).is_none());
         if let Some(file) = unread {
-            // A file that is not there says so; one that is there and cannot be read keeps the
-            // old-version message (research 7.2).
+            // A file that is not there (an empty one is not either) says so; one that is there and
+            // cannot be read keeps the old-version message (research 7.2).
             let vfs = self.renderer.vfs();
-            return Err(match vfs.read(&file) {
-                Err(_) => missing::scenario_text(&file, crate::bugreport::french(vfs.root())),
-                Ok(_) => crate::zoo::ZooError::TooOld(zoo.version).to_string(),
+            return Err(match vfs.contains(&file) {
+                false => missing::scenario_text(&file, crate::bugreport::french(vfs.root())),
+                true => crate::zoo::ZooError::TooOld(zoo.version).to_string(),
             });
         }
         self.open_game_as(zoo, money, saved)

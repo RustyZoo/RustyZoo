@@ -1606,14 +1606,14 @@ fn a_saved_game_whose_scenario_cannot_be_read_is_refused_and_the_game_open_stays
         app.open_zoo(zoo("s/res.scn"), Money::default(), true)
             .unwrap();
         assert_eq!(app.sim.research_share(), 100);
-        // A missing file is refused with a message that names it, an empty one and one with no
-        // section header with the old-version message, and the game open before is kept; one
+        // A missing file (an empty one is none) is refused with a message that names it, one with
+        // no section header with the old-version message, and the game open before is kept; one
         // header is enough to load.
         let fr = crate::bugreport::french(app.renderer.vfs().root());
         for name in ["s/none.scn", "s/empty.scn", "s/garbage.scn"] {
             let refused = zoo(name);
             let message = match name {
-                "s/none.scn" => super::missing::scenario_text(name, fr),
+                "s/none.scn" | "s/empty.scn" => super::missing::scenario_text(name, fr),
                 _ => format!("unsupported old version {}", refused.version),
             };
             assert_eq!(app.open_zoo(refused, Money::default(), true), Err(message));
