@@ -124,12 +124,17 @@ impl Missing {
             .fold(0u32, |sum, n| sum.saturating_add(*n))
     }
 
+    /// The records skipped: what a save over the file would lose. A ground number no type has
+    /// is kept in the save, so it is not part of this.
+    pub fn records(&self) -> u32 {
+        Kind::ALL
+            .iter()
+            .fold(0u32, |sum, k| sum.saturating_add(self.count(*k)))
+    }
+
     /// Records skipped and tiles of an unknown ground, together.
     pub fn total(&self) -> u32 {
-        let records = Kind::ALL
-            .iter()
-            .fold(0u32, |sum, k| sum.saturating_add(self.count(*k)));
-        records.saturating_add(self.ground_tiles())
+        self.records().saturating_add(self.ground_tiles())
     }
 
     pub fn is_empty(&self) -> bool {
@@ -150,7 +155,7 @@ impl Missing {
             parts.push(format!("ground tiles {}", self.ground_tiles()));
         }
         Some(format!(
-            "rustyzoo: {what}: {} things are missing ({})",
+            "rustyzoo: {what}: {} missing ({})",
             self.total(),
             parts.join(", ")
         ))

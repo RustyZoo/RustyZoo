@@ -150,16 +150,18 @@ impl App<'_> {
             return;
         }
         let what = path.display().to_string();
-        if !shipped {
+        // Only records are lost by a save: the number of an unknown ground is kept in it.
+        let saved = lost.records() > 0 && !shipped;
+        if saved {
             self.notes.old = Some(path.to_path_buf());
         }
         if self.notes.clock.is_none() {
             return lost.line(&what).iter().for_each(|l| crate::sayln!("{l}"));
         }
         lost.say(&what);
-        if !shipped {
+        if saved {
             let fr = crate::bugreport::french(self.renderer.vfs().root());
-            self.say(&box_text(lost.total(), fr));
+            self.say(&box_text(lost.records(), fr));
         }
     }
 

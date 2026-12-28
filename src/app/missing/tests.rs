@@ -17,35 +17,24 @@ fn missing(parts: &[(&str, u32)]) -> Missing {
 fn the_box_gives_the_count_and_what_to_do_and_nothing_else() {
     let m = missing(&[("animals", 7), ("building", 5), ("fences", 106)]);
     assert_eq!(
-        box_text(m.total(), false),
+        box_text(m.records(), false),
         "Some mods are missing: 118 things of this zoo are gone. Put the mods back before you save."
     );
     assert_eq!(
-        box_text(m.total(), true),
+        box_text(m.records(), true),
         "Il manque des mods : 118 éléments de ce zoo ont disparu. \
          Remettez les mods avant de sauvegarder."
     );
     // One thing is singular; ground tiles count as things.
     let one = missing(&[("animals", 1)]);
     assert_eq!(
-        box_text(one.total(), false),
+        box_text(one.records(), false),
         "A mod is missing: 1 thing of this zoo is gone. Put the mod back before you save."
     );
     assert_eq!(
-        box_text(one.total(), true),
+        box_text(one.records(), true),
         "Il manque un mod : 1 élément de ce zoo a disparu. Remettez le mod avant de sauvegarder."
     );
-    let mut ground = Missing::default();
-    ground.add_ground(
-        &[crate::zoo::Tile {
-            elevation: 0,
-            shape: 0,
-            terrain: 9,
-            edges: 0,
-        }; 2],
-        |_| false,
-    );
-    assert!(box_text(ground.total(), false).starts_with("Some mods are missing: 2 things"));
 }
 
 #[test]
@@ -220,7 +209,7 @@ fn a_player_is_told_in_a_box_and_a_copy_that_fails_stops_the_save() {
         let fr = crate::bugreport::french(app.renderer.vfs().root());
         let mut lost = Missing::default();
         lost.add("animals", "zqlion", "male");
-        let told = format!("message {}", box_text(lost.total(), fr));
+        let told = format!("message {}", box_text(lost.records(), fr));
         assert!(app.menu_events.contains(&told), "{:?}", app.menu_events);
         // Every copy of the day taken by another file: nothing is written over the old one.
         let word = if fr { "avant" } else { "before" };
@@ -343,4 +332,20 @@ fn the_texts_of_the_box_fit_it_without_scrolling() {
             }
         }
     }
+}
+
+#[test]
+fn a_ground_no_type_has_is_logged_but_tells_nothing_and_keeps_nothing() {
+    let cfg: String = (0..3).map(|n| format!("[g{n}]\ntype={n}\n")).collect();
+    let more = [("terrain/tilete.cfg", cfg.into_bytes())];
+    with_game("lost-ground-only", "", &more, None, |app, files| {
+        app.pass(0, &[]);
+        app.tell_missing(today);
+        let path = files.0.join("My zoo.zoo");
+        // The test map has a tile of the ground 3, which this install does not know.
+        fs::write(&path, crate::zoo::tests::file(106, 2, 2, &[], &[])).unwrap();
+        assert!(app.load_saved(path.to_str().unwrap()));
+        assert!(!app.menu_events.iter().any(|e| e.starts_with("message")));
+        assert!(app.notes.old.is_none());
+    });
 }
