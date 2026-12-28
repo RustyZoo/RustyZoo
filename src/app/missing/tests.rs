@@ -272,3 +272,30 @@ fn a_player_is_told_in_a_box_and_a_copy_that_fails_stops_the_save() {
         assert!(files.0.join("Another.zoo").is_file());
     });
 }
+
+#[test]
+fn tiles_of_a_ground_no_terrain_type_has_are_counted_only_when_the_install_has_types() {
+    let zoo = Zoo::parse(&lost_zoo()).unwrap();
+    let cfg = |n: u32| -> Vec<u8> {
+        (0..n)
+            .map(|n| format!("[g{n}]\ntype={n}\n"))
+            .collect::<String>()
+            .into_bytes()
+    };
+    // The test map's four tiles are the grounds 0 to 3.
+    for (types, ground) in [(3, 1), (4, 0)] {
+        let more = [("terrain/tilete.cfg", cfg(types))];
+        with_game("lost-ground", "", &more, None, |app, _| {
+            let lost = Missing::of(&zoo, app.renderer.vfs());
+            assert_eq!(lost.ground_tiles(), ground, "{types} types");
+        });
+    }
+}
+
+#[test]
+fn an_install_with_no_terrain_types_counts_no_ground() {
+    let zoo = Zoo::parse(&lost_zoo()).unwrap();
+    let install = crate::fixtures::Install::new("lost-no-ground", &[]);
+    let vfs = crate::vfs::Vfs::open(&install.0).unwrap();
+    assert_eq!(Missing::of(&zoo, &vfs).ground_tiles(), 0);
+}

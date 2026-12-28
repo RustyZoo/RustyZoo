@@ -26,8 +26,8 @@ impl App<'_> {
     }
 
     /// Opens a file the game read ([`App::open_game`]). A saved game (`saved`) whose scenario cannot
-    /// be read is refused before anything changes: the load fails with the old-version message
-    /// (research 7.2).
+    /// be read is refused before anything changes: the load fails with a message that names the
+    /// file when it is not there, else with the old-version message (research 7.2).
     pub(super) fn open_zoo(&mut self, zoo: Zoo, money: Money, saved: bool) -> Result<(), String> {
         let unread = zoo
             .scenario_file()
@@ -73,7 +73,6 @@ impl App<'_> {
         saved: bool,
     ) -> Result<(), RenderError> {
         let zoo = self.dated(zoo);
-        self.notes.old = None;
         // Every file load stops the loops of the sleigh and the biplane (cheats 6.4, 6.5.1).
         self.cheats.season.loops_stopped();
         let file = zoo.scenario_file().filter(|_| saved);
@@ -247,6 +246,7 @@ impl App<'_> {
     /// (marketing 3.2, 3.3, 7.2).
     fn set_up_loaded(&mut self, file: Option<&str>, saved: bool, zoo: &Zoo) {
         self.opened = self.opened.wrapping_add(1);
+        self.notes.old = None;
         if saved {
             if let Some(file) = file {
                 self.scenario_economy(file);
