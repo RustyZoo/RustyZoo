@@ -701,6 +701,8 @@ pub fn run(
             if !seeds.is_empty() {
                 app.set_seeds(seeds);
             }
+            // The warning over the menu reads the switch, so it comes first.
+            app.fix_original_bugs(profile.on("fix_original_bugs") == Some(true));
             app.start_up(open);
             app
         }

@@ -321,6 +321,8 @@ fn build_app<'c>(
             if let Some(seed) = flags.seed {
                 app.set_seed(seed);
             }
+            // The warning over the menu reads the switch, so it comes first.
+            app.fix_original_bugs(flags.profile.on("fix_original_bugs") == Some(true));
             app.start_up(flags.open.as_deref());
             app
         }

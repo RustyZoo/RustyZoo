@@ -11,6 +11,19 @@ const INFO_PICTURE: &str = "ui/sharedui/info/info";
 const WARNING_BOX: i32 = 45514;
 const WARNING_LABEL: i32 = 45515;
 
+/// The warning in the words of RustyZoo (English, French): the original's string says nothing of
+/// the mods. The last sentence names the settings entry, which the web page lacks.
+const WARNING_WORDS: (&str, &str) = (
+    "Animals or objects made by players are installed. If the game acts strangely, they may be \
+    the cause.",
+    "Des animaux ou des objets créés par des joueurs sont installés. Si le jeu se comporte \
+    bizarrement, ils peuvent en être la cause.",
+);
+const WARNING_MODS: (&str, &str) = (
+    "You can turn your mods off in RustyZoo Settings.",
+    "Vous pouvez désactiver vos mods dans Réglages RustyZoo.",
+);
+
 /// What came of the command line (main menu 3.5 point 4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Line {
@@ -94,8 +107,15 @@ impl App<'_> {
         if !self.menu.as_mut().is_some_and(Menu::warning_due) {
             return;
         }
+        let fixes = self.fixes();
         let Some(ui) = &mut self.ui else { return };
-        let text = to_cp1252(&ui.string(WARNING_TEXT));
+        let mut text = ui.string(WARNING_TEXT);
+        if fixes
+            && let Some(own) = own_warning(crate::strings::language_number(&ui.string(22015)))
+        {
+            text = own;
+        }
+        let text = to_cp1252(&text);
         if ui.ask(WARNING, &text, Buttons::OK) {
             let picture = ui.tree.picture(self.renderer.vfs(), INFO_PICTURE);
             ui.set_question_icon(WARNING, picture);
@@ -135,4 +155,21 @@ impl App<'_> {
             }
         }
     }
+}
+
+/// The warning in our words (the enhanced profile's) for an English or French game of the
+/// language `number`; `None` for any other language, which keeps the game's own string.
+pub(super) fn own_warning(number: u32) -> Option<String> {
+    let fr = match number & 0x3ff {
+        0x09 => false,
+        0x0c => true,
+        _ => return None,
+    };
+    let pick = |t: (&'static str, &'static str)| if fr { t.1 } else { t.0 };
+    let mods = (!cfg!(target_os = "emscripten")).then(|| format!(" {}", pick(WARNING_MODS)));
+    Some(format!(
+        "{}{}",
+        pick(WARNING_WORDS),
+        mods.unwrap_or_default()
+    ))
 }
