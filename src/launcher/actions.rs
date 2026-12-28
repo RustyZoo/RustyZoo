@@ -197,3 +197,15 @@ pub(super) fn next_events(pump: &mut EventPump, wait: u32) -> Vec<Option<Event>>
     events.extend(pump.poll_iter().map(Some));
     events
 }
+
+/// Leaves the update page with Skip (the version is not offered again) or Later. Gives whether the
+/// game starts at once: the launcher was not asked for.
+pub(super) fn leave_offer(state: &mut State, skip: bool, user: Option<&Path>, setup: bool) -> bool {
+    if let (true, Some(offer), Some(dir)) = (skip, &state.offer, user)
+        && let Err(e) = update::skip(dir, &offer.version)
+    {
+        eprintln!("rustyzoo: warning: the skipped version is not kept: {e}");
+    }
+    state.offer = None;
+    !super::wanted(setup, false, state.at_start, state.missing())
+}

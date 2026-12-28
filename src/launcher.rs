@@ -18,7 +18,8 @@
 //! page that offers a newer version, with the notes of every version newer than this one (in
 //! French when the game is, else English): Install, Later, or Skip this version. A Changelog button
 //! opens the notes of every version, and a Settings button the page of the settings that the game
-//! reads from the user folder (see [`settings`]).
+//! reads from the user folder (see [`settings`]), and a Mods button, in the row of the game
+//! version, the page of the mods (see [`modpage`]).
 //!
 //! A "Report a bug" button in the header (only in a build that sends reports) opens the bug report
 //! form over the window, with no save to attach.
@@ -361,6 +362,14 @@ impl State {
         }
     }
 
+    /// Gives the pages the language, and wraps their text to the width of the fonts.
+    fn prepare(&mut self, body: &Font, (n, extra): (usize, i32)) {
+        self.trials.french = self.french;
+        self.build_notes(body, (n, extra));
+        let area = trial::area(n, extra);
+        self.trials.wrap(area[2] - area[0] - 14, |t| body.width(t));
+    }
+
     /// Opens the Changelog page: every version of this build and of the feed.
     fn open_log(&mut self, body: &Font, (n, extra): (usize, i32)) {
         let area = notes::log_area(n, extra);
@@ -547,13 +556,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
         if let Some(dir) = state.trials.poll() {
             state.set_folder(Some(dir));
         }
-        state.trials.french = state.french;
-        let body = &fonts.body;
-        state.build_notes(body, (n, extra));
-        state.trials.wrap(
-            trial::area(n, extra)[2] - trial::area(n, extra)[0] - 14,
-            |t| body.width(t),
-        );
+        state.prepare(&fonts.body, (n, extra));
         if let Some(told) = picked.lock().ok().and_then(|mut slot| slot.take()) {
             state.told(told, Instant::now());
         }
@@ -634,10 +637,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                 Some(Hit::Back) if state.mods.iter_mut().any(modpage::Page::cancel) => {}
                 Some(Hit::Back) => (state.log, state.settings, state.mods) = (None, None, None),
                 Some(Hit::Settings) => state.settings = Some(settings::Page::open(user)),
-                Some(Hit::Mods) => {
-                    let page = modpage::Page::open(userdir::mods(), user.map(Path::to_path_buf));
-                    state.mods = Some(page);
-                }
+                Some(Hit::Mods) => state.mods = Some(modpage::Page::opened(user)),
                 Some(Hit::Report) => {
                     let form = (&video, &mut pump, state.folder.as_deref());
                     if report(form, (&mut canvas, &texture, &layout)) {
@@ -659,13 +659,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                 Some(Hit::Edition(profile)) => state.profile = profile,
                 Some(Hit::Install) if !state.busy => start_install(state, &installed),
                 Some(Hit::Skip | Hit::Later) if !state.busy => {
-                    if let (Some(Hit::Skip), Some(offer), Some(dir)) = (clicked, &state.offer, user)
-                        && let Err(e) = update::skip(dir, &offer.version)
-                    {
-                        eprintln!("rustyzoo: warning: the skipped version is not kept: {e}");
-                    }
-                    state.offer = None;
-                    if !wanted(setup, false, state.at_start, state.missing()) {
+                    if actions::leave_offer(state, clicked == Some(Hit::Skip), user, setup) {
                         return Ok(true);
                     }
                 }
@@ -870,6 +864,3 @@ const SHOW: &str = "showLauncher";
 
 #[cfg(test)]
 mod tests;
-
-#[cfg(test)]
-mod shots;

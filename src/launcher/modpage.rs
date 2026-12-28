@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex};
 use rustyzoo::modfiles::{self, AddError};
 use rustyzoo::mods::{self, Mod};
 use rustyzoo::text::{Font, Justify, to_cp1252};
-use rustyzoo::{Framebuffer, vfs};
+use rustyzoo::{Framebuffer, userdir, vfs};
 use sdl3::video::Window;
 
 use super::focus::{Dir, Spots};
@@ -157,6 +157,11 @@ pub(super) struct Page {
 }
 
 impl Page {
+    /// The page of the player's own mods folder, with the list saved in the settings folder `user`.
+    pub(super) fn opened(user: Option<&Path>) -> Page {
+        Page::open(userdir::mods(), user.map(Path::to_path_buf))
+    }
+
     /// The page with the mods of the folder `dir` in the order saved in `user`.
     pub(super) fn open(dir: Option<PathBuf>, user: Option<PathBuf>) -> Page {
         let mut page = Page {
