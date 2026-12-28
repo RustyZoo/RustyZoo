@@ -34,9 +34,11 @@ pub(crate) use deed::{boxed, cash, remove};
 
 mod apply;
 mod gui;
+mod keys;
 mod lines;
 mod popup;
 mod rules;
+mod simple;
 mod tutorial;
 pub(crate) use tutorial::{end_text, is_tutorial, next_tutorial};
 
@@ -287,52 +289,6 @@ fn int(s: Option<&Section>, key: &str) -> i32 {
     s.and_then(|s| s.get(key)).and_then(to_int).unwrap_or(0)
 }
 
-impl Simple {
-    /// The value of the rule (6): rule 13 reads the ids of the section, the others `rule`.
-    fn read(&self, env: &Env, states: &[u8], gui: &Gui) -> i32 {
-        match self.rule[0] {
-            13 => rules::research(&self.ids, env),
-            _ => rules::eval(&self.rule, self.value(env), env, states, gui),
-        }
-    }
-
-    /// The `value` of the goal: with the fixes, the animal care award goals the file gives none
-    /// take 3 sick animals (awards 6.4 point 1).
-    fn value(&self, env: &Env) -> i32 {
-        match self.care && env.game.is_some_and(|g| g.world.fixes) {
-            true => 3,
-            false => self.value,
-        }
-    }
-
-    /// With the fixes, a goal of rule 1 of a "below" type waits for its month (awards 6.4 point 2).
-    fn waits(&self, env: &Env) -> bool {
-        let below = matches!(self.kind, 1 | 4 | 7);
-        let fixes = env.game.is_some_and(|g| g.world.fixes);
-        fixes && below && self.rule[0] == 1 && self.rule[2] > env.total_months()
-    }
-
-    /// The state the rule value gives (4.2), or none for a type that is not 0 to 8.
-    fn judge(&self, r: i32, value: i32) -> Option<u8> {
-        let (met, yes, no) = match self.kind {
-            0..=8 => {
-                let met = match self.kind % 3 {
-                    0 => r >= value,
-                    1 => r < value,
-                    _ => r == value,
-                };
-                match self.kind / 3 {
-                    0 => (met, 1, 0),
-                    1 => (met, 2, 0),
-                    _ => (met, 1, 2),
-                }
-            }
-            _ => return None,
-        };
-        Some(if met { yes } else { no })
-    }
-}
-
 impl Goal {
     fn make(cfg: &Config, name: &[u8], awards: bool, depth: u32, left: &mut u32) -> Option<Goal> {
         if depth > MAX_DEPTH || *left == 0 {
@@ -524,6 +480,8 @@ pub(crate) struct Scenario {
     /// Whether the end was told.
     told: bool,
     goals: Vec<Goal>,
+    /// The goal file of each goal of the list (mods 27).
+    origin: keys::Origin,
     /// The state each goal of the list reports, kept in step with the goals for rule 9.
     reported: Vec<u8>,
     /// `[ambients] id`: the name ids of the ambient types the zoo gets (ambients 7 point 1).
@@ -577,17 +535,20 @@ impl Scenario {
             body: Body::Timer(months),
         };
         let mut goals = vec![timer];
-        let files = std::iter::once((false, main));
+        let mut origin = keys::Origin::new(file);
+        let files = std::iter::once((false, main, file));
         let extra = extras
             .iter()
-            .map(|(n, c)| (n.eq_ignore_ascii_case("freeform/awards.scn"), c));
-        for (awards, cfg) in files.chain(extra) {
+            .map(|(n, c)| (n.eq_ignore_ascii_case("freeform/awards.scn"), c, n.as_str()));
+        for (awards, cfg, name) in files.chain(extra) {
             let names = cfg.section("goals").map_or(&[][..], |s| s.get_all("goal"));
+            let before = goals.len();
             goals.extend(
                 names
                     .iter()
                     .filter_map(|n| Goal::make(cfg, n, awards, 0, &mut left)),
             );
+            origin.add(name, goals.len() - before);
         }
         let listed = |section: &str| -> Vec<(String, Trigger)> {
             let names = main
@@ -630,6 +591,7 @@ impl Scenario {
             unlocks: unlock.iter().filter_map(|v| to_int(v)).collect(),
             told: false,
             goals,
+            origin,
             ambients: (main
                 .section("ambients")
                 .map_or(&[][..], |s| s.get_all("id")))

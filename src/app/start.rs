@@ -78,6 +78,7 @@ impl App<'_> {
         let file = zoo.scenario_file().filter(|_| saved);
         let research = saved.then(|| (file.clone(), zoo.research().to_vec()));
         let goals = (zoo.scenario_states(), zoo.version >= 86);
+        let names = zoo.carried.goals.clone();
         let stored = zoo.expansion;
         let size = (self.frame.width as i32, self.frame.height as i32);
         let mut camera = Camera::open(&zoo.view, size, self.settings);
@@ -198,7 +199,13 @@ impl App<'_> {
         // section completes the programs over their availability, then the ini rewards (7.3).
         let mut forced = false;
         if let Some(scenario) = scenario {
-            self.sim.resume_scenario(scenario, &goals.0, goals.1);
+            // The states go to the goals by name when the file knows the names and they fit, else
+            // by position, as the original does (mods 27 points 3 and 5); a save before the
+            // groups (version 86) has no words for them.
+            let words = names.filter(|_| goals.1);
+            let words = words.and_then(|names| scenario.words_by_name(&names, &goals.0));
+            self.sim
+                .resume_scenario(scenario, words.as_deref().unwrap_or(&goals.0), goals.1);
             // The section replaces a forced research for the types (7.3), not for the animals.
             if let Some(s) = self.sim.scenario() {
                 forced = !s.gui().take_forced().is_empty();

@@ -247,7 +247,7 @@ fn a_version_section_over_its_bound_is_not_written() {
         profile: "enhanced".into(),
         switches: vec!["x".repeat(8); 40_000],
     };
-    assert!(long.encode().len() > MAX_VERS);
+    assert!(long.encode().len() > MAX_SMALL);
     let file = add(vec![1, 2, 3], &long);
     assert_eq!(file, [&[1, 2, 3][..], &frame(1, &[])].concat());
 }

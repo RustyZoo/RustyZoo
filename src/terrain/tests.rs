@@ -21,6 +21,7 @@ fn kind(kind: u8, cost: f32, water: bool) -> Type {
         icon: String::new(),
         help: 0,
         listed: true,
+        file: String::new(),
     }
 }
 

@@ -37,11 +37,13 @@
 //! the size of the input, which is limited to [`MAX_SIZE`].
 
 mod addition;
-pub(crate) use addition::Vers;
+pub(crate) use addition::{Carried, Extra, Goals, Vers};
 mod animal;
 mod body;
 mod habitat;
 mod missing;
+mod owned;
+pub(crate) use owned::{Installed, Owned, absent, extra as save_extra};
 mod read;
 use habitat::{HABITAT_MIN, habitat};
 pub use missing::{Kind, Missing};
@@ -424,6 +426,8 @@ pub struct Zoo {
     pub awards: Vec<i32>,
     /// The records no type was found for, which the load skipped ([`Zoo::parse_in`] only).
     pub missing: Missing,
+    /// The mods and the goals by name the file's addition holds.
+    pub(crate) carried: Carried,
 }
 
 /// What a habitat record stores besides its place (zoo format 4.1): the name, the nine
@@ -659,10 +663,16 @@ impl Zoo {
         marked: bool,
         resolve: Option<read::Resolve>,
     ) -> Result<(Zoo, Money, Marks), ZooError> {
-        let (zoo, money, marks, end) = Zoo::parse_to_end(bytes, marked, resolve)?;
-        for note in addition::read(&bytes[end..]).notes {
-            crate::sayln!("rustyzoo: zoo: {note}");
-        }
+        let (mut zoo, money, marks, end) = Zoo::parse_to_end(bytes, marked, resolve)?;
+        let added = addition::read(&bytes[end..]);
+        added
+            .notes
+            .iter()
+            .for_each(|note| crate::sayln!("rustyzoo: zoo: {note}"));
+        zoo.carried = Carried {
+            mods: added.mods.unwrap_or_default(),
+            goals: added.goals,
+        };
         Ok((zoo, money, marks))
     }
 

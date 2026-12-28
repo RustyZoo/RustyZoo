@@ -197,6 +197,8 @@ pub struct Run {
     timings: Timings,
     /// The flags of the date hooks (cheats 6), as the window's game has them.
     season: Season,
+    /// Which mods own what, for the mods a save names (mods 26).
+    owned: crate::zoo::Owned,
 }
 
 impl Run {
@@ -270,7 +272,8 @@ impl Run {
         let renderer = crate::render::MapRenderer::new(vfs, &cat);
         let language = crate::strings::Language::in_game(vfs);
         let mut world = World::with_language(zoo, |e| renderer.shape(e), language);
-        world.set_water(crate::place::water(&crate::terrain::types(vfs)));
+        let terrain = crate::terrain::types(vfs);
+        world.set_water(crate::place::water(&terrain));
         world.set_tank_config(crate::exhibit::TankConfig::load(vfs));
         world.units.show = crate::show::Params::load(vfs);
         world.set_decay(crate::world::Decay::load(vfs));
@@ -286,6 +289,7 @@ impl Run {
             crate::install::Data::of(vfs.root()),
         );
         run.sim.set_soundscape(Soundscape::load(vfs, None));
+        run.owned = crate::zoo::Owned::of(vfs, &run.cat, &terrain);
         run
     }
 
@@ -324,6 +328,7 @@ impl Run {
             money,
             timings: Timings::default(),
             season: Season::default(),
+            owned: Default::default(),
         };
         run.game_started();
         run
@@ -558,7 +563,8 @@ impl Run {
         let mut zoo = self.world.saved(crate::zoo::knows(&self.cat));
         zoo.clocks = self.sim.clocks();
         self.world.finish_save(&mut zoo, &self.cat);
-        zoo.save(&self.money, self.world.profile)
+        let extra = self.owned.extra(&zoo, &self.cat);
+        zoo.save(&self.money, self.world.profile, &extra)
     }
 
     pub fn hash(&self) -> u64 {

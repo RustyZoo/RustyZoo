@@ -228,6 +228,9 @@ pub struct Vfs {
     /// The names of the mods in use, and the folders of those that are folders (they may hold
     /// language libraries).
     mods: Vec<String>,
+    /// For each of `mods`: its name as the Mods page shows it, and how many sources the game had
+    /// when that mod was done, so that the sources of the mods are the first of the list.
+    spans: Vec<(String, usize)>,
     library_dirs: Vec<PathBuf>,
 }
 
@@ -272,6 +275,7 @@ impl Vfs {
             sources: Vec::new(),
             warnings: Vec::new(),
             mods: Vec::new(),
+            spans: Vec::new(),
             library_dirs: Vec::new(),
         };
         let (search_path, cut) = cut_path(search_path);

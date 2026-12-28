@@ -98,7 +98,16 @@ impl App<'_> {
     pub(super) fn saved_bytes(&mut self) -> Result<Vec<u8>, String> {
         let zoo = self.saved_zoo()?;
         let game = self.game.as_ref().ok_or("no game to save")?;
-        zoo.save(&game.money, game.world.profile)
+        let (vfs, cat) = (self.renderer.vfs(), self.renderer.catalogue());
+        let names: Vec<String> = vfs.mod_names().map(str::to_string).collect();
+        let owner = |file: &str| vfs.mod_owner(file);
+        let mods = crate::zoo::Installed {
+            names: &names,
+            owner: &owner,
+        };
+        let goals = self.sim.scenario().map(|s| s.goal_names());
+        let extra = crate::zoo::save_extra(&zoo, cat, game.terrain.types(), &mods, goals);
+        zoo.save(&game.money, game.world.profile, &extra)
     }
 
     /// The zoo of the file the game saves as it is.

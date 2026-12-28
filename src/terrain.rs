@@ -63,6 +63,8 @@ pub struct Type {
     pub help: i32,
     /// Whether the paint list shows it.
     pub listed: bool,
+    /// The definition file the type comes from (the last one that defines its number).
+    pub file: String,
 }
 
 /// The terrain types of the install, by type number. A type that two sections define keeps the
@@ -102,6 +104,7 @@ pub fn types(vfs: &Vfs) -> Vec<Type> {
                 icon: text("icon"),
                 help: section.get("helpid").and_then(to_int).unwrap_or(0),
                 listed: !UNLISTED.contains(&kind),
+                file: member.clone(),
             };
             match found.iter_mut().find(|t| t.kind == kind) {
                 Some(old) => *old = new,

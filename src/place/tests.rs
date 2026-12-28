@@ -833,6 +833,7 @@ fn the_water_of_the_terrain_types_is_listed_by_type_number() {
         icon: String::new(),
         help: 0,
         listed: true,
+        file: String::new(),
     };
     assert!(water(&[]).is_empty());
     assert_eq!(

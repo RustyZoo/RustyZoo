@@ -63,11 +63,17 @@ impl Out {
 impl Zoo {
     /// The file the game saves: [`Zoo::write`] and, behind its bytes, the addition of a game of
     /// `profile` (mods 24 and 29 point 3). Every way of saving goes through here.
-    pub(crate) fn save(&self, money: &Money, profile: Profile) -> Result<Vec<u8>, String> {
+    pub(crate) fn save(
+        &self,
+        money: &Money,
+        profile: Profile,
+        extra: &super::Extra,
+    ) -> Result<Vec<u8>, String> {
         let file = self.write(money)?;
         Ok(super::addition::add(
             file,
             &super::addition::Vers::of(profile),
+            extra,
         ))
     }
 
