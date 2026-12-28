@@ -112,7 +112,7 @@ fn a_mod_the_system_will_not_open_is_left_out_and_the_game_starts() {
     let (install, mods) = game("pm-denied");
     mods.archive("secret.ztd", &[(TEST_AI, "S")]);
     let path = mods.0.join("secret.ztd");
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0)).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
     let denied = File::open(&path).is_err();
     let vfs = Vfs::open_with(&install.0, &[path]).unwrap();
     if denied {

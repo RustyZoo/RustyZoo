@@ -6,8 +6,8 @@
 //! Linux, `%APPDATA%\RustyZoo` on Windows and `~/Library/Application Support/RustyZoo` on macOS.
 //! The saved games go in `Saved Games` in `$XDG_DATA_HOME/RustyZoo` (else
 //! `~/.local/share/RustyZoo`) on Linux, and in the folder of the settings elsewhere; the
-//! snapshots go in a folder next to it. The environment variable `RUSTYZOO_USER_DIR` replaces
-//! both folders, for tests and CI. On iOS the settings go in the app's `Library/Application Support`
+//! snapshots go in a folder next to it, and so do the mods (`Mods`, see `mods`). The environment
+//! variable `RUSTYZOO_USER_DIR` replaces both folders, for tests and CI. On iOS the settings go in the app's `Library/Application Support`
 //! and the saved games in its `Documents`, which the Files app shows.
 
 use std::ffi::OsString;
