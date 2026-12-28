@@ -138,6 +138,9 @@ pub struct World {
     /// The original's bugs are fixed (`fix_original_bugs`; not saved, not hashed). Each fix is
     /// `if world.fixes { new } else { old }`, the old path unchanged, one test per value.
     pub fixes: bool,
+    /// The rules profile of the game: what a save says it was written by, and, in the enhanced
+    /// profile only, what the state hash covers. A run with no window or flag is faithful.
+    pub profile: crate::profile::Profile,
     /// The live state of the animals, guests and staff of `zoo.entities`; it follows the list.
     pub units: Units,
     /// The shape of every entity of `zoo.entities`; `None` for one that has no body or no type.
@@ -266,6 +269,7 @@ impl World {
         let (scene, owner) = index(&zoo, &shapes);
         let mut world = World {
             fixes: false,
+            profile: crate::profile::Profile::Faithful,
             in_zoo: vec![true; zoo.tiles.len()],
             exhibits: Exhibits::default(),
             events: Vec::new(),

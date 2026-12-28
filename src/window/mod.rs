@@ -248,6 +248,7 @@ fn make_app<'c>(
         if follows(flags.profile) {
             app.follow_window(&flags.ui_scale.to_string());
         }
+        app.profile(flags.profile);
         app.view_in_map(flags.profile.on("view_in_map") == Some(true));
         app.fix_original_bugs(flags.profile.on("fix_original_bugs") == Some(true));
         app.external_commands(flags.profile.on("external_commands") == Some(true));

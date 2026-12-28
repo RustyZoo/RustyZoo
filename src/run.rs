@@ -475,6 +475,7 @@ fn apply_profile(app: &mut App, profile: Profile, flag: Option<crate::window::Ui
     if crate::window::follows(profile) {
         app.follow_window(&flag.unwrap_or(crate::window::UiScale::Auto).to_string());
     }
+    app.profile(profile);
     app.view_in_map(profile.on("view_in_map") == Some(true));
     app.fix_original_bugs(profile.on("fix_original_bugs") == Some(true));
     app.external_commands(profile.on("external_commands") == Some(true));

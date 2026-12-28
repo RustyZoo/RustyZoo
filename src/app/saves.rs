@@ -98,7 +98,7 @@ impl App<'_> {
     pub(super) fn saved_bytes(&mut self) -> Result<Vec<u8>, String> {
         let zoo = self.saved_zoo()?;
         let game = self.game.as_ref().ok_or("no game to save")?;
-        zoo.write(&game.money)
+        zoo.save(&game.money, game.world.profile)
     }
 
     /// The zoo of the file the game saves as it is.

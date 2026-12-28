@@ -558,7 +558,7 @@ impl Run {
         let mut zoo = self.world.saved(crate::zoo::knows(&self.cat));
         zoo.clocks = self.sim.clocks();
         self.world.finish_save(&mut zoo, &self.cat);
-        zoo.write(&self.money)
+        zoo.save(&self.money, self.world.profile)
     }
 
     pub fn hash(&self) -> u64 {
