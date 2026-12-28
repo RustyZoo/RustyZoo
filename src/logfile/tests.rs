@@ -96,20 +96,45 @@ fn the_file_stops_at_the_cap_with_one_last_line_and_keeps_room_for_a_panic() {
     assert!(read(&dir, NAME).len() as u64 <= CAP + PANIC_ROOM);
 }
 
+/// Child half of the test below: the log file of this whole process is opened in the folder named
+/// by the environment, so the test runs alone; does nothing in a normal run.
 #[test]
-fn a_panic_reaches_the_file_with_its_place_and_the_home_folder_replaced() {
-    let dir = TempDir::new("logfile-panic");
+fn a_panic_reaches_the_file_for_the_parent_test() {
+    let Some(dir) = std::env::var_os("ZT_TEST_LOGFILE_DIR") else {
+        return;
+    };
     crate::sayln!("rustyzoo: warning: /x/home/early.ini: said before the start");
-    keep(log(&dir, "/x/home"));
+    keep(Log::open(Path::new(&dir), variants("/x/home")).unwrap());
     crate::logln!("rustyzoo: warning: /x/home/zoo.ini: said by logln");
     crate::sayln!("rustyzoo: warning: /x/home/say.ini: said by sayln");
     let ring = crate::crash::recent_log().join("\n");
     assert!(ring.contains("said by logln") && !ring.contains("sayln") && !ring.contains("early"));
     let caught = std::panic::catch_unwind(|| panic!("broke /x/home/zoos/a.zoo"));
     assert!(caught.is_err());
-    // Close the file before the folder goes (Windows cannot delete an open file).
-    drop(FILE.lock().unwrap().take());
+}
+
+#[test]
+fn a_panic_reaches_the_file_with_its_place_and_the_home_folder_replaced() {
+    let dir = TempDir::new("logfile-panic");
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "logfile::tests::a_panic_reaches_the_file_for_the_parent_test",
+            "--exact",
+            "--nocapture",
+        ])
+        .env("ZT_TEST_LOGFILE_DIR", &dir.0)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let text = read(&dir, NAME).replace('\\', "/");
+    assert!(
+        text.contains("rustyzoo: warning: ~/early.ini: said before the start\n"),
+        "{text}"
+    );
     assert!(
         text.contains("rustyzoo: warning: ~/zoo.ini: said by logln\n"),
         "{text}"
@@ -121,4 +146,27 @@ fn a_panic_reaches_the_file_with_its_place_and_the_home_folder_replaced() {
     assert!(text.contains("broke ~/zoos/a.zoo"), "{text}");
     assert!(text.contains("backtrace:\n"), "{text}");
     assert!(!text.contains("/x/home"), "{text}");
+}
+
+#[test]
+fn a_panic_waits_for_a_line_being_written_but_not_for_ever() {
+    let dir = TempDir::new("logfile-wait");
+    let file = Mutex::new(Some(log(&dir, "/x/home")));
+    let held = &std::sync::Barrier::new(2);
+    std::thread::scope(|s| {
+        let file = &file;
+        s.spawn(move || {
+            let _writing = file.lock().unwrap();
+            held.wait();
+            std::thread::sleep(Duration::from_millis(30));
+        });
+        held.wait();
+        add_panic(file, "panic: late", Duration::from_secs(10));
+    });
+    assert_eq!(read(&dir, NAME), "panic: late\n");
+    // The lock of this very thread (a panic inside `write`) is given up.
+    let _writing = file.lock().unwrap();
+    let start = Instant::now();
+    add_panic(&file, "panic: never", Duration::from_millis(20));
+    assert!(start.elapsed() < Duration::from_secs(5));
 }

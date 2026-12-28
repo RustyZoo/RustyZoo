@@ -11,7 +11,8 @@
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Mutex, TryLockError};
+use std::time::{Duration, Instant};
 
 #[cfg(not(target_os = "emscripten"))]
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -154,17 +155,36 @@ pub fn write(text: &str) {
     }
 }
 
-/// The panic hook's part: the panic with its place and backtrace. Never waits for the lock, which a
-/// panic inside [`write`] would hold.
+/// How long a panic waits for a line that another thread is writing.
+const PANIC_WAIT: Duration = Duration::from_millis(50);
+
+/// The panic hook's part: the panic with its place and backtrace.
 fn panicked(info: &std::panic::PanicHookInfo) {
     let text = format!(
         "rustyzoo: panic: {info}\nbacktrace:\n{}",
         std::backtrace::Backtrace::force_capture()
     );
-    if let Ok(mut file) = FILE.try_lock()
-        && let Some(log) = file.as_mut()
-    {
-        log.add(text.trim_end(), true);
+    add_panic(&FILE, text.trim_end(), PANIC_WAIT);
+}
+
+/// Adds the panic `text` to `file`, waiting at most `wait` for a thread that writes a line. A
+/// panic inside [`write`] holds the lock on its own thread: it is given up after `wait`, never
+/// waited for.
+fn add_panic(file: &Mutex<Option<Log>>, text: &str, wait: Duration) {
+    let end = Instant::now() + wait;
+    loop {
+        match file.try_lock() {
+            Ok(mut file) => {
+                if let Some(log) = file.as_mut() {
+                    log.add(text, true);
+                }
+                return;
+            }
+            Err(TryLockError::WouldBlock) if Instant::now() < end => {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            Err(_) => return,
+        }
     }
 }
 
