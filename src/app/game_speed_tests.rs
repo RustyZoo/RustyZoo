@@ -12,14 +12,14 @@ use crate::render::tests::{cache_install_with, frame_file, tile_with};
 use crate::ui::layout::Tree;
 use crate::vfs::Vfs;
 
-const SIZE: (u32, u32) = (64, 48);
+const SIZE: (u32, u32) = (128, 96);
 
 /// The map view and the pause and play buttons, and a scenario that never ends.
 const ROOT: &str = "[LayoutInfo]\nid=1\nx=0\ny=0\ndx=whole\ndy=whole\n\
     [a]\ntype=ZTMapView\nid=7000\ndx=whole\ndy=whole\ntransparent=0\n\
     forecolor=255\nforecolor=218\nforecolor=90\n\
-    [b]\ntype=UIButton\nid=1071\nx=40\ny=30\ndx=8\ndy=8\ncolorasicon=1\nlayer=5\n\
-    [c]\ntype=UIButton\nid=1072\nx=40\ny=30\ndx=8\ndy=8\ncolorasicon=1\nlayer=5\nstate=1\n";
+    [b]\ntype=UIButton\nid=1071\nx=40\ny=70\ndx=8\ndy=8\ncolorasicon=1\nlayer=5\n\
+    [c]\ntype=UIButton\nid=1072\nx=40\ny=70\ndx=8\ndy=8\ncolorasicon=1\nlayer=5\nstate=1\n";
 
 /// Runs `body` on a game of the scenario `s/a.scn` that never ends, with the interface above it,
 /// of the enhanced profile or not.
@@ -211,4 +211,51 @@ fn a_pass_out_of_time_runs_fewer_steps_and_never_makes_them_up() {
     assert_eq!(late, play(true, 0, 4, None).0);
     // A bound of 0 stops nothing at x1.
     assert_eq!(play(true, 0, 4, Some(Duration::ZERO)).0, late);
+}
+
+/// The plate is 44 by 22, right of the pause button: the whole plate takes a click but its cut top
+/// corners, and nothing next to it does.
+#[test]
+fn the_whole_plate_is_the_button() {
+    with_game("speed-plate", true, |app| {
+        app.pass(1, &[]);
+        let ui = app.interface().unwrap();
+        let at = ui.tree.screen(ui.tree.find(SPEED_BUTTON).unwrap());
+        // The pause button is at 40,70 and 8 by 8; the offset is the real one, for a pause button 32
+        // high, so the plate is 54 above the test's bottom edge of the button.
+        assert_eq!(at, (74, 24));
+        let click = |app: &mut App, (x, y): (i32, i32), now| {
+            let hit = [Mouse::Move(x, y), Mouse::Down, Mouse::Up].map(Command::Mouse);
+            app.pass(now, &hit);
+            speed(app)
+        };
+        let (x, y) = at;
+        let mut now = 100;
+        let mut after = |app: &mut App, p| {
+            now += 100;
+            click(app, p, now)
+        };
+        // The cut corner, the pixels around the plate and the row under it are not the button.
+        for out in [
+            (x, y),
+            (x + 43, y),
+            (x - 1, y + 10),
+            (x + 44, y + 10),
+            (x + 20, y - 1),
+        ] {
+            assert_eq!(after(app, out), 1, "{out:?}");
+        }
+        // Its corners (below the cut), its middle and its bottom row are.
+        for (i, inside) in [
+            (x + 3, y + 3),
+            (x + 22, y + 11),
+            (x + 43, y + 21),
+            (x, y + 21),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert_eq!(after(app, inside), [4, 8, 16, 1][i], "{inside:?}");
+        }
+    });
 }

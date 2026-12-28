@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use super::main_buttons::PAUSE;
 use super::*;
+use crate::tga::Texture;
 
 /// The most time one pass of a window spends on steps.
 pub const STEP_BUDGET: Duration = Duration::from_millis(50);
@@ -20,12 +21,15 @@ pub(super) const SPEED_BUTTON: i32 = 1_100_000_005;
 /// The key that presses it: the typed character x.
 pub(super) const SPEED_KEY: u8 = b'x';
 
-/// The size of the button and its place, from the top left of the pause button: above its right
-/// half, in the strip of the map the bar leaves free at 800x600 (negative: from the bottom).
-const SIZE: (i32, i32) = (30, 18);
-const AT: (i32, i32) = (31, -(32 + SIZE.1 + 1));
-/// The colours of the text at rest, lit and pressed.
-const COLORS: [[u8; 3]; 3] = [[240, 200, 90], [255, 255, 190], [255, 160, 40]];
+/// The plate's place, from the top left of the pause button: right of it, on the top edge of the
+/// bar (the plate is 22 high and the pause button 32, the offset counts from the far edge).
+const AT: (i32, i32) = (34, -(32 + PLATE.1 as i32));
+const PLATE: (usize, usize) = (44, 22);
+/// The colours of the text: the bar's quiet green at x1, gold above it; lit and pressed.
+const QUIET: [u8; 3] = [96, 176, 96];
+const GOLD: [u8; 3] = [240, 200, 90];
+const LIT: [u8; 3] = [255, 255, 190];
+const PRESSED: [u8; 3] = [255, 160, 40];
 
 const TIP: (&str, &str) = (
     "Game speed: x1, x4, x8 or x16 (key X)",
@@ -53,6 +57,41 @@ impl Speed {
     }
 }
 
+/// The three plates (at rest, lit, pressed): dark green with a light top and left edge and a dark
+/// bottom and right one (the other way round when pressed), the top corners cut, the bottom row
+/// the bar's own rim so that the plate is a part of the bar. The key colour is not drawn.
+fn plates() -> [Texture; 3] {
+    const KEY: [u8; 3] = [255, 0, 255];
+    const RIM: [u8; 3] = [123, 125, 90];
+    let make = |fill: [u8; 3], light: [u8; 3], dark: [u8; 3]| {
+        let (w, h) = PLATE;
+        let mut rgb = Vec::with_capacity(w * h * 3);
+        for y in 0..h {
+            for x in 0..w {
+                let cut = y + x < 3 || y + (w - 1 - x) < 3;
+                rgb.extend(match () {
+                    _ if cut => KEY,
+                    _ if y == h - 1 => RIM,
+                    _ if y == 0 || x == 0 => light,
+                    _ if y == h - 2 || x == w - 1 => dark,
+                    _ => fill,
+                });
+            }
+        }
+        Texture {
+            width: w,
+            height: h,
+            rgb,
+        }
+    };
+    let (light, dark) = ([120, 145, 92], [16, 28, 16]);
+    [
+        make([33, 48, 24], light, dark),
+        make([52, 74, 38], [150, 175, 118], dark),
+        make([20, 30, 14], dark, light),
+    ]
+}
+
 impl App<'_> {
     /// A game opens: the simulation's clock starts again, and the speed is x1.
     pub(super) fn restart_simulation(&mut self) {
@@ -75,12 +114,14 @@ impl App<'_> {
         if self.game.is_none() || !self.options.speeds {
             return;
         }
-        let label = self.speed.label().into_bytes();
+        let (label, fast) = (self.speed.label().into_bytes(), self.speed.steps() > 1);
         let size = (self.frame.width as i32, self.frame.height as i32);
         let fr = crate::bugreport::french(self.renderer.vfs().root());
         let Some(ui) = &mut self.ui else { return };
         if ui.text(SPEED_BUTTON).is_none() {
-            let added = ui.add_text_button((PAUSE, STATUS_DATE), SPEED_BUTTON, AT, SIZE, COLORS);
+            let colors = [QUIET, LIT, PRESSED];
+            let added =
+                ui.add_plate_button((PAUSE, STATUS_DATE), SPEED_BUTTON, AT, plates(), colors);
             if !added {
                 return;
             }
@@ -90,6 +131,8 @@ impl App<'_> {
         }
         if ui.text(SPEED_BUTTON).as_deref() != Some(&label) {
             ui.set_text(SPEED_BUTTON, &label);
+            // Gold above x1, so that a fast game is seen at a glance.
+            ui.set_fore_color(SPEED_BUTTON, if fast { GOLD } else { QUIET });
         }
     }
 
