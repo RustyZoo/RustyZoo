@@ -220,16 +220,29 @@ impl App<'_> {
             Build::first_tabs(ui);
             zoo_window::reset_tabs(ui);
         }
-        // The load sets every exhibit's stored name again (cheats 2.2).
-        let names = self
-            .game
-            .as_ref()
-            .filter(|_| saved)
-            .map(|g| g.world.loaded_names());
-        for name in names.unwrap_or_default() {
+        self.name_exhibits(saved);
+        self.say_definitions_cut();
+        Ok(())
+    }
+
+    /// The load sets every exhibit's stored name again (cheats 2.2).
+    fn name_exhibits(&mut self, saved: bool) {
+        let game = self.game.as_ref().filter(|_| saved);
+        for name in game.map(|g| g.world.loaded_names()).unwrap_or_default() {
             self.name_hook(Subject::Exhibit, &name);
         }
-        Ok(())
+    }
+
+    /// Tells the player on the message line when the definition files were too many to read all.
+    fn say_definitions_cut(&mut self) {
+        if !self.renderer.catalogue().definitions_cut {
+            return;
+        }
+        let words = &crate::entity::DEFINITIONS_CUT;
+        let fr = crate::bugreport::french(self.renderer.vfs().root());
+        if let Some(ui) = &mut self.ui {
+            ui.message_after_pause(&to_cp1252(if fr { words.1 } else { words.0 }), kinds::PLAIN);
+        }
     }
 
     /// What a file just read sets over the defaults. The resume of a scenario sets them up again

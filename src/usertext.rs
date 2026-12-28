@@ -91,13 +91,15 @@ fn user_locale() -> Option<String> {
 
 /// The text of every user name id of the catalogue, in the install language `install` and the
 /// user's `user` locale (`None` when the host gives none): the name id, the help id and the
-/// "the" id of each type named in [`NAMES`], as the interface shows them.
+/// "the" id of each type named in [`NAMES`], as the interface shows them. Types that share an id
+/// (all user fences do) share the text of the first one that has a language section.
 pub(crate) fn names(
     catalogue: &Catalogue,
     install: &str,
     user: Option<&str>,
 ) -> Vec<(i32, String)> {
     let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     for ty in catalogue
         .types
         .iter()
@@ -106,6 +108,9 @@ pub(crate) fn names(
         let Some(section) = ty.config.as_deref().and_then(|c| section(c, install, user)) else {
             continue;
         };
+        if !seen.insert(ty.name_id) {
+            continue;
+        }
         let texts = texts(section);
         let text = |bytes: &[u8]| bytes.iter().map(|&b| from_cp1252(b)).collect::<String>();
         out.push((ty.name_id, text(&texts.name)));
@@ -347,6 +352,17 @@ mod tests {
             type_name: b"b101b027".to_vec(),
             ..user_type(19000, text)
         }));
+    }
+
+    #[test]
+    fn types_that_share_an_id_share_the_text_of_the_first_with_a_section() {
+        let mut catalogue = Catalogue::default();
+        for text in ["[1036]\n", "[1033]\ncName = A\n", "[1033]\ncName = B\n"] {
+            catalogue.types.push(user_type(19000, text));
+        }
+        let all = names(&catalogue, "1033", None);
+        assert_eq!(all.iter().filter(|n| n.0 == 19000).count(), 1);
+        assert_eq!(all[0], (19000, "A".to_string()));
     }
 
     #[test]
