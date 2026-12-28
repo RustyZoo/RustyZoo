@@ -800,7 +800,12 @@ fn cut(font: &Font, make: impl Fn(&str) -> String, name: &str, room: i32) -> Vec
         } else {
             format!("{kept}...")
         };
-        let bytes = to_cp1252(&make(&short));
+        let mut text = make(&short);
+        if keep < chars.len() {
+            // A text that goes on with dots after the name does not show six of them.
+            text = text.replacen("......", "...", 1);
+        }
+        let bytes = to_cp1252(&text);
         if font.width(&bytes) <= room {
             return bytes;
         }

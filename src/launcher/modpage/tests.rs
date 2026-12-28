@@ -864,6 +864,11 @@ fn a_long_name_keeps_its_beginning_and_ends_with_dots() {
     // No room: nothing, not a panic.
     assert!(fit_end(&fonts.body, long, 0).len() <= 3);
     assert!(fit_end(&fonts.body, long, i32::MIN).len() <= 3);
+    // A text that goes on with dots after the name does not show six.
+    let line = fitted(&fonts.note, |n| format!("Adding {n}..."), long, 200);
+    let line = String::from_utf8(line).unwrap();
+    assert!(line.ends_with("...") && !line.ends_with("...."), "{line}");
+    assert!(fitted(&fonts.note, |n| format!("Adding {n}..."), "ab", 200).ends_with(b"ab..."));
     let said = fitted(&fonts.bold, |n| format!("Remove {n}?"), long, 200);
     let said = String::from_utf8(said).unwrap();
     assert!(
