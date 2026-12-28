@@ -217,7 +217,7 @@ fn other_games(user: &Path) -> Option<fs::File> {
         .truncate(false)
         .open(user.join(LOCK))
         .and_then(|file| file.lock().map(|()| file));
-    file.inspect_err(|e| rustyzoo::logln!("rustyzoo: warning: iCloud: no lock on {LOCK}: {e}"))
+    file.inspect_err(|e| rustyzoo::sayln!("rustyzoo: warning: iCloud: no lock on {LOCK}: {e}"))
         .ok()
 }
 
@@ -247,7 +247,7 @@ fn sync_now((state, account): (&Icloud, &str), local: &Path, user: &Path, copier
         Err(failed) => vec![failed],
     };
     for (name, why) in &failed {
-        rustyzoo::logln!("rustyzoo: warning: iCloud: {name} not synced: {why}");
+        rustyzoo::sayln!("rustyzoo: warning: iCloud: {name} not synced: {why}");
     }
     let worst = failed.iter().map(|(_, e)| fault_of(e)).min();
     if let Ok(mut slot) = FAULT.lock() {
@@ -265,7 +265,7 @@ fn same_account(account: &str, user: &Path) -> Result<(), (String, io::Error)> {
         return Ok(());
     }
     if before.is_some() {
-        rustyzoo::logln!("rustyzoo: iCloud: another account, the sync starts again");
+        rustyzoo::sayln!("rustyzoo: iCloud: another account, the sync starts again");
         savesync::Manifest::default()
             .save(&user.join(MANIFEST))
             .map_err(|e| (MANIFEST.to_string(), e))?;
@@ -355,7 +355,7 @@ extern "C" fn rustyzoo_icloud_status(state: c_int, path: *const c_char, account:
         (NO_ACCOUNT, ..) => (Icloud::Off(Why::NoAccount), String::new()),
         _ => (Icloud::Off(Why::NoContainer), String::new()),
     };
-    rustyzoo::logln!("rustyzoo: iCloud: {:?}", answer.0);
+    rustyzoo::sayln!("rustyzoo: iCloud: {:?}", answer.0);
     if let Ok(mut slot) = ANSWER.lock() {
         *slot = Some(answer);
     }

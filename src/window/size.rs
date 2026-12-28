@@ -83,7 +83,7 @@ pub fn resolve(flag: Option<UiScale>, setting: Option<&str>) -> UiScale {
     flag.or_else(|| {
         setting?
             .parse()
-            .map_err(|e| rustyzoo::logln!("rustyzoo: warning: [RustyZoo] {UI_SCALE_KEY}: {e}"))
+            .map_err(|e| rustyzoo::sayln!("rustyzoo: warning: [RustyZoo] {UI_SCALE_KEY}: {e}"))
             .ok()
     })
     .unwrap_or(UiScale::Auto)

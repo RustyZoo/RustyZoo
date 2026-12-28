@@ -21,11 +21,11 @@ pub fn picked(user: &Path, dir: &Path) {
         return;
     }
     let bytes = sys::create(dir).unwrap_or_else(|e| {
-        crate::logln!("rustyzoo: warning: no access kept to the game folder: {e}");
+        crate::sayln!("rustyzoo: warning: no access kept to the game folder: {e}");
         Vec::new()
     });
     if let Err(e) = save(user, &bytes) {
-        crate::logln!("rustyzoo: warning: the access to the game folder is not remembered: {e}");
+        crate::sayln!("rustyzoo: warning: the access to the game folder is not remembered: {e}");
     }
 }
 
@@ -39,7 +39,7 @@ pub fn resolve(user: &Path) -> Option<PathBuf> {
     let (dir, stale) = match sys::resolve(&load(user)?) {
         Ok(found) => found,
         Err(e) => {
-            crate::logln!("rustyzoo: warning: the game folder is no longer reachable: {e}");
+            crate::sayln!("rustyzoo: warning: the game folder is no longer reachable: {e}");
             return None;
         }
     };

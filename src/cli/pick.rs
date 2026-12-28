@@ -23,25 +23,25 @@ pub fn wanted(words: &[&str]) -> bool {
 /// The folder the player picks, kept for the next start when it holds an install. A picker that
 /// cannot open, is cancelled or gives another folder gives none, with a warning.
 pub fn folder() -> Option<PathBuf> {
-    rustyzoo::logln!(
+    rustyzoo::sayln!(
         "rustyzoo: no game folder found; pick the folder of Zoo Tycoon (the one with zoo.ini)"
     );
     let dir = match ask() {
         Ok(dir) => dir?,
         Err(e) => {
-            rustyzoo::logln!("rustyzoo: warning: no folder picker: {e}");
+            rustyzoo::sayln!("rustyzoo: warning: no folder picker: {e}");
             return None;
         }
     };
     if !install::usable(&dir) {
-        rustyzoo::logln!(
+        rustyzoo::sayln!(
             "rustyzoo: warning: {} holds no Zoo Tycoon install",
             dir.display()
         );
         return None;
     }
     if let Err(e) = install::remember(&dir) {
-        rustyzoo::logln!("rustyzoo: warning: the game folder is not remembered: {e}");
+        rustyzoo::sayln!("rustyzoo: warning: the game folder is not remembered: {e}");
     }
     Some(dir)
 }

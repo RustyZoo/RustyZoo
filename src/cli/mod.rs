@@ -205,12 +205,12 @@ pub fn game_folder(data_dir: Option<OsString>) -> Result<PathBuf, CliError> {
 pub fn open_game(data_dir: Option<OsString>) -> Result<Vfs, CliError> {
     let mut vfs = Vfs::open(&game_folder(data_dir)?)?;
     for warning in vfs.warnings() {
-        rustyzoo::logln!("rustyzoo: warning: {warning}");
+        rustyzoo::sayln!("rustyzoo: warning: {warning}");
     }
     if let Some(dir) = userdir::dir()
         && let Err(e) = userdir::apply(&mut vfs, &dir)
     {
-        rustyzoo::logln!("rustyzoo: warning: settings of the user folder not used: {e}");
+        rustyzoo::sayln!("rustyzoo: warning: settings of the user folder not used: {e}");
     }
     Ok(vfs)
 }

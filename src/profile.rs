@@ -96,7 +96,7 @@ pub fn resolve(flag: Option<Profile>, setting: Option<&str>) -> Profile {
         let text = setting?;
         text.trim()
             .parse()
-            .map_err(|e| crate::logln!("rustyzoo: warning: [{SECTION}] {KEY}: {e}"))
+            .map_err(|e| crate::sayln!("rustyzoo: warning: [{SECTION}] {KEY}: {e}"))
             .ok()
     })
     .unwrap_or_default()

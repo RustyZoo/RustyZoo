@@ -60,17 +60,33 @@ macro_rules! logln {
     ($($t:tt)*) => { $crate::crash::log(format_args!($($t)*)) };
 }
 
+/// [`logln!`] for a line that must stay out of the crash reports: the standard error and the log
+/// file only.
+#[macro_export]
+macro_rules! sayln {
+    ($($t:tt)*) => { $crate::crash::say(format_args!($($t)*)) };
+}
+
 #[doc(hidden)]
 pub fn log(line: fmt::Arguments) {
     let text = line.to_string();
-    let _ = writeln!(std::io::stderr(), "{text}");
-    crate::logfile::write(&text);
+    say_text(&text);
     if let Ok(mut log) = LOG.lock() {
         if log.len() == LOG_LINES {
             log.pop_front();
         }
         log.push_back(text);
     }
+}
+
+#[doc(hidden)]
+pub fn say(line: fmt::Arguments) {
+    say_text(&line.to_string());
+}
+
+fn say_text(text: &str) {
+    let _ = writeln!(std::io::stderr(), "{text}");
+    crate::logfile::write(text);
 }
 
 /// A parsed server address: the project key and the URL events go to.

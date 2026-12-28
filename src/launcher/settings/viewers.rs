@@ -53,7 +53,7 @@ impl Words {
         self.list = user.and_then(|dir| {
             let list = names::entries(dir);
             let list = list.inspect_err(|e| {
-                rustyzoo::logln!("rustyzoo: warning: the blocked words cannot be read: {e}");
+                rustyzoo::sayln!("rustyzoo: warning: the blocked words cannot be read: {e}");
             });
             list.ok()
         });
@@ -190,7 +190,7 @@ impl Page {
     /// Reads the list again after a change, and says when it was not kept.
     fn changed(&mut self, user: Option<&Path>, done: std::io::Result<()>) {
         self.said = done.err().map(|e| {
-            rustyzoo::logln!("rustyzoo: warning: the blocked words are not kept: {e}");
+            rustyzoo::sayln!("rustyzoo: warning: the blocked words are not kept: {e}");
             (&text::NOT_KEPT, true)
         });
         self.words.iter_mut().for_each(|words| words.read(user));

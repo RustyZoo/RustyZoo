@@ -1,6 +1,6 @@
 //! The log file of the windowed game and the launcher: `zoo.log` in the user folder, next to
 //! `zoo.ini`. [`start`] rewrites it, keeping the one of the start before as `zoo.log.old`, and it
-//! holds what the program says on the standard error ([`crate::logln`]) plus every panic with its
+//! holds what the program says on the standard error ([`crate::logln`] and [`crate::sayln`]; only the first also goes to the crash reports) plus every panic with its
 //! place and backtrace. Each line is written at once, the home folder is written `~`, and the file
 //! stops at [`CAP`] bytes with one last line. A folder that cannot be written leaves the game
 //! without a file. Headless runs, other commands and tests never call [`start`]; the web build has
@@ -42,6 +42,9 @@ struct Log {
 }
 
 static FILE: Mutex<Option<Log>> = Mutex::new(None);
+/// The first [`EARLY_LINES`] lines said before the file is open, written to it at [`start`].
+static EARLY: Mutex<Vec<String>> = Mutex::new(Vec::new());
+const EARLY_LINES: usize = 100;
 #[cfg(not(target_os = "emscripten"))]
 static STARTED: AtomicBool = AtomicBool::new(false);
 
@@ -130,18 +133,24 @@ fn redact(text: &str, homes: &[String]) -> String {
     out
 }
 
-/// Writes one line of the standard error to the file and, on iOS, the system log. Nothing when the
-/// file is not open.
+/// Writes one line of the standard error to the file and, on iOS, the system log. Before the file
+/// is open the line waits (a few of them) for [`start`].
 pub fn write(text: &str) {
     #[cfg(target_os = "ios")]
     if let Ok(line) = std::ffi::CString::new(redact(text, &homes())) {
         // SAFETY: the string is NUL-terminated and lives for the call.
         unsafe { rustyzoo_ios_log(line.as_ptr()) }
     }
-    if let Ok(mut file) = FILE.lock()
-        && let Some(log) = file.as_mut()
-    {
-        log.add(text, false);
+    let Ok(mut file) = FILE.lock() else { return };
+    match file.as_mut() {
+        Some(log) => log.add(text, false),
+        None => {
+            if let Ok(mut early) = EARLY.lock()
+                && early.len() < EARLY_LINES
+            {
+                early.push(text.to_string());
+            }
+        }
     }
 }
 
@@ -189,13 +198,13 @@ fn install(dir: &Path) {
     }
 }
 
-/// Makes `log` the file of this run, after the warnings already said.
+/// Makes `log` the file of this run, after the lines already said.
 #[cfg(not(target_os = "emscripten"))]
 fn keep(mut log: Log) {
-    for line in crate::crash::recent_log() {
-        log.add(&line, false);
-    }
     if let Ok(mut file) = FILE.lock() {
+        for line in std::mem::take(&mut *EARLY.lock().unwrap_or_else(|e| e.into_inner())) {
+            log.add(&line, false);
+        }
         *file = Some(log);
     }
     hook();

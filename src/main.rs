@@ -120,7 +120,7 @@ fn play(args: Vec<OsString>, setup: bool, back: bool) -> (u8, bool) {
             2
         }
         Err(CliError::Failed(err)) => {
-            rustyzoo::logln!("rustyzoo: {err}");
+            rustyzoo::sayln!("rustyzoo: {err}");
             if boxed {
                 show_box(&rustyzoo::streamer::hide(&err.to_string(), &install));
             }

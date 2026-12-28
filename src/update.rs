@@ -442,7 +442,7 @@ pub fn install(offer: &Offer) -> Result<(), Failed> {
     swapped.map_err(Failed::Untouched)?;
     let mut vars: Vec<(OsString, OsString)> = std::env::vars_os().collect();
     if os == "macos" && vars.iter().any(|(k, _)| is_ours(k)) && !open_takes_env() {
-        crate::logln!(
+        crate::sayln!(
             "warning: this macOS cannot pass RUSTYZOO_* variables to the new app (needs 13)"
         );
         vars.clear();

@@ -375,7 +375,7 @@ pub fn apply(
         let (before_l, before_r) = (sig(l, name), sig(r, name));
         let done = match action {
             Action::Clash(n) => {
-                crate::logln!(
+                crate::sayln!(
                     "rustyzoo: warning: {n} is on both sides under names that differ in case"
                 );
                 Ok(false)

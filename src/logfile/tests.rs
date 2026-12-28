@@ -99,8 +99,12 @@ fn the_file_stops_at_the_cap_with_one_last_line_and_keeps_room_for_a_panic() {
 #[test]
 fn a_panic_reaches_the_file_with_its_place_and_the_home_folder_replaced() {
     let dir = TempDir::new("logfile-panic");
+    crate::sayln!("rustyzoo: warning: /x/home/early.ini: said before the start");
     keep(log(&dir, "/x/home"));
     crate::logln!("rustyzoo: warning: /x/home/zoo.ini: said by logln");
+    crate::sayln!("rustyzoo: warning: /x/home/say.ini: said by sayln");
+    let ring = crate::crash::recent_log().join("\n");
+    assert!(ring.contains("said by logln") && !ring.contains("sayln") && !ring.contains("early"));
     let caught = std::panic::catch_unwind(|| panic!("broke /x/home/zoos/a.zoo"));
     assert!(caught.is_err());
     let text = read(&dir, NAME);

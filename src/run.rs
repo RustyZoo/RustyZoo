@@ -652,7 +652,7 @@ pub fn run(
             // The intro movies come first, on the passes of the same clock.
             let (intros, skipped) = intro::list(vfs, &ini);
             for why in skipped {
-                rustyzoo::logln!("rustyzoo: warning: {why}");
+                rustyzoo::sayln!("rustyzoo: warning: {why}");
             }
             if play_intros(&intros, size, &mut passes, &mut report, &png)? {
                 return report.finish();
