@@ -37,7 +37,8 @@ pub(super) fn is_button(hit: Hit) -> bool {
             | Hit::Words
             | Hit::Add
             | Hit::Remove(_)
-    )
+            | Hit::Mods
+    ) || matches!(hit, Hit::Mod(m) if super::modpage::is_button(m))
 }
 
 /// What a mouse event does to the pointer of `state`, with `target` telling what lies at a

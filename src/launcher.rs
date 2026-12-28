@@ -18,7 +18,8 @@
 //! page that offers a newer version, with the notes of every version newer than this one (in
 //! French when the game is, else English): Install, Later, or Skip this version. A Changelog button
 //! opens the notes of every version, and a Settings button the page of the settings that the game
-//! reads from the user folder (see [`settings`]).
+//! reads from the user folder (see [`settings`]), and a Mods button, in the row of the game
+//! version, the page of the mods (see [`modpage`]).
 //!
 //! A "Report a bug" button in the header (only in a build that sends reports) opens the bug report
 //! form over the window, with no save to attach.
@@ -39,7 +40,6 @@ use std::time::Instant;
 
 use rustyzoo::text::{Font, Justify, to_cp1252};
 use rustyzoo::{Framebuffer, changelog, crash, install, stats, streamer, strings, update, userdir};
-use sdl3::EventPump;
 use sdl3::event::{Event, WindowEvent};
 use sdl3::pixels::PixelFormat;
 use sdl3::render::ScaleMode;
@@ -51,6 +51,7 @@ mod focus;
 mod gamecenter;
 pub(crate) mod layout;
 mod lines;
+pub(crate) mod modpage;
 mod notes;
 mod panels;
 pub(crate) mod pick;
@@ -61,7 +62,10 @@ mod settings;
 pub(crate) mod text;
 mod touch;
 mod trial;
-use actions::{browse, copy, open_policy, open_window, report, start_install};
+use actions::{
+    browse, copy, next_events, not_installed, open_policy, open_window, report, start_install,
+    toggle_updates, watch_pads,
+};
 pub use actions::{reopen, take_reopen};
 #[cfg(test)]
 pub(crate) use draw::picture_size;
@@ -157,10 +161,13 @@ enum Hit {
     Words,
     Add,
     Remove(usize),
+    /// The Mods button, then what is on its page (see [`modpage`]).
+    Mods,
+    Mod(modpage::ModHit),
 }
 
 /// Where each clickable thing is: left, top, right, bottom, inclusive.
-const PLACES: [(Hit, [i32; 4]); 20] = [
+const PLACES: [(Hit, [i32; 4]); 21] = [
     (Hit::Changelog, [W - 110, 18, W - 24, 42]),
     (Hit::Settings, [W - 190, 18, W - 117, 42]),
     (Hit::Report, [W - 306, 18, W - 197, 42]),
@@ -170,6 +177,7 @@ const PLACES: [(Hit, [i32; 4]); 20] = [
     (Hit::Icloud, [296, 114, 456, 126]),
     (Hit::Edition(Profile::Faithful), [140, 148, 230, 160]),
     (Hit::Edition(Profile::Enhanced), [250, 148, 340, 160]),
+    (Hit::Mods, [W - 110, 145, W - 24, 163]),
     (Hit::Answer(0, true), [24, 182, 74, 194]),
     (Hit::Answer(0, false), [84, 182, 134, 194]),
     (Hit::Answer(1, true), [24, 246, 74, 258]),
@@ -247,6 +255,8 @@ struct State {
     log: Option<notes::Page>,
     /// The Settings page, while it is shown.
     settings: Option<settings::Page>,
+    /// The Mods page, while it is shown.
+    mods: Option<modpage::Page>,
     /// A line on the update page: why the last install failed.
     note: Option<String>,
     /// An install is running: the window cannot be closed.
@@ -286,6 +296,7 @@ impl State {
             feed_notes: Vec::new(),
             log: None,
             settings: None,
+            mods: None,
             note: None,
             busy: false,
             trials: trial::Flow::new(trial::REAL, None),
@@ -351,6 +362,14 @@ impl State {
         }
     }
 
+    /// Gives the pages the language, and wraps their text to the width of the fonts.
+    fn prepare(&mut self, body: &Font, (n, extra): (usize, i32)) {
+        self.trials.french = self.french;
+        self.build_notes(body, (n, extra));
+        let area = trial::area(n, extra);
+        self.trials.wrap(area[2] - area[0] - 14, |t| body.width(t));
+    }
+
     /// Opens the Changelog page: every version of this build and of the feed.
     fn open_log(&mut self, body: &Font, (n, extra): (usize, i32)) {
         let area = notes::log_area(n, extra);
@@ -369,6 +388,8 @@ impl State {
             let rows = notes::visible(fonts, notes::log_area(n, extra));
             self.log.iter_mut().for_each(|p| p.scroll(by, rows));
         } else if let Some(page) = &mut self.settings {
+            page.scroll(by, n, extra);
+        } else if let Some(page) = &mut self.mods {
             page.scroll(by, n, extra);
         } else {
             self.trials
@@ -506,17 +527,6 @@ fn finish(
     Some(vec!["--data".into(), folder])
 }
 
-/// Flips the update box, and keeps the choice at once unless it is a reopened launcher (`setup`)
-/// outside the update page.
-fn toggle_updates(state: &mut State, user: Option<&Path>, setup: bool) {
-    let on = !state.updates.unwrap_or(true);
-    state.updates = Some(on);
-    let now = !setup || state.offer.is_some();
-    if let Some(Err(e)) = user.filter(|_| now).map(|dir| update::set_enabled(dir, on)) {
-        rustyzoo::sayln!("rustyzoo: warning: the update choice is not kept: {e}");
-    }
-}
-
 /// Shows the window until Play (`true`) or Quit (`false`). The update page comes first when there
 /// is an offer: Later and Skip go on to the launcher, or to Play when it is not needed;
 /// Install ends with Quit once the new version has started. The update choices are kept in the
@@ -547,16 +557,11 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
         if let Some(dir) = state.trials.poll() {
             state.set_folder(Some(dir));
         }
-        state.trials.french = state.french;
-        let body = &fonts.body;
-        state.build_notes(body, (n, extra));
-        state.trials.wrap(
-            trial::area(n, extra)[2] - trial::area(n, extra)[0] - 14,
-            |t| body.width(t),
-        );
+        state.prepare(&fonts.body, (n, extra));
         if let Some(told) = picked.lock().ok().and_then(|mut slot| slot.take()) {
             state.told(told, Instant::now());
         }
+        let adding = state.mods.as_mut().is_some_and(modpage::Page::tick);
         // Drawn in the safe area of the window, at one scale, again after a move to a screen of
         // another density or a turn of the device.
         let out = canvas.output_size()?;
@@ -582,7 +587,9 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
         let wait = state
             .pointer
             .wait(now)
-            .map_or(100, |d| d.as_millis().clamp(1, 100) as u32);
+            .map_or(if adding { 1 } else { 100 }, |d| {
+                d.as_millis().clamp(1, 100) as u32
+            });
         let events = next_events(&mut pump, wait);
         let now = Instant::now();
         let target = |state: &State, x: f32, y: f32| {
@@ -603,6 +610,12 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                 Some(Event::MouseWheel { integer_y, .. }) => {
                     state.scroll(integer_y.saturating_mul(-3), &fonts, (n, extra));
                 }
+                Some(Event::DropFile { ref filename, .. }) => {
+                    state
+                        .mods
+                        .iter_mut()
+                        .for_each(|page| page.dropped(filename));
+                }
                 _ => {}
             }
             let asked = event.as_ref().is_some_and(crate::opened::note);
@@ -622,8 +635,10 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
             match clicked {
                 Some(Hit::Changelog) => state.open_log(&fonts.body, (n, extra)),
                 Some(Hit::Back) if state.settings.iter_mut().any(|p| p.close_words()) => {}
-                Some(Hit::Back) => (state.log, state.settings) = (None, None),
+                Some(Hit::Back) if state.mods.iter_mut().any(modpage::Page::cancel) => {}
+                Some(Hit::Back) => (state.log, state.settings, state.mods) = (None, None, None),
                 Some(Hit::Settings) => state.settings = Some(settings::Page::open(user)),
+                Some(Hit::Mods) => state.mods = Some(modpage::Page::opened(user, state.back)),
                 Some(Hit::Report) => {
                     let form = (&video, &mut pump, state.folder.as_deref());
                     if report(form, (&mut canvas, &texture, &layout)) {
@@ -645,13 +660,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                 Some(Hit::Edition(profile)) => state.profile = profile,
                 Some(Hit::Install) if !state.busy => start_install(state, &installed),
                 Some(Hit::Skip | Hit::Later) if !state.busy => {
-                    if let (Some(Hit::Skip), Some(offer), Some(dir)) = (clicked, &state.offer, user)
-                        && let Err(e) = update::skip(dir, &offer.version)
-                    {
-                        rustyzoo::sayln!("rustyzoo: warning: the skipped version is not kept: {e}");
-                    }
-                    state.offer = None;
-                    if !wanted(setup, false, state.at_start, state.missing()) {
+                    if actions::leave_offer(state, clicked == Some(Hit::Skip), user, setup) {
                         return Ok(true);
                     }
                 }
@@ -670,36 +679,13 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                 Some(hit) => {
                     let page = state.settings.iter_mut();
                     page.for_each(|page| page.act(hit, user, |t| copy(&video, t)));
+                    let window = canvas.window();
+                    state.mods.iter_mut().for_each(|page| page.act(hit, window));
                 }
                 None => {}
             }
         }
     }
-}
-
-/// What the update page says of an install that failed.
-fn not_installed(failed: &update::Failed, french: bool) -> String {
-    match failed {
-        update::Failed::Untouched(e) => text::NOT_UPDATED.fill(french, &[&e.to_string()]),
-        update::Failed::NotStarted(e) => text::NOT_STARTED.fill(french, &[&e.to_string()]),
-    }
-}
-
-/// The gamepads, only to receive their events, plugged in at any time.
-fn watch_pads(sdl: &sdl3::Sdl) -> Option<crate::window::pad::Pad> {
-    let settings = crate::window::pad::Settings {
-        speed: 100,
-        invert_y: false,
-    };
-    crate::window::pad::Pad::open(sdl, settings)
-}
-
-/// The events of one frame: the first within `wait` milliseconds (`None` on a timeout), then all
-/// that are already queued. Handled one per frame, a stream of mouse moves would hold a click back.
-fn next_events(pump: &mut EventPump, wait: u32) -> Vec<Option<Event>> {
-    let mut events = vec![pump.wait_event_timeout_ms(wait)];
-    events.extend(pump.poll_iter().map(Some));
-    events
 }
 
 fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
@@ -737,6 +723,10 @@ fn page(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
         settings::paint(fb, fonts, state, page);
         return;
     }
+    if let Some(page) = &state.mods {
+        modpage::paint(fb, fonts, state, page);
+        return;
+    }
     if let Some(license) = &state.trials.license {
         trial::paint_license(
             fb,
@@ -757,7 +747,11 @@ fn page(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
     for (hit, label) in [
         (Hit::Settings, text::SETTINGS),
         (Hit::Changelog, text::CHANGELOG),
+        (Hit::Mods, text::MODS),
     ] {
+        if !asked.shows(hit, extra) {
+            continue;
+        }
         let (at, label) = (place(hit, n, extra), to_cp1252(label.get(fr)));
         button(fb, &mut fonts.bold, at, &label, SAND, INK, look(hit));
     }

@@ -60,6 +60,33 @@ macro_rules! table {
 table! {
     CHANGELOG = "Changelog", "Nouveautés";
     SETTINGS = "Settings", "Réglages";
+    MODS = "Mods", "Mods";
+    MODS_NOTE = "If two mods change the same thing, the first one wins.", "Si deux mods changent la même chose, le premier de la liste gagne.";
+    ADD_MOD = "Add a mod", "Ajouter un mod";
+    OPEN_FOLDER = "Open the folder", "Ouvrir le dossier";
+    MODS_EMPTY_1 = "Mods add or change things in the game, like animals.", "Les mods ajoutent ou changent des éléments du jeu, comme des animaux.";
+    MODS_EMPTY_2 = "Click Add a mod, or drop a .ztd or .zip file here.", "Cliquez sur Ajouter un mod, ou déposez un fichier .ztd ou .zip ici.";
+    MODS_EMPTY_IOS = "Tap Add a mod and pick a .ztd or .zip file.", "Touchez Ajouter un mod et choisissez un fichier .ztd ou .zip.";
+    MODS_RESTART = "Changes apply the next time the game starts.", "Les changements comptent au prochain démarrage du jeu.";
+    MOD_BAD_ZIP = "damaged, or not a mod", "abîmé, ou pas un mod";
+    MOD_UNREADABLE = "cannot be read", "illisible";
+    ASK_REMOVE = "Remove {}?", "Retirer {} ?";
+    ASK_REMOVE_NOTE = "Its copy in the Mods folder is deleted. Nothing else is touched.", "Sa copie dans le dossier Mods est supprimée. Rien d'autre n'est touché.";
+    ASK_REPLACE = "{} is already in the Mods folder. Replace it?", "{} est déjà dans le dossier Mods. Le remplacer ?";
+    ASK_REPLACE_NOTE = "The file you picked is not changed.", "Le fichier choisi n'est pas modifié.";
+    REPLACE = "Replace", "Remplacer";
+    MOD_ADDING = "Adding {}...", "Ajout de {}...";
+    MOD_ADDED = "Added {}.", "{} ajouté.";
+    MOD_REPLACED = "Replaced {}.", "{} remplacé.";
+    MOD_REMOVED = "Removed {}.", "{} retiré.";
+    NOT_A_MOD = "Only .ztd and .zip files and folders can be added.", "Seuls les fichiers .ztd et .zip et les dossiers peuvent être ajoutés.";
+    MOD_NAME = "Not added: this file name cannot be used. Rename the file.", "Non ajouté : ce nom de fichier ne convient pas. Renommez le fichier.";
+    MOD_UNSAFE = "Not added: this file could write outside the Mods folder.", "Non ajouté : ce fichier pourrait écrire hors du dossier Mods.";
+    MOD_TOO_BIG = "Not added: too many files, or too big.", "Non ajouté : trop de fichiers, ou trop gros.";
+    MOD_NOT_ADDED = "Not added: {}", "Non ajouté : {}";
+    MOD_NOT_REMOVED = "Not removed: {}", "Non retiré : {}";
+    NO_MODS_FOLDER = "The system gives no folder for mods.", "Le système ne donne aucun dossier pour les mods.";
+    FOLDER_NOT_OPENED = "The folder could not be opened.", "Impossible d'ouvrir le dossier.";
     TAB_GAME = "Game", "Jeu";
     TAB_PAD = "Gamepad", "Manette";
     TAB_VIEWERS = "Viewers", "Spectateurs";
@@ -246,6 +273,7 @@ mod tests {
             "MINUTES",
             "TIMES",
             "TAB_VOTES",
+            "MODS",
         ];
         assert!(ALL.len() > 50);
         for (name, tr) in ALL {
