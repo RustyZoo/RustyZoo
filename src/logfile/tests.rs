@@ -107,7 +107,9 @@ fn a_panic_reaches_the_file_with_its_place_and_the_home_folder_replaced() {
     assert!(ring.contains("said by logln") && !ring.contains("sayln") && !ring.contains("early"));
     let caught = std::panic::catch_unwind(|| panic!("broke /x/home/zoos/a.zoo"));
     assert!(caught.is_err());
-    let text = read(&dir, NAME);
+    // Close the file before the folder goes (Windows cannot delete an open file).
+    drop(FILE.lock().unwrap().take());
+    let text = read(&dir, NAME).replace('\\', "/");
     assert!(
         text.contains("rustyzoo: warning: ~/zoo.ini: said by logln\n"),
         "{text}"

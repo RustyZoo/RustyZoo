@@ -85,7 +85,12 @@ pub fn say(line: fmt::Arguments) {
 }
 
 fn say_text(text: &str) {
-    let _ = writeln!(std::io::stderr(), "{text}");
+    if cfg!(test) {
+        // The test harness captures only the print macros.
+        eprintln!("{text}");
+    } else {
+        let _ = writeln!(std::io::stderr(), "{text}");
+    }
     crate::logfile::write(text);
 }
 
