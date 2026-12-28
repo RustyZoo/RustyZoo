@@ -161,7 +161,7 @@ fn a_panic_waits_for_a_line_being_written_but_not_for_ever() {
             std::thread::sleep(Duration::from_millis(30));
         });
         held.wait();
-        add_panic(&file, "panic: late", Duration::from_secs(10));
+        add_panic(file, "panic: late", Duration::from_secs(10));
     });
     assert_eq!(read(&dir, NAME), "panic: late\n");
     // The lock of this very thread (a panic inside `write`) is given up.
