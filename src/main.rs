@@ -144,27 +144,38 @@ fn show_box(message: &str) {
 
 /// Asks whether to send a crash report: `Some(true)` for Yes, `Some(false)` for No, `None` when the
 /// box cannot be shown or is closed without an answer.
-fn ask_crash_report(question: &str) -> Option<bool> {
-    ask(MessageBoxFlag::ERROR, question)
+fn ask_crash_report(question: &str, french: bool) -> Option<bool> {
+    ask(MessageBoxFlag::ERROR, question, french)
 }
 
 /// Asks whether to share anonymous statistics, like [`ask_crash_report`].
-fn ask_statistics(question: &str) -> Option<bool> {
-    ask(MessageBoxFlag::INFORMATION, question)
+fn ask_statistics(question: &str, french: bool) -> Option<bool> {
+    ask(MessageBoxFlag::INFORMATION, question, french)
 }
 
-/// A box with Yes and No and no button chosen beforehand: neither Return nor Escape answers.
-fn ask(icon: MessageBoxFlag, question: &str) -> Option<bool> {
+/// The words of the Yes and No buttons.
+fn answers(french: bool) -> (&'static str, &'static str) {
+    if french {
+        ("Oui", "Non")
+    } else {
+        ("Yes", "No")
+    }
+}
+
+/// A box with Yes and No (Oui and Non when `french`) and no button chosen beforehand: neither
+/// Return nor Escape answers.
+fn ask(icon: MessageBoxFlag, question: &str, french: bool) -> Option<bool> {
+    let (yes, no) = answers(french);
     let buttons = [
         ButtonData {
             flags: MessageBoxButtonFlag::NOTHING,
             button_id: 1,
-            text: "Yes",
+            text: yes,
         },
         ButtonData {
             flags: MessageBoxButtonFlag::NOTHING,
             button_id: 0,
-            text: "No",
+            text: no,
         },
     ];
     let title = "RustyZoo";
@@ -180,7 +191,13 @@ fn ask(icon: MessageBoxFlag, question: &str) -> Option<bool> {
 
 #[cfg(test)]
 mod tests {
-    use super::{again, in_a_box};
+    use super::{again, answers, in_a_box};
+
+    #[test]
+    fn the_buttons_follow_the_language() {
+        assert_eq!(answers(false), ("Yes", "No"));
+        assert_eq!(answers(true), ("Oui", "Non"));
+    }
 
     #[test]
     fn only_ios_shows_the_launcher_again_after_the_game() {

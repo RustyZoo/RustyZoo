@@ -14,7 +14,7 @@
 
 use std::path::Path;
 
-use crate::crash::{self, POLICY};
+use crate::crash;
 use crate::mcp::json::Json;
 use crate::profile::Profile;
 
@@ -30,13 +30,23 @@ const HOSTNAME: &str = "game.rustyzoo.com";
 const SECONDS: u32 = 5;
 
 /// The question shown once.
-fn question() -> String {
-    format!(
-        "Share anonymous statistics? At each start, RustyZoo sends the version, the build, your \
-        system and its architecture, which game version you started (Original or Enhanced), and nothing else: no identifier, no file or folder name. \
-        Your answer is kept in zoo.ini ([RustyZoo] {KEY}) and you can change it there. \
-        Policy: {POLICY}"
-    )
+fn question(french: bool) -> String {
+    let footer = crash::footer(french);
+    if french {
+        format!(
+            "RustyZoo peut-il envoyer des statistiques anonymes ?\n\n\
+            À chaque démarrage, le jeu enverrait sa version et son build, votre système et votre \
+            type de processeur, et si vous jouez en Original ou en Amélioré. Aucun identifiant \
+            n'est envoyé, ni aucun nom de fichier ou de dossier.\n\n{footer}"
+        )
+    } else {
+        format!(
+            "Can RustyZoo send anonymous statistics?\n\n\
+            Each time the game starts, it would send its version and build, your system and \
+            processor type, and whether you play Original or Enhanced. No identifier is sent, and \
+            no file or folder name.\n\n{footer}"
+        )
+    }
 }
 
 /// A parsed server: where `/api/send` is and the site events belong to.
@@ -129,16 +139,18 @@ fn send(target: &Target, profile: Profile) -> Result<(), String> {
 
 /// What to do at the start of a game in a window: nothing when `off`, without a server, or when the
 /// answer is No; ask once when there is none; send on Yes. `ask` shows the question and gives the
-/// answer (`None` if it could not be asked).
+/// answer (`None` if it could not be asked); `french` is the language of the question and its
+/// buttons.
 fn start_with(
     off: bool,
     target: Option<&Target>,
-    dir: Option<&Path>,
-    ask: impl FnOnce(&str) -> Option<bool>,
+    (dir, french): (Option<&Path>, bool),
+    ask: impl FnOnce(&str, bool) -> Option<bool>,
     send: impl FnOnce(&Target) -> Result<(), String>,
 ) {
     if !off {
-        crash::offer(target, dir, (KEY, "statistics"), || ask(&question()), send);
+        let ask = || ask(&question(french), french);
+        crash::offer(target, dir, (KEY, "statistics"), ask, send);
     }
 }
 
@@ -153,8 +165,13 @@ pub fn asks() -> bool {
 }
 
 /// [`start_with`] for this build: its server, the environment, the settings folder `dir`.
-pub fn start(profile: Profile, dir: Option<&Path>, ask: impl FnOnce(&str) -> Option<bool>) {
-    start_with(crash::disabled(), this_target().as_ref(), dir, ask, |t| {
+pub fn start(
+    profile: Profile,
+    folders: (Option<&Path>, bool),
+    ask: impl FnOnce(&str, bool) -> Option<bool>,
+) {
+    let target = this_target();
+    start_with(crash::disabled(), target.as_ref(), folders, ask, |t| {
         send(t, profile)
     });
 }
@@ -165,14 +182,14 @@ pub fn start(profile: Profile, dir: Option<&Path>, ask: impl FnOnce(&str) -> Opt
 pub fn after_start<T, E>(
     started: Result<T, E>,
     (on, profile): (bool, Profile),
-    dir: Option<&Path>,
-    ask: impl FnOnce(&str) -> Option<bool>,
+    folders: (Option<&Path>, bool),
+    ask: impl FnOnce(&str, bool) -> Option<bool>,
 ) -> Result<T, E> {
     after_with(
         started,
         on,
         (crash::disabled(), this_target().as_ref()),
-        dir,
+        folders,
         ask,
         |t| send(t, profile),
     )
@@ -182,12 +199,12 @@ fn after_with<T, E>(
     started: Result<T, E>,
     on: bool,
     (off, target): (bool, Option<&Target>),
-    dir: Option<&Path>,
-    ask: impl FnOnce(&str) -> Option<bool>,
+    folders: (Option<&Path>, bool),
+    ask: impl FnOnce(&str, bool) -> Option<bool>,
     send: impl FnOnce(&Target) -> Result<(), String>,
 ) -> Result<T, E> {
     if on && started.is_ok() {
-        start_with(off, target, dir, ask, send);
+        start_with(off, target, folders, ask, send);
     }
     started
 }
@@ -215,9 +232,9 @@ mod tests {
         start_with(
             off,
             target,
-            dir,
-            |q| {
-                assert!(q.contains(POLICY) && q.contains("startStats"));
+            (dir, false),
+            |q, _| {
+                assert!(q.contains(crash::POLICY));
                 asked.set(true);
                 answer
             },
@@ -227,6 +244,39 @@ mod tests {
             },
         );
         (asked.get(), sent.get())
+    }
+
+    #[test]
+    fn the_question_is_in_both_languages_with_the_policy_and_no_file_name() {
+        for (french, policy, change) in [
+            (false, crash::POLICY, "later in RustyZoo Settings"),
+            (true, crash::POLICY_FR, "dans Réglages RustyZoo"),
+        ] {
+            let q = question(french);
+            assert!(q.contains(policy) && !q.contains("zoo.ini"), "{q}");
+            assert_eq!(q.contains(change), !cfg!(target_os = "emscripten"), "{q}");
+            assert_eq!(q.matches("\n\n").count(), 2, "{q}");
+        }
+        assert!(question(true).starts_with("RustyZoo peut-il"));
+        assert!(question(false).starts_with("Can RustyZoo"));
+    }
+
+    #[test]
+    fn the_language_goes_to_the_box() {
+        for french in [false, true] {
+            let got = Cell::new(None);
+            start_with(
+                false,
+                Some(&target()),
+                (None, french),
+                |_, f| {
+                    got.set(Some(f));
+                    Some(false)
+                },
+                |_| Ok(()),
+            );
+            assert_eq!(got.get(), Some(french));
+        }
     }
 
     #[test]
@@ -294,7 +344,9 @@ mod tests {
         assert!(!dir.0.join("zoo.ini").exists());
         // This build has no server unless the environment gave one: `start` then asks nothing.
         if URL.is_none() || WEBSITE.is_none() {
-            start(Profile::Faithful, Some(&dir.0), |_| panic!("asked"));
+            start(Profile::Faithful, (Some(&dir.0), false), |_, _| {
+                panic!("asked")
+            });
         }
     }
 
@@ -361,8 +413,8 @@ mod tests {
                 started,
                 on,
                 (false, Some(&t)),
-                Some(dir),
-                |_| {
+                (Some(dir), false),
+                |_, _| {
                     asked.set(true);
                     Some(true)
                 },

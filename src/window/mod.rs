@@ -262,7 +262,7 @@ fn make_app<'c>(
     rustyzoo::stats::after_start(
         made,
         (flags.stats, flags.profile),
-        dir.as_deref(),
+        (dir.as_deref(), rustyzoo::bugreport::french(vfs.root())),
         crate::ask_statistics,
     )
 }

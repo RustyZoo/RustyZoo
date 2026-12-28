@@ -7,7 +7,7 @@ static ASKED: AtomicUsize = AtomicUsize::new(0);
 fn a_caught_panic_does_not_ask_and_an_ending_one_asks_once() {
     let dir = std::env::temp_dir().join(format!("crash-caught-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let ask: fn(&str) -> Option<bool> = |_| {
+    let ask: fn(&str, bool) -> Option<bool> = |_, _| {
         ASKED.fetch_add(1, Ordering::SeqCst);
         Some(false)
     };
