@@ -9,6 +9,7 @@ use sdl3::event::{Event, WindowEvent};
 use sdl3::mouse::MouseButton;
 
 use super::draw::Look;
+use super::touch::TOUCH_MOUSE;
 use super::{Hit, State};
 
 /// How long a button stays pressed at least, from the press to its action.
@@ -52,20 +53,31 @@ pub(super) fn mouse(
 ) -> Option<Hit> {
     match *event? {
         Event::MouseButtonDown {
+            which,
             mouse_btn: MouseButton::Left,
             x,
             y,
             ..
         } => match target(state, x, y) {
             Some(hit) if is_button(hit) => state.pointer.press(hit, now),
+            // A finger may be about to scroll: a box acts when the finger is lifted.
+            other if which == TOUCH_MOUSE => state.pointer.tap = other,
             other => return other,
         },
         Event::MouseButtonUp {
+            which,
             mouse_btn: MouseButton::Left,
             x,
             y,
             ..
-        } => state.pointer.release(target(state, x, y), now),
+        } => {
+            let at = target(state, x, y);
+            state.pointer.release(at, now);
+            let tapped = state.pointer.tap.take();
+            if which == TOUCH_MOUSE && tapped.is_some() && tapped == at {
+                return tapped;
+            }
+        }
         Event::MouseMotion { x, y, .. } => state.pointer.moved(target(state, x, y)),
         Event::Window {
             win_event: WindowEvent::MouseLeave,
@@ -86,6 +98,8 @@ pub(super) struct Pointer {
     due: Option<(Hit, Instant)>,
     /// The finger held down.
     finger: Option<Finger>,
+    /// The box a finger went down on, which acts if the finger is lifted on it without a drag.
+    pub(super) tap: Option<Hit>,
 }
 
 /// A finger held down, in launcher pixels.

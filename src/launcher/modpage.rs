@@ -184,6 +184,12 @@ impl Page {
         Page { ios, ..self }
     }
 
+    /// Whether each mod of the list is on.
+    #[cfg(test)]
+    pub(super) fn ticked(&self) -> Vec<bool> {
+        self.lines.iter().map(|l| l.m.on).collect()
+    }
+
     /// The page of a launcher reopened over a running game (`back`): it says that the changes wait
     /// for the next start of the game.
     pub(super) fn reopened(self, back: bool) -> Page {

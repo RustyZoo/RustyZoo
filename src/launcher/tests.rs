@@ -1290,3 +1290,93 @@ fn in_streamer_mode_the_launcher_draws_no_folder_and_no_path() {
     none.streamer = true;
     assert_eq!(none.folder_text(), "");
 }
+
+#[test]
+fn a_box_of_the_list_acts_when_a_finger_is_lifted_without_a_swipe_and_a_mouse_acts_at_once() {
+    use super::touch::TOUCH_MOUSE;
+    let dir = std::env::temp_dir().join(format!("rustyzoo-tap-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("Mods")).unwrap();
+    for i in 0..6 {
+        std::fs::write(dir.join("Mods").join(format!("m{i}.ztd")), b"x").unwrap();
+    }
+    let page = || modpage::Page::open(Some(dir.join("Mods")), Some(dir.join("none")));
+    let now = Instant::now();
+    let first = tests_state(true, [false; 2]);
+    let extra = first.extra();
+    let places = page().places(0, extra);
+    let [l, t, r, b] = (places.iter())
+        .find(|p| p.0 == Hit::Mod(modpage::ModHit::On(1)))
+        .unwrap()
+        .1;
+    // The box and the name of the second row.
+    let (box_x, name_x, y) = ((l + 6) as f32, (r - 20) as f32, ((t + b) / 2) as f32);
+    let off = [true, false, true, true, true, true];
+    for (which, x, swipe, want) in [
+        // A tap on the box and on the name: acts when the finger is lifted.
+        (TOUCH_MOUSE, box_x, false, off),
+        (TOUCH_MOUSE, name_x, false, off),
+        // A swipe from the box or from the name only scrolls.
+        (TOUCH_MOUSE, box_x, true, [true; 6]),
+        (TOUCH_MOUSE, name_x, true, [true; 6]),
+        // The mouse acts when its button goes down, as before.
+        (0, box_x, false, off),
+    ] {
+        // Each case starts from a list that was never changed.
+        let _ = std::fs::remove_dir_all(dir.join("none"));
+        let mut state = tests_state(true, [false; 2]);
+        state.mods = Some(page());
+        let at = |_: f32, y: f32| y as i32;
+        let button = |down: bool, y: f32| {
+            let (timestamp, window_id, mouse_btn, clicks) = (0, 1, MouseButton::Left, 1);
+            if down {
+                Event::MouseButtonDown {
+                    timestamp,
+                    window_id,
+                    which,
+                    mouse_btn,
+                    clicks,
+                    x,
+                    y,
+                }
+            } else {
+                Event::MouseButtonUp {
+                    timestamp,
+                    window_id,
+                    which,
+                    mouse_btn,
+                    clicks,
+                    x,
+                    y,
+                }
+            }
+        };
+        let motion = |y: f32| Event::MouseMotion {
+            timestamp: 0,
+            window_id: 1,
+            which,
+            mousestate: sdl3::mouse::MouseState::from_sdl_state(0),
+            x,
+            y,
+            xrel: 0.0,
+            yrel: 0.0,
+        };
+        let end = if swipe { y - 60.0 } else { y };
+        let mut events = vec![button(true, y)];
+        events.extend(swipe.then(|| motion(end)));
+        events.push(button(false, end));
+        for e in events {
+            // The same steps as the loop of the launcher.
+            let (_, dragged) = touch::finger(&mut state, Some(&e), at, 22, now);
+            let e = if dragged { None } else { Some(e) };
+            let target = |s: &State, x: f32, y: f32| page_hit(s, x as i32, y as i32, extra);
+            let clicked = press::mouse(&mut state, e.as_ref(), now, target);
+            if let Some(Hit::Mod(hit)) = clicked {
+                state.mods.as_mut().unwrap().change(hit);
+            }
+        }
+        let got = state.mods.as_ref().unwrap().ticked();
+        assert_eq!(got, want, "{which} {x} {swipe}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
