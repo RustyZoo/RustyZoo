@@ -129,7 +129,7 @@ table! {
     ICLOUD_ON = "iCloud: on", "iCloud : activé";
     ICLOUD_CHECKING = "iCloud: checking", "iCloud : vérification";
     ICLOUD_NO_ACCOUNT = "iCloud: off. Sign in from Settings.", "iCloud : désactivé. Connectez-vous dans Réglages.";
-    ICLOUD_NO_ACCOUNT_MAC = "iCloud: off. Sign in from System Settings.", "iCloud : désactivé. Connectez-vous dans Réglages Système.";
+    ICLOUD_NO_ACCOUNT_MAC = "iCloud: off. Sign in from System Settings.", "iCloud : désactivé. Voir Réglages Système.";
     ICLOUD_NO_CONTAINER = "iCloud: off, not available to this app", "iCloud : désactivé, indisponible pour cette app";
     ICLOUD_SYNC_OFF = "iCloud: sync off", "iCloud : synchro désactivée";
     ICLOUD_FULL = "iCloud: storage full", "iCloud : stockage plein";

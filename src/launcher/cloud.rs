@@ -59,6 +59,15 @@ pub(super) fn toggle(state: &mut State, user: Option<&Path>) {
 mod tests {
     use super::*;
 
+    /// The least space between the folder title and the line at its right.
+    const MIN_GAP: i32 = 16;
+
+    fn gap_after_title(fonts: &Fonts, french: bool, line: &str) -> i32 {
+        let title = fonts.bold.width(&to_cp1252(text::GAME_FOLDER.get(french)));
+        let width = fonts.body.width(&to_cp1252(line));
+        (W - 24 - width) - (24 + title)
+    }
+
     #[test]
     fn each_state_has_its_line_right_of_the_title_and_none_where_not_built() {
         let ready = Icloud::Ready("/c".into());
@@ -84,9 +93,7 @@ mod tests {
                 for french in [false, true] {
                     let line = words(&state, on, fault).unwrap().get(french);
                     assert!(line.starts_with("iCloud"), "{state:?}");
-                    let title = fonts.bold.width(&to_cp1252(text::GAME_FOLDER.get(french)));
-                    let width = fonts.body.width(&to_cp1252(line));
-                    assert!(24 + title + 16 <= W - 24 - width, "{line}");
+                    assert!(gap_after_title(&fonts, french, line) >= MIN_GAP, "{line}");
                     lines.push(line);
                 }
             }
@@ -107,14 +114,11 @@ mod tests {
         let off = Icloud::Off(Why::NoAccount);
         let off_words = |on, fault| words(&off, on, fault).unwrap().get(false);
         assert_eq!(off_words(true, Some(Fault::Full)), off_words(false, None));
-        // Both systems' sign-in words fit, whatever the host, with a gap of at least 8 px.
+        // Both systems' sign-in words fit, whatever the host, with the same gap as the others.
         for tr in [&text::ICLOUD_NO_ACCOUNT, &text::ICLOUD_NO_ACCOUNT_MAC] {
             for french in [false, true] {
                 let line = tr.get(french);
-                let title = fonts.bold.width(&to_cp1252(text::GAME_FOLDER.get(french)));
-                let width = fonts.body.width(&to_cp1252(line));
-                let gap = (W - 24 - width) - (24 + title);
-                assert!(gap >= 8, "{line}");
+                assert!(gap_after_title(&fonts, french, line) >= MIN_GAP, "{line}");
             }
         }
         lines.sort();
