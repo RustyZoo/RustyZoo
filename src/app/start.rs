@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::status::completed::Completed;
+use crate::zoo::Missing;
 
 impl App<'_> {
     /// Opens a game on `zoo`: its stored camera, the first draw, and a simulation whose next step is
@@ -25,15 +26,21 @@ impl App<'_> {
     }
 
     /// Opens a file the game read ([`App::open_game`]). A saved game (`saved`) whose scenario cannot
-    /// be read is refused before anything changes: the load fails with the old-version message
-    /// (research 7.2).
+    /// be read is refused before anything changes: the load fails with a message that names the
+    /// file when it is not there, else with the old-version message (research 7.2).
     pub(super) fn open_zoo(&mut self, zoo: Zoo, money: Money, saved: bool) -> Result<(), String> {
         let unread = zoo
             .scenario_file()
             .filter(|_| saved)
-            .is_some_and(|file| Scenario::prepare(self.renderer.vfs(), &file).is_none());
-        if unread {
-            return Err(crate::zoo::ZooError::TooOld(zoo.version).to_string());
+            .filter(|file| Scenario::prepare(self.renderer.vfs(), file).is_none());
+        if let Some(file) = unread {
+            // A file that is not there (an empty one is not either) says so; one that is there and
+            // cannot be read keeps the old-version message (research 7.2).
+            let vfs = self.renderer.vfs();
+            return Err(match vfs.contains(&file) {
+                false => missing::scenario_text(&file, crate::bugreport::french(vfs.root())),
+                true => crate::zoo::ZooError::TooOld(zoo.version).to_string(),
+            });
         }
         self.open_game_as(zoo, money, saved)
             .map_err(|e| e.to_string())
@@ -252,6 +259,7 @@ impl App<'_> {
     /// (marketing 3.2, 3.3, 7.2).
     fn set_up_loaded(&mut self, file: Option<&str>, saved: bool, zoo: &Zoo) {
         self.opened = self.opened.wrapping_add(1);
+        self.notes.old = None;
         if saved {
             if let Some(file) = file {
                 self.scenario_economy(file);
@@ -274,8 +282,19 @@ impl App<'_> {
 
     /// Opens the game that was read, or tells why it was not. Whether it opened.
     pub(super) fn open(&mut self, start: &Start, read: Result<(Zoo, Money), String>) -> bool {
+        // What the file lacks is told for a saved game of the player's, and logged for a map or
+        // scenario of the game's own files.
+        let lost = read.as_ref().ok();
+        let lost = lost.map(|(zoo, _)| Missing::of(zoo, self.renderer.vfs()));
         match self.open_read(start, read) {
-            Ok(()) => true,
+            Ok(()) => {
+                if let Some(lost) = lost {
+                    let file = self.menu.as_ref().and_then(|m| m.file(&start.path));
+                    let file = file.unwrap_or_else(|| start.path.clone().into());
+                    self.read_without(&file, lost, start.scenario.is_some());
+                }
+                true
+            }
             Err(why) => {
                 self.say(&why);
                 false

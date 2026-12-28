@@ -352,6 +352,11 @@ impl Menu {
             && ini_whole(&self.ini, "user", "showUserEntityWarning").unwrap_or(1) != 0
     }
 
+    /// The plain file a start's path names, if it exists.
+    pub(crate) fn file(&self, path: &str) -> Option<PathBuf> {
+        find_file(&self.root, path)
+    }
+
     /// Whether the map of a start is a plain file that exists.
     pub(crate) fn has_file(&self, path: &str) -> bool {
         find_file(&self.root, path).is_some()

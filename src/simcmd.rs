@@ -95,6 +95,7 @@ pub fn sim(vfs: &Vfs, member: &str, words: &[&str]) -> Result<(), CliError> {
     let catalogue = Catalogue::load(vfs)?;
     let (zoo, money) = Zoo::parse_money_in(&vfs.read(member)?, &catalogue)
         .map_err(|e| format!("{member}: {e}"))?;
+    rustyzoo::zoo::Missing::warn(&zoo, vfs, member);
     let economy = vfs.read("economy.cfg").unwrap_or_else(|e| {
         eprintln!("rustyzoo: warning: economy.cfg: {e}; the built-in economy settings are used");
         Vec::new()
@@ -114,6 +115,7 @@ pub fn sim(vfs: &Vfs, member: &str, words: &[&str]) -> Result<(), CliError> {
                         .map_err(|e| e.to_string())
                 }),
                 drive::Command::Load(file) => load(file, &run.cat).map(|loaded| {
+                    rustyzoo::zoo::Missing::warn(&loaded.0, vfs, file);
                     run = start(std::mem::take(&mut run.cat), loaded, true);
                 }),
                 _ => run

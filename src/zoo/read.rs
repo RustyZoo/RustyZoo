@@ -53,6 +53,8 @@ pub(super) struct Reader<'a> {
     /// The records whose type `resolve` found; each one is a create of the original's loader and
     /// adds one to the id counter (zoo format 6.16 point 8).
     pub(super) found: u32,
+    /// The records `resolve` found no type for.
+    pub(super) missing: Missing,
 }
 
 /// Finds the class of the type of a record from its class, type and subtype names.
@@ -116,6 +118,7 @@ impl<'a> Reader<'a> {
             marks: None,
             resolve: None,
             found: 0,
+            missing: Missing::default(),
         }
     }
 
@@ -352,6 +355,7 @@ pub(super) fn read(r: &mut Reader, section: &mut &'static str, money: &mut Money
         names,
         kept,
         awards,
+        missing: std::mem::take(&mut r.missing),
     })
 }
 
@@ -370,6 +374,9 @@ pub(super) fn entity(r: &mut Reader) -> R<Entity> {
     let found = r.resolve.map(|find| find(&stored, &type_name, &subtype));
     if matches!(found, Some(Some(_))) {
         r.found = r.found.saturating_add(1);
+    }
+    if found == Some(None) {
+        r.missing.add(&stored, &type_name, &subtype);
     }
     let class = match found {
         Some(Some(class)) => class.to_string(),
