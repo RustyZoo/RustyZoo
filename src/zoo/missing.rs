@@ -182,7 +182,9 @@ impl Missing {
         if self.is_empty() {
             return;
         }
-        crate::sayln!("rustyzoo: {what}: types missing for this zoo:");
+        if let Some(line) = self.line(what) {
+            crate::sayln!("{line}");
+        }
         for line in self.lines() {
             crate::sayln!("rustyzoo:{line}");
         }

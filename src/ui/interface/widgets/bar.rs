@@ -68,6 +68,13 @@ impl Interface {
         }
     }
 
+    /// Whether the text element `id` holds more lines than it shows, so that its bar scrolls.
+    #[cfg(test)]
+    pub(crate) fn text_scrolls(&mut self, id: i32) -> Option<bool> {
+        let i = self.tree.find(id)?;
+        Some(self.extent(i)?.0 > 0)
+    }
+
     pub(super) fn top_mut(&mut self, owner: usize) -> Option<&mut usize> {
         match &mut self.tree.elements[owner].kind {
             Kind::ListBox(l) => Some(&mut l.rows.top),

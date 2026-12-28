@@ -282,14 +282,16 @@ impl App<'_> {
 
     /// Opens the game that was read, or tells why it was not. Whether it opened.
     pub(super) fn open(&mut self, start: &Start, read: Result<(Zoo, Money), String>) -> bool {
-        // A saved game of the player's: what it lacks is told, and its file kept before a save.
-        let lost = read.as_ref().ok().filter(|_| start.scenario.is_none());
+        // What the file lacks is told for a saved game of the player's, and logged for a map or
+        // scenario of the game's own files.
+        let lost = read.as_ref().ok();
         let lost = lost.map(|(zoo, _)| Missing::of(zoo, self.renderer.vfs()));
         match self.open_read(start, read) {
             Ok(()) => {
                 if let Some(lost) = lost {
                     let file = self.menu.as_ref().and_then(|m| m.file(&start.path));
-                    self.read_without(&file.unwrap_or_else(|| start.path.clone().into()), lost);
+                    let file = file.unwrap_or_else(|| start.path.clone().into());
+                    self.read_without(&file, lost, start.scenario.is_some());
                 }
                 true
             }

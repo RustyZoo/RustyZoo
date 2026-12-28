@@ -14,59 +14,29 @@ fn missing(parts: &[(&str, u32)]) -> Missing {
 }
 
 #[test]
-fn the_box_gives_the_count_the_first_three_kinds_and_what_to_do() {
+fn the_box_gives_the_count_and_what_to_do_and_nothing_else() {
     let m = missing(&[("animals", 7), ("building", 5), ("fences", 106)]);
     assert_eq!(
-        box_text(&m, false, true),
-        "This zoo uses mods that are not here. 118 things are missing: 7 animals, 5 buildings \
-         and 106 fences. Put the mods back before you save, or they are lost. \
-         The old file will be kept as a copy."
+        box_text(m.total(), false),
+        "Some mods are missing: 118 things of this zoo are gone. Put the mods back before you save."
     );
     assert_eq!(
-        box_text(&m, true, true),
-        "Ce zoo utilise des mods qui ne sont pas là. Il manque 118 éléments : 7 animaux, \
-         5 bâtiments et 106 clôtures. Remettez les mods avant de sauvegarder, sinon ils sont \
-         perdus. L'ancien fichier sera gardé en copie."
+        box_text(m.total(), true),
+        "Il manque des mods : 118 éléments de ce zoo ont disparu. \
+         Remettez les mods avant de sauvegarder."
     );
-}
-
-#[test]
-fn more_than_three_kinds_end_with_and_more_and_one_thing_is_singular() {
-    let m = missing(&[
-        ("animals", 7),
-        ("building", 5),
-        ("objects", 2),
-        ("fences", 106),
-        ("paths", 1),
-    ]);
-    let text = box_text(&m, false, false);
-    assert_eq!(
-        text,
-        "This zoo uses mods that are not here. 121 things are missing: 7 animals, 5 buildings, \
-         2 scenery items and more. Put the mods back before you save, or they are lost."
-    );
-    assert!(box_text(&m, true, false).contains("2 éléments de décor et d'autres. Remettez"));
+    // One thing is singular; ground tiles count as things.
     let one = missing(&[("animals", 1)]);
     assert_eq!(
-        box_text(&one, false, true),
-        "This zoo uses a mod that is not here. 1 thing is missing: 1 animal. \
-         Put the mod back before you save, or it is lost. The old file will be kept as a copy."
+        box_text(one.total(), false),
+        "A mod is missing: 1 thing of this zoo is gone. Put the mod back before you save."
     );
     assert_eq!(
-        box_text(&one, true, true),
-        "Ce zoo utilise un mod qui n'est pas là. Il manque 1 élément : 1 animal. \
-         Remettez le mod avant de sauvegarder, sinon il est perdu. \
-         L'ancien fichier sera gardé en copie."
+        box_text(one.total(), true),
+        "Il manque un mod : 1 élément de ce zoo a disparu. Remettez le mod avant de sauvegarder."
     );
-    let two = missing(&[("guests", 2), ("keeper", 1)]);
-    assert!(box_text(&two, false, false).contains("2 guests and 1 staff member."));
-    assert!(box_text(&two, true, false).contains("2 visiteurs et 1 employé."));
-}
-
-#[test]
-fn ground_tiles_are_the_last_kind_of_the_box() {
-    let mut m = missing(&[("animals", 1)]);
-    m.add_ground(
+    let mut ground = Missing::default();
+    ground.add_ground(
         &[crate::zoo::Tile {
             elevation: 0,
             shape: 0,
@@ -75,12 +45,18 @@ fn ground_tiles_are_the_last_kind_of_the_box() {
         }; 2],
         |_| false,
     );
-    assert!(
-        box_text(&m, false, false).contains("3 things are missing: 1 animal and 2 ground tiles.")
+    assert!(box_text(ground.total(), false).starts_with("Some mods are missing: 2 things"));
+}
+
+#[test]
+fn the_message_line_names_the_copy() {
+    assert_eq!(
+        kept_text("My zoo (before 2026-12-28)", false),
+        "The old zoo is kept as My zoo (before 2026-12-28)."
     );
-    assert!(
-        box_text(&m, true, false)
-            .contains("Il manque 3 éléments : 1 animal et 2 cases de terrain.")
+    assert_eq!(
+        kept_text("Mon zoo (avant 2026-12-28)", true),
+        "L'ancien zoo est gardé sous le nom Mon zoo (avant 2026-12-28)."
     );
 }
 
@@ -244,7 +220,7 @@ fn a_player_is_told_in_a_box_and_a_copy_that_fails_stops_the_save() {
         let fr = crate::bugreport::french(app.renderer.vfs().root());
         let mut lost = Missing::default();
         lost.add("animals", "zqlion", "male");
-        let told = format!("message {}", box_text(&lost, fr, true));
+        let told = format!("message {}", box_text(lost.total(), fr));
         assert!(app.menu_events.contains(&told), "{:?}", app.menu_events);
         // Every copy of the day taken by another file: nothing is written over the old one.
         let word = if fr { "avant" } else { "before" };
@@ -298,4 +274,73 @@ fn an_install_with_no_terrain_types_counts_no_ground() {
     let install = crate::fixtures::Install::new("lost-no-ground", &[]);
     let vfs = crate::vfs::Vfs::open(&install.0).unwrap();
     assert_eq!(Missing::of(&zoo, &vfs).ground_tiles(), 0);
+}
+
+#[test]
+fn a_map_of_the_games_own_files_gets_no_box_and_no_copy_and_neither_does_its_save() {
+    with_menu("lost-shipped", |app, files| {
+        app.pass(0, &[]);
+        app.tell_missing(today);
+        let path = files.0.join("map.zoo");
+        fs::write(&path, lost_zoo()).unwrap();
+        let (zoo, money) = Zoo::parse_money_in(&lost_zoo(), app.renderer.catalogue()).unwrap();
+        let mut start = Start::load(path.to_str().unwrap());
+        start.scenario = Some("scn/x".to_string());
+        assert!(app.open(&start, Ok((zoo, money))));
+        assert!(!app.menu_events.iter().any(|e| e.starts_with("message")));
+        assert!(app.notes.old.is_none());
+        // What it saves holds only what was loaded: the load of that save tells nothing.
+        let saved = files.0.join("saved game.zoo");
+        app.save_game(saved.to_str().unwrap());
+        assert!(app.load_saved(saved.to_str().unwrap()));
+        assert!(!app.menu_events.iter().any(|e| e.starts_with("message")));
+        assert!(app.notes.old.is_none());
+        // The same file, opened as a saved game of the player's, does tell.
+        assert!(app.load_saved(path.to_str().unwrap()));
+        assert!(
+            app.menu_events
+                .iter()
+                .any(|e| e.starts_with("message Some mods")
+                    || e.starts_with("message A mod")
+                    || e.starts_with("message Il manque"))
+        );
+    });
+}
+
+/// The question box of the install in `dir`, as a run builds it, at 800 by 600.
+fn question_box(dir: &std::ffi::OsStr) -> crate::ui::interface::Interface {
+    use crate::ui::layout::{Tree, installed_expansions};
+    let vfs = crate::vfs::Vfs::open(Path::new(dir)).unwrap();
+    let tables = crate::strings::StringTables::open(vfs.root()).unwrap();
+    let mut tree = Tree::load(&vfs, "ui/gamescrn.lyt", installed_expansions(&vfs));
+    let mut fonts = crate::text::Fonts::default();
+    tree.resolve(800, 600, |font| {
+        let (face, points) = font.map_or(("Arial", "8"), |(face, points)| {
+            let string = |n: i32| u32::try_from(n).map_or("", |n| tables.string(n));
+            (string(face), string(points))
+        });
+        fonts.get(face, points).line_height()
+    });
+    assert_eq!(tree.failure, None);
+    crate::ui::interface::Interface::new(tree, Box::new(tables))
+}
+
+/// Each text of the box, in English and in French, with a count of up to five digits, shows whole
+/// in the question box of the game at 800 by 600: its scroll bar has nothing to scroll. Checked
+/// on the install of `ZT_DATA_DIR` and on the one of `ZT_DATA_DIR_FR` when it is set.
+#[test]
+#[ignore = "needs the game: set ZT_DATA_DIR to the install folder"]
+fn the_texts_of_the_box_fit_it_without_scrolling() {
+    let dirs = ["ZT_DATA_DIR", "ZT_DATA_DIR_FR"].map(std::env::var_os);
+    assert!(dirs[0].is_some(), "ZT_DATA_DIR is not set");
+    for dir in dirs.iter().flatten() {
+        for n in [1, 2, 118, 99_999] {
+            for fr in [false, true] {
+                let mut ui = question_box(dir);
+                assert!(ui.ask(QUESTION, &to_cp1252(&box_text(n, fr)), Buttons::OK));
+                let scrolls = ui.text_scrolls(QUESTION + 6);
+                assert_eq!(scrolls, Some(false), "{n} things, French {fr}");
+            }
+        }
+    }
 }

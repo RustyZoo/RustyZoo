@@ -6,7 +6,7 @@ use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 use super::*;
-use crate::zoo::{Kind, Missing};
+use crate::zoo::Missing;
 
 /// What a run keeps about a zoo that was read without all its content.
 #[derive(Default)]
@@ -23,95 +23,32 @@ const COPIES: u32 = 99;
 /// How much of the zoo's file name a copy keeps, so that its name still fits.
 const STEM: usize = 120;
 
-/// The name of each kind, one and many, in English and in French.
-const LABELS: [[&str; 4]; 9] = [
-    ["animal", "animals", "animal", "animaux"],
-    ["building", "buildings", "bâtiment", "bâtiments"],
-    [
-        "scenery item",
-        "scenery items",
-        "élément de décor",
-        "éléments de décor",
-    ],
-    ["fence", "fences", "clôture", "clôtures"],
-    ["path", "paths", "chemin", "chemins"],
-    ["guest", "guests", "visiteur", "visiteurs"],
-    ["staff member", "staff members", "employé", "employés"],
-    [
-        "other thing",
-        "other things",
-        "autre élément",
-        "autres éléments",
-    ],
-    [
-        "ground tile",
-        "ground tiles",
-        "case de terrain",
-        "cases de terrain",
-    ],
-];
-
-/// The first three kinds that are missing, as "7 animals", and whether more kinds follow.
-fn parts(missing: &Missing, fr: bool) -> (Vec<String>, bool) {
-    let counts = Kind::ALL
-        .iter()
-        .map(|k| missing.count(*k))
-        .chain([missing.ground_tiles()]);
-    let named: Vec<String> = counts
-        .zip(LABELS)
-        .filter(|(n, _)| *n > 0)
-        .map(|(n, l)| {
-            let label = l[usize::from(n != 1) + 2 * usize::from(fr)];
-            format!("{n} {label}")
-        })
-        .collect();
-    let more = named.len() > 3;
-    (named.into_iter().take(3).collect(), more)
+/// The text of the box: the count of things, and what to do. The detail is in the log file.
+pub(super) fn box_text(n: u32, fr: bool) -> String {
+    match (fr, n == 1) {
+        (false, true) => "A mod is missing: 1 thing of this zoo is gone. \
+             Put the mod back before you save."
+            .to_string(),
+        (false, false) => format!(
+            "Some mods are missing: {n} things of this zoo are gone. \
+             Put the mods back before you save."
+        ),
+        (true, true) => "Il manque un mod : 1 élément de ce zoo a disparu. \
+             Remettez le mod avant de sauvegarder."
+            .to_string(),
+        (true, false) => format!(
+            "Il manque des mods : {n} éléments de ce zoo ont disparu. \
+             Remettez les mods avant de sauvegarder."
+        ),
+    }
 }
 
-/// The text of the box: how many things are missing, the first kinds, and what to do. `copy` is
-/// whether the old file will be kept.
-pub(super) fn box_text(missing: &Missing, fr: bool, copy: bool) -> String {
-    let total = missing.total();
-    let (list, more) = parts(missing, fr);
-    let (last, others) = if fr {
-        ("et", "d'autres")
-    } else {
-        ("and", "more")
-    };
-    let list = match (list.as_slice(), more) {
-        (all, true) => format!("{} {last} {others}", all.join(", ")),
-        ([a, b, c], false) => format!("{a}, {b} {last} {c}"),
-        ([a, b], false) => format!("{a} {last} {b}"),
-        (all, false) => all.join(", "),
-    };
-    let one = total == 1;
-    let mut text = match (fr, one) {
-        (false, true) => format!(
-            "This zoo uses a mod that is not here. 1 thing is missing: {list}. \
-             Put the mod back before you save, or it is lost."
-        ),
-        (false, false) => format!(
-            "This zoo uses mods that are not here. {total} things are missing: {list}. \
-             Put the mods back before you save, or they are lost."
-        ),
-        (true, true) => format!(
-            "Ce zoo utilise un mod qui n'est pas là. Il manque 1 élément : {list}. \
-             Remettez le mod avant de sauvegarder, sinon il est perdu."
-        ),
-        (true, false) => format!(
-            "Ce zoo utilise des mods qui ne sont pas là. Il manque {total} éléments : {list}. \
-             Remettez les mods avant de sauvegarder, sinon ils sont perdus."
-        ),
-    };
-    if copy {
-        text += if fr {
-            " L'ancien fichier sera gardé en copie."
-        } else {
-            " The old file will be kept as a copy."
-        };
+/// What the message line says once the old file is copied: the copy's name without `.zoo`.
+fn kept_text(copy: &str, fr: bool) -> String {
+    match fr {
+        true => format!("L'ancien zoo est gardé sous le nom {copy}."),
+        false => format!("The old zoo is kept as {copy}."),
     }
-    text
 }
 
 /// What the player reads when the old file cannot be copied and the save stops.
@@ -204,20 +141,26 @@ impl App<'_> {
         self.notes.clock = Some(clock);
     }
 
-    /// The saved game of `path` was read: when it lacks content, the player is told (the standard
-    /// error gets a line in a run with no player), and the file is kept for the copy.
-    pub(super) fn read_without(&mut self, path: &Path, lost: Missing) {
+    /// The file of `path` was read and lacks content (`lost`). A saved game of the player's is
+    /// told in a box, or by one line on the standard error in a run with no player, and its file
+    /// is kept for the copy. A map or scenario of the game's own files (`shipped`) only gets the
+    /// lines of the log: nobody saved it, so there is nothing to keep.
+    pub(super) fn read_without(&mut self, path: &Path, lost: Missing, shipped: bool) {
         if lost.is_empty() {
             return;
         }
         let what = path.display().to_string();
-        self.notes.old = Some(path.to_path_buf());
+        if !shipped {
+            self.notes.old = Some(path.to_path_buf());
+        }
         if self.notes.clock.is_none() {
             return lost.line(&what).iter().for_each(|l| crate::sayln!("{l}"));
         }
         lost.say(&what);
-        let fr = crate::bugreport::french(self.renderer.vfs().root());
-        self.say(&box_text(&lost, fr, true));
+        if !shipped {
+            let fr = crate::bugreport::french(self.renderer.vfs().root());
+            self.say(&box_text(lost.total(), fr));
+        }
     }
 
     /// Before the file the zoo was read from is written over: its copy is made, once. An error
@@ -237,6 +180,11 @@ impl App<'_> {
             Ok(copy) => {
                 if let Some(copy) = copy {
                     crate::sayln!("rustyzoo: the old file is kept as {}", copy.display());
+                    let stem = copy.file_stem().map(|s| s.to_string_lossy().into_owned());
+                    let text = kept_text(&stem.unwrap_or_default(), fr);
+                    if let Some(ui) = &mut self.ui {
+                        ui.message_after_pause(&to_cp1252(&text), kinds::PLAIN);
+                    }
                 }
                 self.notes.old = None;
                 Ok(())
