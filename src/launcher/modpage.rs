@@ -128,11 +128,17 @@ impl Line {
     fn name(&self) -> &str {
         display(&self.m.name, self.m.folder)
     }
+
+    /// The name of its file or folder on disk, which may not be composed.
+    fn disk_name(&self) -> String {
+        let named = self.m.path.file_name();
+        named.map_or_else(|| self.m.name.clone(), |n| n.to_string_lossy().into_owned())
+    }
 }
 
 /// What the page asks the player.
 enum Ask {
-    /// Remove the mod of this name from the folder; the name as the player reads it.
+    /// Remove the mod of this name on disk from the folder; the name as the player reads it.
     Remove(String, String),
     /// Replace the mod of this name by the file picked.
     Replace(PathBuf, String),
@@ -279,7 +285,8 @@ impl Page {
             ModHit::Down(i) => self.swap(i, i.saturating_add(1)),
             ModHit::Remove(i) => {
                 let line = self.lines.get(i);
-                self.ask = line.map(|l| Ask::Remove(l.m.name.clone(), l.name().to_string()));
+                // The file is named as it is on disk, the question as the player reads it.
+                self.ask = line.map(|l| Ask::Remove(l.disk_name(), l.name().to_string()));
             }
             ModHit::Yes => match self.ask.take() {
                 Some(Ask::Remove(name, shown)) => self.remove(&name, &shown),

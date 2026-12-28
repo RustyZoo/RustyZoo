@@ -723,3 +723,25 @@ fn the_text_to_read_first_is_a_read_me_else_the_first_by_name() {
     s.from.write("Dir/readme.txt/x", b"1");
     assert_eq!(readme_of(&s.from.0.join("Dir")), None);
 }
+
+#[test]
+fn names_are_composed_and_a_mod_on_disk_apart_is_the_one_found_and_replaced() {
+    let s = Setup::new("nfc");
+    fs::create_dir_all(&s.mods).unwrap();
+    let (apart, together) = ("Tre\u{301}s.ztd", "Tr\u{e9}s.ztd");
+    fs::write(s.mods.join(apart), ztd(b"old")).unwrap();
+    let new = ztd(b"new");
+    assert_eq!(s.add(together, &new), Err(AddError::Taken(together.into())));
+    let source = s.from.0.join(together);
+    let done = add(&s.mods, &source, true).unwrap();
+    assert_eq!(done.name, together);
+    // Replaced where it was, not added beside it.
+    assert_eq!(fs::read(s.mods.join(apart)).unwrap(), new);
+    assert_eq!(fs::read_dir(&s.mods).unwrap().count(), 1);
+    // A source named apart gives the composed name, and so do its options.
+    let pack = zip_of(&[("a.ztd", b"1"), ("x/b.ztd", b"2")]);
+    let added = s.added("Ve\u{301}ge\u{301}.zip", &pack).unwrap();
+    assert_eq!(added.name, "V\u{e9}g\u{e9}");
+    assert_eq!(added.options, ["V\u{e9}g\u{e9}, x b.ztd"]);
+    assert!(s.mods.join(&added.options[0]).is_file());
+}

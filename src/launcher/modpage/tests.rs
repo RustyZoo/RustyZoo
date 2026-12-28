@@ -871,3 +871,52 @@ fn a_long_name_keeps_its_beginning_and_ends_with_dots() {
         "{said}"
     );
 }
+
+#[test]
+fn a_name_the_system_gives_apart_is_shown_and_named_composed_and_still_removed() {
+    let dirs = Dirs::new("nfc");
+    // A mod that is on disk apart ("e" and its accent), an archive picked apart, and a ZIP file
+    // with an option, apart too.
+    dirs.archive("Pre\u{301}s.ztd");
+    let mut page = dirs.page();
+    let picked = dirs.picked("tre\u{301}s.ztd", &zip_of(&[("a.ai", b"1")]));
+    let pack = dirs.picked(
+        "Ve\u{301}ge\u{301}.zip",
+        &zip_of(&[("a.ztd", b"1"), ("x/b.ztd", b"2")]),
+    );
+    for path in [&picked, &pack] {
+        page.dropped(path.to_str().unwrap());
+        page.tick();
+    }
+    let shown: Vec<&str> = page.lines.iter().map(|l| l.name()).collect();
+    assert_eq!(
+        shown,
+        [
+            "Pr\u{e9}s",
+            "V\u{e9}g\u{e9}, x b",
+            "V\u{e9}g\u{e9}",
+            "tr\u{e9}s"
+        ]
+    );
+    let line = line_of(&page, false);
+    assert!(line.contains("V\u{e9}g\u{e9}"), "{line}");
+    // The option's file is named from the composed name.
+    assert!(dirs.mods().join("V\u{e9}g\u{e9}, x b.ztd").is_file());
+    // The one on disk, apart, is asked about and removed as it is on disk.
+    page.change(ModHit::Remove(0));
+    assert!(matches!(&page.ask, Some(Ask::Remove(_, shown)) if shown == "Pr\u{e9}s"));
+    let ask = fitted(
+        &Fonts::new().bold,
+        |n| text::ASK_REMOVE.fill(false, &[n]),
+        "Pr\u{e9}s",
+        400,
+    );
+    assert_eq!(ask, to_cp1252("Remove Pr\u{e9}s?"));
+    page.change(ModHit::Yes);
+    assert!(!dirs.mods().join("Pre\u{301}s.ztd").exists());
+    assert!(page.lines.iter().all(|l| l.name() != "Pr\u{e9}s"));
+    // The same name picked again is the one already there, apart or composed, and is asked about.
+    page.dropped(picked.to_str().unwrap());
+    page.tick();
+    assert!(matches!(&page.ask, Some(Ask::Replace(_, name)) if name == "tr\u{e9}s.ztd"));
+}

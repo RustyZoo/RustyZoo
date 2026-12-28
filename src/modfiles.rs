@@ -19,7 +19,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::mods::listable;
+use crate::mods::{composed, listable};
 use crate::vfs::check_archive;
 
 mod wrapped;
@@ -94,7 +94,8 @@ pub struct Added {
 /// name.
 pub fn add(mods: &Path, source: &Path, replace: bool) -> Result<Added, AddError> {
     let meta = fs::metadata(source)?;
-    let from = source.file_name().and_then(|n| n.to_str());
+    let from = source.file_name().and_then(|n| n.to_str()).map(composed);
+    let from = from.as_deref();
     let lower = from.unwrap_or_default().to_ascii_lowercase();
     let archive = meta.is_file() && (lower.ends_with(".ztd") || lower.ends_with(".zip"));
     if !archive && !meta.is_dir() {
@@ -121,7 +122,7 @@ pub fn add(mods: &Path, source: &Path, replace: bool) -> Result<Added, AddError>
             false => AddError::Damaged,
         })?;
     }
-    let target = mods.join(name);
+    let target = on_disk(mods, name).unwrap_or_else(|| mods.join(name));
     let alone = |name: &str| Added {
         name: name.to_string(),
         options: Vec::new(),
@@ -175,6 +176,17 @@ pub fn add(mods: &Path, source: &Path, replace: bool) -> Result<Added, AddError>
         name: name.to_string(),
         options: options.into_iter().map(|o| o.0).collect(),
     })
+}
+
+/// The path of the mod in `mods` whose name composes to `name`, whatever form is on disk.
+fn on_disk(mods: &Path, name: &str) -> Option<PathBuf> {
+    let found = fs::read_dir(mods).ok()?.flatten();
+    let mut same: Vec<PathBuf> = found
+        .filter(|e| e.file_name().to_str().is_some_and(|n| composed(n) == name))
+        .map(|e| e.path())
+        .collect();
+    same.sort();
+    same.into_iter().next()
 }
 
 /// The file name of an option of the mod `name`: `name, words.ztd`, made safe for any system, with

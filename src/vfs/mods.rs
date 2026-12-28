@@ -73,7 +73,7 @@ impl Vfs {
         for path in mods {
             let name = path.file_name().map_or_else(
                 || path.display().to_string(),
-                |n| n.to_string_lossy().into_owned(),
+                |n| crate::mods::composed(&n.to_string_lossy()),
             );
             let used = if path.is_dir() {
                 self.add_folder(&name, path, kept);
@@ -105,7 +105,7 @@ impl Vfs {
                 true
             }
             Err(Failure::Damaged(why) | Failure::Stop(why) | Failure::System(why)) => {
-                let what = if path.file_name().is_some_and(|n| n == name) {
+                let what = if path.file_name().is_some_and(|n| composed_is(n, name)) {
                     format!("mod {name}")
                 } else {
                     format!("{} of mod {name}", path.display())
@@ -115,4 +115,9 @@ impl Vfs {
             }
         }
     }
+}
+
+/// Whether the file name `n` composes to `name`.
+fn composed_is(n: &std::ffi::OsStr, name: &str) -> bool {
+    crate::mods::composed(&n.to_string_lossy()) == name
 }
