@@ -137,11 +137,11 @@ fn a_zip_that_wraps_a_mod_is_unpacked_to_a_folder_with_its_files_directly_in_it(
         // No ZIP file in the folder, nothing hidden left behind.
         assert_eq!(s.names(), ["Big Mod"], "{i}");
     }
-    // Too deep, or with no wrapped file: a mod as it is.
+    // With no wrapped file, and no outer folder to take off: a mod as it is.
     for (i, entries) in [
-        vec![("a/b/c/x.ztd", &b"x"[..])],
         vec![("animals/zebra.ai", &b"x"[..])],
-        vec![("a/b/x.ztd", &b"x"[..])],
+        vec![("Animals/zebra.ai", &b"x"[..]), ("ui/a.tga", &b"x"[..])],
+        vec![("zebra.ai", &b"x"[..]), ("Outer/a.ai", &b"x"[..])],
     ]
     .iter()
     .enumerate()
@@ -151,6 +151,77 @@ fn a_zip_that_wraps_a_mod_is_unpacked_to_a_folder_with_its_files_directly_in_it(
         assert_eq!(s.add("M.zip", &bytes).as_deref(), Ok("M.zip"));
         assert_eq!(read(&s.mods.join("M.zip")), bytes);
     }
+}
+
+#[test]
+fn a_zip_with_one_outer_folder_around_the_game_folders_is_unpacked_without_it() {
+    let s = Setup::new("outer");
+    let zip = zip_of(&[
+        ("MyMod/", b""),
+        ("MyMod/animals/zebra.ai", b"ai"),
+        ("mymod/ui/a b.tga", b"tga"),
+        ("MyMod/readme.txt", b"hi"),
+        ("__MACOSX/MyMod/._readme.txt", b"junk"),
+        ("MyMod/.DS_Store", b"junk"),
+    ]);
+    assert_eq!(s.add("My Mod.zip", &zip).as_deref(), Ok("My Mod"));
+    assert_eq!(s.files_in("My Mod"), ["animals", "readme.txt", "ui"]);
+    assert_eq!(
+        read(&s.mods.join("My Mod").join("animals").join("zebra.ai")),
+        b"ai"
+    );
+    assert_eq!(
+        read(&s.mods.join("My Mod").join("ui").join("a b.tga")),
+        b"tga"
+    );
+    assert_eq!(s.names(), ["My Mod"]);
+    // The folder the game uses at its root is no outer folder: the ZIP file stays as it is.
+    for only in ["animals", "UI", "Scenery"] {
+        let s = Setup::new("outer-game");
+        let bytes = zip_of(&[
+            (&format!("{only}/x/y.ai"), b"1"),
+            (&format!("{only}/z.ai"), b"2"),
+        ]);
+        assert_eq!(
+            s.add("Plain.zip", &bytes).as_deref(),
+            Ok("Plain.zip"),
+            "{only}"
+        );
+        assert_eq!(read(&s.mods.join("Plain.zip")), bytes);
+    }
+    // The same checks and limits as for the other kind.
+    let bad: [&[(&str, &[u8])]; 5] = [
+        &[("Mod/animals/a.ai", b"1"), ("Mod/../../evil.ai", b"2")],
+        &[("Mod/animals/a.ai", b"1"), ("Mod/animals/con.ai", b"2")],
+        &[("Mod/animals/a.ai", b"1"), ("Mod/animals/b:c.ai", b"2")],
+        &[("Mod/a.ai", b"1"), ("Mod/A.AI", b"2")],
+        &[("Mod/a/b/c/d/e/f/g/h/i/j/k/l/m/n/o.ai", b"1")],
+    ];
+    for (i, entries) in bad.iter().enumerate() {
+        let s = Setup::new(&format!("outer-bad{i}"));
+        assert!(s.add("Bad.zip", &zip_of(entries)).is_err(), "{i}");
+        assert!(s.names().is_empty(), "{i} {:?}", s.names());
+    }
+    let s = Setup::new("outer-many");
+    let names: Vec<String> = (0..=MAX_FILES)
+        .map(|i| format!("Mod/animals/f{i}.ai"))
+        .collect();
+    let entries: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), &b"x"[..])).collect();
+    assert_eq!(s.add("Many.zip", &zip_of(&entries)), Err(AddError::TooBig));
+    assert!(s.names().is_empty());
+    let s = Setup::new("outer-link");
+    let mut zip = ZipWriter::new(io::Cursor::new(Vec::new()));
+    zip.add_symlink(
+        "Mod/animals/l.ai",
+        "/etc/passwd",
+        SimpleFileOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(
+        s.add("L.zip", &zip.finish().unwrap().into_inner()),
+        Err(AddError::Unsafe)
+    );
+    assert!(s.names().is_empty());
 }
 
 #[test]
