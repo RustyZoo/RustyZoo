@@ -678,3 +678,45 @@ fn review_a_version_left_by_an_interrupted_unpulled_sync_is_kept() {
     assert!(sync(&p.l, &p.r, &file, &Fake::default()).is_empty());
     assert_eq!(text(&p.l, "A (conflict 1970-01-01 00.01).zoo"), "orphan");
 }
+
+#[test]
+fn names_that_differ_only_in_case_are_never_copied_over_each_other() {
+    let p = pair();
+    put(&p.l, "Zoo.zoo", "mine", 1000);
+    put(&p.r, "zoo.zoo", "theirs", 2000);
+    put(&p.r, "Other.zoo", "other", 3000);
+    let mut m = Manifest::default();
+    let actions = run(&p, &mut m);
+    assert_eq!(
+        actions,
+        [
+            Action::Pull("Other.zoo".into()),
+            Action::Clash("Zoo.zoo".into()),
+            Action::Clash("zoo.zoo".into())
+        ]
+    );
+    assert_eq!(text(&p.l, "Zoo.zoo"), "mine");
+    assert_eq!(text(&p.r, "zoo.zoo"), "theirs");
+    assert_eq!(scan(&p.l).len() + scan(&p.r).len(), 4);
+    // Noted nowhere, and still a clash at the next sync.
+    assert_eq!(m.0.len(), 1);
+    assert_eq!(plan(&p.l, &p.r, &m).len(), 3);
+    // A save that iCloud has not downloaded counts as a name of its side.
+    put(&p.r, ".Zed.zoo.icloud", "", 1);
+    put(&p.l, "ZED.ZOO", "mine", 1);
+    assert!(plan(&p.l, &p.r, &m).contains(&Action::Clash("ZED.ZOO".into())));
+}
+
+#[test]
+fn a_conflict_name_is_never_one_that_differs_only_in_case_from_a_save() {
+    let p = pair();
+    put(&p.l, "A.zoo", "mine", 1000);
+    put(&p.r, "A.zoo", "theirs", 2000);
+    put(&p.r, "a (CONFLICT 1970-01-01 00.16).zoo", "x", 3000);
+    let actions = plan(&p.l, &p.r, &Manifest::default());
+    let sibling = actions.iter().find_map(|a| match a {
+        Action::Conflict { sibling, .. } => Some(sibling.as_str()),
+        _ => None,
+    });
+    assert_eq!(sibling, Some("A (conflict 1970-01-01 00.16 2).zoo"));
+}

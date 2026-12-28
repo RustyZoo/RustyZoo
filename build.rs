@@ -1,7 +1,7 @@
 // Lists the player changelog (`changelog/<version>.en.md` with its `.fr.md`) for `src/changelog.rs`
-// to embed; iOS also builds its folder picker and iCloud check, iOS and the Mac App Store build their
-// Game Center sign-in; windows also puts the application icon in the .exe (Explorer, taskbar). A
-// missing icon or a changelog file without its pair fails the build.
+// to embed; iOS also builds its folder picker, iOS and the Mac App Store build their iCloud check
+// (the cfg `icloud`) and Game Center sign-in; windows also puts the application icon in the .exe
+// (Explorer, taskbar). A missing icon or a changelog file without its pair fails the build.
 use std::{env, fs, path::Path};
 
 fn main() {
@@ -37,14 +37,11 @@ fn main() {
         list,
     )
     .unwrap();
-    // The folder picker of the iOS build (SDL has no dialog there) and its iCloud check, in
-    // Objective-C.
+    // The folder picker of the iOS build (SDL has no dialog there), in Objective-C.
     println!("cargo:rerun-if-changed=ios/picker.m");
-    println!("cargo:rerun-if-changed=ios/icloud.m");
     if env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "ios") {
         cc::Build::new()
             .file("ios/picker.m")
-            .file("ios/icloud.m")
             .flag("-fobjc-arc")
             .compile("picker");
         for framework in ["UIKit", "UniformTypeIdentifiers", "Foundation"] {
@@ -72,6 +69,17 @@ fn main() {
             .flag("-fobjc-arc")
             .compile("gamecenter");
         println!("cargo:rustc-link-lib=framework=GameKit");
+    }
+    // The iCloud check and sync (src/icloud.rs, the cfg `icloud`): the same two builds.
+    println!("cargo:rustc-check-cfg=cfg(icloud)");
+    println!("cargo:rerun-if-changed=apple/icloud.m");
+    if os == "ios" || (os == "macos" && env::var_os("CARGO_FEATURE_STORE").is_some()) {
+        println!("cargo:rustc-cfg=icloud");
+        cc::Build::new()
+            .file("apple/icloud.m")
+            .flag("-fobjc-arc")
+            .compile("icloud");
+        println!("cargo:rustc-link-lib=framework=Foundation");
     }
     #[cfg(windows)]
     embed_resource::compile_for_everything("rustyzoo.rc", embed_resource::NONE)

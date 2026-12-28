@@ -1,6 +1,7 @@
-//! Whether the app's iCloud container can be used (docs/ios.md): the shim `ios/icloud.m` asks the
-//! system at launch, when the app comes back to the foreground and when the account changes, and
-//! its answer waits here. Only iOS has one; an unsigned build, no account or iCloud Drive off for
+//! Whether the app's iCloud container can be used (docs/ios.md): the shim `apple/icloud.m` asks the
+//! system at launch, when the app comes back to the foreground (on a Mac, becomes the active app)
+//! and when the account changes, and its answer waits here. Only iOS and the Mac App Store build
+//! (feature `store`) have one, the cfg `icloud` of `build.rs`; an unsigned build, no account or iCloud Drive off for
 //! the app leave it off. While it is on, and the launcher's "Sync saves with iCloud" box is ticked
 //! (`[RustyZoo] icloudSync`, on by default), the saves of the local folder and of the container's
 //! `Documents` are synced at each answer and after each save, in the background. Each answer
@@ -9,6 +10,7 @@
 //! waits in [`fault`] until a sync without a failure.
 
 use std::ffi::{CStr, c_char, c_int};
+use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -26,7 +28,7 @@ pub(crate) enum Icloud {
 /// Why iCloud is off.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Why {
-    /// Not iOS.
+    /// This build has no iCloud (not iOS, nor the Mac App Store build).
     Platform,
     /// No answer from the system yet.
     Checking,
@@ -36,7 +38,7 @@ pub(crate) enum Why {
     NoContainer,
 }
 
-/// The states of the shim's answer (the same numbers in `ios/icloud.m`).
+/// The states of the shim's answer (the same numbers in `apple/icloud.m`).
 const NO_ACCOUNT: c_int = 1;
 const READY: c_int = 3;
 
@@ -65,23 +67,23 @@ const KEY: &str = "icloudSync";
 /// The name of the file that keeps the account of the last sync, in the user folder.
 const ACCOUNT: &str = "icloud-account.txt";
 
-#[cfg(target_os = "ios")]
+#[cfg(icloud)]
 unsafe extern "C" {
-    /// `ios/icloud.m`: asks now, at each return to the foreground and at each change of account;
+    /// `apple/icloud.m`: asks now, at each return to the foreground and at each change of account;
     /// each answer ends in [`rustyzoo_icloud_status`].
     fn rustyzoo_icloud_start();
-    /// `ios/icloud.m`: the coordinated copy of a file over another, keeping its date; 0 when
+    /// `apple/icloud.m`: the coordinated copy of a file over another, keeping its date; 0 when
     /// done, else a copy code ([`copied`]). It waits for the coordinator (and the download of a
     /// container file): never on the main thread.
     fn rustyzoo_icloud_copy(from: *const c_char, to: *const c_char) -> c_int;
-    /// `ios/icloud.m`: starts the download of a file of the container; failures are logged.
+    /// `apple/icloud.m`: starts the download of a file of the container; failures are logged.
     fn rustyzoo_icloud_download(path: *const c_char);
-    /// `ios/icloud.m`: why the last upload of a file of the container failed, as a copy code; 0
+    /// `apple/icloud.m`: why the last upload of a file of the container failed, as a copy code; 0
     /// when it did not.
     fn rustyzoo_icloud_uploaded(path: *const c_char) -> c_int;
-    /// `ios/icloud.m`: how many unresolved conflict versions a file of the container has.
+    /// `apple/icloud.m`: how many unresolved conflict versions a file of the container has.
     fn rustyzoo_icloud_versions(path: *const c_char) -> c_int;
-    /// `ios/icloud.m`: copies each unresolved conflict version of a file of the container to
+    /// `apple/icloud.m`: copies each unresolved conflict version of a file of the container to
     /// `to` followed by 0, 1... and marks it resolved; `count` is how many files were written. 0,
     /// or a copy code. It waits for the coordinator: never on the main thread.
     fn rustyzoo_icloud_conflicts(
@@ -94,16 +96,19 @@ unsafe extern "C" {
 /// The name of the manifest of the syncs, in the user folder.
 const MANIFEST: &str = "icloud-sync.txt";
 
+/// The name of the file two games of one user folder lock to sync one at a time.
+const LOCK: &str = "icloud-sync.lock";
+
 /// One sync at a time.
 static SYNCING: Mutex<()> = Mutex::new(());
 
-/// Copies through the shim's file coordinator (iOS only: nothing is synced elsewhere).
-#[cfg(target_os = "ios")]
+/// Copies through the shim's file coordinator (nothing is synced in the other builds).
+#[cfg(icloud)]
 struct Coordinated;
-#[cfg(not(target_os = "ios"))]
+#[cfg(not(icloud))]
 use savesync::StdCopier as Coordinated;
 
-#[cfg(target_os = "ios")]
+#[cfg(icloud)]
 impl Copier for Coordinated {
     fn copy(&self, from: &Path, to: &Path) -> std::io::Result<()> {
         use std::os::unix::ffi::OsStrExt;
@@ -152,16 +157,16 @@ impl Copier for Coordinated {
     }
 }
 
-/// The shim's copy codes (the same numbers in `ios/icloud.m`): 0 done, else why not.
-#[cfg(any(target_os = "ios", test))]
+/// The shim's copy codes (the same numbers in `apple/icloud.m`): 0 done, else why not.
+#[cfg(any(icloud, test))]
 const COPY_FULL: c_int = 1;
-#[cfg(any(target_os = "ios", test))]
+#[cfg(any(icloud, test))]
 const COPY_OFFLINE: c_int = 2;
-#[cfg(any(target_os = "ios", test))]
+#[cfg(any(icloud, test))]
 const COPY_DEVICE_FULL: c_int = 3;
 
 /// The copy code `code` of the shim as a result.
-#[cfg(any(target_os = "ios", test))]
+#[cfg(any(icloud, test))]
 fn copied(code: c_int) -> io::Result<()> {
     match code {
         0 => Ok(()),
@@ -172,10 +177,17 @@ fn copied(code: c_int) -> io::Result<()> {
     }
 }
 
-/// Syncs the saves with the container, on a thread of its own, when iCloud is on (iOS only); it
-/// returns at once.
+/// Whether this build has iCloud: iOS, and the Mac App Store build.
+const BUILT: bool = cfg!(icloud);
+
+/// Whether iCloud is asked and synced for real: not in the tests of a build that has it, which
+/// answer by hand, draw the launcher meanwhile and must never copy the player's saves.
+const ACTIVE: bool = BUILT && !cfg!(test);
+
+/// Syncs the saves with the container, on a thread of its own, when iCloud is on; it returns at
+/// once.
 pub(crate) fn sync() {
-    if !cfg!(target_os = "ios") || !matches!(answer().0, Icloud::Ready(_)) {
+    if !ACTIVE || !matches!(answer().0, Icloud::Ready(_)) {
         return;
     }
     let (Some(local), Some(user)) = (rustyzoo::userdir::saved_games(), rustyzoo::userdir::dir())
@@ -185,12 +197,28 @@ pub(crate) fn sync() {
     std::thread::spawn(move || sync_queued(&local, &user, &Coordinated));
 }
 
-/// Waits for the sync before it, then syncs ([`sync_now`]) with the shim's answer of that time:
-/// a sync queued before another account signed in runs with the new one.
+/// Waits for the sync before it, in this game and in another one of the same user folder (a Mac
+/// can run two games), then syncs ([`sync_now`]) with the shim's answer of that time: a sync queued
+/// before another account signed in runs with the new one.
 fn sync_queued(local: &Path, user: &Path, copier: &dyn Copier) {
     let _one = SYNCING.lock();
+    let _other = other_games(user);
     let (state, account) = answer();
     sync_now((&state, &account), local, user, copier);
+}
+
+/// Holds the lock file of the user folder `user` until the result is dropped, after waiting for the
+/// game that holds it: two games would plan from the same manifest and copy twice. A lock that
+/// cannot be taken is a warning, and the sync goes on without it.
+fn other_games(user: &Path) -> Option<fs::File> {
+    let file = fs::File::options()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(user.join(LOCK))
+        .and_then(|file| file.lock().map(|()| file));
+    file.inspect_err(|e| eprintln!("rustyzoo: warning: iCloud: no lock on {LOCK}: {e}"))
+        .ok()
 }
 
 /// When `state` is on with `account` and the box is ticked in the settings of the user folder
@@ -232,7 +260,7 @@ fn sync_now((state, account): (&Icloud, &str), local: &Path, user: &Path, copier
 /// a conflict, and both versions stay on both sides.
 fn same_account(account: &str, user: &Path) -> Result<(), (String, io::Error)> {
     let kept = user.join(ACCOUNT);
-    let before = std::fs::read_to_string(&kept).ok();
+    let before = fs::read_to_string(&kept).ok();
     if before.as_deref() == Some(account) {
         return Ok(());
     }
@@ -242,7 +270,7 @@ fn same_account(account: &str, user: &Path) -> Result<(), (String, io::Error)> {
             .save(&user.join(MANIFEST))
             .map_err(|e| (MANIFEST.to_string(), e))?;
     }
-    std::fs::write(&kept, account).map_err(|e| (ACCOUNT.to_string(), e))
+    fs::write(&kept, account).map_err(|e| (ACCOUNT.to_string(), e))
 }
 
 /// What a failed copy says to the player.
@@ -279,20 +307,26 @@ pub(crate) fn set_enabled(user: &Path, on: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// Asks the system for the container, in the background (iOS only).
-#[cfg(target_os = "ios")]
+/// At a start, on the main thread: asks the system for the container, in the background, and makes
+/// each save written start a sync. Nothing in a build without iCloud.
 pub(crate) fn start() {
+    if BUILT {
+        rustyzoo::savesync::on_save(sync);
+    }
     // SAFETY: the function takes no argument; it runs its work on the main and background queues.
-    unsafe { rustyzoo_icloud_start() }
+    #[cfg(icloud)]
+    unsafe {
+        rustyzoo_icloud_start()
+    }
 }
 
 /// The state now.
 pub(crate) fn status() -> Icloud {
-    current(cfg!(target_os = "ios"))
+    current(ACTIVE)
 }
 
-fn current(ios: bool) -> Icloud {
-    if !ios {
+fn current(built: bool) -> Icloud {
+    if !built {
         return Icloud::Off(Why::Platform);
     }
     answer().0
@@ -364,7 +398,7 @@ mod tests {
     }
 
     #[test]
-    fn off_off_ios_and_the_shim_answers_on_ios() {
+    fn off_where_not_built_and_the_shim_answers_where_built() {
         let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         assert_eq!(current(false), Icloud::Off(Why::Platform));
         assert_eq!(status(), Icloud::Off(Why::Platform));
@@ -502,6 +536,46 @@ mod tests {
             &Coordinated,
         );
         assert!(!local.join("New.zoo").exists());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn two_games_of_one_folder_sync_one_at_a_time() {
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        let root = root("lock");
+        let free = || {
+            let file = fs::File::options()
+                .write(true)
+                .open(root.join(LOCK))
+                .unwrap();
+            file.try_lock().is_ok()
+        };
+        let held = other_games(&root);
+        assert!(held.is_some() && !free(), "the lock file is held");
+        drop(held);
+        assert!(free(), "and let go");
+        // A folder that is not there: a warning, the sync goes on without a lock.
+        assert!(other_games(&root.join("missing")).is_none());
+        // A sync of this game waits for the other game's.
+        let local = root.join("Saved Games");
+        put(&local, "A.zoo", "a", 1000);
+        let c = CString::new(root.join("container").to_str().unwrap()).unwrap();
+        let account = CString::new(A).unwrap();
+        rustyzoo_icloud_status(READY, c.as_ptr(), account.as_ptr());
+        let held = other_games(&root);
+        let queued = {
+            let (local, root) = (local.clone(), root.clone());
+            std::thread::spawn(move || sync_queued(&local, &root, &Coordinated))
+        };
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert!(
+            !root.join(MANIFEST).exists(),
+            "waits while the lock is held"
+        );
+        drop(held);
+        queued.join().unwrap();
+        assert!(root.join(MANIFEST).exists());
+        *ANSWER.lock().unwrap_or_else(|e| e.into_inner()) = None;
         fs::remove_dir_all(&root).unwrap();
     }
 
