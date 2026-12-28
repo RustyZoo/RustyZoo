@@ -38,7 +38,15 @@ impl App<'_> {
             // cannot be read keeps the old-version message (research 7.2).
             let vfs = self.renderer.vfs();
             return Err(match vfs.contains(&file) {
-                false => missing::scenario_text(&file, crate::bugreport::french(vfs.root())),
+                false => {
+                    let mods = Missing::mods_of(&zoo, vfs);
+                    if !mods.is_empty() {
+                        crate::sayln!("rustyzoo: the scenario file {file} is not here");
+                        Missing::mod_lines(&mods).iter().for_each(|l| crate::sayln!("{l}"));
+                    }
+                    let fr = crate::bugreport::french(vfs.root());
+                    missing::scenario_text(&file, &mods, fr)
+                }
                 true => crate::zoo::ZooError::TooOld(zoo.version).to_string(),
             });
         }

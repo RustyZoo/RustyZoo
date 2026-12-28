@@ -17,24 +17,24 @@ fn missing(parts: &[(&str, u32)]) -> Missing {
 fn the_box_gives_the_count_and_what_to_do_and_nothing_else() {
     let m = missing(&[("animals", 7), ("building", 5), ("fences", 106)]);
     assert_eq!(
-        box_text(m.records(), false),
+        box_text(m.records(), &[], false),
         "The mods for 118 things in this zoo are missing. \
          If you save without them, those things will be lost."
     );
     assert_eq!(
-        box_text(m.records(), true),
+        box_text(m.records(), &[], true),
         "Il manque les mods de 118 éléments de ce zoo. \
          Si vous sauvegardez sans eux, ces éléments seront perdus."
     );
     // One thing is singular; ground tiles count as things.
     let one = missing(&[("animals", 1)]);
     assert_eq!(
-        box_text(one.records(), false),
+        box_text(one.records(), &[], false),
         "The mod for 1 thing in this zoo is missing. \
          If you save without it, that thing will be lost."
     );
     assert_eq!(
-        box_text(one.records(), true),
+        box_text(one.records(), &[], true),
         "Il manque le mod d'un élément de ce zoo. \
          Si vous sauvegardez sans lui, cet élément sera perdu."
     );
@@ -55,11 +55,11 @@ fn the_message_line_names_the_copy() {
 #[test]
 fn the_scenario_message_names_the_file_and_a_mod() {
     assert_eq!(
-        scenario_text("s/x.scn", false),
+        scenario_text("s/x.scn", &[], false),
         "This zoo needs the file s/x.scn, which is not here. A mod is probably missing."
     );
     assert_eq!(
-        scenario_text("s/x.scn", true),
+        scenario_text("s/x.scn", &[], true),
         "Ce zoo a besoin du fichier s/x.scn, qui n'est pas là. Il manque probablement un mod."
     );
 }
@@ -212,7 +212,7 @@ fn a_player_is_told_in_a_box_and_a_copy_that_fails_stops_the_save() {
         let fr = crate::bugreport::french(app.renderer.vfs().root());
         let mut lost = Missing::default();
         lost.add("animals", "zqlion", "male");
-        let told = format!("message {}", box_text(lost.records(), fr));
+        let told = format!("message {}", box_text(lost.records(), &[], fr));
         assert!(app.menu_events.contains(&told), "{:?}", app.menu_events);
         // Every copy of the day taken by another file: nothing is written over the old one.
         let word = if fr { "avant" } else { "before" };
@@ -327,7 +327,7 @@ fn the_texts_of_the_box_fit_it_without_scrolling() {
         for n in [1, 2, 118, 999_999] {
             for fr in [false, true] {
                 let mut ui = question_box(dir);
-                assert!(ui.ask(QUESTION, &to_cp1252(&box_text(n, fr)), Buttons::OK));
+                assert!(ui.ask(QUESTION, &to_cp1252(&box_text(n, &[], fr)), Buttons::OK));
                 let scrolls = ui.text_scrolls(QUESTION + 6);
                 assert_eq!(scrolls, Some(false), "{n} things, French {fr}");
             }

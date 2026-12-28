@@ -73,6 +73,8 @@ pub struct Missing {
     types: BTreeMap<(Kind, [String; 3]), u32>,
     /// Tiles of each ground number no terrain type has.
     ground: BTreeMap<u8, u32>,
+    /// The mods the file names that are not on now (mods 26 point 5).
+    mods: Vec<String>,
 }
 
 impl Missing {
@@ -88,11 +90,36 @@ impl Missing {
     pub fn of(zoo: &Zoo, vfs: &Vfs) -> Missing {
         let types = crate::terrain::types(vfs);
         let mut lost = zoo.missing.clone();
+        lost.mods = Missing::mods_of(zoo, vfs);
         // An install with no terrain types at all has nothing to compare the tiles with.
         if !types.is_empty() {
             lost.add_ground(&zoo.tiles, |t| types.iter().any(|ty| ty.kind == t));
         }
         lost
+    }
+
+    /// The mods `zoo` names that `vfs` does not have on, each once, in the order of the file.
+    pub fn mods_of(zoo: &Zoo, vfs: &Vfs) -> Vec<String> {
+        let now: Vec<String> = vfs.mod_names().map(str::to_string).collect();
+        super::absent(&zoo.carried.mods, &now)
+    }
+
+    /// The mods the file names that are not on now.
+    pub fn mods(&self) -> &[String] {
+        &self.mods
+    }
+
+    /// The names of the missing mods, one line each (at most [`NAMED`] and a line for the rest).
+    pub fn mod_lines(mods: &[String]) -> Vec<String> {
+        let named = mods.iter().take(NAMED);
+        let mut lines: Vec<String> = (named.map(|m| plain(m)))
+            .map(|m| format!("rustyzoo:  mod {m}"))
+            .collect();
+        if mods.len() > NAMED {
+            let more = mods.len() - NAMED;
+            lines.push(format!("rustyzoo:  and {more} more mods"));
+        }
+        lines
     }
 
     /// Says the counts on the standard error, as one line, when something is missing from `what`
@@ -192,6 +219,9 @@ impl Missing {
         }
         for line in self.lines() {
             crate::sayln!("rustyzoo:{line}");
+        }
+        for line in Missing::mod_lines(&self.mods) {
+            crate::sayln!("{line}");
         }
     }
 }

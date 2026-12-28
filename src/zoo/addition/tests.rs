@@ -11,7 +11,7 @@ fn zoo() -> (Zoo, Money) {
 
 fn saved(profile: Profile) -> Vec<u8> {
     let (zoo, money) = zoo();
-    zoo.save(&money, profile).unwrap()
+    zoo.save(&money, profile, &Extra::default()).unwrap()
 }
 
 /// The writer's bytes alone.
@@ -234,11 +234,11 @@ fn a_length_past_the_end_stops_the_walk() {
 fn a_file_over_the_size_the_reader_accepts_is_left_without_the_addition() {
     let vers = Vers::of(Profile::Enhanced);
     let big = vec![0; MAX_SIZE];
-    assert_eq!(add(big.clone(), &vers), big);
-    let room = MAX_SIZE - super::add(Vec::new(), &vers).len();
+    assert_eq!(add(big.clone(), &vers, &Extra::default()), big);
+    let room = MAX_SIZE - super::add(Vec::new(), &vers, &Extra::default()).len();
     let fits = vec![0; room];
-    assert_eq!(add(fits, &vers).len(), MAX_SIZE);
-    assert_eq!(add(vec![0; room + 1], &vers).len(), room + 1);
+    assert_eq!(add(fits, &vers, &Extra::default()).len(), MAX_SIZE);
+    assert_eq!(add(vec![0; room + 1], &vers, &Extra::default()).len(), room + 1);
 }
 
 #[test]
@@ -248,7 +248,7 @@ fn a_version_section_over_its_bound_is_not_written() {
         switches: vec!["x".repeat(8); 40_000],
     };
     assert!(long.encode().len() > MAX_SMALL);
-    let file = add(vec![1, 2, 3], &long);
+    let file = add(vec![1, 2, 3], &long, &Extra::default());
     assert_eq!(file, [&[1, 2, 3][..], &frame(1, &[])].concat());
 }
 

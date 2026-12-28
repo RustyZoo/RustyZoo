@@ -1613,7 +1613,7 @@ fn a_saved_game_whose_scenario_cannot_be_read_is_refused_and_the_game_open_stays
         for name in ["s/none.scn", "s/empty.scn", "s/garbage.scn"] {
             let refused = zoo(name);
             let message = match name {
-                "s/none.scn" | "s/empty.scn" => super::missing::scenario_text(name, fr),
+                "s/none.scn" | "s/empty.scn" => super::missing::scenario_text(name, &[], fr),
                 _ => format!("unsupported old version {}", refused.version),
             };
             assert_eq!(app.open_zoo(refused, Money::default(), true), Err(message));
@@ -1726,7 +1726,7 @@ fn a_saved_game_resumes_its_scenario_with_the_stored_goal_states_and_writes_them
         let fr = crate::bugreport::french(app.renderer.vfs().root());
         for version in [80, 106] {
             let refused = zoo("s/none.scn", &[3, 1], version);
-            let message = super::missing::scenario_text("s/none.scn", fr);
+            let message = super::missing::scenario_text("s/none.scn", &[], fr);
             assert_eq!(app.open_zoo(refused, Money::default(), true), Err(message));
             assert!(app.sim.scenario().is_none());
         }
