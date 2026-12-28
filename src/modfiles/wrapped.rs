@@ -155,10 +155,10 @@ fn safe_name(name: &str) -> bool {
 
 /// The folders at the root of the game's files. A ZIP file whose files all lie under one folder that
 /// is not one of these has that folder taken off (see [`plan`]).
-const GAME_FOLDERS: [&str; 21] = [
+const GAME_FOLDERS: [&str; 24] = [
     "altsound", "ambient", "animals", "awards", "fences", "food", "freeform", "fringe", "guests",
     "items", "maps", "objects", "paths", "research", "scenario", "scenery", "sounds", "staff",
-    "terrain", "ui", "water",
+    "terrain", "ui", "water", "ztatb", "ztats", "ztst",
 ];
 
 /// Whether an entry is what a system adds to a ZIP file by itself: left out, never unpacked.

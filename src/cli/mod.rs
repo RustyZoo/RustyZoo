@@ -276,16 +276,16 @@ fn chosen(
 pub fn open_game(data_dir: Option<OsString>) -> Result<Vfs, CliError> {
     let (used, mod_warnings) = mods_in_use();
     for warning in mod_warnings {
-        eprintln!("rustyzoo: warning: {warning}");
+        rustyzoo::sayln!("rustyzoo: warning: {warning}");
     }
     let mut vfs = Vfs::open_with(&game_folder(data_dir)?, &used)?;
     for warning in vfs.warnings() {
-        eprintln!("rustyzoo: warning: {warning}");
+        rustyzoo::sayln!("rustyzoo: warning: {warning}");
     }
     if let Some(dir) = userdir::dir()
         && let Err(e) = userdir::apply(&mut vfs, &dir)
     {
-        eprintln!("rustyzoo: warning: settings of the user folder not used: {e}");
+        rustyzoo::sayln!("rustyzoo: warning: settings of the user folder not used: {e}");
     }
     Ok(vfs)
 }

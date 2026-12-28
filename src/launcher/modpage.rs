@@ -206,7 +206,7 @@ impl Page {
             None => Vec::new(),
         };
         for warning in warnings {
-            eprintln!("rustyzoo: warning: {warning}");
+            rustyzoo::sayln!("rustyzoo: warning: {warning}");
         }
         self.lines = found
             .into_iter()
@@ -239,7 +239,7 @@ impl Page {
             .and_then(|user| mods::write(user, &shown));
         self.said = None;
         if let Err(e) = done {
-            eprintln!("rustyzoo: warning: the list of mods is not kept: {e}");
+            rustyzoo::sayln!("rustyzoo: warning: the list of mods is not kept: {e}");
             self.say(&text::NOT_KEPT, "", true);
         }
     }
@@ -310,7 +310,7 @@ impl Page {
         match done {
             Ok(()) => self.say(&text::MOD_REMOVED, shown, false),
             Err(e) => {
-                eprintln!("rustyzoo: warning: {name} is not removed: {e}");
+                rustyzoo::sayln!("rustyzoo: warning: {name} is not removed: {e}");
                 self.say(&text::MOD_NOT_REMOVED, &e, true);
             }
         }
@@ -336,7 +336,7 @@ impl Page {
             Err(AddError::Unsafe) => (&text::MOD_UNSAFE, String::new(), true),
             Err(AddError::TooBig) => (&text::MOD_TOO_BIG, String::new(), true),
             Err(AddError::Io(why)) => {
-                eprintln!("rustyzoo: warning: the mod is not added: {why}");
+                rustyzoo::sayln!("rustyzoo: warning: the mod is not added: {why}");
                 (&text::MOD_NOT_ADDED, why, true)
             }
         };
@@ -386,11 +386,11 @@ impl Page {
                     }
                 }
                 Err(DialogError::Canceled) => {}
-                Err(e) => eprintln!("rustyzoo: warning: no file picker: {e}"),
+                Err(e) => rustyzoo::sayln!("rustyzoo: warning: no file picker: {e}"),
             }),
         );
         if let Err(e) = shown {
-            eprintln!("rustyzoo: warning: no file picker: {e}");
+            rustyzoo::sayln!("rustyzoo: warning: no file picker: {e}");
         }
     }
 
@@ -411,7 +411,7 @@ impl Page {
             .map_err(|e| e.to_string())
             .and_then(|()| sdl3::url::open_url(&file_url(dir)).map_err(|e| e.to_string()));
         if let Err(e) = opened {
-            eprintln!("rustyzoo: warning: the mods folder does not open: {e}");
+            rustyzoo::sayln!("rustyzoo: warning: the mods folder does not open: {e}");
             self.say(&text::FOLDER_NOT_OPENED, "", true);
         }
     }

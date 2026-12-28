@@ -494,6 +494,7 @@ pub fn start(setup: bool, back: bool) -> Option<Vec<OsString>> {
     if !main && state.offer.is_none() {
         return Some(Vec::new());
     }
+    rustyzoo::logfile::start();
     let shown = show(&mut state, user.as_deref(), setup);
     finish(shown, main, state, user.as_deref())
 }
@@ -511,13 +512,13 @@ fn finish(
         Ok(true) => {}
         Ok(false) => return None,
         Err(e) => {
-            eprintln!("rustyzoo: warning: no launcher: {e}");
+            rustyzoo::sayln!("rustyzoo: warning: no launcher: {e}");
             return Some(Vec::new());
         }
     }
     let saved = user.ok_or_else(|| "the system gives no user folder".to_string());
     if let Err(e) = saved.and_then(|user| state.save(user)) {
-        eprintln!("rustyzoo: warning: the launcher choices are not kept: {e}");
+        rustyzoo::sayln!("rustyzoo: warning: the launcher choices are not kept: {e}");
     }
     let folder = state
         .folder

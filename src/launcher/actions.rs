@@ -61,7 +61,7 @@ pub(super) fn start_install(
     };
     if let Some(page) = &offer.page {
         if let Err(e) = sdl3::url::open_url(page) {
-            eprintln!("rustyzoo: warning: the page of the new version does not open: {e}");
+            rustyzoo::sayln!("rustyzoo: warning: the page of the new version does not open: {e}");
         }
         return;
     }
@@ -128,7 +128,7 @@ pub(super) fn copy(video: &sdl3::VideoSubsystem, text: &str) -> Result<(), Strin
 /// Opens the privacy policy in the browser; a failure is a warning.
 pub(super) fn open_policy() {
     if let Err(e) = sdl3::url::open_url(crash::POLICY) {
-        eprintln!("rustyzoo: warning: the privacy policy does not open: {e}");
+        rustyzoo::sayln!("rustyzoo: warning: the privacy policy does not open: {e}");
     }
 }
 
@@ -145,7 +145,7 @@ pub(super) fn browse(from: Option<&Path>, window: &Window, slot: Slot) {
                 Ok(dirs) => dirs.into_iter().next(),
                 Err(DialogError::Canceled) => None,
                 Err(e) => {
-                    eprintln!("rustyzoo: warning: no folder picker: {e}");
+                    rustyzoo::sayln!("rustyzoo: warning: no folder picker: {e}");
                     None
                 }
             };
@@ -169,7 +169,7 @@ pub(super) fn toggle_updates(state: &mut State, user: Option<&Path>, setup: bool
     state.updates = Some(on);
     let now = !setup || state.offer.is_some();
     if let Some(Err(e)) = user.filter(|_| now).map(|dir| update::set_enabled(dir, on)) {
-        eprintln!("rustyzoo: warning: the update choice is not kept: {e}");
+        rustyzoo::sayln!("rustyzoo: warning: the update choice is not kept: {e}");
     }
 }
 
@@ -204,7 +204,7 @@ pub(super) fn leave_offer(state: &mut State, skip: bool, user: Option<&Path>, se
     if let (true, Some(offer), Some(dir)) = (skip, &state.offer, user)
         && let Err(e) = update::skip(dir, &offer.version)
     {
-        eprintln!("rustyzoo: warning: the skipped version is not kept: {e}");
+        rustyzoo::sayln!("rustyzoo: warning: the skipped version is not kept: {e}");
     }
     state.offer = None;
     !super::wanted(setup, false, state.at_start, state.missing())

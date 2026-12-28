@@ -3,6 +3,7 @@
 // picker was closed or no folder was picked. The access that the picker gives is never given
 // up (the engine copies the files it needs once, then never uses the folder again).
 #import <UIKit/UIKit.h>
+#import <os/log.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 extern void rustyzoo_ios_picked(const char *path);
@@ -129,4 +130,9 @@ void rustyzoo_ios_open_scope(const char *path) {
     if ([url startAccessingSecurityScopedResource]) {
         scoped = url;
     }
+}
+
+// The lines of the log file also go to the system log (src/logfile.rs).
+void rustyzoo_ios_log(const char *line) {
+    os_log(OS_LOG_DEFAULT, "%{public}s", line);
 }
