@@ -1,12 +1,14 @@
 //! The commands that list, read and check the files of the game.
 
 use std::io::{self, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use super::{CliError, Report, ignore_closed_pipe};
+use super::{CliError, Report, ignore_closed_pipe, mods_found, open_with};
 use rustyzoo::behaviour::{self, Survey};
 use rustyzoo::config::Config;
 use rustyzoo::entity::Catalogue;
+use rustyzoo::modcheck;
+use rustyzoo::mods;
 use rustyzoo::pe;
 use rustyzoo::strings::StringTables;
 use rustyzoo::vfs::{self, Vfs};
@@ -91,9 +93,9 @@ pub fn dump_strings(dir: PathBuf, dll: &str, text: Option<&str>) -> Result<(), C
     ignore_closed_pipe(written)
 }
 
-/// Prints the merged view of the `lang*.dll` libraries of the install folder.
-pub fn merged_strings(dir: &Path) -> Result<(), CliError> {
-    let tables = StringTables::open(dir)?;
+/// Prints the merged view of the `lang*.dll` libraries of the install folder and of the mods in use.
+pub fn merged_strings(vfs: &Vfs) -> Result<(), CliError> {
+    let tables = StringTables::of(vfs)?;
     if tables.mixed_case() {
         let _ = writeln!(
             io::stderr(),
@@ -254,6 +256,52 @@ pub fn types(vfs: &Vfs) -> Result<(), CliError> {
         counts.join(", ")
     ));
     report.finish()
+}
+
+/// What is wrong in the mods that are on, and what clashes between them: one line per finding
+/// and a summary. A conflict is a warning; a mod that cannot be used or is broken makes the
+/// command fail.
+pub fn check_mods(install: PathBuf) -> Result<(), CliError> {
+    let (found, warnings) = mods_found();
+    let on: Vec<mods::Mod> = found.into_iter().filter(|m| m.on).collect();
+    let mut report = Report::new();
+    for warning in warnings {
+        report.line(format_args!("rustyzoo: warning: {warning}"));
+    }
+    let base = open_with(&install, &[], false)?;
+    let with = open_with(&install, &mods::enabled(&on), false)?;
+    let found = modcheck::check(&base, &with, &on)?;
+    for m in &found.mods {
+        let (name, files, replaces) = (escape(&m.name), m.files, m.replaces);
+        let (files, replaces) = (
+            modcheck::plural(files, "file"),
+            modcheck::plural(replaces, "file"),
+        );
+        report.line(format_args!(
+            "{name}: {files}, replacing {replaces} of the game"
+        ));
+    }
+    let errors = found.findings.iter().filter(|f| f.is_error()).count();
+    for finding in &found.findings {
+        let kind = if finding.is_error() {
+            "error"
+        } else {
+            "warning"
+        };
+        report.line(format_args!("{kind}: {}", escape(&finding.to_string())));
+    }
+    let (mods, warnings) = (found.mods.len(), found.findings.len() - errors);
+    report.line(format_args!(
+        "{} checked: {}, {}",
+        modcheck::plural(mods, "mod"),
+        modcheck::plural(errors, "error"),
+        modcheck::plural(warnings, "warning")
+    ));
+    report.finish()?;
+    match errors {
+        0 => Ok(()),
+        _ => Err(format!("{} in the mods", modcheck::plural(errors, "error")).into()),
+    }
 }
 
 pub fn check_behaviours(vfs: &Vfs, type_name: Option<&str>) -> Result<(), CliError> {

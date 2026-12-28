@@ -77,11 +77,15 @@ table! {
     REPLACE = "Replace", "Remplacer";
     MOD_ADDING = "Adding {}...", "Ajout de {}...";
     MOD_ADDED = "Added {}.", "{} ajouté.";
+    MOD_ADDED_1 = "Added {}. 1 option was added too, turned off.", "{} ajouté. 1 option a aussi été ajoutée, désactivée.";
+    MOD_ADDED_N = "Added {}. {} options were added too, turned off.", "{} ajouté. {} options ont aussi été ajoutées, désactivées.";
     MOD_REPLACED = "Replaced {}.", "{} remplacé.";
     MOD_REMOVED = "Removed {}.", "{} retiré.";
     NOT_A_MOD = "Only .ztd and .zip files and folders can be added.", "Seuls les fichiers .ztd et .zip et les dossiers peuvent être ajoutés.";
     MOD_NAME = "Not added: this file name cannot be used. Rename the file.", "Non ajouté : ce nom de fichier ne convient pas. Renommez le fichier.";
     MOD_UNSAFE = "Not added: this file could write outside the Mods folder.", "Non ajouté : ce fichier pourrait écrire hors du dossier Mods.";
+    MOD_NO_MOD = "Not added: there is no mod in this file.", "Non ajouté : ce fichier ne contient pas de mod.";
+    MOD_DAMAGED = "Not added: this ZIP file is damaged.", "Non ajouté : ce fichier ZIP est abîmé.";
     MOD_TOO_BIG = "Not added: too many files, or too big.", "Non ajouté : trop de fichiers, ou trop gros.";
     MOD_NOT_ADDED = "Not added: {}", "Non ajouté : {}";
     MOD_NOT_REMOVED = "Not removed: {}", "Non retiré : {}";
@@ -118,6 +122,7 @@ table! {
     BLOCKED = "Blocked words in names", "Mots bloqués dans les pseudos";
     EDIT = "Edit", "Modifier";
     ADD = "Add", "Ajouter";
+    READ_ME = "Read me", "Lisez-moi";
     REMOVE = "Remove", "Retirer";
     BLOCKED_NOTE = "A viewer whose name contains one of these words cannot come in.", "Un spectateur dont le pseudo contient un de ces mots ne peut pas entrer.";
     BLOCKED_NONE = "No blocked words yet.", "Aucun mot bloqué pour l'instant.";

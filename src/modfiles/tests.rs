@@ -50,6 +50,11 @@ impl Setup {
     }
 
     fn add(&self, name: &str, bytes: &[u8]) -> Result<String, AddError> {
+        self.added(name, bytes).map(|a| a.name)
+    }
+
+    /// Adds the file and gives all that was made.
+    fn added(&self, name: &str, bytes: &[u8]) -> Result<Added, AddError> {
         let source = self.source(name, bytes);
         add(&self.mods, &source, false)
     }
@@ -116,9 +121,13 @@ fn a_zip_that_wraps_a_mod_is_unpacked_to_a_folder_with_its_files_directly_in_it(
         &[
             ("Wrapper\\DLUPDATE\\a.ztd", b"one"),
             ("Wrapper\\", b""),
-            ("lang0.dll", b"two"),
+            ("Wrapper/lang0.dll", b"two"),
         ],
-        &[("sub/", b""), ("sub/a.ztd", b"one"), ("lang0.dll", b"two")],
+        &[
+            ("sub/", b""),
+            ("sub/a.ztd", b"one"),
+            ("sub/lang0.dll", b"two"),
+        ],
     ];
     for (i, entries) in layouts.iter().enumerate() {
         let s = Setup::new(&format!("wrapped{i}"));
@@ -132,7 +141,14 @@ fn a_zip_that_wraps_a_mod_is_unpacked_to_a_folder_with_its_files_directly_in_it(
             .map(|n| n.to_lowercase())
             .collect();
         got.sort();
-        assert_eq!(got, ["a.ztd", "lang0.dll"], "{i}");
+        // The text file at the level of the mod comes along.
+        let texts: &[&str] = if i == 0 { &["readme.txt"] } else { &[] };
+        let want: Vec<&str> = ["a.ztd", "lang0.dll"]
+            .iter()
+            .chain(texts)
+            .copied()
+            .collect();
+        assert_eq!(got, want, "{i}");
         assert_eq!(read(&s.mods.join("Big Mod").join("a.ztd")), b"one", "{i}");
         // No ZIP file in the folder, nothing hidden left behind.
         assert_eq!(s.names(), ["Big Mod"], "{i}");
@@ -230,7 +246,9 @@ fn a_folder_is_copied_with_what_is_in_it() {
     s.from.write("Lions/animals/lion.ai", b"ai");
     s.from.write("Lions/lang0.dll", b"dll");
     assert_eq!(
-        add(&s.mods, &s.from.0.join("Lions"), false).as_deref(),
+        add(&s.mods, &s.from.0.join("Lions"), false)
+            .map(|a| a.name)
+            .as_deref(),
         Ok("Lions")
     );
     assert_eq!(
@@ -248,7 +266,9 @@ fn a_name_that_is_taken_asks_and_replaces_only_when_told() {
     assert_eq!(s.add("Z.ztd", b"new"), Err(AddError::Taken("Z.ztd".into())));
     assert_eq!(read(&s.mods.join("Z.ztd")), b"old");
     assert_eq!(
-        add(&s.mods, &s.from.0.join("Z.ztd"), true).as_deref(),
+        add(&s.mods, &s.from.0.join("Z.ztd"), true)
+            .map(|a| a.name)
+            .as_deref(),
         Ok("Z.ztd")
     );
     assert_eq!(read(&s.mods.join("Z.ztd")), b"new");
@@ -259,7 +279,9 @@ fn a_name_that_is_taken_asks_and_replaces_only_when_told() {
     fs::write(s.mods.join("W").join("extra.txt"), b"x").unwrap();
     assert_eq!(s.add("W.zip", &wrapped), Err(AddError::Taken("W".into())));
     assert_eq!(
-        add(&s.mods, &s.from.0.join("W.zip"), true).as_deref(),
+        add(&s.mods, &s.from.0.join("W.zip"), true)
+            .map(|a| a.name)
+            .as_deref(),
         Ok("W")
     );
     assert_eq!(s.files_in("W"), ["a.ztd"]);
@@ -267,7 +289,7 @@ fn a_name_that_is_taken_asks_and_replaces_only_when_told() {
 }
 
 #[test]
-fn what_is_no_mod_or_has_a_bad_name_is_refused_and_a_bad_zip_is_added_as_it_is() {
+fn what_is_no_mod_or_has_a_bad_name_or_is_a_bad_zip_is_refused() {
     let s = Setup::new("refused");
     assert_eq!(s.add("notes.txt", b"x"), Err(AddError::NotAMod));
     assert_eq!(s.add("rar.rar", b"x"), Err(AddError::NotAMod));
@@ -279,15 +301,18 @@ fn what_is_no_mod_or_has_a_bad_name_is_refused_and_a_bad_zip_is_added_as_it_is()
     let missing = add(&s.mods, &s.from.0.join("missing.ztd"), false);
     assert!(matches!(missing, Err(AddError::Io(_))), "{missing:?}");
     assert!(s.names().is_empty());
-    // A file that is no ZIP file is a mod that cannot be used: the page says it on its line.
-    assert_eq!(
-        s.add("broken.zip", b"PK nothing").as_deref(),
-        Ok("broken.zip")
-    );
+    // A damaged ZIP file is refused, and nothing is left.
+    assert_eq!(s.add("broken.zip", b"PK nothing"), Err(AddError::Damaged));
     let mut cut = zip_of(&[("a.ztd", b"123456")]);
     cut.truncate(cut.len() - 10);
-    assert_eq!(s.add("cut.zip", &cut).as_deref(), Ok("cut.zip"));
-    assert_eq!(s.names(), ["broken.zip", "cut.zip"]);
+    assert_eq!(s.add("cut.zip", &cut), Err(AddError::Damaged));
+    assert_eq!(s.add("empty.zip", b""), Err(AddError::Damaged));
+    assert!(s.names().is_empty(), "{:?}", s.names());
+    // A `.ztd` is copied as it is, whatever it holds: the page says on its line when it is bad.
+    assert_eq!(
+        s.add("broken.ztd", b"PK nothing").as_deref(),
+        Ok("broken.ztd")
+    );
 }
 
 #[test]
@@ -328,7 +353,10 @@ fn a_zip_that_could_write_outside_its_folder_is_refused_and_leaves_nothing() {
         s.add("Dev2.zip", &zip_of(&[("Lpt1.txt.ztd", b"1")])),
         Err(AddError::Unsafe)
     );
-    let twice = s.add("Twice.zip", &zip_of(&[("a.ztd", b"1"), ("x/A.ztd", b"2")]));
+    let twice = s.add(
+        "Twice.zip",
+        &zip_of(&[("a.ztd", b"1"), ("dlupdate/A.ztd", b"2")]),
+    );
     assert!(matches!(twice, Err(AddError::Io(_))), "{twice:?}");
     assert!(s.names().is_empty(), "{:?}", s.names());
 }
@@ -382,7 +410,9 @@ fn a_mod_added_from_the_mods_folder_itself_changes_nothing() {
     s.add("Z.ztd", b"mine").unwrap();
     // Replacing a mod by itself must not delete it.
     assert_eq!(
-        add(&s.mods, &s.mods.join("Z.ztd"), true).as_deref(),
+        add(&s.mods, &s.mods.join("Z.ztd"), true)
+            .map(|a| a.name)
+            .as_deref(),
         Ok("Z.ztd")
     );
     assert_eq!(read(&s.mods.join("Z.ztd")), b"mine");
@@ -436,4 +466,250 @@ fn removing_a_link_leaves_what_it_leads_to() {
     assert!(remove(&s.mods, "Real").is_ok());
     assert!(!s.mods.join("Real").exists());
     assert_eq!(read(&s.from.0.join("Real").join("x.ai")), b"x");
+}
+
+/// What the mods folder holds, visible names only, in order.
+fn listed(s: &Setup) -> Vec<String> {
+    s.names()
+        .into_iter()
+        .filter(|n| !n.starts_with('.'))
+        .collect()
+}
+
+#[test]
+fn the_main_mod_is_the_shallowest_level_and_every_other_ztd_is_an_option() {
+    // Files at the root, and `.ztd` files in a sub-folder: those are options.
+    let s = Setup::new("options");
+    let zip = zip_of(&[
+        ("a.ztd", b"main"),
+        ("lang0.dll", b"dll"),
+        ("FRex/", b""),
+        ("FRex/1.ztd", b"one"),
+        ("FRex/2.ztd", b"two"),
+        ("FRex/deeper/FRex 3.ztd", b"three"),
+        ("FRex/notes.txt", b"not kept"),
+    ]);
+    let added = s.added("Volume III.zip", &zip).unwrap();
+    assert_eq!(added.name, "Volume III");
+    assert_eq!(
+        added.options,
+        [
+            "Volume III, FRex 1.ztd",
+            "Volume III, FRex 2.ztd",
+            "Volume III, FRex deeper FRex 3.ztd"
+        ]
+    );
+    assert_eq!(s.files_in("Volume III"), ["a.ztd", "lang0.dll"]);
+    assert_eq!(read(&s.mods.join("Volume III, FRex 2.ztd")), b"two");
+    assert_eq!(listed(&s).len(), 4);
+    assert_eq!(s.names(), listed(&s), "nothing hidden is left behind");
+    // The main mod may lie deep under outer folders and a `dlupdate` folder, whatever the depth.
+    let s = Setup::new("deep");
+    let zip = zip_of(&[
+        ("Outer/Inner/dlupdate/a.ztd", b"main"),
+        ("Outer/Inner/b.ztd", b"main too"),
+        ("Outer/Inner/Readme.TXT", b"read"),
+        ("Outer/Inner/More/c.ztd", b"option"),
+        ("Outer/readme.txt", b"not at its level"),
+    ]);
+    let added = s.added("Deep.zip", &zip).unwrap();
+    assert_eq!(added.options, ["Deep, More c.ztd"]);
+    assert_eq!(s.files_in("Deep"), ["Readme.TXT", "a.ztd", "b.ztd"]);
+}
+
+#[test]
+fn alternatives_only_make_the_first_in_name_order_the_main_mod() {
+    let s = Setup::new("alternatives");
+    let zip = zip_of(&[
+        ("Pick/Zulu/z.ztd", b"3"),
+        ("Pick/alpha/a.ztd", b"1"),
+        ("Pick/alpha/lang1.dll", b"1"),
+        ("Pick/Beta/b.ztd", b"2"),
+        ("Pick/Beta/lang2.dll", b"ignored"),
+    ]);
+    let added = s.added("Pick One.zip", &zip).unwrap();
+    assert_eq!(
+        added.options,
+        ["Pick One, Beta b.ztd", "Pick One, Zulu z.ztd"]
+    );
+    assert_eq!(s.files_in("Pick One"), ["a.ztd", "lang1.dll"]);
+    assert_eq!(read(&s.mods.join("Pick One, Zulu z.ztd")), b"3");
+}
+
+#[test]
+fn an_option_takes_a_free_safe_name() {
+    let s = Setup::new("names");
+    let zip = zip_of(&[("a.ztd", b"1"), ("v?1/x.ztd", b"2"), ("v_1/x.ztd", b"3")]);
+    fs::create_dir_all(&s.mods).unwrap();
+    fs::write(s.mods.join("M, v_1 x.ztd"), b"taken").unwrap();
+    let added = s.added("M.zip", &zip).unwrap();
+    // Sorted by folder: `v?1` and `v_1` both become `v_1 x`, and the name that was taken stays.
+    assert_eq!(added.options, ["M, v_1 x 2.ztd", "M, v_1 x 3.ztd"]);
+    assert_eq!(read(&s.mods.join("M, v_1 x.ztd")), b"taken");
+    for name in &added.options {
+        assert!(
+            crate::mods::listable(name) && !name.contains(['?', '|']),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_zip_in_a_zip_is_opened_one_level_deep_and_handled_by_the_same_rules() {
+    let inner = zip_of(&[
+        ("inner.ztd", b"in"),
+        ("Opt/o.ztd", b"opt"),
+        ("lang0.dll", b"d"),
+    ]);
+    let s = Setup::new("nested");
+    let outer = zip_of(&[("Pack/Inside.zip", &inner), ("Pack/readme.txt", b"hi")]);
+    let added = s.added("Nested.zip", &outer).unwrap();
+    assert_eq!(added.options, ["Nested, Opt o.ztd"]);
+    // The ZIP file in the ZIP file is a folder there: the main mod is its top level.
+    assert_eq!(s.files_in("Nested"), ["inner.ztd", "lang0.dll"]);
+    assert_eq!(read(&s.mods.join("Nested").join("inner.ztd")), b"in");
+    assert_eq!(read(&s.mods.join("Nested, Opt o.ztd")), b"opt");
+    // A ZIP file in a ZIP file in a ZIP file is not opened: there is no mod.
+    let s = Setup::new("nested-twice");
+    let twice = zip_of(&[("One.zip", &zip_of(&[("Two.zip", &inner)]))]);
+    assert_eq!(s.add("Twice.zip", &twice), Err(AddError::NoMod));
+    // A damaged inner file is only a file.
+    let s = Setup::new("nested-bad");
+    let bad = zip_of(&[("a.ztd", b"1"), ("Bad.zip", b"PK no")]);
+    assert_eq!(s.add("Bad.zip", &bad).as_deref(), Ok("Bad"));
+    assert_eq!(s.files_in("Bad"), ["a.ztd"]);
+    // The same checks reach into it: a path that leaves, a name twice.
+    let s = Setup::new("nested-evil");
+    let evil = zip_of(&[("a.ztd", b"1"), ("In.zip", &zip_of(&[("../x.ztd", b"2")]))]);
+    assert_eq!(s.add("Evil.zip", &evil), Err(AddError::Unsafe));
+    assert!(s.names().is_empty(), "{:?}", s.names());
+}
+
+#[test]
+fn the_limits_count_all_the_files_and_the_bytes_read_to_look_inside() {
+    let names: Vec<String> = (0..MAX_FILES / 2 + 1)
+        .map(|i| format!("f{i}.ztd"))
+        .collect();
+    let entries: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), &b"x"[..])).collect();
+    let half = zip_of(&entries);
+    // Each half is within the limit, the two together are not.
+    let s = Setup::new("limits");
+    assert_eq!(s.add("Half.zip", &half).as_deref(), Ok("Half"));
+    let more: Vec<(&str, &[u8])> = entries
+        .iter()
+        .cloned()
+        .chain([("In.zip", &half[..])])
+        .collect();
+    assert_eq!(s.add("Both.zip", &zip_of(&more)), Err(AddError::TooBig));
+    assert_eq!(listed(&s), ["Half"]);
+    // An inner ZIP file that declares more bytes than the limit is not read.
+    let mut huge = zip_of(&[("In.zip", &zip_of(&[("a.ztd", b"1")]))]);
+    let at = huge.windows(4).rposition(|w| w == b"PK\x01\x02").unwrap();
+    huge[at + 24..at + 28].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert_eq!(s.add("Huge.zip", &huge), Err(AddError::TooBig));
+    assert_eq!(listed(&s), ["Half"]);
+}
+
+#[test]
+fn a_zip_that_fails_half_way_leaves_nothing_not_even_an_option() {
+    let s = Setup::new("halfway");
+    let mut zip = zip_of(&[("a.ztd", b"1234"), ("Opt/b.ztd", b"5678")]);
+    // The second member claims more data than the file holds.
+    let at = zip.windows(4).rposition(|w| w == b"PK\x01\x02").unwrap();
+    zip[at + 20..at + 24].copy_from_slice(&1_000_000u32.to_le_bytes());
+    let failed = s.add("Half.zip", &zip);
+    assert!(matches!(failed, Err(AddError::Io(_))), "{failed:?}");
+    assert!(s.names().is_empty(), "{:?}", s.names());
+}
+
+#[test]
+fn a_zip_with_no_mod_in_it_is_refused() {
+    let none: [&[(&str, &[u8])]; 6] = [
+        &[("My Zoo.zoo", b"z")],
+        &[("a.png", b"p"), ("b.JPG", b"p")],
+        &[("notes.txt", b"t"), ("README", b"t"), ("Pics/a.gif", b"g")],
+        &[("__MACOSX/a.ztd", b"junk"), (".DS_Store", b"x")],
+        &[("Saved/My Zoo.zoo", b"z"), ("Saved/a.png", b"p")],
+        &[],
+    ];
+    for (i, entries) in none.iter().enumerate() {
+        let s = Setup::new(&format!("nomod{i}"));
+        assert_eq!(
+            s.add("Nothing.zip", &zip_of(entries)),
+            Err(AddError::NoMod),
+            "{i}"
+        );
+        assert!(s.names().is_empty(), "{i} {:?}", s.names());
+    }
+    // A scenario or a map in a folder of the game is part of a mod.
+    let s = Setup::new("scenario");
+    let zip = zip_of(&[("scenario/My Zoo.zoo", b"z"), ("readme.txt", b"t")]);
+    assert_eq!(s.add("Scenario.zip", &zip).as_deref(), Ok("Scenario.zip"));
+}
+
+#[test]
+fn the_text_files_of_the_main_level_are_kept_up_to_five_of_a_megabyte() {
+    let s = Setup::new("texts");
+    let big = vec![b'x'; (1 << 20) + 1];
+    let just = vec![b'x'; 1 << 20];
+    let mut entries: Vec<(String, &[u8])> = vec![
+        ("a.ztd".into(), b"1"),
+        ("big.txt".into(), &big),
+        ("just.txt".into(), &just),
+        ("q?.txt".into(), b"x"),
+        ("sub/inner.txt".into(), b"x"),
+        ("Readme.txt".into(), b"x"),
+    ];
+    entries.extend((1..=6).map(|i| (format!("t{i}.txt"), &b"x"[..])));
+    let pairs: Vec<(&str, &[u8])> = entries.iter().map(|(n, b)| (n.as_str(), *b)).collect();
+    assert_eq!(s.add("Texts.zip", &zip_of(&pairs)).as_deref(), Ok("Texts"));
+    // The first five in name order that are small and safe, and the mod.
+    assert_eq!(
+        s.files_in("Texts"),
+        [
+            "Readme.txt",
+            "a.ztd",
+            "just.txt",
+            "t1.txt",
+            "t2.txt",
+            "t3.txt"
+        ]
+    );
+    // Only five are kept, however many there are.
+    let names: Vec<String> = (0..MAX_FILES).map(|i| format!("t{i}.txt")).collect();
+    let many: Vec<(&str, &[u8])> = std::iter::once(("a.ztd", &b"1"[..]))
+        .chain(names.iter().map(|n| (n.as_str(), &b"x"[..])))
+        .collect();
+    let s = Setup::new("texts-many");
+    assert_eq!(s.add("Many.zip", &zip_of(&many)).as_deref(), Ok("Many"));
+    assert_eq!(s.files_in("Many").len(), 1 + 5);
+}
+
+#[test]
+fn the_text_to_read_first_is_a_read_me_else_the_first_by_name() {
+    let s = Setup::new("readme");
+    assert_eq!(readme_of(&s.mods), None);
+    s.from.write("Mod/a.ztd", b"1");
+    assert_eq!(readme_of(&s.from.0.join("Mod")), None);
+    s.from.write("Mod/b notes.txt", b"1");
+    s.from.write("Mod/a.txt", b"1");
+    let name =
+        |p: Option<PathBuf>| p.and_then(|p| p.file_name().map(|n| n.to_string_lossy().into()));
+    assert_eq!(
+        name(readme_of(&s.from.0.join("Mod"))),
+        Some("a.txt".to_string())
+    );
+    s.from.write("Mod/Read Me.TXT", b"1");
+    assert_eq!(
+        name(readme_of(&s.from.0.join("Mod"))),
+        Some("Read Me.TXT".to_string())
+    );
+    s.from.write("Mod/lisez-moi.txt", b"1");
+    assert_eq!(
+        name(readme_of(&s.from.0.join("Mod"))),
+        Some("lisez-moi.txt".to_string())
+    );
+    // A folder of that name is no text.
+    s.from.write("Dir/readme.txt/x", b"1");
+    assert_eq!(readme_of(&s.from.0.join("Dir")), None);
 }
