@@ -140,3 +140,6 @@ impl Owned {
         extra(zoo, cat, &self.types, &mods, None)
     }
 }
+
+#[cfg(test)]
+mod tests;
