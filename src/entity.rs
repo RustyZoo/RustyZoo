@@ -51,8 +51,15 @@ use crate::vfs::normalise;
 pub(crate) const MAX_ENTRIES: usize = 100_000;
 
 /// The most bytes of definition files kept. The full game has about 3 MB of them; the memory of a
-/// parsed file is a multiple of its size.
-pub(crate) const MAX_DEFINITION_BYTES: usize = 8 * 1024 * 1024;
+/// parsed file is a multiple of its size. Past it the files read later are left out.
+pub(crate) const MAX_DEFINITION_BYTES: usize = 64 * 1024 * 1024;
+
+/// What the message line says to the player when the definition files were too many (English,
+/// French).
+pub(crate) const DEFINITIONS_CUT: (&str, &str) = (
+    "Too many mods: some animals or objects are missing their settings.",
+    "Trop de mods : il manque des réglages à certains animaux ou objets.",
+);
 
 /// Why the catalogue could not be built: the operating system failed to read a file. The
 /// message is a single line meant to be shown to the user.
