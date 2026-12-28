@@ -110,8 +110,7 @@ impl App<'_> {
         let fixes = self.fixes();
         let Some(ui) = &mut self.ui else { return };
         let mut text = ui.string(WARNING_TEXT);
-        if fixes
-            && let Some(own) = own_warning(crate::strings::language_number(&ui.string(22015)))
+        if fixes && let Some(own) = own_warning(crate::strings::language_number(&ui.string(22015)))
         {
             text = own;
         }

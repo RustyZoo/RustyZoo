@@ -2,8 +2,8 @@
 //! start-up (main menu 3.5 points 4 to 6).
 
 use super::start_tests::{click, key, shown, with_game_held};
-use super::*;
 use super::start_up::own_warning;
+use super::*;
 use crate::fixtures::Install;
 use crate::ui::layout::{HIDDEN, NEVER_SHOWN};
 
