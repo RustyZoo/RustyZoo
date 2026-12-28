@@ -647,3 +647,117 @@ fn on_ios_there_is_no_folder_to_open_and_the_empty_page_speaks_of_a_tap() {
     state.mods = Some(dirs.page().reopened(true));
     assert_ne!(drawn(&mut fonts, &state).pixels, a);
 }
+
+/// The line under the title, as text.
+fn line_of(page: &Page, french: bool) -> String {
+    let fonts = Fonts::new();
+    page.line(french, &fonts.note).0.iter().map(|&b| char::from(b)).collect()
+}
+
+#[test]
+fn the_options_of_a_zip_are_added_off_before_the_mod_and_the_page_says_so() {
+    let dirs = Dirs::new("options");
+    let mut page = dirs.page();
+    dirs.archive("Old.ztd");
+    page.reload();
+    let pack = dirs.picked(
+        "Volume III.zip",
+        &zip_of(&[
+            ("a.ztd", b"1"),
+            ("FRex/1.ztd", b"2"),
+            ("FRex/2.ztd", b"3"),
+            ("FRex/3.ztd", b"4"),
+        ]),
+    );
+    page.dropped(pack.to_str().unwrap());
+    page.tick();
+    let want = [
+        ("Old.ztd", true),
+        ("Volume III, FRex 1.ztd", false),
+        ("Volume III, FRex 2.ztd", false),
+        ("Volume III, FRex 3.ztd", false),
+        ("Volume III", true),
+    ];
+    assert_eq!(names(&page), want);
+    // Kept at once: the game reads the same, and the page opened again too.
+    let read: Vec<(String, bool)> = want.iter().map(|(n, on)| (n.to_string(), *on)).collect();
+    assert_eq!(dirs.read(), read);
+    assert_eq!(names(&dirs.page()), want);
+    assert!(
+        matches!(&page.said, Some((tr, name, false, 3)) if **tr == text::MOD_ADDED_N && name == "Volume III")
+    );
+    let said = |page: &Page, fr| line_of(page, fr);
+    assert_eq!(said(&page, false), "Added Volume III. 3 options were added too, turned off.");
+    assert_eq!(said(&page, true), "Volume III ajouté. 3 options ont aussi été ajoutées, désactivées.");
+    // One option: the singular, in both languages.
+    let one = dirs.picked("Pair.zip", &zip_of(&[("a.ztd", b"1"), ("x/b.ztd", b"2")]));
+    page.dropped(one.to_str().unwrap());
+    page.tick();
+    assert!(matches!(&page.said, Some((tr, _, false, 1)) if **tr == text::MOD_ADDED_1));
+    assert_eq!(said(&page, false), "Added Pair. 1 option was added too, turned off.");
+    assert_eq!(said(&page, true), "Pair ajouté. 1 option a aussi été ajoutée, désactivée.");
+    // Removing the mod leaves its options.
+    let at = page.lines.iter().position(|l| l.m.name == "Pair").unwrap();
+    page.change(ModHit::Remove(at));
+    page.change(ModHit::Yes);
+    assert!(page.lines.iter().any(|l| l.m.name == "Pair, x b.ztd"));
+    assert!(dirs.mods().join("Pair, x b.ztd").is_file());
+}
+
+#[test]
+fn a_file_with_no_mod_and_a_damaged_zip_are_said_and_add_nothing() {
+    let dirs = Dirs::new("nomod");
+    let mut page = dirs.page();
+    let zoo = dirs.picked("Zoo.zip", &zip_of(&[("My Zoo.zoo", b"z")]));
+    let bad = dirs.picked("Bad.zip", b"PK nothing");
+    for (path, tr) in [(&zoo, &text::MOD_NO_MOD), (&bad, &text::MOD_DAMAGED)] {
+        page.dropped(path.to_str().unwrap());
+        page.tick();
+        assert!(matches!(&page.said, Some((t, _, true, _)) if **t == *tr));
+    }
+    assert!(page.lines.is_empty());
+    let line = |page: &Page, fr| line_of(page, fr);
+    assert_eq!(line(&page, false), "Not added: this ZIP file is damaged.");
+    page.said = Some((&text::MOD_NO_MOD, String::new(), true, 0));
+    assert_eq!(line(&page, false), "Not added: there is no mod in this file.");
+    assert_eq!(line(&page, true), "Non ajouté : ce fichier ne contient pas de mod.");
+}
+
+#[test]
+fn a_mod_with_a_text_has_a_read_me_button_in_the_room_before_the_arrows_but_not_on_ios() {
+    let dirs = Dirs::new("readme");
+    dirs.archive("a.ztd");
+    let folder = dirs.mods().join("Zebras");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("readme.txt"), b"hi").unwrap();
+    std::fs::create_dir_all(dirs.mods().join("Lions")).unwrap();
+    let page = dirs.page();
+    assert_eq!(names(&page).iter().map(|n| n.0).collect::<Vec<_>>(), ["Lions", "Zebras", "a.ztd"]);
+    let places = page.places(2, 0);
+    let reads: Vec<_> = places.iter().filter(|p| matches!(p.0, Hit::Mod(ModHit::Read(_)))).collect();
+    assert_eq!(reads.len(), 1);
+    assert_eq!(reads[0].0, Hit::Mod(ModHit::Read(1)));
+    let on = |i| places.iter().find(|p| p.0 == Hit::Mod(ModHit::On(i))).unwrap().1;
+    let [rl, _, rr, _] = reads[0].1;
+    // The name of that line ends before the button, which ends before the arrows; the other lines
+    // keep their width.
+    assert!(on(1)[2] < rl && rr < UP[0]);
+    assert_eq!((on(0)[2], on(2)[2]), (NAME_RIGHT, NAME_RIGHT));
+    // A click on the button lands on it, and on the name still on the name.
+    assert_eq!(page.hit(rl + 1, reads[0].1[1] + 1, 2, 0), Some(Hit::Mod(ModHit::Read(1))));
+    assert_eq!(page.hit(on(1)[2], on(1)[1] + 1, 2, 0), Some(Hit::Mod(ModHit::On(1))));
+    // No button on iOS, and the name keeps its room.
+    let ios = dirs.page().on_ios(true);
+    assert!(!ios.places(2, 0).iter().any(|p| matches!(p.0, Hit::Mod(ModHit::Read(_)))));
+    assert_eq!(ios.places(2, 0).iter().find(|p| p.0 == Hit::Mod(ModHit::On(1))).unwrap().1[2], NAME_RIGHT);
+    // It is drawn, and in both languages.
+    let mut fonts = Fonts::new();
+    let mut state = tests_state(true, [true, true]);
+    state.mods = Some(dirs.page());
+    let with = drawn(&mut fonts, &state).pixels;
+    state.mods = Some(dirs.page().on_ios(true));
+    assert_ne!(drawn(&mut fonts, &state).pixels, with);
+    // A button that does nothing wrong: a row that is gone opens nothing.
+    let mut page = dirs.page();
+    page.open_readme(99);
+}
