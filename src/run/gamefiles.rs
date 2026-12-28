@@ -120,6 +120,19 @@ mod tests {
     }
 
     #[test]
+    fn the_mods_line_is_there_with_a_mod_and_not_without() {
+        let plain = Folder::new("files-nomod", &[INI, LION]);
+        let vfs = Vfs::open(&plain.0).unwrap();
+        assert_eq!(mods_line(&vfs), None);
+        let mod_dir = plain.0.join("a mod");
+        std::fs::create_dir_all(mod_dir.join("animals")).unwrap();
+        std::fs::write(mod_dir.join("animals/lion.ai"), "cNameID=7").unwrap();
+        let with = Vfs::open_with(&plain.0, &[mod_dir]).unwrap();
+        assert_eq!(mods_line(&with).as_deref(), Some("startup mods 1 a mod"));
+        assert_ne!(line(&with), line(&vfs));
+    }
+
+    #[test]
     fn settings_saved_games_and_loose_programs_are_no_other_game_files() {
         let plain = Folder::new("files-base", &[INI, LION]).line();
         let ini = (

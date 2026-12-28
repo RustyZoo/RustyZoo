@@ -70,15 +70,8 @@ pub fn run(args: Vec<OsString>) -> Result<(), CliError> {
         }
     }
     let words = command(&words);
-    if no_mods && mods_dir.is_some() {
-        return Err("--mods and --no-mods cannot go together".into());
-    }
-    let own = !no_mods && own_game(&words) && !cfg!(target_os = "emscripten");
-    *MODS.lock().unwrap_or_else(|e| e.into_inner()) = match mods_dir {
-        Some(dir) => Mods::Folder(dir),
-        None if own => Mods::Own,
-        None => Mods::Off,
-    };
+    let choice = choose(mods_dir, no_mods, own_game(&words))?;
+    *MODS.lock().unwrap_or_else(|e| e.into_inner()) = choice;
     if data_dir.is_none() && pick::wanted(&words) {
         data_dir = game_folder(None)
             .ok()
@@ -174,6 +167,17 @@ pub fn run(args: Vec<OsString>) -> Result<(), CliError> {
             in_window(data_dir, |vfs| run::run(vfs, None, Some(path), flags))
         }
         _ => Err(CliError::Usage),
+    }
+}
+
+/// The mods for this run: the folder of `--mods`, else the player's own folder when `own` (a
+/// player's own game) and not `--no-mods`, else none.
+fn choose(mods_dir: Option<PathBuf>, no_mods: bool, own: bool) -> Result<Mods, CliError> {
+    match (mods_dir, no_mods) {
+        (Some(_), true) => Err("--mods and --no-mods cannot go together".into()),
+        (Some(dir), false) => Ok(Mods::Folder(dir)),
+        (None, false) if own && !cfg!(target_os = "emscripten") => Ok(Mods::Own),
+        (None, _) => Ok(Mods::Off),
     }
 }
 
@@ -338,7 +342,7 @@ impl Report {
 
 #[cfg(test)]
 mod tests {
-    use super::{Mods, chosen, command, own_game, pick};
+    use super::{Mods, choose, chosen, command, own_game, pick};
 
     #[test]
     fn no_words_start_the_game() {
@@ -377,6 +381,22 @@ mod tests {
         ] {
             assert!(!own(&not), "{not:?}");
         }
+    }
+
+    #[test]
+    fn no_mods_turns_the_players_folder_off_and_cannot_go_with_mods() {
+        let kind = |dir: Option<&str>, no, own| match choose(dir.map(Into::into), no, own) {
+            Ok(Mods::Off) => "off",
+            Ok(Mods::Own) => "own",
+            Ok(Mods::Folder(_)) => "folder",
+            Err(_) => "refused",
+        };
+        assert_eq!(kind(None, false, true), "own");
+        assert_eq!(kind(None, true, true), "off");
+        assert_eq!(kind(None, false, false), "off");
+        assert_eq!(kind(Some("d"), false, false), "folder");
+        assert_eq!(kind(Some("d"), false, true), "folder");
+        assert_eq!(kind(Some("d"), true, true), "refused");
     }
 
     #[test]
