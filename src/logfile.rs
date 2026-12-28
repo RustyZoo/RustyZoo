@@ -73,6 +73,7 @@ impl Log {
             if !self.full {
                 self.full = true;
                 let _ = writeln!(self.file, "{FULL}");
+                self.written += FULL.len() as u64 + 1;
             }
             return;
         }
@@ -148,7 +149,7 @@ pub fn write(text: &str) {
 /// panic inside [`write`] would hold.
 fn panicked(info: &std::panic::PanicHookInfo) {
     let text = format!(
-        "rustyzoo: panic: {info}\n{}",
+        "rustyzoo: panic: {info}\nbacktrace:\n{}",
         std::backtrace::Backtrace::force_capture()
     );
     if let Ok(mut file) = FILE.try_lock()

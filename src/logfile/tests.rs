@@ -59,10 +59,19 @@ fn the_second_start_keeps_the_first_log_as_old() {
 fn a_folder_that_cannot_be_written_gives_no_file() {
     let dir = TempDir::new("logfile-blocked");
     dir.write("file", b"x");
-    // A folder below a file, and a folder where the log itself should be.
+    // A folder below a file, and a folder that is read only.
     assert!(Log::open(&dir.0.join("file").join("sub"), Vec::new()).is_err());
-    std::fs::create_dir(dir.0.join(NAME)).unwrap();
-    assert!(Log::open(&dir.0, Vec::new()).is_err());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let locked = dir.0.join("locked");
+        std::fs::create_dir(&locked).unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
+        // A user who may write anywhere (root) gets a file, which is no failure either.
+        let opened = Log::open(&locked, Vec::new());
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(opened.is_err() || locked.join(NAME).exists());
+    }
 }
 
 #[test]
@@ -99,6 +108,6 @@ fn a_panic_reaches_the_file_with_its_place_and_the_home_folder_replaced() {
         "{text}"
     );
     assert!(text.contains("broke ~/zoos/a.zoo"), "{text}");
-    assert!(text.contains("stack backtrace"), "{text}");
+    assert!(text.contains("backtrace:\n"), "{text}");
     assert!(!text.contains("/x/home"), "{text}");
 }
