@@ -22,6 +22,22 @@ pub(super) fn archives_of(files: &HashMap<String, PathBuf>) -> Vec<PathBuf> {
     archives.into_iter().map(|(_, p)| p.clone()).collect()
 }
 
+/// Why an archive cannot be used as a mod: its content is wrong, or the system could not read it.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Unusable {
+    pub system: bool,
+    pub why: String,
+}
+
+/// Opens the archive at `path` as the game does and says whether it can be used.
+pub fn check_archive(path: &Path) -> Result<(), Unusable> {
+    match open_archive(path, &mut Vec::new()) {
+        Ok(_) => Ok(()),
+        Err(Failure::Damaged(why)) => Err(Unusable { system: false, why }),
+        Err(Failure::Stop(why) | Failure::System(why)) => Err(Unusable { system: true, why }),
+    }
+}
+
 impl Vfs {
     /// Appends an archive. Only the first [`KEPT_OPEN`] stay open (`kept` counts them).
     pub(super) fn push_archive(&mut self, mut source: Source, kept: &mut usize) {
