@@ -38,8 +38,10 @@
 mod animal;
 mod body;
 mod habitat;
+mod missing;
 mod read;
 use habitat::{HABITAT_MIN, habitat};
+pub use missing::{Kind, Missing};
 pub(crate) use read::knows;
 use read::{Bad, Marks, R, Reader, bad, read};
 pub(crate) mod fresh;
@@ -417,6 +419,8 @@ pub struct Zoo {
     pub(crate) kept: Kept,
     /// The awards the zoo holds: no duplicates, largest id first (`awards.md` 4).
     pub awards: Vec<i32>,
+    /// The records no type was found for, which the load skipped ([`Zoo::parse_in`] only).
+    pub missing: Missing,
 }
 
 /// What a habitat record stores besides its place (zoo format 4.1): the name, the nine

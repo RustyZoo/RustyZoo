@@ -1,0 +1,159 @@
+//! What a load leaves out because no type has the names of a record: the records skipped, by kind
+//! and by their three names, and the ground numbers no terrain type has. Nothing here changes the
+//! load; it only counts what it does.
+
+use std::collections::BTreeMap;
+
+use super::Tile;
+
+/// The kind of thing a record is, from the class it stores.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Kind {
+    Animals,
+    Buildings,
+    Scenery,
+    Fences,
+    Paths,
+    Guests,
+    Staff,
+    Other,
+}
+
+impl Kind {
+    /// Every kind, in the order a message lists them.
+    pub const ALL: [Kind; 8] = [
+        Kind::Animals,
+        Kind::Buildings,
+        Kind::Scenery,
+        Kind::Fences,
+        Kind::Paths,
+        Kind::Guests,
+        Kind::Staff,
+        Kind::Other,
+    ];
+
+    /// The kind of a stored class name (any letter case); food, filters, rubble and ambient
+    /// things are `Other`.
+    pub fn of(class: &str) -> Kind {
+        match class.to_ascii_lowercase().as_str() {
+            "animals" => Kind::Animals,
+            "building" => Kind::Buildings,
+            "objects" => Kind::Scenery,
+            "fences" | "tankwall" => Kind::Fences,
+            "paths" => Kind::Paths,
+            "guests" => Kind::Guests,
+            "keeper" | "maint" | "tour" | "helicopter" | "staff" => Kind::Staff,
+            _ => Kind::Other,
+        }
+    }
+
+    /// The name of the kind in a log line.
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Animals => "animals",
+            Kind::Buildings => "buildings",
+            Kind::Scenery => "scenery",
+            Kind::Fences => "fences",
+            Kind::Paths => "paths",
+            Kind::Guests => "guests",
+            Kind::Staff => "staff",
+            Kind::Other => "other",
+        }
+    }
+}
+
+/// How many log lines [`Missing::say`] writes for the types.
+const NAMED: usize = 100;
+
+/// The records of a file skipped for want of a type, and the tiles of a ground no type has.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Missing {
+    /// Records skipped, by kind and by the three names as stored.
+    types: BTreeMap<(Kind, [String; 3]), u32>,
+    /// Tiles of each ground number no terrain type has.
+    ground: BTreeMap<u8, u32>,
+}
+
+impl Missing {
+    /// One more record skipped, of the class, type name and subtype stored.
+    pub(super) fn add(&mut self, class: &str, type_name: &str, subtype: &str) {
+        let names = [class, type_name, subtype].map(str::to_string);
+        let n = self.types.entry((Kind::of(class), names)).or_default();
+        *n = n.saturating_add(1);
+    }
+
+    /// Counts the tiles whose ground number `known` refuses.
+    pub fn add_ground(&mut self, tiles: &[Tile], known: impl Fn(u8) -> bool) {
+        for tile in tiles.iter().filter(|t| !known(t.terrain)) {
+            let n = self.ground.entry(tile.terrain).or_default();
+            *n = n.saturating_add(1);
+        }
+    }
+
+    /// How many records of `kind` were skipped.
+    pub fn count(&self, kind: Kind) -> u32 {
+        let of = self.types.iter().filter(|((k, _), _)| *k == kind);
+        of.fold(0u32, |sum, (_, n)| sum.saturating_add(*n))
+    }
+
+    /// How many tiles have a ground no type has.
+    pub fn ground_tiles(&self) -> u32 {
+        self.ground.values().fold(0u32, |sum, n| sum.saturating_add(*n))
+    }
+
+    /// Records skipped and tiles of an unknown ground, together.
+    pub fn total(&self) -> u32 {
+        let records = Kind::ALL.iter().fold(0u32, |sum, k| sum.saturating_add(self.count(*k)));
+        records.saturating_add(self.ground_tiles())
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.types.is_empty() && self.ground.is_empty()
+    }
+
+    /// One line with the counts, for a run that tells nobody else: `None` when nothing is missing.
+    pub fn line(&self, what: &str) -> Option<String> {
+        if self.is_empty() {
+            return None;
+        }
+        let mut parts: Vec<String> = Kind::ALL
+            .iter()
+            .filter(|k| self.count(**k) > 0)
+            .map(|k| format!("{} {}", self.count(*k), k.name()))
+            .collect();
+        if self.ground_tiles() > 0 {
+            parts.push(format!("{} ground tiles", self.ground_tiles()));
+        }
+        Some(format!(
+            "rustyzoo: warning: {what}: {} things are missing: {}",
+            self.total(),
+            parts.join(", ")
+        ))
+    }
+
+    /// Writes the three names of each missing type, and the ground numbers, to the log file and
+    /// the standard error, never to the crash reports.
+    pub fn say(&self, what: &str) {
+        if self.is_empty() {
+            return;
+        }
+        crate::sayln!("rustyzoo: {what}: types missing for this zoo:");
+        for ((kind, names), n) in self.types.iter().take(NAMED) {
+            let [class, type_name, subtype] = names.each_ref().map(|s| plain(s));
+            crate::sayln!("rustyzoo:   {} {class} / {type_name} / {subtype}: {n}", kind.name());
+        }
+        if self.types.len() > NAMED {
+            crate::sayln!("rustyzoo:   and {} more types", self.types.len() - NAMED);
+        }
+        for (ground, n) in &self.ground {
+            crate::sayln!("rustyzoo:   ground {ground}: {n} tiles");
+        }
+    }
+}
+
+/// A name of a file, with no control character in it.
+fn plain(name: &str) -> String {
+    name.chars()
+        .map(|c| if c.is_control() { '?' } else { c })
+        .collect()
+}
