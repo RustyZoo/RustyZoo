@@ -179,6 +179,7 @@ fn options<'t>(
         }
         app.resized(want, ok);
     }
+    app.touch_pointer(state.no_mouse);
     screen.refit(video);
     if take(&mut state.display_changed) {
         screen.remember_display();
@@ -245,10 +246,13 @@ fn make_app<'c>(
         app.view_in_map(flags.profile.on("view_in_map") == Some(true));
         app.fix_original_bugs(flags.profile.on("fix_original_bugs") == Some(true));
         app.external_commands(flags.profile.on("external_commands") == Some(true));
+        app.game_speed(flags.profile.on("game_speed") == Some(true));
         // A player's window only: a script, log, picture or seed run replays the same everywhere.
         let player = flags.script.is_empty()
             && (flags.log.is_none() && flags.shot.is_none() && flags.seed.is_none());
         if player {
+            app.step_budget(Some(rustyzoo::app::STEP_BUDGET));
+            app.slide_speed_plate();
             let folders = (userdir::dir(), userdir::saved_games());
             app.enable_autosave(flags.profile, folders, local_time);
         }
