@@ -41,6 +41,13 @@ pub(crate) fn line(vfs: &Vfs) -> String {
     format!("{LINE}{hash:016x}")
 }
 
+/// The line that names the mods in use: how many and which, in the order of use. `None` without
+/// mods, so that a log and a report are the same as ever.
+pub(crate) fn mods_line(vfs: &Vfs) -> Option<String> {
+    let mods = vfs.mods();
+    (!mods.is_empty()).then(|| format!("startup mods {} {}", mods.len(), mods.join(", ")))
+}
+
 /// Warns when `log` was made with other game files than those of `vfs`.
 pub(crate) fn check(log: &str, vfs: &Vfs) {
     if told(log).is_some_and(|told| told != line(vfs)) {

@@ -39,6 +39,13 @@ fn saved_of(os: &str, env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf>
     Some(base.join("Saved Games"))
 }
 
+/// The folder of the mods, `Mods` next to the saved games, or `None` if the system does not say
+/// where. It is not created: the player does it (the Files app of iOS shows it beside `Saved
+/// Games`).
+pub fn mods() -> Option<PathBuf> {
+    saved_games().map(|saved| beside(&saved, "Mods"))
+}
+
 /// The folder where the snapshots go, named `name` (string 22006) next to the saved games, or
 /// `None` if the system does not say where. A name that is empty or holds a path separator, `:`
 /// or `.` at its start is replaced by `Screenshots`.

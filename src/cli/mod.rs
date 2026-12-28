@@ -15,9 +15,11 @@ use std::ffi::OsString;
 use std::fmt;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use rustyzoo::anim;
 use rustyzoo::install;
+use rustyzoo::mods;
 use rustyzoo::userdir;
 use rustyzoo::vfs::Vfs;
 
@@ -37,18 +39,46 @@ impl<E: Into<Box<dyn Error>>> From<E> for CliError {
     }
 }
 
+/// Where the game takes its mods from in this process.
+#[derive(Clone)]
+enum Mods {
+    /// Nowhere: what every command does unless it is asked to.
+    Off,
+    /// The folder of `--mods`, every mod on, in name order.
+    Folder(PathBuf),
+    /// The player's own `Mods` folder, with the on and off and the order of the settings.
+    Own,
+}
+
+static MODS: Mutex<Mods> = Mutex::new(Mods::Off);
+
 pub fn run(args: Vec<OsString>) -> Result<(), CliError> {
     let mut data_dir = None;
+    let mut mods_dir = None;
+    let mut no_mods = false;
     let mut words = Vec::new();
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         if arg == "--data" {
             data_dir = Some(args.next().ok_or(CliError::Usage)?);
+        } else if arg == "--mods" {
+            mods_dir = Some(PathBuf::from(args.next().ok_or(CliError::Usage)?));
+        } else if arg == "--no-mods" {
+            no_mods = true;
         } else {
             words.push(arg.into_string().map_err(|_| CliError::Usage)?);
         }
     }
     let words = command(&words);
+    if no_mods && mods_dir.is_some() {
+        return Err("--mods and --no-mods cannot go together".into());
+    }
+    let own = !no_mods && own_game(&words) && !cfg!(target_os = "emscripten");
+    *MODS.lock().unwrap_or_else(|e| e.into_inner()) = match mods_dir {
+        Some(dir) => Mods::Folder(dir),
+        None if own => Mods::Own,
+        None => Mods::Off,
+    };
     if data_dir.is_none() && pick::wanted(&words) {
         data_dir = game_folder(None)
             .ok()
@@ -147,6 +177,22 @@ pub fn run(args: Vec<OsString>) -> Result<(), CliError> {
     }
 }
 
+/// Whether the words start a player's own game (the window, the launcher's start, a saved game
+/// opened from the file manager), which reads the player's mods folder. A headless, scripted,
+/// seeded or replayed run does not.
+fn own_game(words: &[&str]) -> bool {
+    match words {
+        ["run", flags @ ..] if flags.first().is_none_or(|w| w.starts_with("--")) => {
+            run::player_game(flags, false)
+        }
+        ["run", _member, flags @ ..] => run::player_game(flags, false),
+        [path, flags @ ..] if !COMMANDS.contains(path) && !path.starts_with('-') => {
+            run::player_game(flags, true)
+        }
+        _ => false,
+    }
+}
+
 /// The words of the command; none (a program opened from the file manager) starts the game.
 fn command(words: &[String]) -> Vec<&str> {
     if words.is_empty() {
@@ -202,8 +248,27 @@ pub fn game_folder(data_dir: Option<OsString>) -> Result<PathBuf, CliError> {
         .ok_or_else(|| "no game folder found: pass --data <dir> or set ZT_DATA_DIR".into())
 }
 
+/// The mods to use and what was wrong with the folder: the mods that are on, in order.
+fn mods_in_use() -> (Vec<PathBuf>, Vec<String>) {
+    let mut warnings = Vec::new();
+    let choice = MODS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let found = match choice {
+        Mods::Off => Vec::new(),
+        Mods::Folder(dir) => mods::list(&dir, &[], &mut warnings),
+        Mods::Own => match (userdir::mods(), userdir::dir()) {
+            (Some(dir), Some(user)) => mods::list(&dir, &mods::read(&user), &mut warnings),
+            _ => Vec::new(),
+        },
+    };
+    (mods::enabled(&found), warnings)
+}
+
 pub fn open_game(data_dir: Option<OsString>) -> Result<Vfs, CliError> {
-    let mut vfs = Vfs::open(&game_folder(data_dir)?)?;
+    let (used, mod_warnings) = mods_in_use();
+    for warning in mod_warnings {
+        eprintln!("rustyzoo: warning: {warning}");
+    }
+    let mut vfs = Vfs::open_with(&game_folder(data_dir)?, &used)?;
     for warning in vfs.warnings() {
         eprintln!("rustyzoo: warning: {warning}");
     }

@@ -207,7 +207,7 @@ fn resaved_after(
 ) -> Result<Vec<u8>, String> {
     let (zoo, money) = Zoo::parse_money_in(&vfs.read(member).unwrap(), &cat).unwrap();
     let renderer = crate::render::MapRenderer::new(vfs, &cat);
-    let language = crate::strings::Language::of(vfs.root());
+    let language = crate::strings::Language::in_game(vfs);
     let mut world = crate::world::World::with_language(zoo, |e| renderer.shape(e), language);
     world.set_water(place::water(&terrain::types(vfs)));
     world.set_tank_config(TankConfig::load(vfs));
@@ -239,7 +239,7 @@ fn check(
     version: u32,
 ) -> Result<(String, bool), String> {
     let cat = Catalogue::load(vfs).unwrap();
-    let language = crate::strings::Language::of(vfs.root()).number;
+    let language = crate::strings::Language::in_game(vfs).number;
     let new = resaved(vfs, Catalogue::load(vfs).unwrap(), member)
         .map_err(|why| format!("{member}: v{version} refused: {why}"))?;
     let pin = PINS.iter().find(|p| p.0 == member).map_or(&NONE, |p| &p.1);
@@ -483,7 +483,7 @@ fn records(zoo: &Zoo, named: bool) -> Vec<String> {
 fn every_shipped_file_that_loads_is_saved_back_with_its_habitat_records() {
     let dir = std::env::var_os("ZT_DATA_DIR").expect("ZT_DATA_DIR is not set");
     let vfs = crate::vfs::Vfs::open(std::path::Path::new(&dir)).unwrap();
-    let language = crate::strings::Language::of(vfs.root()).number;
+    let language = crate::strings::Language::in_game(&vfs).number;
     let members: Vec<_> = vfs
         .list(None)
         .into_iter()

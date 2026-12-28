@@ -140,7 +140,7 @@ pub fn check_maps(vfs: &Vfs) -> Result<(), CliError> {
 pub fn check_exhibits(vfs: &Vfs, pattern: &str) -> Result<(), CliError> {
     let catalogue = Catalogue::load(vfs)?;
     let renderer = MapRenderer::new(vfs, &catalogue);
-    let language = strings::Language::of(vfs.root());
+    let language = strings::Language::in_game(vfs);
     let mut report = Report::new();
     let (mut maps, mut agree, mut mismatch, mut skipped) = (0, 0, 0, 0);
     for member in vfs.list(Some(pattern)) {
@@ -219,7 +219,7 @@ pub fn check_exhibits(vfs: &Vfs, pattern: &str) -> Result<(), CliError> {
 pub fn check_rating(vfs: &Vfs, pattern: &str) -> Result<(), CliError> {
     let catalogue = Catalogue::load(vfs)?;
     let renderer = MapRenderer::new(vfs, &catalogue);
-    let language = strings::Language::of(vfs.root());
+    let language = strings::Language::in_game(vfs);
     let mut report = Report::new();
     let (mut maps, mut rated, mut bad) = (0, 0, 0);
     for member in vfs.list(Some(pattern)) {
