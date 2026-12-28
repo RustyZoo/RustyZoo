@@ -163,3 +163,6 @@ pub(crate) fn read(rest: &[u8]) -> Addition {
     }
     found
 }
+
+#[cfg(test)]
+mod tests;
