@@ -1,7 +1,8 @@
 //! The game speed of the enhanced profile (not in the original): x1, x4, x8 or x16. A faster speed
 //! runs more simulation steps in the pass where one is due; a step is what it is at x1 (the
 //! same length, the same order, the same draws), so a run at x8 is the run at x1 with eight
-//! times the steps. The interface, the camera and the viewers' votes keep real time: they are not
+//! times the steps. The speed shows on a plate that slides out of the bar's top edge while the
+//! pointer is near it, and stays out above x1. The interface, the camera and the viewers' votes keep real time: they are not
 //! part of a step. The pause, a question and a scenario's hold stop the steps
 //! at any speed, and a pass that runs out of its time budget (a window only) runs fewer steps and
 //! never makes them up later.
@@ -67,13 +68,15 @@ impl Speed {
     }
 }
 
+/// The colour of the bar's top edge at the place of the plate, and the colour that is not drawn.
+pub(super) const RIM: [u8; 3] = [115, 121, 82];
+const KEY: [u8; 3] = [255, 0, 255];
+
 /// The three plates (at rest, lit, pressed): a slot in the colours of the bar, framed by its rim
 /// (the top and the two sides, the top corners cut) and one darker line inside. Nothing is drawn
 /// on the bar's own top edge, which the sides run into, so the plate is a part of it. The key
 /// colour is not drawn.
-fn plates() -> [Texture; 3] {
-    const KEY: [u8; 3] = [255, 0, 255];
-    const RIM: [u8; 3] = [115, 121, 82];
+pub(super) fn plates() -> [Texture; 3] {
     let make = |fill: [u8; 3], shade: [u8; 3]| {
         let (w, h) = PLATE;
         let mut rgb = Vec::with_capacity(w * h * 3);

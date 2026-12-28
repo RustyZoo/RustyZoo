@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use super::game_speed::{SPEED_BUTTON, SPEED_KEY};
+use super::game_speed::{RIM, SPEED_BUTTON, SPEED_KEY, plates};
 use super::*;
 use crate::entity::Catalogue;
 use crate::menu::Start;
@@ -443,4 +443,32 @@ fn the_plate_is_under_the_bar_and_at_least_a_finger() {
         let (_, _, w, h) = ui.tree.rect(plate);
         assert!(w >= 40 && h >= 20, "{w}x{h}");
     });
+}
+
+/// The sides run down into the bar's own top edge: its colour, on the sides and the top, and no
+/// foot or line of another colour at the bottom edge (the rim under it is the bar's).
+#[test]
+fn the_plate_continues_the_rim_of_the_bar() {
+    for plate in plates() {
+        let (w, h) = (plate.width, plate.height);
+        assert!(w >= 40 && h >= 20);
+        let px = |x: usize, y: usize| plate.rgb[(y * w + x) * 3..][..3].to_vec();
+        // Cut top corners, rim on the top and the sides down to the last row.
+        assert_eq!(
+            (px(0, 0), px(w - 1, 0)),
+            (vec![255, 0, 255], vec![255, 0, 255])
+        );
+        for (x, y) in [
+            (w / 2, 0),
+            (0, h / 2),
+            (w - 1, h / 2),
+            (0, h - 1),
+            (w - 1, h - 1),
+        ] {
+            assert_eq!(px(x, y), RIM, "{x},{y}");
+        }
+        // The inside runs down to the last row: no second rim line over the bar's.
+        assert_ne!(px(w / 2, h - 1), RIM);
+        assert_eq!(px(w / 2, h - 1), px(w / 2, h - 2));
+    }
 }
