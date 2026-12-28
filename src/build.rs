@@ -32,7 +32,9 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 
 use items::*;
-pub(crate) use items::{cost, drt_base, infoimg, number, plain, preferred_object, unit_text};
+pub(crate) use items::{
+    cost, drt_base, icons, infoimg, number, plain, preferred_object, unit_text,
+};
 use panel::*;
 
 /// The expansions a type can be a member of, by selector value minus 1 (the entry ids of

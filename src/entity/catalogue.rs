@@ -47,6 +47,9 @@ pub struct Catalogue {
     pub chase_time_out: Option<i32>,
     /// `cChaseLookAhead` of the same file (animals 21.2), in path nodes; `None` when missing.
     pub chase_look_ahead: Option<i32>,
+    /// The types (class, type name, subtype name, see [`who`]) that a registry listed again with
+    /// another file: the first one is kept.
+    pub repeated: Vec<String>,
     /// The award definitions (`award*.cfg`), read with the types.
     pub(crate) awards: crate::award::Definitions,
     /// The behaviour sets and ambient tables of the definition files that have some.
@@ -162,13 +165,21 @@ struct Entry<'a> {
 
 impl Entry<'_> {
     fn who(&self) -> String {
-        format!(
-            "{}/{}/{}",
-            self.class,
-            show(self.type_name),
-            show(self.subtype)
-        )
+        who(self.class, self.type_name, self.subtype)
     }
+}
+
+/// A type by its three names, for a message and as a key.
+pub fn who(class: &str, type_name: &[u8], subtype: &[u8]) -> String {
+    format!("{class}/{}/{}", show(type_name), show(subtype))
+}
+
+/// Whether the member `name` is a registry: a `.cfg` at the root whose name starts with the
+/// prefix of a class (`mods` 15.1 point 1).
+pub fn is_registry(name: &str) -> bool {
+    !name.contains('/')
+        && name.ends_with(".cfg")
+        && CLASSES.iter().any(|c| name.starts_with(c.prefix))
 }
 
 /// The class a staff registry key stands for; any other key is ignored.
@@ -710,6 +721,7 @@ impl Catalogue {
             let existing = self.types[at].file.as_deref();
             // A loose file below nested search directories has several names for one file.
             if existing != file.as_deref() && !same_copy(vfs, existing, file.as_deref()) {
+                self.repeated.push(entry.who());
                 self.warn(|| format!("{} is listed again with another file, ignored", entry.who()));
             }
             return Ok(());
