@@ -56,7 +56,7 @@ pub(super) fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State, show
 pub(super) fn toggle(state: &mut State, user: Option<&Path>) {
     state.game_center = !state.game_center;
     if let Err(e) = gamecenter::set_enabled(user, state.game_center) {
-        eprintln!("rustyzoo: warning: the Game Center choice is not kept: {e}");
+        rustyzoo::logln!("rustyzoo: warning: the Game Center choice is not kept: {e}");
     }
 }
 

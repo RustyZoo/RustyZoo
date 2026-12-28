@@ -18,6 +18,7 @@
 use std::collections::VecDeque;
 use std::fmt;
 use std::hash::{BuildHasher, RandomState};
+use std::io::Write;
 use std::panic::PanicHookInfo;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -52,7 +53,8 @@ pub fn recent_log() -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Prints a warning on the standard error, like `eprintln!`, and keeps it for the crash report.
+/// Prints a warning on the standard error, like `eprintln!` (a closed one is no panic), and keeps it
+/// for the crash report and the log file ([`crate::logfile`]).
 #[macro_export]
 macro_rules! logln {
     ($($t:tt)*) => { $crate::crash::log(format_args!($($t)*)) };
@@ -60,12 +62,14 @@ macro_rules! logln {
 
 #[doc(hidden)]
 pub fn log(line: fmt::Arguments) {
-    eprintln!("{line}");
+    let text = line.to_string();
+    let _ = writeln!(std::io::stderr(), "{text}");
+    crate::logfile::write(&text);
     if let Ok(mut log) = LOG.lock() {
         if log.len() == LOG_LINES {
             log.pop_front();
         }
-        log.push_back(line.to_string());
+        log.push_back(text);
     }
 }
 

@@ -51,7 +51,7 @@ pub(super) fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State, show
 pub(super) fn toggle(state: &mut State, user: Option<&Path>) {
     state.icloud = !state.icloud;
     if let Some(Err(e)) = user.map(|dir| icloud::set_enabled(dir, state.icloud)) {
-        eprintln!("rustyzoo: warning: the iCloud choice is not kept: {e}");
+        rustyzoo::logln!("rustyzoo: warning: the iCloud choice is not kept: {e}");
     }
 }
 

@@ -120,9 +120,9 @@ fn import(from: &Path, tell: impl FnMut(Progress) -> ControlFlow<()>) -> Result<
         .ok_or("the system gives no user folder")?
         .join(install::IMPORTED);
     let bytes = install::import(from, &to, tell).inspect_err(|e| {
-        eprintln!("rustyzoo: warning: the game folder is not imported: {e}");
+        rustyzoo::logln!("rustyzoo: warning: the game folder is not imported: {e}");
     })?;
     exclude_from_backup(&to);
-    eprintln!("rustyzoo: imported {bytes} bytes of the game folder");
+    rustyzoo::logln!("rustyzoo: imported {bytes} bytes of the game folder");
     Ok(to)
 }

@@ -65,7 +65,9 @@ impl App<'_> {
             };
             if !taken {
                 // Not in the log of the crash reports, which a busy chat would fill.
-                eprintln!("rustyzoo: warning: external {kind} refused: the zoo cannot take it now");
+                crate::logln!(
+                    "rustyzoo: warning: external {kind} refused: the zoo cannot take it now"
+                );
             }
             return taken;
         };

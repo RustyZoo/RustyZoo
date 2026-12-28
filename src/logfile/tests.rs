@@ -1,0 +1,104 @@
+use super::*;
+use crate::fixtures::TempDir;
+
+fn log(dir: &TempDir, home: &str) -> Log {
+    Log::open(&dir.0, variants(home)).unwrap()
+}
+
+fn read(dir: &TempDir, name: &str) -> String {
+    std::fs::read_to_string(dir.0.join(name)).unwrap()
+}
+
+#[test]
+fn a_line_reaches_the_file_with_the_home_folder_replaced() {
+    let dir = TempDir::new("logfile-line");
+    let mut log = log(&dir, "/home/bob/");
+    log.add(
+        "rustyzoo: warning: /home/bob/.config/RustyZoo/zoo.ini: no",
+        false,
+    );
+    log.add("in /HOME/BOB and /home/bobby and /home/bob", false);
+    assert_eq!(
+        read(&dir, NAME),
+        "rustyzoo: warning: ~/.config/RustyZoo/zoo.ini: no\n\
+        in ~ and /home/bobby and ~\n"
+    );
+    let dir = TempDir::new("logfile-windows");
+    let mut log = self::log(&dir, r"C:\Users\Bob");
+    log.add(
+        r"c:\users\bob\AppData and C:/Users/Bob/x and Ünï C:\Users\Bobby",
+        false,
+    );
+    assert_eq!(
+        read(&dir, NAME),
+        "~\\AppData and ~/x and Ünï C:\\Users\\Bobby\n"
+    );
+}
+
+#[test]
+fn a_home_folder_too_short_to_name_anyone_is_not_cut() {
+    for home in ["", "/", "C:\\", "/a"] {
+        assert!(variants(home).is_empty(), "{home:?}");
+    }
+    assert_eq!(redact("/ and /a/b", &[]), "/ and /a/b");
+}
+
+#[test]
+fn the_second_start_keeps_the_first_log_as_old() {
+    let dir = TempDir::new("logfile-old");
+    log(&dir, "/x/home").add("first", false);
+    log(&dir, "/x/home").add("second", false);
+    assert_eq!(read(&dir, NAME), "second\n");
+    assert_eq!(read(&dir, OLD), "first\n");
+    log(&dir, "/x/home").add("third", false);
+    assert_eq!(read(&dir, OLD), "second\n");
+    assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 2);
+}
+
+#[test]
+fn a_folder_that_cannot_be_written_gives_no_file() {
+    let dir = TempDir::new("logfile-blocked");
+    dir.write("file", b"x");
+    // A folder below a file, and a folder where the log itself should be.
+    assert!(Log::open(&dir.0.join("file").join("sub"), Vec::new()).is_err());
+    std::fs::create_dir(dir.0.join(NAME)).unwrap();
+    assert!(Log::open(&dir.0, Vec::new()).is_err());
+}
+
+#[test]
+fn the_file_stops_at_the_cap_with_one_last_line_and_keeps_room_for_a_panic() {
+    let dir = TempDir::new("logfile-cap");
+    let mut log = log(&dir, "/x/home");
+    let line = "x".repeat(999);
+    for _ in 0..2000 {
+        log.add(&line, false);
+    }
+    log.add("panic: after", true);
+    let text = read(&dir, NAME);
+    assert!(text.len() as u64 <= CAP + PANIC_ROOM);
+    assert!(text.len() as u64 > CAP - 2000);
+    assert!(text.contains(&format!("{FULL}\n")));
+    assert_eq!(text.matches(FULL).count(), 1);
+    assert!(text.ends_with("panic: after\n"));
+    // A flood of panics ends too.
+    for _ in 0..200 {
+        log.add(&"y".repeat(1000), true);
+    }
+    assert!(read(&dir, NAME).len() as u64 <= CAP + PANIC_ROOM);
+}
+
+#[test]
+fn a_panic_reaches_the_file_with_its_place_and_the_home_folder_replaced() {
+    let dir = TempDir::new("logfile-panic");
+    keep(log(&dir, "/x/home"));
+    let caught = std::panic::catch_unwind(|| panic!("broke /x/home/zoos/a.zoo"));
+    assert!(caught.is_err());
+    let text = read(&dir, NAME);
+    assert!(
+        text.contains("rustyzoo: panic: panicked at src/logfile/tests.rs:"),
+        "{text}"
+    );
+    assert!(text.contains("broke ~/zoos/a.zoo"), "{text}");
+    assert!(text.contains("stack backtrace"), "{text}");
+    assert!(!text.contains("/x/home"), "{text}");
+}

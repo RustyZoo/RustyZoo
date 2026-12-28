@@ -59,7 +59,7 @@ pub(super) fn start_install(
     };
     if let Some(page) = &offer.page {
         if let Err(e) = sdl3::url::open_url(page) {
-            eprintln!("rustyzoo: warning: the page of the new version does not open: {e}");
+            rustyzoo::logln!("rustyzoo: warning: the page of the new version does not open: {e}");
         }
         return;
     }
@@ -126,7 +126,7 @@ pub(super) fn copy(video: &sdl3::VideoSubsystem, text: &str) -> Result<(), Strin
 /// Opens the privacy policy in the browser; a failure is a warning.
 pub(super) fn open_policy() {
     if let Err(e) = sdl3::url::open_url(crash::POLICY) {
-        eprintln!("rustyzoo: warning: the privacy policy does not open: {e}");
+        rustyzoo::logln!("rustyzoo: warning: the privacy policy does not open: {e}");
     }
 }
 
@@ -143,7 +143,7 @@ pub(super) fn browse(from: Option<&Path>, window: &Window, slot: Slot) {
                 Ok(dirs) => dirs.into_iter().next(),
                 Err(DialogError::Canceled) => None,
                 Err(e) => {
-                    eprintln!("rustyzoo: warning: no folder picker: {e}");
+                    rustyzoo::logln!("rustyzoo: warning: no folder picker: {e}");
                     None
                 }
             };
