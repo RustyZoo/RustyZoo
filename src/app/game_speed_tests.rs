@@ -39,6 +39,8 @@ fn with_game(name: &str, enhanced: bool, body: impl FnOnce(&mut App)) {
         Settings::default(),
     )
     .unwrap();
+    // A fixed seed: the wall clock would make two games differ on both sides of a second.
+    app.sim.set_seed(1);
     app.open_game(tile_with(&[]), Money::default()).unwrap();
     app.begin(&Start {
         path: "scenario.zoo".into(),
