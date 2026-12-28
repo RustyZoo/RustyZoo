@@ -48,7 +48,7 @@ fn records_count_by_kind_and_by_their_three_names() {
     assert_eq!((m.count(Kind::Fences), m.total()), (0, 6));
     assert_eq!(
         m.line("a.zoo").unwrap(),
-        "rustyzoo: warning: a.zoo: 6 things are missing (animals 4, buildings 1, other 1)"
+        "rustyzoo: a.zoo: 6 things are missing (animals 4, buildings 1, other 1)"
     );
     assert_eq!(
         m.lines(),

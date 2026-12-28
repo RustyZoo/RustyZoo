@@ -150,7 +150,7 @@ impl Missing {
             parts.push(format!("ground tiles {}", self.ground_tiles()));
         }
         Some(format!(
-            "rustyzoo: warning: {what}: {} things are missing ({})",
+            "rustyzoo: {what}: {} things are missing ({})",
             self.total(),
             parts.join(", ")
         ))
