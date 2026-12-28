@@ -41,6 +41,13 @@ pub(crate) fn line(vfs: &Vfs) -> String {
     format!("{LINE}{hash:016x}")
 }
 
+/// The line that names the mods in use: how many and which, in the order of use. `None` without
+/// mods, so that a log and a report are the same as ever.
+pub(crate) fn mods_line(vfs: &Vfs) -> Option<String> {
+    let mods = vfs.mods();
+    (!mods.is_empty()).then(|| format!("startup mods {} {}", mods.len(), mods.join(", ")))
+}
+
 /// Warns when `log` was made with other game files than those of `vfs`.
 pub(crate) fn check(log: &str, vfs: &Vfs) {
     if told(log).is_some_and(|told| told != line(vfs)) {
@@ -110,6 +117,19 @@ mod tests {
         assert_ne!(told(&log), Some(&mapped[..]));
         // A log read on Windows can have its line ends changed.
         assert_eq!(told(&log.replace('\n', "\r\n")), Some(&same[..]));
+    }
+
+    #[test]
+    fn the_mods_line_is_there_with_a_mod_and_not_without() {
+        let plain = Folder::new("files-nomod", &[INI, LION]);
+        let vfs = Vfs::open(&plain.0).unwrap();
+        assert_eq!(mods_line(&vfs), None);
+        let mod_dir = plain.0.join("a mod");
+        std::fs::create_dir_all(mod_dir.join("animals")).unwrap();
+        std::fs::write(mod_dir.join("animals/lion.ai"), "cNameID=7").unwrap();
+        let with = Vfs::open_with(&plain.0, &[mod_dir]).unwrap();
+        assert_eq!(mods_line(&with).as_deref(), Some("startup mods 1 a mod"));
+        assert_ne!(line(&with), line(&vfs));
     }
 
     #[test]

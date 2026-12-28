@@ -15,9 +15,11 @@ use std::ffi::OsString;
 use std::fmt;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use rustyzoo::anim;
 use rustyzoo::install;
+use rustyzoo::mods;
 use rustyzoo::userdir;
 use rustyzoo::vfs::Vfs;
 
@@ -37,18 +39,39 @@ impl<E: Into<Box<dyn Error>>> From<E> for CliError {
     }
 }
 
+/// Where the game takes its mods from in this process.
+#[derive(Clone)]
+enum Mods {
+    /// Nowhere: what every command does unless it is asked to.
+    Off,
+    /// The folder of `--mods`, every mod on, in name order.
+    Folder(PathBuf),
+    /// The player's own `Mods` folder, with the on and off and the order of the settings.
+    Own,
+}
+
+static MODS: Mutex<Mods> = Mutex::new(Mods::Off);
+
 pub fn run(args: Vec<OsString>) -> Result<(), CliError> {
     let mut data_dir = None;
+    let mut mods_dir = None;
+    let mut no_mods = false;
     let mut words = Vec::new();
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         if arg == "--data" {
             data_dir = Some(args.next().ok_or(CliError::Usage)?);
+        } else if arg == "--mods" {
+            mods_dir = Some(PathBuf::from(args.next().ok_or(CliError::Usage)?));
+        } else if arg == "--no-mods" {
+            no_mods = true;
         } else {
             words.push(arg.into_string().map_err(|_| CliError::Usage)?);
         }
     }
     let words = command(&words);
+    let choice = choose(mods_dir, no_mods, own_game(&words))?;
+    *MODS.lock().unwrap_or_else(|e| e.into_inner()) = choice;
     if data_dir.is_none() && pick::wanted(&words) {
         data_dir = game_folder(None)
             .ok()
@@ -147,6 +170,33 @@ pub fn run(args: Vec<OsString>) -> Result<(), CliError> {
     }
 }
 
+/// The mods for this run: the folder of `--mods`, else the player's own folder when `own` (a
+/// player's own game) and not `--no-mods`, else none.
+fn choose(mods_dir: Option<PathBuf>, no_mods: bool, own: bool) -> Result<Mods, CliError> {
+    match (mods_dir, no_mods) {
+        (Some(_), true) => Err("--mods and --no-mods cannot go together".into()),
+        (Some(dir), false) => Ok(Mods::Folder(dir)),
+        (None, false) if own && !cfg!(target_os = "emscripten") => Ok(Mods::Own),
+        (None, _) => Ok(Mods::Off),
+    }
+}
+
+/// Whether the words start a player's own game (the window, the launcher's start, a saved game
+/// opened from the file manager), which reads the player's mods folder. A headless, scripted,
+/// seeded or replayed run does not.
+fn own_game(words: &[&str]) -> bool {
+    match words {
+        ["run", flags @ ..] if flags.first().is_none_or(|w| w.starts_with("--")) => {
+            run::player_game(flags, false)
+        }
+        ["run", _member, flags @ ..] => run::player_game(flags, false),
+        [path, flags @ ..] if !COMMANDS.contains(path) && !path.starts_with('-') => {
+            run::player_game(flags, true)
+        }
+        _ => false,
+    }
+}
+
 /// The words of the command; none (a program opened from the file manager) starts the game.
 fn command(words: &[String]) -> Vec<&str> {
     if words.is_empty() {
@@ -202,8 +252,33 @@ pub fn game_folder(data_dir: Option<OsString>) -> Result<PathBuf, CliError> {
         .ok_or_else(|| "no game folder found: pass --data <dir> or set ZT_DATA_DIR".into())
 }
 
+/// The mods to use, the ones that are on in order, and what was wrong with the folder.
+fn mods_in_use() -> (Vec<PathBuf>, Vec<String>) {
+    let choice = MODS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    chosen(&choice, userdir::mods(), userdir::dir())
+}
+
+/// [`mods_in_use`] for a `choice`, the player's `Mods` folder and the user folder.
+fn chosen(
+    choice: &Mods,
+    own: Option<PathBuf>,
+    user: Option<PathBuf>,
+) -> (Vec<PathBuf>, Vec<String>) {
+    let mut warnings = Vec::new();
+    let found = match (choice, own, user) {
+        (Mods::Folder(dir), ..) => mods::list(dir, &[], &mut warnings),
+        (Mods::Own, Some(dir), Some(user)) => mods::list(&dir, &mods::read(&user), &mut warnings),
+        _ => Vec::new(),
+    };
+    (mods::enabled(&found), warnings)
+}
+
 pub fn open_game(data_dir: Option<OsString>) -> Result<Vfs, CliError> {
-    let mut vfs = Vfs::open(&game_folder(data_dir)?)?;
+    let (used, mod_warnings) = mods_in_use();
+    for warning in mod_warnings {
+        eprintln!("rustyzoo: warning: {warning}");
+    }
+    let mut vfs = Vfs::open_with(&game_folder(data_dir)?, &used)?;
     for warning in vfs.warnings() {
         rustyzoo::sayln!("rustyzoo: warning: {warning}");
     }
@@ -267,7 +342,7 @@ impl Report {
 
 #[cfg(test)]
 mod tests {
-    use super::{command, pick};
+    use super::{Mods, choose, chosen, command, own_game, pick};
 
     #[test]
     fn no_words_start_the_game() {
@@ -275,5 +350,87 @@ mod tests {
         assert!(pick::wanted(&command(&[])));
         assert_eq!(command(&["ls".into()]), ["ls"]);
         assert_eq!(command(&["--help".into()]), ["--help"]);
+    }
+
+    fn own(words: &[&str]) -> bool {
+        own_game(&command(
+            &words.iter().map(|w| w.to_string()).collect::<Vec<_>>(),
+        ))
+    }
+
+    /// Only a player's window reads the mods folder: not a headless, scripted, seeded, replayed or
+    /// picture run, and not a command.
+    #[test]
+    fn only_a_players_own_game_reads_the_mods_folder() {
+        assert!(own(&[]) && own(&["run"]) && own(&["run", "maps/a.zoo"]));
+        assert!(own(&["run", "--log", "x"]) && own(&["run", "--size", "800x600"]));
+        assert!(own(&["Saved Games/a.zoo"]) && own(&["a.zoo", "other.zoo"]));
+        for not in [
+            vec!["run", "--headless", "--passes", "1", "--clock", "1"],
+            vec!["run", "maps/a.zoo", "--seed", "1"],
+            vec!["run", "maps/a.zoo", "--script", "s"],
+            vec!["run", "--shot", "x.png"],
+            vec!["run", "--passes", "3"],
+            vec!["run", "--replay", "log", "--headless"],
+            vec!["a.zoo", "--seed", "1"],
+            vec!["run", "--no-such-flag"],
+            vec!["sim", "maps/a.zoo"],
+            vec!["mcp"],
+            vec!["ls"],
+            vec!["--help"],
+        ] {
+            assert!(!own(&not), "{not:?}");
+        }
+    }
+
+    #[test]
+    fn no_mods_turns_the_players_folder_off_and_cannot_go_with_mods() {
+        let kind = |dir: Option<&str>, no, own| match choose(dir.map(Into::into), no, own) {
+            Ok(Mods::Off) => "off",
+            Ok(Mods::Own) => "own",
+            Ok(Mods::Folder(_)) => "folder",
+            Err(_) => "refused",
+        };
+        assert_eq!(kind(None, false, true), "own");
+        assert_eq!(kind(None, true, true), "off");
+        assert_eq!(kind(None, false, false), "off");
+        assert_eq!(kind(Some("d"), false, false), "folder");
+        assert_eq!(kind(Some("d"), false, true), "folder");
+        assert_eq!(kind(Some("d"), true, true), "refused");
+    }
+
+    #[test]
+    fn the_player_folder_follows_the_settings_and_a_given_folder_has_every_mod_on() {
+        let root = std::env::temp_dir().join(format!("cli-chosen-{}", std::process::id()));
+        let (mods, user) = (root.join("Mods"), root.join("user"));
+        let _ = std::fs::remove_dir_all(&root);
+        for name in ["a.ztd", "b.ztd", "c.zip"] {
+            std::fs::create_dir_all(&mods).unwrap();
+            std::fs::write(mods.join(name), b"x").unwrap();
+        }
+        std::fs::create_dir_all(&user).unwrap();
+        std::fs::write(user.join("zoo.ini"), "[RustyZoo]\nmods=+c.zip|-a.ztd\n").unwrap();
+        let names = |(paths, warnings): (Vec<std::path::PathBuf>, Vec<String>)| {
+            assert!(warnings.is_empty(), "{warnings:?}");
+            let name =
+                |p: &std::path::PathBuf| p.file_name().unwrap().to_str().unwrap().to_string();
+            paths.iter().map(name).collect::<Vec<_>>().join(",")
+        };
+        let (own, some) = (Some(mods.clone()), Some(user.clone()));
+        assert_eq!(
+            names(chosen(&Mods::Own, own.clone(), some.clone())),
+            "c.zip,b.ztd"
+        );
+        // A folder of `--mods` has every mod on in name order, whatever the settings say.
+        let given = Mods::Folder(mods.clone());
+        assert_eq!(
+            names(chosen(&given, own.clone(), some.clone())),
+            "a.ztd,b.ztd,c.zip"
+        );
+        // Nothing asked, no folder or no user folder: no mods.
+        assert!(chosen(&Mods::Off, own.clone(), some.clone()).0.is_empty());
+        assert!(chosen(&Mods::Own, None, some).0.is_empty());
+        assert!(chosen(&Mods::Own, own, None).0.is_empty());
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

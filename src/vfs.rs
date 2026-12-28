@@ -16,6 +16,9 @@
 //! once, so a file added while the game runs is seen after a restart. There is no limit on the
 //! number of archives: the original opens at most 509 and silently drops the rest.
 //!
+//! The mods of a player (`mods.rs`) come first: each enabled mod, in the player's order, is one more
+//! element before every folder of the path (see `vfs/mods.rs`).
+//!
 //! Names are matched after lower-casing the letters A to Z and turning `\` into `/`; nothing else
 //! is touched. The order never depends on the order in which the operating system lists a folder.
 //!
@@ -45,9 +48,10 @@ use std::sync::Mutex;
 use flate2::read::DeflateDecoder;
 
 use crate::config::{Config, MAX_INPUT_LEN, TooLarge};
+use mods::archives_of;
 #[cfg(test)]
 use path::MAX_INI_SIZE;
-use path::{MAX_PATH_BYTES, cut_path, resolve_directory, resource_path};
+use path::{MAX_PATH_BYTES, cut_path, resolve_directory, resource_path, wildcard_matches};
 pub(crate) use path::{find_ignoring_case, read_ini};
 
 /// The largest file `Vfs::read` accepts, by its size on disk or its declared uncompressed size:
@@ -220,6 +224,10 @@ pub struct Vfs {
     ini: Vec<u8>,
     sources: Vec<Source>,
     warnings: Vec<String>,
+    /// The names of the mods in use, and the folders of those that are folders (they may hold
+    /// language libraries).
+    mods: Vec<String>,
+    library_dirs: Vec<PathBuf>,
 }
 
 impl Vfs {
@@ -234,6 +242,13 @@ impl Vfs {
     /// [`warnings`](Vfs::warnings); an archive that cannot be read for any other reason (the
     /// operating system refuses to open or read it) fails the open, naming the file.
     pub fn open(install_dir: &Path) -> Result<Vfs, VfsError> {
+        Vfs::open_with(install_dir, &[])
+    }
+
+    /// [`open`](Vfs::open) with `mods`, files or folders in the order of use (the first wins),
+    /// before every folder of the search path. A mod that cannot be used is left out with one
+    /// warning and never fails the open.
+    pub fn open_with(install_dir: &Path, mods: &[PathBuf]) -> Result<Vfs, VfsError> {
         let ini_path = ["zoo.ini", "zoodemo.ini"]
             .iter()
             .find_map(|name| find_ignoring_case(install_dir, name, false).transpose())
@@ -255,6 +270,8 @@ impl Vfs {
             ini,
             sources: Vec::new(),
             warnings: Vec::new(),
+            mods: Vec::new(),
+            library_dirs: Vec::new(),
         };
         let (search_path, cut) = cut_path(search_path);
         if cut {
@@ -294,29 +311,14 @@ impl Vfs {
         }
 
         let mut kept = 0;
+        vfs.add_mods(mods, &mut kept);
         for directory in &directories {
             let files = index_directory(directory, &mut vfs.warnings);
-            // The archives are the files directly in the directory, last name first.
-            let mut archives: Vec<(&String, &PathBuf)> = files
-                .iter()
-                .filter(|(name, _)| {
-                    !name.contains('/') && (name.ends_with(".ztd") || name.ends_with(".zip"))
-                })
-                .collect();
-            archives.sort_by(|a, b| b.0.cmp(a.0));
-            let archives: Vec<PathBuf> = archives.into_iter().map(|(_, p)| p.clone()).collect();
+            let archives = archives_of(&files);
             vfs.sources.push(Source::Directory(files));
             for path in archives {
                 match open_archive(&path, &mut vfs.warnings) {
-                    Ok(mut source) => {
-                        if let Source::Archive { file, .. } = &mut source
-                            && kept >= KEPT_OPEN
-                        {
-                            *file = None;
-                        }
-                        kept += 1;
-                        vfs.sources.push(source);
-                    }
+                    Ok(source) => vfs.push_archive(source, &mut kept),
                     Err(Failure::Damaged(why)) => vfs
                         .warnings
                         .push(format!("{} is ignored: {why}", path.display())),
@@ -479,6 +481,17 @@ impl Vfs {
     /// names differ only in letter case. Empty on a healthy installation.
     pub fn warnings(&self) -> &[String] {
         &self.warnings
+    }
+
+    /// The names of the mods in use, in the order of use.
+    pub fn mods(&self) -> &[String] {
+        &self.mods
+    }
+
+    /// The folders of the mods in use that are folders, in the order of use: where their language
+    /// libraries are.
+    pub fn library_dirs(&self) -> &[PathBuf] {
+        &self.library_dirs
     }
 
     /// The install folder this was opened on.
@@ -768,29 +781,6 @@ pub(crate) fn normalise(path: &str) -> String {
     }
 }
 
-/// Whether `text` matches `pattern`, where `*` matches any run of bytes.
-fn wildcard_matches(pattern: &[u8], text: &[u8]) -> bool {
-    let (mut p, mut t) = (0, 0);
-    // Where the last `*` was, and how much of the text it has swallowed so far.
-    let mut star: Option<(usize, usize)> = None;
-    while t < text.len() {
-        if p < pattern.len() && pattern[p] == b'*' {
-            star = Some((p, t));
-            p += 1;
-        } else if p < pattern.len() && pattern[p] == text[t] {
-            p += 1;
-            t += 1;
-        } else if let Some((star_p, star_t)) = star {
-            p = star_p + 1;
-            t = star_t + 1;
-            star = Some((star_p, star_t + 1));
-        } else {
-            return false;
-        }
-    }
-    pattern[p..].iter().all(|&c| c == b'*')
-}
-
 /// How many archives stay open. The system limits the open files of a process (256 on macOS by
 /// default, 1,024 on Linux), and an install may have any number of archives.
 const KEPT_OPEN: usize = 128;
@@ -886,6 +876,7 @@ fn index_directory(root: &Path, warnings: &mut Vec<String>) -> HashMap<String, P
 
 #[cfg(test)]
 mod counts;
+mod mods;
 mod path;
 
 #[cfg(test)]

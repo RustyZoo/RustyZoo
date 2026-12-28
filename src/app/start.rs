@@ -80,7 +80,7 @@ impl App<'_> {
         camera.set_inside(&zoo, self.options.in_map);
         camera.set_fixes(self.options.fixes);
         let brush = (zoo.view.brush & 0xff) as usize;
-        let language = crate::strings::Language::of(self.renderer.vfs().root());
+        let language = crate::strings::Language::in_game(self.renderer.vfs());
         let mut world = World::with_language(zoo, |e| self.renderer.shape(e), language);
         world.fixes = self.options.fixes;
         let staged = self.renderer.stage(&world.zoo, camera.rotation, false)?;
@@ -527,7 +527,7 @@ pub(crate) fn continued_save(
     )
     .map_err(|e| e.to_string())?;
     // The window's interface, as `load_interface` of the program builds it (none when the install has none).
-    if let Ok(tables) = crate::strings::StringTables::open(vfs.root()) {
+    if let Ok(tables) = crate::strings::StringTables::of(vfs) {
         let mut tree =
             crate::ui::layout::Tree::load(vfs, "ui/gamescrn.lyt", installed_expansions(vfs));
         let mut fonts = crate::text::Fonts::default();

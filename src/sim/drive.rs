@@ -268,7 +268,7 @@ impl Run {
         fences: Option<bool>,
     ) -> Run {
         let renderer = crate::render::MapRenderer::new(vfs, &cat);
-        let language = crate::strings::Language::of(vfs.root());
+        let language = crate::strings::Language::in_game(vfs);
         let mut world = World::with_language(zoo, |e| renderer.shape(e), language);
         world.set_water(crate::place::water(&crate::terrain::types(vfs)));
         world.set_tank_config(crate::exhibit::TankConfig::load(vfs));

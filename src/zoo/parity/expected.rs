@@ -548,12 +548,12 @@ pub(super) fn build(i: &Inputs) -> Result<Built, String> {
     let v = u32_at(src, 4);
     let (zoo, _) = Zoo::parse_money_in(src, i.cat).map_err(|e| e.to_string())?;
     let renderer = crate::render::MapRenderer::new(i.vfs, i.cat);
-    let lang = crate::strings::Language::of(i.vfs.root());
+    let lang = crate::strings::Language::in_game(i.vfs);
     let mut world = World::with_language(zoo.clone(), |e| renderer.shape(e), lang);
     world.set_water(crate::place::water(&crate::terrain::types(i.vfs)));
     let mut naming = None;
     if zoo.locale != i.language {
-        let tables = crate::strings::StringTables::open(i.vfs.root()).map_err(|e| e.to_string())?;
+        let tables = crate::strings::StringTables::of(i.vfs).map_err(|e| e.to_string())?;
         let (engine, _) = Zoo::parse_money_in(i.engine, i.cat).map_err(|e| e.to_string())?;
         let numbers: Vec<u32> = (engine.habitat_info.iter())
             .map(|h| {
