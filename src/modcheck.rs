@@ -25,9 +25,9 @@ const MAX_PICTURE_PATH: usize = 63;
 
 /// Files that mods carry along and the game never reads, so that two mods holding the same one
 /// clash with nothing.
-const NOT_GAME_FILES: [&str; 17] = [
+const NOT_GAME_FILES: [&str; 23] = [
     "txt", "doc", "docx", "rtf", "pdf", "htm", "html", "url", "nfo", "db", "md", "jpg", "jpeg",
-    "png", "ds_store", "lnk", "dll",
+    "png", "ds_store", "lnk", "dll", "toml", "json", "xml", "log", "bak", "tmp",
 ];
 
 /// The files the game reads as definitions: the first copy replaces every other, nothing merges.
@@ -59,16 +59,32 @@ pub enum Clash {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Problem {
     /// No animation section: the original crashes when the object is made.
-    NoAnimation { who: String },
+    NoAnimation {
+        who: String,
+    },
     /// No icon, for a type a panel lists: the original crashes when the tab opens.
-    NoIcon { who: String },
-    MissingPictures { count: usize, first: String },
+    NoIcon {
+        who: String,
+    },
+    MissingPictures {
+        count: usize,
+        first: String,
+    },
     /// Behaviour calls of an operation nobody knows: they fail when they run.
-    UnknownOperations { count: usize, first: String },
+    UnknownOperations {
+        count: usize,
+        first: String,
+    },
     /// Rows of an ambient table that name a behaviour set that is not there.
-    MissingSets { count: usize, first: String },
+    MissingSets {
+        count: usize,
+        first: String,
+    },
     /// Picture paths over [`MAX_PICTURE_PATH`] characters, which break the 2001 game only.
-    LongPaths { count: usize, first: String },
+    LongPaths {
+        count: usize,
+        first: String,
+    },
 }
 
 impl Problem {
@@ -97,9 +113,15 @@ pub enum Finding {
         files: Vec<String>,
     },
     /// Added types with the same three names: only the first is used.
-    SameType { mods: Vec<String>, types: Vec<String> },
+    SameType {
+        mods: Vec<String>,
+        types: Vec<String>,
+    },
     /// Added types that share one string number: they share a name (and a species).
-    SameId { mods: Vec<String>, types: Vec<String> },
+    SameId {
+        mods: Vec<String>,
+        types: Vec<String>,
+    },
     /// Added things whose name is in no language library.
     NoName { name: String, ids: Vec<i32> },
     Broken {
@@ -111,16 +133,23 @@ pub enum Finding {
     GoalOrder {
         name: String,
         file: String,
-        after: usize,
+        /// How many scenarios of the game list goal files after it.
+        scenarios: usize,
     },
 }
 
 impl Finding {
-    /// Whether the mod itself is broken, not only in conflict or odd.
+    /// Whether the mod itself is broken (it cannot be used, the original crashes on it, a call
+    /// fails), not only in conflict or odd.
     pub fn is_error(&self) -> bool {
         match self {
             Finding::Unusable { .. } => true,
-            Finding::Broken { problem, .. } => !matches!(problem, Problem::LongPaths { .. }),
+            Finding::Broken { problem, .. } => matches!(
+                problem,
+                Problem::NoAnimation { .. }
+                    | Problem::NoIcon { .. }
+                    | Problem::UnknownOperations { .. }
+            ),
             _ => false,
         }
     }
@@ -154,12 +183,13 @@ pub fn check(base: &Vfs, with: &Vfs, mods: &[Mod]) -> Result<Report, String> {
             });
         }
         let vfs = Vfs::of_mod(&m.path);
-        let held: BTreeSet<String> = (vfs.list(None).into_iter())
-            .filter(|n| used && !NOT_GAME_FILES.contains(&n.rsplit('.').next().unwrap_or("")))
+        let all = vfs.list(None);
+        let held: BTreeSet<String> = (all.iter().cloned())
+            .filter(|n| !NOT_GAME_FILES.contains(&n.rsplit('.').next().unwrap_or("")))
             .collect();
         report.mods.push(ModSummary {
             name: name.clone(),
-            files: held.len(),
+            files: all.len(),
             replaces: held.iter().filter(|n| base_names.contains(*n)).count(),
         });
         alone.push(vfs);
@@ -168,7 +198,7 @@ pub fn check(base: &Vfs, with: &Vfs, mods: &[Mod]) -> Result<Report, String> {
     // The first mod that holds a name is the one the game reads it from.
     let file_owner = |name: &str| files.iter().position(|held| held.contains(name));
 
-    same_files(&files, &names, &mut report);
+    let registries = same_files(&files, &names, &mut report);
 
     // The types: what each mod adds, and what the game makes of them all.
     let (base_cat, cat) = (
@@ -181,19 +211,30 @@ pub fn check(base: &Vfs, with: &Vfs, mods: &[Mod]) -> Result<Report, String> {
     let mut twice: BTreeMap<Vec<usize>, Vec<String>> = BTreeMap::new();
     for (i, vfs) in alone.iter().enumerate() {
         let own = Catalogue::load(vfs).map_err(|e| e.to_string())?;
-        added.push(own.types.iter().map(key).filter(|k| !known.contains(k)).collect());
+        added.push(
+            own.types
+                .iter()
+                .map(key)
+                .filter(|k| !known.contains(k))
+                .collect(),
+        );
         // Listed again in a registry of the same mod, with another file.
         let again = own.repeated.iter().filter(|k| !known.contains(*k));
         again.for_each(|k| twice.entry(vec![i]).or_default().push(k.clone()));
     }
     let mut by_type: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
     for (i, set) in added.iter().enumerate() {
-        set.iter().for_each(|k| by_type.entry(k).or_default().push(i));
+        set.iter()
+            .for_each(|k| by_type.entry(k).or_default().push(i));
     }
     for (k, ixs) in by_type.into_iter().filter(|(_, ixs)| ixs.len() > 1) {
         twice.entry(ixs).or_default().push(k.to_string());
     }
     for (ixs, types) in twice {
+        // Mods with a registry of the same name add the same types: that line says it all.
+        if registries.iter().any(|r| ixs.iter().all(|i| r.contains(i))) && ixs.len() > 1 {
+            continue;
+        }
         let mods = names(&ixs);
         report.findings.push(Finding::SameType { mods, types });
     }
@@ -225,14 +266,22 @@ pub fn check(base: &Vfs, with: &Vfs, mods: &[Mod]) -> Result<Report, String> {
         for p in problems(with, &cat, ty, &mut seen) {
             let kind = p.kind();
             if !old.contains(&(key(ty), kind)) {
-                found.entry((i, file.to_string())).or_default().entry(kind).or_insert(p);
+                found
+                    .entry((i, file.to_string()))
+                    .or_default()
+                    .entry(kind)
+                    .or_insert(p);
             }
         }
     }
     for ((i, file), found) in found {
         for problem in found.into_values() {
             let (name, file) = (shown[i].clone(), file.clone());
-            report.findings.push(Finding::Broken { name, file, problem });
+            report.findings.push(Finding::Broken {
+                name,
+                file,
+                problem,
+            });
         }
     }
 
@@ -240,15 +289,17 @@ pub fn check(base: &Vfs, with: &Vfs, mods: &[Mod]) -> Result<Report, String> {
     Ok(report)
 }
 
-/// Files that two or more mods hold, grouped by the mods and the kind of file.
+/// Files that two or more mods hold, grouped by the mods and the kind of file. Gives the groups of
+/// mods that hold the same registry.
 fn same_files(
     files: &[BTreeSet<String>],
     names: &dyn Fn(&[usize]) -> Vec<String>,
     report: &mut Report,
-) {
+) -> Vec<Vec<usize>> {
     let mut owners: BTreeMap<&String, Vec<usize>> = BTreeMap::new();
     for (i, held) in files.iter().enumerate() {
-        held.iter().for_each(|n| owners.entry(n).or_default().push(i));
+        held.iter()
+            .for_each(|n| owners.entry(n).or_default().push(i));
     }
     let mut groups: BTreeMap<(Vec<usize>, Clash), Vec<String>> = BTreeMap::new();
     for (name, ixs) in owners.into_iter().filter(|(_, ixs)| ixs.len() > 1) {
@@ -259,10 +310,17 @@ fn same_files(
         };
         groups.entry((ixs, clash)).or_default().push(name.clone());
     }
+    let mut registries = Vec::new();
     for ((ixs, clash), files) in groups {
         let mods = names(&ixs);
-        report.findings.push(Finding::SameFile { mods, clash, files });
+        if clash == Clash::Registry {
+            registries.push(ixs);
+        }
+        report
+            .findings
+            .push(Finding::SameFile { mods, clash, files });
     }
+    registries
 }
 
 /// Added types of different species or kinds that carry one string number.
@@ -282,19 +340,31 @@ fn same_ids(
     }
     let mut groups: BTreeMap<Vec<usize>, Vec<String>> = BTreeMap::new();
     for (id, types) in by_id {
-        let species = |t: &EntityType| (t.class, t.type_name.clone());
-        let Some(other) = types.iter().find(|(t, _)| species(t) != species(types[0].0)) else {
+        let Some(other) = (types.iter()).find(|(t, _)| !same_kind(t, types[0].0)) else {
             continue;
         };
         let mut ixs: Vec<usize> = types.iter().map(|t| t.1).collect();
         ixs.dedup();
         let (a, b) = (key(types[0].0), key(other.0));
-        groups.entry(ixs).or_default().push(format!("{a} and {b} ({id})"));
+        groups
+            .entry(ixs)
+            .or_default()
+            .push(format!("{a} and {b} ({id})"));
     }
     for (ixs, types) in groups {
         let mods = names(&ixs);
         report.findings.push(Finding::SameId { mods, types });
     }
+}
+
+/// Whether two types are of one kind of thing (one species, one fence), not only of the same
+/// class: the classes that make one type of each registry key name the thing by its subtype.
+fn same_kind(a: &EntityType, b: &EntityType) -> bool {
+    let by_type = |t: &EntityType| {
+        matches!(t.class, "animals" | "guests" | "fences" | "tankwall")
+            || is_of_class(t.class, "staff")
+    };
+    a.class == b.class && a.type_name == b.type_name && (by_type(a) || a.subtype == b.subtype)
 }
 
 /// Types of a mod whose name is in no language library: a mod folder needs its own `lang*.dll`.
@@ -319,7 +389,10 @@ fn no_names(
     }
     for (i, ids) in ids {
         let name = shown[i].clone();
-        report.findings.push(Finding::NoName { name, ids: ids.into_iter().collect() });
+        report.findings.push(Finding::NoName {
+            name,
+            ids: ids.into_iter().collect(),
+        });
     }
 }
 
@@ -337,18 +410,23 @@ fn problems(
     if animations.is_empty() && !is_of_class(ty.class, "unit") {
         out.push(Problem::NoAnimation { who: name.clone() });
     }
+    // A panel lists the types with a tag; the gates and the tank walls of the `g` subtype and the
+    // ambient animals are in none.
     let listed = (ty.config.as_deref())
         .and_then(|c| c.section("Member"))
-        .is_some_and(|m| m.keys().next().is_some());
-    let icons = icons(ty);
-    if icons.is_empty() && listed {
+        .is_some_and(|m| m.keys().next().is_some())
+        && ty.class != "ambient"
+        && (!matches!(ty.class, "fences" | "tankwall") || ty.subtype == b"f");
+    // A missing icon picture is harmless: the types that cannot be bought often name some.
+    if icons(ty).is_empty() && listed {
         out.push(Problem::NoIcon { who: name });
     }
     let (mut missing, mut long) = (Vec::new(), Vec::new());
-    let icon = icons.iter().map(|i| normalise(&format!("{i}.ani")));
     let own = animations.iter().filter_map(|a| a.member.clone());
-    for member in own.clone().chain(icon.filter(|_| listed)) {
-        let usable = *seen.entry(member.clone()).or_insert_with(|| picture_usable(vfs, &member));
+    for member in own.clone() {
+        let usable = *seen
+            .entry(member.clone())
+            .or_insert_with(|| picture_usable(vfs, &member));
         if !usable {
             missing.push(member);
         }
@@ -356,10 +434,16 @@ fn problems(
     long.extend(own.filter(|m| m.chars().count() > MAX_PICTURE_PATH));
     let first = |v: &[String]| v.first().cloned().unwrap_or_default();
     if !missing.is_empty() {
-        out.push(Problem::MissingPictures { count: missing.len(), first: first(&missing) });
+        out.push(Problem::MissingPictures {
+            count: missing.len(),
+            first: first(&missing),
+        });
     }
     if !long.is_empty() {
-        out.push(Problem::LongPaths { count: long.len(), first: first(&long) });
+        out.push(Problem::LongPaths {
+            count: long.len(),
+            first: first(&long),
+        });
     }
     if let Some(b) = cat.behaviours(ty) {
         if let Some(e) = b.unknown.first() {
@@ -384,8 +468,9 @@ fn picture_usable(vfs: &Vfs, member: &str) -> bool {
     AnimSet::load(vfs, member).is_ok_and(|set| set.files.iter().all(|f| vfs.contains(f)))
 }
 
-/// Goal files of mods that sort before goal files of the game (`mods` 14.2): the game lists the
-/// files of each `extragoals` pattern in byte order and reads the goal states back by position.
+/// Goal files of mods that sort before goal files of the game (`mods` 14.2): a scenario lists the
+/// files of each `extragoals` pattern in byte order, one pattern after the other, and the goal
+/// states of a saved zoo are read back by position.
 fn goal_order(
     base: &Vfs,
     base_names: &BTreeSet<String>,
@@ -393,34 +478,54 @@ fn goal_order(
     shown: &[String],
     report: &mut Report,
 ) {
-    let mut patterns: Vec<(String, String)> = Vec::new();
+    // The patterns of each kind of scenario, and how many scenarios have them.
+    let mut scenarios: BTreeMap<Vec<(String, String)>, usize> = BTreeMap::new();
     for scenario in base.list(Some("*.scn")) {
-        let config = base.read(&scenario).ok().and_then(|b| Config::parse(&b).ok());
+        let config = (base.read(&scenario).ok()).and_then(|b| Config::parse(&b).ok());
         let values = config.as_ref().and_then(|c| c.section("start"));
-        for value in values.map_or(&[][..], |s| s.get_all("extragoals")) {
-            let value = String::from_utf8_lossy(value);
-            if let Some((prefix, suffix)) = extra_pattern(&value) {
-                let pattern = (normalise(prefix), normalise(suffix));
-                if !patterns.contains(&pattern) {
-                    patterns.push(pattern);
-                }
-            }
+        let values = values.map_or(&[][..], |s| s.get_all("extragoals"));
+        let patterns: Vec<(String, String)> = (values.iter())
+            .filter_map(|v| {
+                extra_pattern(&String::from_utf8_lossy(v))
+                    .map(|(p, s)| (normalise(p), normalise(s)))
+            })
+            .collect();
+        if !patterns.is_empty() {
+            *scenarios.entry(patterns).or_default() += 1;
         }
     }
-    let lists: Vec<Vec<String>> = (patterns.iter())
-        .map(|(prefix, suffix)| base.listed(prefix, suffix))
+    let lists: Vec<(Vec<(String, String)>, usize, Vec<Vec<String>>)> = scenarios
+        .into_iter()
+        .map(|(patterns, n)| {
+            let lists = (patterns.iter())
+                .map(|(prefix, suffix)| base.listed(prefix, suffix))
+                .collect();
+            (patterns, n, lists)
+        })
         .collect();
     for (held, name) in files.iter().zip(shown) {
         for file in held.iter().filter(|n| !base_names.contains(*n)) {
-            let Some(at) = (patterns.iter()).position(|(p, s)| file.starts_with(p) && file.ends_with(s))
-            else {
-                continue;
-            };
-            let later = lists[at + 1..].iter().map(Vec::len).sum::<usize>();
-            let after = lists[at].iter().filter(|n| *n > file).count() + later;
-            if after > 0 {
+            let affected: usize = lists
+                .iter()
+                .filter(|(patterns, _, lists)| {
+                    let at = patterns
+                        .iter()
+                        .position(|(p, s)| file.starts_with(p) && file.ends_with(s));
+                    at.is_some_and(|at| {
+                        lists[at].iter().any(|n| n > file)
+                            || lists[at + 1..].iter().any(|l| !l.is_empty())
+                    })
+                })
+                .map(|(_, n, _)| n)
+                .sum();
+            if affected > 0 {
                 let (name, file) = (name.clone(), file.clone());
-                report.findings.push(Finding::GoalOrder { name, file, after });
+                let scenarios = affected;
+                report.findings.push(Finding::GoalOrder {
+                    name,
+                    file,
+                    scenarios,
+                });
             }
         }
     }
@@ -435,6 +540,11 @@ fn join(names: &[String]) -> String {
     }
 }
 
+/// `1 file`, `3 files`.
+pub fn plural(n: usize, noun: &str) -> String {
+    format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
+}
+
 /// The first three of `items`, and how many more there are.
 fn some(items: &[String]) -> String {
     let mut text = items.iter().take(3).cloned().collect::<Vec<_>>().join(", ");
@@ -447,10 +557,13 @@ fn some(items: &[String]) -> String {
 impl fmt::Display for Finding {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Finding::Unusable { name, why } => write!(f, "{name}: left out, it cannot be used: {why}"),
+            Finding::Unusable { name, why } => {
+                write!(f, "{name}: left out, it cannot be used: {why}")
+            }
             Finding::SameFile { mods, clash, files } => {
                 let (first, all) = (&mods[0], join(mods));
-                let n = files.len();
+                let n = plural(files.len(), "definition file");
+                let others = plural(files.len(), "file");
                 let list = some(files);
                 match clash {
                     Clash::Registry => write!(
@@ -459,40 +572,48 @@ impl fmt::Display for Finding {
                     ),
                     Clash::Definition => write!(
                         f,
-                        "{all} both have {n} definition files ({list}): only {first}'s versions are used, the other mods' versions are not used"
+                        "{all} both have {n} ({list}): only {first}'s version is used, the other mods' versions are not used"
                     ),
                     Clash::Other => {
-                        write!(f, "{all} both have {n} files ({list}): {first}'s are used")
+                        write!(f, "{all} both have {others} ({list}): {first}'s are used")
                     }
                 }
             }
             Finding::SameType { mods, types } => write!(
                 f,
-                "{}: {} added types have the same class, type and subtype names as another ({}): only the first is used",
+                "{}: {} with the same class, type and subtype names as another ({}): only the first is used",
                 join(mods),
-                types.len(),
+                plural(types.len(), "added type"),
                 some(types)
             ),
             Finding::SameId { mods, types } => write!(
                 f,
-                "{}: {} added types share a string number ({}): they show one name, and animals count as one species",
+                "{}: added types share a string number ({}): they show one name, and animals count as one species",
                 join(mods),
-                types.len(),
                 some(types)
             ),
             Finding::NoName { name, ids } => {
                 let ids: Vec<String> = ids.iter().map(i32::to_string).collect();
                 write!(
                     f,
-                    "{name}: {} string numbers of added things are in no language library ({}): they have no name, the lang*.dll of the mod is missing (an archive cannot hold one, use a folder)",
-                    ids.len(),
+                    "{name}: no language library holds {} of added things ({}): they have no name, the lang*.dll of the mod is missing (an archive cannot hold one, use a folder)",
+                    plural(ids.len(), "string number"),
                     some(&ids)
                 )
             }
-            Finding::Broken { name, file, problem } => write!(f, "{name}: {file}: {problem}"),
-            Finding::GoalOrder { name, file, after } => write!(
+            Finding::Broken {
+                name,
+                file,
+                problem,
+            } => write!(f, "{name}: {file}: {problem}"),
+            Finding::GoalOrder {
+                name,
+                file,
+                scenarios,
+            } => write!(
                 f,
-                "{name}: the goal file {file} sorts before {after} goal files of the game: zoos saved before get the wrong goal states (unlocks early, awards marked done)"
+                "{name}: the goal file {file} sorts before goal files of the game in {}: zoos saved before get the wrong goal states (unlocks early, awards marked done)",
+                plural(*scenarios, "scenario")
             ),
         }
     }
@@ -510,18 +631,28 @@ impl fmt::Display for Problem {
                 "{who} has no icon but a panel lists it: the original game crashes when the tab opens"
             ),
             Problem::MissingPictures { count, first } => {
-                write!(f, "{count} pictures are missing or unusable, first {first}: the object is not drawn")
+                write!(
+                    f,
+                    "{} missing or unusable, first {first}: the object is not drawn",
+                    plural(*count, "picture")
+                )
             }
             Problem::UnknownOperations { count, first } => {
-                write!(f, "{count} behaviour calls with an unknown operation, first {first}: they fail when they run")
+                write!(
+                    f,
+                    "{} with an unknown operation, first {first}: the call fails when it runs",
+                    plural(*count, "behaviour call")
+                )
             }
             Problem::MissingSets { count, first } => write!(
                 f,
-                "{count} ambient rows name a behaviour set that does not exist, first {first}"
+                "{} naming a behaviour set that does not exist, first {first}",
+                plural(*count, "ambient row")
             ),
             Problem::LongPaths { count, first } => write!(
                 f,
-                "{count} picture paths over {MAX_PICTURE_PATH} characters, first {first}: the 2001 game crashes on them, this game does not"
+                "{} over {MAX_PICTURE_PATH} characters, first {first}: the 2001 game crashes on them, this game does not",
+                plural(*count, "picture path")
             ),
         }
     }

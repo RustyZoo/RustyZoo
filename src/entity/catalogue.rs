@@ -177,7 +177,9 @@ pub fn who(class: &str, type_name: &[u8], subtype: &[u8]) -> String {
 /// Whether the member `name` is a registry: a `.cfg` at the root whose name starts with the
 /// prefix of a class (`mods` 15.1 point 1).
 pub fn is_registry(name: &str) -> bool {
-    !name.contains('/') && name.ends_with(".cfg") && CLASSES.iter().any(|c| name.starts_with(c.prefix))
+    !name.contains('/')
+        && name.ends_with(".cfg")
+        && CLASSES.iter().any(|c| name.starts_with(c.prefix))
 }
 
 /// The class a staff registry key stands for; any other key is ignored.

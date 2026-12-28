@@ -97,6 +97,7 @@ pub fn run(args: Vec<OsString>) -> Result<(), CliError> {
         ["strings"] => files::merged_strings(&open_game(data_dir)?),
         ["types"] => files::types(&open_game(data_dir)?),
         ["check-config"] => files::check_config(&open_game(data_dir)?),
+        ["check-mods"] => files::check_mods(game_folder(data_dir)?),
         ["check-behaviours"] => files::check_behaviours(&open_game(data_dir)?, None),
         ["check-behaviours", "--type", name] => {
             files::check_behaviours(&open_game(data_dir)?, Some(name))
@@ -182,10 +183,11 @@ fn choose(mods_dir: Option<PathBuf>, no_mods: bool, own: bool) -> Result<Mods, C
 }
 
 /// Whether the words start a player's own game (the window, the launcher's start, a saved game
-/// opened from the file manager), which reads the player's mods folder. A headless, scripted,
-/// seeded or replayed run does not.
+/// opened from the file manager), which reads the player's mods folder, or the check of the
+/// player's mods. A headless, scripted, seeded or replayed run does not.
 fn own_game(words: &[&str]) -> bool {
     match words {
+        ["check-mods"] => true,
         ["run", flags @ ..] if flags.first().is_none_or(|w| w.starts_with("--")) => {
             run::player_game(flags, false)
         }
@@ -216,6 +218,7 @@ const COMMANDS: &[&str] = &[
     "types",
     "check-config",
     "check-behaviours",
+    "check-mods",
     "check-sprites",
     "which",
     "movie-info",
@@ -254,22 +257,39 @@ pub fn game_folder(data_dir: Option<OsString>) -> Result<PathBuf, CliError> {
 
 /// The mods to use, the ones that are on in order, and what was wrong with the folder.
 fn mods_in_use() -> (Vec<PathBuf>, Vec<String>) {
-    let choice = MODS.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    chosen(&choice, userdir::mods(), userdir::dir())
+    let (found, warnings) = mods_found();
+    (mods::enabled(&found), warnings)
 }
 
-/// [`mods_in_use`] for a `choice`, the player's `Mods` folder and the user folder.
-fn chosen(
+/// Every mod of the choice of this run, on or off, in order, and what was wrong with the folder.
+fn mods_found() -> (Vec<mods::Mod>, Vec<String>) {
+    let choice = MODS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    found(&choice, userdir::mods(), userdir::dir())
+}
+
+/// [`mods_found`] for a `choice`, the player's `Mods` folder and the user folder.
+fn found(
     choice: &Mods,
     own: Option<PathBuf>,
     user: Option<PathBuf>,
-) -> (Vec<PathBuf>, Vec<String>) {
+) -> (Vec<mods::Mod>, Vec<String>) {
     let mut warnings = Vec::new();
     let found = match (choice, own, user) {
         (Mods::Folder(dir), ..) => mods::list(dir, &[], &mut warnings),
         (Mods::Own, Some(dir), Some(user)) => mods::list(&dir, &mods::read(&user), &mut warnings),
         _ => Vec::new(),
     };
+    (found, warnings)
+}
+
+/// [`mods_in_use`] for a `choice`, the player's `Mods` folder and the user folder.
+#[cfg(test)]
+fn chosen(
+    choice: &Mods,
+    own: Option<PathBuf>,
+    user: Option<PathBuf>,
+) -> (Vec<PathBuf>, Vec<String>) {
+    let (found, warnings) = found(choice, own, user);
     (mods::enabled(&found), warnings)
 }
 
@@ -278,8 +298,14 @@ pub fn open_game(data_dir: Option<OsString>) -> Result<Vfs, CliError> {
     for warning in mod_warnings {
         rustyzoo::sayln!("rustyzoo: warning: {warning}");
     }
-    let mut vfs = Vfs::open_with(&game_folder(data_dir)?, &used)?;
-    for warning in vfs.warnings() {
+    open_with(&game_folder(data_dir)?, &used, true)
+}
+
+/// The game folder `install` with the mods `used`, and the settings of the user folder; the
+/// warnings of the files are printed when `say`.
+pub fn open_with(install: &Path, used: &[PathBuf], say: bool) -> Result<Vfs, CliError> {
+    let mut vfs = Vfs::open_with(install, used)?;
+    for warning in vfs.warnings().iter().filter(|_| say) {
         rustyzoo::sayln!("rustyzoo: warning: {warning}");
     }
     if let Some(dir) = userdir::dir()

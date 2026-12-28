@@ -559,12 +559,13 @@ impl Scenario {
         // and the rest the suffix. A value with no dot, or ending in one, lists nothing.
         let extra = |s: Option<&Section>| -> Vec<(String, Config)> {
             let values = s.map_or(&[][..], |s| s.get_all("extragoals"));
-            let names = values.iter().flat_map(|v| {
-                match extra_pattern(&String::from_utf8_lossy(v)) {
-                    Some((prefix, suffix)) => vfs.listed(prefix, suffix),
-                    None => Vec::new(),
-                }
-            });
+            let names =
+                values
+                    .iter()
+                    .flat_map(|v| match extra_pattern(&String::from_utf8_lossy(v)) {
+                        Some((prefix, suffix)) => vfs.listed(prefix, suffix),
+                        None => Vec::new(),
+                    });
             names.filter_map(|n| Some((n.clone(), read(&n)?))).collect()
         };
         Some(Scenario::build(file, &main, &extra(main.section("start"))))

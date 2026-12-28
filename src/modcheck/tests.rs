@@ -1,0 +1,297 @@
+//! The check of the mods, on small mods that the tests write themselves.
+
+use super::*;
+use crate::fixtures::TempDir;
+use crate::mods;
+use crate::pe::tests::library;
+
+/// A definition file of a food type `name` with the name string `id`: a listed type with an
+/// icon and the picture `idle` (its `.ani` is written by [`picture`]).
+fn definition(id: i32, extra: &str) -> String {
+    format!(
+        "[Characteristics/Integers]\ncNameID = {id}\n[Member]\nfood\n[Icon]\nIcon = food/x/ic\n\
+         [Animations]\nidle = idle\n{extra}"
+    )
+}
+
+/// The `.ani` file of `food/<sub>/idle` and its one sprite file.
+fn picture(dir: &TempDir, at: &str, sub: &str) {
+    dir.write(
+        &format!("{at}food/{sub}/idle/idle.ani"),
+        format!("[animation]\ndir0=food\ndir1={sub}\nanimation=spr\n").as_bytes(),
+    );
+    dir.write(&format!("{at}food/{sub}/spr"), b"sprite");
+}
+
+/// A food type `sub` made by a registry of the mod folder `at` (a prefix of its paths), whose
+/// definition is `text`, or the standard one with string `id`.
+fn food(dir: &TempDir, at: &str, sub: &str, text: &str) {
+    dir.write(
+        &format!("{at}food_{sub}.cfg"),
+        format!("[food]\n{sub} = food/{sub}.cfg\n").as_bytes(),
+    );
+    dir.write(&format!("{at}food/{sub}.cfg"), text.as_bytes());
+}
+
+/// The game: a base library with the string 5000, a goal pattern with two goal files, and one
+/// food type `old` whose definition has no animation.
+fn game() -> TempDir {
+    let install = TempDir::new("mc-game");
+    install.write("zoo.ini", b"[resource]\npath=.\n");
+    let names: Vec<(u32, &str)> = (5000..5010).map(|id| (id, "Name")).collect();
+    install.write("lang0.dll", &library(&names, &[]));
+    install.write("maps/a.scn", b"[start]\nextragoals=freeform/unlock.scn\n");
+    for name in ["unlock.scn", "unlock05.scn"] {
+        install.write(&format!("freeform/{name}"), b"[goals]\n");
+    }
+    food(
+        &install,
+        "",
+        "old",
+        "[Characteristics/Integers]\ncNameID = 5000\n",
+    );
+    install
+}
+
+/// The mods of `mods` that are on, with the game, as the command opens them.
+fn run(game: &TempDir, mods: &TempDir, saved: &str) -> Report {
+    let mut warnings = Vec::new();
+    let list = mods::list(&mods.0, &mods::parse(saved), &mut warnings);
+    let on: Vec<mods::Mod> = list.into_iter().filter(|m| m.on).collect();
+    let base = Vfs::open(&game.0).unwrap();
+    let with = Vfs::open_with(&game.0, &mods::enabled(&on)).unwrap();
+    check(&base, &with, &on).unwrap()
+}
+
+fn lines(report: &Report) -> Vec<String> {
+    report.findings.iter().map(ToString::to_string).collect()
+}
+
+/// A complete type that makes no finding: a registry, a definition, its pictures and its name.
+fn good(dir: &TempDir, at: &str, sub: &str, id: i32) {
+    food(dir, at, sub, &definition(id, ""));
+    picture(dir, at, sub);
+}
+
+#[test]
+fn a_clean_mod_and_a_replaced_game_file_are_no_finding_and_are_counted() {
+    let (game, mods) = (game(), TempDir::new("mc-clean"));
+    good(&mods, "Zebras/", "zeb", 5000);
+    // The mod replaces a file of the game: normal, counted once for the mod.
+    mods.write("Zebras/freeform/unlock.scn", b"[goals]\n");
+    mods.write("Zebras/readme.txt", b"hello");
+    let report = run(&game, &mods, "");
+    assert!(report.findings.is_empty(), "{:?}", lines(&report));
+    assert_eq!(report.mods.len(), 1);
+    assert_eq!(
+        (report.mods[0].name.as_str(), report.mods[0].replaces),
+        ("Zebras", 1)
+    );
+}
+
+#[test]
+fn the_same_file_in_two_mods_says_which_wins_and_what_is_lost() {
+    let (game, mods) = (game(), TempDir::new("mc-same"));
+    for dir in ["A", "B"] {
+        good(&mods, &format!("{dir}/"), "zeb", 5000);
+        mods.write(&format!("{dir}/sounds/roar.wav"), b"w");
+        // Notes that mods carry along clash with nothing.
+        mods.write(&format!("{dir}/readme.txt"), b"hello");
+    }
+    let report = run(&game, &mods, "+B|+A");
+    let got = lines(&report);
+    assert_eq!(got.len(), 3, "{got:?}");
+    assert!(got[0].contains("registry food_zeb.cfg"), "{got:?}");
+    assert!(got[0].starts_with("B and A both have") && got[0].contains("only B's is used"));
+    assert!(
+        got[0].contains("types of the other mods do not exist"),
+        "{got:?}"
+    );
+    assert!(got[1].contains("only B's version is used"), "{got:?}");
+    assert!(
+        got[1].contains("2 definition files (food/zeb.cfg"),
+        "{got:?}"
+    );
+    assert!(
+        got[2].contains("B's are used") && got[2].contains("sounds/roar.wav"),
+        "{got:?}"
+    );
+    // The other order, and off: the winner changes or nothing clashes.
+    assert!(lines(&run(&game, &mods, "+A|+B"))[0].contains("only A's is used"));
+    assert!(run(&game, &mods, "+A|-B").findings.is_empty());
+    assert!(report.findings.iter().all(|f| !f.is_error()));
+}
+
+#[test]
+fn names_are_those_the_mods_page_shows() {
+    let (game, mods) = (game(), TempDir::new("mc-shown"));
+    mods.write("Tall Grass.ztd", b"not a zip");
+    mods.write("Folder.ztd/a.txt", b"x");
+    let report = run(&game, &mods, "");
+    let names: Vec<_> = report.mods.iter().map(|m| m.name.as_str()).collect();
+    assert_eq!(names, ["Folder.ztd", "Tall Grass"]);
+    assert!(
+        matches!(&report.findings[..], [Finding::Unusable { name, .. }] if name == "Tall Grass")
+    );
+    assert!(report.findings[0].is_error());
+}
+
+#[test]
+fn added_things_without_a_name_say_the_language_library_is_missing() {
+    let (game, mods) = (game(), TempDir::new("mc-names"));
+    good(&mods, "NoLib/", "a", 7001);
+    good(&mods, "WithLib/", "b", 7002);
+    mods.write("WithLib/lang--b.dll", &library(&[(7002, "Bee")], &[]));
+    // A type that borrows a name of the game has one.
+    good(&mods, "Borrow/", "c", 5000);
+    let report = run(&game, &mods, "");
+    assert_eq!(
+        report.findings,
+        [Finding::NoName {
+            name: "NoLib".into(),
+            ids: vec![7001]
+        }]
+    );
+    assert!(lines(&report)[0].contains("no language library holds 1 string number"));
+    assert!(!report.findings[0].is_error());
+}
+
+#[test]
+fn types_with_the_same_names_are_found_across_mods_and_in_one_mod() {
+    let (game, mods) = (game(), TempDir::new("mc-types"));
+    // The same three names in two mods, from registries of different names; a type that two
+    // registries of one mod list with different files.
+    food(&mods, "A/", "a", &definition(5000, ""));
+    mods.write("A/food_a.cfg", b"[food]\ntwin = food/a.cfg\n");
+    food(&mods, "B/", "b", &definition(5001, ""));
+    mods.write("B/food_b.cfg", b"[food]\ntwin = food/b.cfg\n");
+    mods.write("D/food_x.cfg", b"[food]\nsame = food/s1.cfg\n");
+    mods.write("D/food_y.cfg", b"[food]\nsame = food/s2.cfg\n");
+    mods.write("D/food/s1.cfg", definition(5002, "").as_bytes());
+    mods.write("D/food/s2.cfg", definition(5003, "").as_bytes());
+    let got = lines(&run(&game, &mods, "+A|+B|+D"));
+    let same: Vec<_> = (got.iter())
+        .filter(|l| l.contains("same class, type and subtype"))
+        .collect();
+    assert_eq!(same.len(), 2, "{got:?}");
+    assert!(same[0].starts_with("A and B: 1 added type with the same class"));
+    assert!(same[0].contains("food/food/twin"), "{got:?}");
+    assert!(same[1].starts_with("D: 1 added type") && same[1].contains("only the first is used"));
+}
+
+#[test]
+fn added_types_that_share_a_string_number_are_found() {
+    let (game, mods) = (game(), TempDir::new("mc-ids"));
+    good(&mods, "C/", "one", 5000);
+    good(&mods, "C/", "two", 5000);
+    good(&mods, "C/", "three", 5001);
+    mods.write("C/lang--c.dll", &library(&[(5001, "Three")], &[]));
+    let report = run(&game, &mods, "");
+    assert_eq!(
+        lines(&report),
+        [
+            "C: added types share a string number (food/food/one and food/food/two (5000)): \
+          they show one name, and animals count as one species"
+        ]
+    );
+}
+
+#[test]
+fn a_definition_that_lacks_what_the_game_needs_or_names_what_is_not_there() {
+    let (game, mods) = (game(), TempDir::new("mc-broken"));
+    // No animation section and no icon, though the panel lists it.
+    let bare = "[Characteristics/Integers]\ncNameID = 5004\n[Member]\nfood\n";
+    food(&mods, "M/", "bare", bare);
+    // The animation file is missing.
+    food(&mods, "M/", "nopic", &definition(5005, ""));
+    // The animation is there and its sprite file is not.
+    food(&mods, "M/", "nosprite", &definition(5006, ""));
+    picture(&mods, "M/", "nosprite");
+    std::fs::remove_file(mods.0.join("M/food/nosprite/spr")).unwrap();
+    // A behaviour call nobody knows.
+    let odd = "[BehaviorSet\\bOdd]\nf = nosuchoperation(1)\n";
+    food(&mods, "M/", "badcall", &definition(5007, odd));
+    picture(&mods, "M/", "badcall");
+    // A picture path over 63 characters (breaks in the 2001 game only).
+    let long = "x".repeat(64);
+    let animated = format!(
+        "[Characteristics/Integers]\ncNameID = 5008\n[Animations]\nidle = food/{long}.ani\n"
+    );
+    food(&mods, "M/", "longpath", &animated);
+    let ani = b"[animation]\ndir0=food\ndir1=l\nanimation=spr\n";
+    mods.write(&format!("M/food/{long}.ani"), ani);
+    mods.write("M/food/l/spr", b"sprite");
+    let report = run(&game, &mods, "");
+    let problems: Vec<(String, bool)> = (report.findings.iter())
+        .map(|f| match f {
+            Finding::Broken { file, problem, .. } => {
+                (format!("{file} {}", problem.kind()), f.is_error())
+            }
+            other => panic!("{other}"),
+        })
+        .collect();
+    let expected = [
+        ("food/badcall.cfg 3", true),
+        ("food/bare.cfg 0", true),
+        ("food/bare.cfg 1", true),
+        ("food/longpath.cfg 5", false),
+        ("food/nopic.cfg 2", false),
+        ("food/nosprite.cfg 2", false),
+    ];
+    assert_eq!(problems, expected.map(|(a, b)| (a.to_string(), b)));
+    let text = lines(&report).join("\n");
+    assert!(text.contains("has no animation section: the original game crashes"));
+    assert!(text.contains("has no icon but a panel lists it"));
+    assert!(text.contains("1 behaviour call with an unknown operation"));
+    assert!(text.contains("1 picture path over 63 characters"));
+    assert!(text.contains("the 2001 game crashes on them, this game does not"));
+}
+
+#[test]
+fn what_the_game_already_lacks_is_not_the_mods_fault() {
+    let (game, mods) = (game(), TempDir::new("mc-old"));
+    // The game's `old` has no animation; a mod that replaces its definition the same way adds
+    // nothing, a new type without animation is found.
+    mods.write(
+        "R/food/old.cfg",
+        b"[Characteristics/Integers]\ncNameID = 5000\n",
+    );
+    food(
+        &mods,
+        "R/",
+        "new",
+        "[Characteristics/Integers]\ncNameID = 5000\n",
+    );
+    let got = lines(&run(&game, &mods, ""));
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert!(got[0].contains("food/new.cfg") && got[0].contains("food/food/new has no animation"));
+}
+
+#[test]
+fn a_goal_file_that_sorts_before_the_games_goal_files_is_found() {
+    let (game, mods) = (game(), TempDir::new("mc-goals"));
+    mods.write("G/freeform/unlock03.scn", b"[goals]\n");
+    mods.write("G/freeform/unlock99.scn", b"[goals]\n");
+    mods.write("G/freeform/other.scn", b"[goals]\n");
+    let report = run(&game, &mods, "");
+    assert_eq!(
+        report.findings,
+        [Finding::GoalOrder {
+            name: "G".into(),
+            file: "freeform/unlock03.scn".into(),
+            scenarios: 1
+        }]
+    );
+    assert!(!report.findings[0].is_error());
+}
+
+#[test]
+fn no_mods_and_mods_that_are_off_are_nothing_to_check() {
+    let (game, mods) = (game(), TempDir::new("mc-off"));
+    good(&mods, "A/", "a", 5000);
+    assert_eq!(run(&game, &mods, "-A"), Report::default());
+    assert_eq!(
+        run(&game, &TempDir::absent("mc-none"), ""),
+        Report::default()
+    );
+}
