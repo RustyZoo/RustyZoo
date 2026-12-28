@@ -55,7 +55,7 @@ pub fn read(user_dir: &Path) -> Vec<Entry> {
 
 /// The entries of the text of the key. An entry without a sign is on; empty names are dropped and
 /// a name that comes twice keeps its first place.
-fn parse(text: &str) -> Vec<Entry> {
+pub(crate) fn parse(text: &str) -> Vec<Entry> {
     let mut seen = HashSet::new();
     text.split(SEPARATOR)
         .filter_map(|entry| {
@@ -102,7 +102,12 @@ pub fn write(user_dir: &Path, shown: &[Mod]) -> Result<(), String> {
             name: m.name.clone(),
             on: m.on,
         });
-        out.extend(gone.remove(&Some(m.name.as_str())).into_iter().flatten().cloned());
+        out.extend(
+            gone.remove(&Some(m.name.as_str()))
+                .into_iter()
+                .flatten()
+                .cloned(),
+        );
     }
     userdir::save(user_dir, SECTION, KEY, &format(&out))
 }
@@ -122,7 +127,10 @@ pub fn list(dir: &Path, saved: &[Entry], warnings: &mut Vec<String>) -> Vec<Mod>
         Ok(entries) => entries,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
         Err(e) => {
-            warnings.push(format!("cannot read the mods folder {}: {e}", dir.display()));
+            warnings.push(format!(
+                "cannot read the mods folder {}: {e}",
+                dir.display()
+            ));
             return Vec::new();
         }
     };
@@ -149,7 +157,9 @@ pub fn list(dir: &Path, saved: &[Entry], warnings: &mut Vec<String>) -> Vec<Mod>
             continue;
         }
         if !listable(&name) {
-            warnings.push(format!("mod {name} is left out: its name cannot be kept in the list"));
+            warnings.push(format!(
+                "mod {name} is left out: its name cannot be kept in the list"
+            ));
             continue;
         }
         found.insert(
@@ -177,5 +187,160 @@ pub fn list(dir: &Path, saved: &[Entry], warnings: &mut Vec<String>) -> Vec<Mod>
 
 /// The paths of the mods that are on, in order: what `Vfs::open_with` takes.
 pub fn enabled(mods: &[Mod]) -> Vec<PathBuf> {
-    mods.iter().filter(|m| m.on).map(|m| m.path.clone()).collect()
+    mods.iter()
+        .filter(|m| m.on)
+        .map(|m| m.path.clone())
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fixtures::TempDir;
+
+    fn entry(text: &str) -> Entry {
+        parse(text).remove(0)
+    }
+
+    fn names(mods: &[Mod]) -> Vec<(&str, bool)> {
+        mods.iter().map(|m| (m.name.as_str(), m.on)).collect()
+    }
+
+    /// A folder with a few archives and folders, and things that are no mods.
+    fn folder() -> TempDir {
+        let dir = TempDir::new("mods-list");
+        for file in [
+            "b.ztd",
+            "A.ZIP",
+            "c.ztd",
+            ".hidden.ztd",
+            "notes.txt",
+            "d.rar",
+        ] {
+            dir.write(file, b"x");
+        }
+        dir.write("Folder/animals/x.ai", b"x");
+        dir.write(".cache/animals/x.ai", b"x");
+        dir
+    }
+
+    #[test]
+    fn the_list_is_read_and_written_as_signs_and_names() {
+        assert_eq!(
+            parse("+a.ztd|-Old Lions|c|+a.ztd||+|-"),
+            vec![
+                Entry {
+                    name: "a.ztd".into(),
+                    on: true
+                },
+                Entry {
+                    name: "Old Lions".into(),
+                    on: false
+                },
+                Entry {
+                    name: "c".into(),
+                    on: true
+                },
+            ]
+        );
+        assert!(parse("").is_empty());
+        assert!(!entry("-x").on && entry("+x").on && entry("x").on);
+        let both = [entry("+a"), entry("-b c")];
+        assert_eq!(format(&both), "+a|-b c");
+    }
+
+    #[test]
+    fn mods_are_archives_and_folders_in_the_order_of_the_list() {
+        let dir = folder();
+        let mut warnings = Vec::new();
+        // Nothing listed: all on, in name order; hidden names and other files are no mods.
+        let all = list(&dir.0, &[], &mut warnings);
+        assert_eq!(
+            names(&all),
+            [
+                ("A.ZIP", true),
+                ("Folder", true),
+                ("b.ztd", true),
+                ("c.ztd", true)
+            ]
+        );
+        assert!(all[1].folder && !all[0].folder);
+        // Listed ones first in the player's order and state, a gone one is ignored, the others
+        // follow in name order and are on.
+        let saved = parse("-c.ztd|+gone.ztd|+Folder");
+        let got = list(&dir.0, &saved, &mut warnings);
+        assert_eq!(
+            names(&got),
+            [
+                ("c.ztd", false),
+                ("Folder", true),
+                ("A.ZIP", true),
+                ("b.ztd", true)
+            ]
+        );
+        assert!(warnings.is_empty());
+        let on: Vec<_> = enabled(&got)
+            .iter()
+            .map(|p| p.file_name().unwrap().to_owned())
+            .collect();
+        assert_eq!(on, ["Folder", "A.ZIP", "b.ztd"]);
+        // No folder, no mods and no warning.
+        assert!(list(&dir.0.join("none"), &saved, &mut warnings).is_empty());
+        assert!(warnings.is_empty());
+    }
+
+    #[test]
+    fn a_name_that_the_list_cannot_hold_is_left_out_with_a_warning() {
+        let dir = TempDir::new("mods-names");
+        dir.write("a|b.ztd", b"x");
+        dir.write("ok.ztd", b"x");
+        let mut warnings = Vec::new();
+        let got = list(&dir.0, &[], &mut warnings);
+        assert_eq!(names(&got), [("ok.ztd", true)]);
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].contains("a|b.ztd"), "{warnings:?}");
+    }
+
+    #[test]
+    fn the_saved_list_keeps_the_place_of_a_mod_that_is_gone() {
+        let user = TempDir::new("mods-user");
+        let dir = folder();
+        userdir::save(&user.0, SECTION, KEY, "-gone1|+c.ztd|-gone2|+b.ztd|-gone3").unwrap();
+        let mut warnings = Vec::new();
+        let mut shown = list(&dir.0, &read(&user.0), &mut warnings);
+        assert_eq!(
+            names(&shown),
+            [
+                ("c.ztd", true),
+                ("b.ztd", true),
+                ("A.ZIP", true),
+                ("Folder", true)
+            ]
+        );
+        // The player puts b.ztd first and switches it off.
+        shown.swap(0, 1);
+        shown[0].on = false;
+        write(&user.0, &shown).unwrap();
+        assert_eq!(
+            userdir::setting(&user.0, SECTION, KEY).unwrap(),
+            "-gone1|-b.ztd|-gone3|+c.ztd|-gone2|+A.ZIP|+Folder"
+        );
+        // Written and read again, the same mods in the same order; the gone ones are still there.
+        assert_eq!(
+            names(&list(&dir.0, &read(&user.0), &mut warnings)),
+            names(&shown)
+        );
+        assert_eq!(read(&user.0).len(), 7);
+    }
+
+    #[test]
+    fn a_missing_empty_or_damaged_setting_lists_nothing() {
+        let user = TempDir::new("mods-none");
+        assert!(read(&user.0).is_empty());
+        assert!(read(&user.0.join("no such folder")).is_empty());
+        userdir::save(&user.0, SECTION, KEY, "").unwrap();
+        assert!(read(&user.0).is_empty());
+        userdir::save(&user.0, SECTION, KEY, "|||").unwrap();
+        assert!(read(&user.0).is_empty());
+    }
 }

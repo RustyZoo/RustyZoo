@@ -246,7 +246,10 @@ impl StringTables {
         let mut warnings = Vec::new();
         for (name, dir) in &files {
             let shown = match mods.iter().any(|m| m == dir) {
-                true => format!("{}/{name}", dir.file_name().unwrap_or_default().to_string_lossy()),
+                true => format!(
+                    "{}/{name}",
+                    dir.file_name().unwrap_or_default().to_string_lossy()
+                ),
                 false => name.clone(),
             };
             match read_library(dir, name, &shown) {
@@ -367,6 +370,9 @@ impl StringTables {
             .collect()
     }
 }
+
+#[cfg(test)]
+mod mods_tests;
 
 #[cfg(test)]
 mod tests {

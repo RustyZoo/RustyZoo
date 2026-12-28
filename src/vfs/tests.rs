@@ -7,6 +7,7 @@ use super::*;
 use crate::fixtures::TempDir;
 
 mod mods;
+mod player_mods;
 
 impl TempDir {
     /// Writes an archive whose members are stored and deflated alternately.
