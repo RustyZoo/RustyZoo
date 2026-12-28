@@ -1246,3 +1246,141 @@ fn the_base_trial_prices_its_staff_by_the_economy_file() {
         ((1e30, 1e30), (1000.0, 1000.0))
     );
 }
+
+// ---- References by file name (mods 17.4)
+
+/// A user animal with `name` as file stem and these extra sections, among the plain ones.
+fn user_animal(stem: &str, body: &str) -> (String, String) {
+    (
+        format!("x/{stem}.uca"),
+        format!("[Global]\n[Characteristics/Integers]\ncNameID = 19000\n{body}"),
+    )
+}
+
+/// A catalogue of an ordinary bear, which names `aaa`, and of the given user files.
+fn named(name: &str, bear: &str, user: &[(String, String)]) -> Catalogue {
+    let bear = format!("[Characteristics/Integers]\ncNameID = 5000\n{bear}");
+    let mut members = vec![
+        ("animals.cfg", "[animals]\nbear = bear.ai\n"),
+        ("bldg.cfg", "[building]\nshop = s.ai\n"),
+        ("bear.ai", bear.as_str()),
+    ];
+    members.extend(user.iter().map(|(n, c)| (n.as_str(), c.as_str())));
+    catalogue(name, &members)
+}
+
+fn values(ty: &EntityType, section: &str, key: &str) -> Vec<String> {
+    let all = ty.config.as_deref().unwrap().section(section);
+    let all = all.map(|s| s.get_all(key)).unwrap_or_default();
+    all.iter()
+        .map(|v| String::from_utf8_lossy(v).into_owned())
+        .collect()
+}
+
+const LISTS: &str = "[Characteristics/Integers]\ncPrey = zzz\ncPrey = nobody\ncPrey = 9500\n\
+    [cCompatibleAnimals]\nv = zzz\nv = 20\nv = nobody\nv = 1\nv = 9400\nv = 5\nv = last\n\
+    [cSuitableObjects]\nv = zzz\nv = 7\nv = 9100\nv = 3\n";
+
+#[test]
+fn a_user_type_names_another_one_in_its_five_lists_and_it_may_come_later() {
+    // `aaa` is read before `zzz` and also names itself.
+    let aaa = user_animal(
+        "aaa",
+        &format!(
+            "{LISTS}[cCompatibleTerrain]\nv = zzz\nv = 4\n[slots]\nname = s1\n[s1]\nid = zzz\nid = aaa\n"
+        ),
+    );
+    let zzz = user_animal("zzz", "cPrefIconID = aaa\n");
+    let c = named("stems-all", "", &[aaa, zzz]);
+    let (a, z) = (
+        get(&c, "animals", "aaa", "m"),
+        get(&c, "animals", "zzz", "m"),
+    );
+    let (a_id, z_id) = (a.name_id.to_string(), z.name_id.to_string());
+    assert_ne!(a_id, z_id);
+    let plain = "Characteristics/Integers";
+    // Prey: any name, in every value; an unknown one is 0 and a number stays.
+    assert_eq!(values(a, plain, "cPrey"), [z_id.as_str(), "0", "9500"]);
+    // The ids of the pair lists, the scores stay as written, an id without score is kept.
+    let wants = [z_id.as_str(), "20", "0", "1", "9400", "5", "0"];
+    assert_eq!(values(a, "cCompatibleAnimals", "v"), wants);
+    let wants = [z_id.as_str(), "7", "9100", "3"];
+    assert_eq!(values(a, "cSuitableObjects", "v"), wants);
+    // A slot's ids, all of them.
+    assert_eq!(values(a, "s1", "id"), [z_id.as_str(), a_id.as_str()]);
+    // The terrain list is a number only.
+    assert_eq!(values(a, "cCompatibleTerrain", "v"), ["zzz", "4"]);
+    // The preferred object is read as the number the name stands for.
+    assert_eq!(
+        crate::build::preferred_object(&c, z).to_string(),
+        a_id.as_str()
+    );
+    // What the readers make of it.
+    let likes = crate::exhibit::rating::Likes::of(a);
+    assert_eq!(likes.compatible[0].0.to_string(), z_id);
+    assert_eq!(likes.objects[0].0.to_string(), z_id);
+}
+
+#[test]
+fn a_name_in_the_lists_of_an_ordinary_type_is_not_resolved() {
+    let user = user_animal("aaa", "");
+    let c = named("stems-ordinary", &LISTS.replace("zzz", "aaa"), &[user]);
+    let bear = get(&c, "animals", "bear", "");
+    assert_eq!(values(bear, "Characteristics/Integers", "cPrey")[0], "aaa");
+    assert_eq!(values(bear, "cCompatibleAnimals", "v")[0], "aaa");
+    assert_eq!(values(bear, "cSuitableObjects", "v")[0], "aaa");
+    // The readers see 0 there.
+    let likes = crate::exhibit::rating::Likes::of(bear);
+    assert_eq!((likes.compatible[0], likes.objects[0]), ((0, 20), (0, 7)));
+    assert_eq!(crate::build::preferred_object(&c, bear), 0);
+}
+
+#[test]
+fn a_user_building_slot_names_a_user_type_and_an_unknown_name_closes_it() {
+    let tail = "[Characteristics/Integers]\ncNameID = 19000\n[slots]\nname = s1\nname = s2\n\
+        [s1]\nid = pony\n[s2]\nid = ghost\n[other]\nid = pony\n";
+    let shop = ("home.ucb".to_string(), tail.to_string());
+    let c = named("stems-slots", "", &[user_animal("pony", ""), shop]);
+    let pony = get(&c, "animals", "pony", "m").name_id;
+    let home = get(&c, "building", "building", "home");
+    assert_eq!(values(home, "s1", "id"), [pony.to_string()]);
+    assert_eq!(values(home, "s2", "id"), ["0"]);
+    // A section no slot names is not a list.
+    assert_eq!(values(home, "other", "id"), ["pony"]);
+    let kind = crate::building::Kind::of(home, 0.0);
+    assert_eq!(kind.slots[0].species, [pony]);
+    assert_eq!(kind.slots[1].species, [0]);
+}
+
+#[test]
+fn a_value_of_100_or_more_is_the_number_and_a_smaller_one_is_a_name_in_lower_case() {
+    let list = "[Characteristics/Integers]\ncPrey = 100\ncPrey = 99\ncPrey = 0x1F4\ncPrey = PONY\n\
+        cPrey = pony\ncPrey = -5\ncPrey = 150abc\n";
+    let c = named("stems-reading", "", &[user_animal("pony", list)]);
+    let pony = get(&c, "animals", "pony", "m");
+    let id = pony.name_id.to_string();
+    let wants = ["100", "0", "0", id.as_str(), id.as_str(), "0", "150"];
+    assert_eq!(values(pony, "Characteristics/Integers", "cPrey"), wants);
+}
+
+#[test]
+fn the_lists_of_a_user_type_come_from_the_first_section_that_has_a_key() {
+    let list = "[Global]\nDefaultSubtype = m\n[m/Characteristics/Integers]\ncPrey = 9500\n\
+        cPrefIconID = 8102\ncNameID = 19000\n[y/Characteristics/Integers]\ncBabiesAttack = 0\n\
+        [Characteristics/Integers]\ncPrey = 9501\n";
+    let c = named(
+        "stems-sections",
+        "",
+        &[("x/pony.uca".to_string(), list.to_string())],
+    );
+    let ty = |sub| get(&c, "animals", "pony", sub);
+    let list = |sub| crate::entity::user_list(ty(sub), "cPrey").to_vec();
+    assert_eq!(list("m"), [b"9500".to_vec()]);
+    // The young's section has a key, so it replaces the lists whole, without cPrey.
+    assert!(list("y").is_empty());
+    // The preferred object is not taken from the adult either.
+    assert_eq!(crate::build::preferred_object(&c, ty("y")), 0);
+    assert_eq!(crate::build::preferred_object(&c, ty("m")), 8102);
+    // No section of the subtype: the default one.
+    assert_eq!(list("f"), [b"9500".to_vec()]);
+}

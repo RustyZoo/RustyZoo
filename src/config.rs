@@ -227,6 +227,23 @@ impl Config {
         }
     }
 
+    /// Rewrites values in place: `change(section, key, n, value)` gives the new text of the `n`th
+    /// value (from 0) of a key, or `None` to keep it.
+    pub(crate) fn map_values(
+        &mut self,
+        mut change: impl FnMut(&[u8], &[u8], usize, &[u8]) -> Option<Vec<u8>>,
+    ) {
+        for (name, section) in &mut self.sections {
+            for (key, values) in &mut section.keys {
+                for (n, value) in values.iter_mut().enumerate() {
+                    if let Some(new) = change(name, key, n, value) {
+                        *value = new;
+                    }
+                }
+            }
+        }
+    }
+
     /// The file written out, to be read back as the same sections, keys and values (comments
     /// and the order of the items are lost, as in the listings).
     pub(crate) fn to_bytes(&self) -> Vec<u8> {

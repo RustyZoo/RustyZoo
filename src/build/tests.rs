@@ -1945,7 +1945,7 @@ fn closing_hire_and_emptying_the_adopt_list_in_full_are_told_to_the_facts_plaque
 fn a_user_animal_resolves_its_preferred_object_from_a_number_or_the_name_of_a_user_type() {
     let rock = EntityType {
         name_id: 19002,
-        ..ty("objects", "rocks", "MyRock", "[Characteristics/Integers]\n")
+        ..ty("objects", "rocks", "myrock", "[Characteristics/Integers]\n")
     };
     let mut types = vec![rock, animal("yeti", "m", "cPrefIconID=0\n", 19001)];
     let wants = [
