@@ -316,6 +316,12 @@ impl Loader {
         }
     }
 
+    /// Sets the limit of the definition files' bytes, for a test.
+    #[cfg(test)]
+    pub(super) fn set_byte_limit(&mut self, limit: usize) {
+        self.catalogue.byte_limit = limit;
+    }
+
     /// Loads the next file, calling `step` once for every type it names. Gives true when
     /// every file is loaded.
     pub fn step(&mut self, vfs: &Vfs, step: &mut dyn FnMut()) -> Result<bool, EntityError> {
@@ -752,14 +758,14 @@ impl Catalogue {
 
 /// Gives each user type (a name id that `is_user_id` accepts, entity types 10.3) its own name id
 /// from `ids`, in order: the same name always gets the same id. The name is the type name for
-/// units and the subtype name for the other classes. A name past the last id gets 0. Returns how
+/// animals, guests and staff and the subtype name for the other classes. A name past the last id gets 0. Returns how
 /// many got none.
 pub(super) fn number_user_names(types: &mut [EntityType], ids: RangeInclusive<i32>) -> usize {
     let mut given: HashMap<Vec<u8>, i32> = HashMap::new();
     let mut next = *ids.start();
     let mut refused = 0;
     for ty in types.iter_mut().filter(|t| is_user_id(t.name_id)) {
-        let name = if ty.class == "animals" {
+        let name = if matches!(ty.class, "animals" | "guests") || is_of_class(ty.class, "staff") {
             ty.type_name.clone()
         } else {
             ty.subtype.clone()
