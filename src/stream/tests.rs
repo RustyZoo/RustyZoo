@@ -333,8 +333,8 @@ fn the_api_is_off_without_a_port() {
 fn the_api_is_off_by_default() {
     let dir = std::env::temp_dir().join(format!("rustyzoo-stream-open-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    assert!(open(Profile::Enhanced, Some(&dir), false, true).is_none());
-    assert!(open(Profile::Enhanced, None, false, true).is_none());
+    assert!(open(Profile::Enhanced, Some(&dir), false, true).0.is_none());
+    assert!(open(Profile::Enhanced, None, false, true).0.is_none());
     let free = TcpListener::bind("127.0.0.1:0")
         .unwrap()
         .local_addr()
@@ -345,17 +345,54 @@ fn the_api_is_off_by_default() {
         format!("[RustyZoo]\nstreamApi={free}\n"),
     )
     .unwrap();
-    assert!(open(Profile::Faithful, Some(&dir), false, true).is_none());
+    assert!(open(Profile::Faithful, Some(&dir), false, true).0.is_none());
     assert!(!dir.join(TOKEN_FILE).exists() && !dir.join(OVERLAY_FILE).exists());
-    let stream = open(Profile::Enhanced, Some(&dir), false, true).unwrap();
+    let stream = open(Profile::Enhanced, Some(&dir), false, true).0.unwrap();
     assert_eq!(stream.port, free);
     assert!(dir.join(TOKEN_FILE).exists() && dir.join(OVERLAY_FILE).exists());
     // The port is taken: a warning, no server.
-    assert!(open(Profile::Enhanced, Some(&dir), false, true).is_none());
+    assert!(open(Profile::Enhanced, Some(&dir), false, true).0.is_none());
     // A server that is dropped frees its port for the next game.
     drop(stream);
-    assert!(open(Profile::Enhanced, Some(&dir), false, true).is_some());
+    assert!(open(Profile::Enhanced, Some(&dir), false, true).0.is_some());
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_port_that_cannot_be_opened_gives_a_notice_for_a_player_in_each_language() {
+    let dir = TempDir::new("stream-notice");
+    let held = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = held.local_addr().unwrap().port();
+    assert!(busy(port));
+    dir.write(
+        "zoo.ini",
+        format!("[RustyZoo]\nstreamApi={port}\n").as_bytes(),
+    );
+    let opened = |french, player| open(Profile::Enhanced, Some(&dir.0), french, player);
+    let (stream, notice) = opened(false, true);
+    assert!(stream.is_none());
+    let notice = notice.unwrap();
+    assert!(notice.contains(&port.to_string()) && notice.starts_with("OBS and bots"));
+    let french = opened(true, true).1.unwrap();
+    assert!(french.contains(&port.to_string()) && french.starts_with("OBS et bots"));
+    // A run with a script or a seed is no player's: nothing on its screen.
+    assert_eq!(opened(false, false).1, None);
+    // Other profile, no setting, 0, or a free port: nothing to say.
+    assert_eq!(open(Profile::Faithful, Some(&dir.0), false, true).1, None);
+    drop(held);
+    assert!(!busy(port));
+    let (stream, notice) = opened(false, true);
+    assert!(stream.is_some() && notice.is_none());
+    drop(stream);
+    for none in [
+        "",
+        "streamApi=0\n",
+        "streamApi=-5\n",
+        "streamApi=99999999999\n",
+    ] {
+        dir.write("zoo.ini", format!("[RustyZoo]\n{none}").as_bytes());
+        assert_eq!(opened(false, true).1, None, "{none:?}");
+    }
 }
 
 /// Without the network: every case here is one where no line is opened.
@@ -365,7 +402,7 @@ fn the_chat_is_off_without_a_channel_a_player_and_the_enhanced_profile() {
     let opened = |value: &str, profile, player| {
         let ini = format!("[RustyZoo]\ntwitchChannel={value}\n");
         dir.write("zoo.ini", ini.as_bytes());
-        open(profile, Some(&dir.0), false, player).is_some()
+        open(profile, Some(&dir.0), false, player).0.is_some()
     };
     assert!(!opened("a_zoo", Profile::Faithful, true));
     assert!(!opened("a_zoo", Profile::Enhanced, false));

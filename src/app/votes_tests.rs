@@ -394,6 +394,37 @@ fn a_click_on_the_words_to_the_streamer_replays_with_the_same_pictures() {
 }
 
 #[test]
+fn a_notice_to_the_player_shows_on_the_message_line_and_leaves_the_log_and_the_state() {
+    let notice = "Port 1 cannot be opened.";
+    // The same passes with the notice and without it.
+    let play = |say: bool| {
+        zoo_game(true, |app| {
+            app.set_interface(message_line());
+            let mut log = Vec::new();
+            for n in 0..4 {
+                if say && n == 2 {
+                    assert!(app.say_outside(notice));
+                    assert_eq!(app.interface().unwrap().text(7001), Some(notice.into()));
+                }
+                app.pass(n * 70, &[]);
+                log.extend(app.log_lines(n, n * 70));
+            }
+            // No zoo open: the notice waits.
+            let hash = state(app);
+            app.game = None;
+            assert!(!app.say_outside(notice));
+            (
+                hash,
+                log.into_iter()
+                    .filter(|l| !l.contains(" draw "))
+                    .collect::<Vec<_>>(),
+            )
+        })
+    };
+    assert_eq!(play(true), play(false));
+}
+
+#[test]
 fn the_words_to_the_streamer_have_a_limit_and_need_the_enhanced_profile() {
     let long = |n: usize| -> &'static str { Box::leak("é".repeat(n).into()) };
     for (enhanced, text, taken) in [

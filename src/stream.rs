@@ -163,16 +163,37 @@ pub struct Stream {
     thread: Option<JoinHandle<()>>,
 }
 
+/// The words to the player when the port cannot be opened, in the game.
+const NO_PORT: (&str, &str) = (
+    "OBS and bots: port {} cannot be opened. Close any other game or program using it.",
+    "OBS et bots : impossible d'ouvrir le port {}. Fermez l'autre jeu ou programme qui l'utilise.",
+);
+
+/// Whether the port `port` of this machine cannot be opened now: another program holds it, or the
+/// system refuses. It is opened and closed at once.
+pub fn busy(port: u16) -> bool {
+    TcpListener::bind(("127.0.0.1", port)).is_err()
+}
+
 /// The server and the chat of the settings in the user folder `dir`, in a profile with
 /// `external_commands`; none when both are off, and a warning when one cannot start. The overlay is
-/// in French or English. The chat is for a `player` only: a scripted run may be a replay.
-pub fn open(profile: Profile, dir: Option<&Path>, french: bool, player: bool) -> Option<Stream> {
-    let dir = dir?;
+/// in French or English. The chat is for a `player` only: a scripted run may be a replay. The text
+/// is for a `player`, when the port cannot be opened.
+pub fn open(
+    profile: Profile,
+    dir: Option<&Path>,
+    french: bool,
+    player: bool,
+) -> (Option<Stream>, Option<String>) {
+    let Some(dir) = dir else {
+        return (None, None);
+    };
     // Opened whatever the settings say: the old rows of the list go at every start.
     let viewers = Viewers::open(dir, now());
     if profile.on("external_commands") != Some(true) {
-        return None;
+        return (None, None);
     }
+    let mut notice = None;
     let setting = |key| crate::userdir::setting(dir, profile::SECTION, key);
     let mut stream = Stream::new(viewers, french);
     if let Some(port) = port(setting(KEY).as_deref()) {
@@ -183,7 +204,12 @@ pub fn open(profile: Profile, dir: Option<&Path>, french: bool, player: bool) ->
                 println!("stream API on http://127.0.0.1:{port}, token in {token}");
                 println!("stream overlay: its address is in {overlay}");
             }
-            Err(e) => crate::logln!("rustyzoo: warning: no stream API on port {port}: {e}"),
+            Err(e) => {
+                crate::logln!("rustyzoo: warning: no stream API on port {port}: {e}");
+                let (en, fr) = NO_PORT;
+                let text = if french { fr } else { en }.replace("{}", &port.to_string());
+                notice = player.then_some(text);
+            }
         }
     }
     let channel = setting(twitch::KEY).filter(|_| player);
@@ -194,7 +220,8 @@ pub fn open(profile: Profile, dir: Option<&Path>, french: bool, player: bool) ->
             Err(e) => crate::logln!("rustyzoo: warning: could not start the Twitch chat: {e}"),
         }
     }
-    (stream.thread.is_some() || stream.chat.is_some()).then_some(stream)
+    let on = stream.thread.is_some() || stream.chat.is_some();
+    (on.then_some(stream), notice)
 }
 
 /// Where `file` is, told without the user folder's path in streamer mode (`hidden`).
