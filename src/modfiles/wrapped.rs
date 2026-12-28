@@ -44,11 +44,19 @@ impl Wrapped {
 
     /// Unpacks the mod into the new folder `to` and each option into the file of the same place in
     /// `files`.
-    pub(super) fn extract(&self, from: &Path, to: &Path, files: &[PathBuf]) -> Result<(), AddError> {
+    pub(super) fn extract(
+        &self,
+        from: &Path,
+        to: &Path,
+        files: &[PathBuf],
+    ) -> Result<(), AddError> {
         std::fs::create_dir(to)?;
         let mut jobs: Vec<(PathBuf, &Item)> = Vec::new();
         for item in &self.main {
-            let at = item.path.iter().fold(to.to_path_buf(), |dir, p| dir.join(p));
+            let at = item
+                .path
+                .iter()
+                .fold(to.to_path_buf(), |dir, p| dir.join(p));
             jobs.push((at, item));
         }
         jobs.extend(files.iter().cloned().zip(self.options.iter().map(|o| &o.1)));
@@ -100,9 +108,8 @@ impl Node {
     /// The folders it lies in, without the ones named `dlupdate` or `updates`, which the game
     /// does not tell apart, in lower case.
     fn level(&self) -> Vec<String> {
-        let update = |f: &&String| {
-            !f.eq_ignore_ascii_case("dlupdate") && !f.eq_ignore_ascii_case("updates")
-        };
+        let update =
+            |f: &&String| !f.eq_ignore_ascii_case("dlupdate") && !f.eq_ignore_ascii_case("updates");
         let folders = self.folders.iter().filter(update);
         folders.map(|f| f.to_ascii_lowercase()).collect()
     }
@@ -284,9 +291,9 @@ fn is_mod_file(node: &Node) -> bool {
 /// `.ztd` is an option. The text files at the level of the mod come along.
 fn layout(found: Found, mut budget: Budget) -> Result<Plan, AddError> {
     let wrapped = || found.nodes.iter().filter(|n| is_wrapped_name(&n.file));
-    let main = wrapped().map(|n| n.level()).min_by(|a, b| {
-        a.len().cmp(&b.len()).then_with(|| a.cmp(b))
-    });
+    let main = wrapped()
+        .map(|n| n.level())
+        .min_by(|a, b| a.len().cmp(&b.len()).then_with(|| a.cmp(b)));
     let main = main.unwrap_or_default();
     let mut texts: Vec<&Node> = found
         .nodes
@@ -341,9 +348,7 @@ fn option_words(node: &Node, main: &[String]) -> String {
     let kept = node
         .folders
         .iter()
-        .filter(|f| {
-            !f.eq_ignore_ascii_case("dlupdate") && !f.eq_ignore_ascii_case("updates")
-        })
+        .filter(|f| !f.eq_ignore_ascii_case("dlupdate") && !f.eq_ignore_ascii_case("updates"))
         .collect::<Vec<_>>();
     let shared = kept
         .iter()
@@ -357,7 +362,8 @@ fn option_words(node: &Node, main: &[String]) -> String {
     for (i, word) in words.iter().enumerate() {
         let next = words.get(i + 1);
         let repeated = next.is_some_and(|n| {
-            n.to_ascii_lowercase().starts_with(&word.to_ascii_lowercase())
+            n.to_ascii_lowercase()
+                .starts_with(&word.to_ascii_lowercase())
         });
         if !repeated {
             out.push(word);

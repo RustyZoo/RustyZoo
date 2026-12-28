@@ -376,8 +376,9 @@ impl Page {
     /// Puts the options of a mod just added before it, turned off, and keeps the list.
     fn put_options(&mut self, added: &modfiles::Added) {
         let is_option = |l: &Line| added.options.contains(&l.m.name);
-        let (mut options, mut rest): (Vec<Line>, Vec<Line>) =
-            std::mem::take(&mut self.lines).into_iter().partition(is_option);
+        let (mut options, mut rest): (Vec<Line>, Vec<Line>) = std::mem::take(&mut self.lines)
+            .into_iter()
+            .partition(is_option);
         for line in &mut options {
             line.m.on = false;
         }

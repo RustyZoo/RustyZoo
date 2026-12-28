@@ -123,7 +123,11 @@ fn a_zip_that_wraps_a_mod_is_unpacked_to_a_folder_with_its_files_directly_in_it(
             ("Wrapper\\", b""),
             ("Wrapper/lang0.dll", b"two"),
         ],
-        &[("sub/", b""), ("sub/a.ztd", b"one"), ("sub/lang0.dll", b"two")],
+        &[
+            ("sub/", b""),
+            ("sub/a.ztd", b"one"),
+            ("sub/lang0.dll", b"two"),
+        ],
     ];
     for (i, entries) in layouts.iter().enumerate() {
         let s = Setup::new(&format!("wrapped{i}"));
@@ -139,7 +143,11 @@ fn a_zip_that_wraps_a_mod_is_unpacked_to_a_folder_with_its_files_directly_in_it(
         got.sort();
         // The text file at the level of the mod comes along.
         let texts: &[&str] = if i == 0 { &["readme.txt"] } else { &[] };
-        let want: Vec<&str> = ["a.ztd", "lang0.dll"].iter().chain(texts).copied().collect();
+        let want: Vec<&str> = ["a.ztd", "lang0.dll"]
+            .iter()
+            .chain(texts)
+            .copied()
+            .collect();
         assert_eq!(got, want, "{i}");
         assert_eq!(read(&s.mods.join("Big Mod").join("a.ztd")), b"one", "{i}");
         // No ZIP file in the folder, nothing hidden left behind.
@@ -238,7 +246,9 @@ fn a_folder_is_copied_with_what_is_in_it() {
     s.from.write("Lions/animals/lion.ai", b"ai");
     s.from.write("Lions/lang0.dll", b"dll");
     assert_eq!(
-        add(&s.mods, &s.from.0.join("Lions"), false).map(|a| a.name).as_deref(),
+        add(&s.mods, &s.from.0.join("Lions"), false)
+            .map(|a| a.name)
+            .as_deref(),
         Ok("Lions")
     );
     assert_eq!(
@@ -256,7 +266,9 @@ fn a_name_that_is_taken_asks_and_replaces_only_when_told() {
     assert_eq!(s.add("Z.ztd", b"new"), Err(AddError::Taken("Z.ztd".into())));
     assert_eq!(read(&s.mods.join("Z.ztd")), b"old");
     assert_eq!(
-        add(&s.mods, &s.from.0.join("Z.ztd"), true).map(|a| a.name).as_deref(),
+        add(&s.mods, &s.from.0.join("Z.ztd"), true)
+            .map(|a| a.name)
+            .as_deref(),
         Ok("Z.ztd")
     );
     assert_eq!(read(&s.mods.join("Z.ztd")), b"new");
@@ -267,7 +279,9 @@ fn a_name_that_is_taken_asks_and_replaces_only_when_told() {
     fs::write(s.mods.join("W").join("extra.txt"), b"x").unwrap();
     assert_eq!(s.add("W.zip", &wrapped), Err(AddError::Taken("W".into())));
     assert_eq!(
-        add(&s.mods, &s.from.0.join("W.zip"), true).map(|a| a.name).as_deref(),
+        add(&s.mods, &s.from.0.join("W.zip"), true)
+            .map(|a| a.name)
+            .as_deref(),
         Ok("W")
     );
     assert_eq!(s.files_in("W"), ["a.ztd"]);
@@ -295,7 +309,10 @@ fn what_is_no_mod_or_has_a_bad_name_or_is_a_bad_zip_is_refused() {
     assert_eq!(s.add("empty.zip", b""), Err(AddError::Damaged));
     assert!(s.names().is_empty(), "{:?}", s.names());
     // A `.ztd` is copied as it is, whatever it holds: the page says on its line when it is bad.
-    assert_eq!(s.add("broken.ztd", b"PK nothing").as_deref(), Ok("broken.ztd"));
+    assert_eq!(
+        s.add("broken.ztd", b"PK nothing").as_deref(),
+        Ok("broken.ztd")
+    );
 }
 
 #[test]
@@ -393,7 +410,9 @@ fn a_mod_added_from_the_mods_folder_itself_changes_nothing() {
     s.add("Z.ztd", b"mine").unwrap();
     // Replacing a mod by itself must not delete it.
     assert_eq!(
-        add(&s.mods, &s.mods.join("Z.ztd"), true).map(|a| a.name).as_deref(),
+        add(&s.mods, &s.mods.join("Z.ztd"), true)
+            .map(|a| a.name)
+            .as_deref(),
         Ok("Z.ztd")
     );
     assert_eq!(read(&s.mods.join("Z.ztd")), b"mine");
@@ -451,7 +470,10 @@ fn removing_a_link_leaves_what_it_leads_to() {
 
 /// What the mods folder holds, visible names only, in order.
 fn listed(s: &Setup) -> Vec<String> {
-    s.names().into_iter().filter(|n| !n.starts_with('.')).collect()
+    s.names()
+        .into_iter()
+        .filter(|n| !n.starts_with('.'))
+        .collect()
 }
 
 #[test]
@@ -506,7 +528,10 @@ fn alternatives_only_make_the_first_in_name_order_the_main_mod() {
         ("Pick/Beta/lang2.dll", b"ignored"),
     ]);
     let added = s.added("Pick One.zip", &zip).unwrap();
-    assert_eq!(added.options, ["Pick One, Beta b.ztd", "Pick One, Zulu z.ztd"]);
+    assert_eq!(
+        added.options,
+        ["Pick One, Beta b.ztd", "Pick One, Zulu z.ztd"]
+    );
     assert_eq!(s.files_in("Pick One"), ["a.ztd", "lang1.dll"]);
     assert_eq!(read(&s.mods.join("Pick One, Zulu z.ztd")), b"3");
 }
@@ -522,13 +547,20 @@ fn an_option_takes_a_free_safe_name() {
     assert_eq!(added.options, ["M, v_1 x 2.ztd", "M, v_1 x 3.ztd"]);
     assert_eq!(read(&s.mods.join("M, v_1 x.ztd")), b"taken");
     for name in &added.options {
-        assert!(crate::mods::listable(name) && !name.contains(['?', '|']), "{name}");
+        assert!(
+            crate::mods::listable(name) && !name.contains(['?', '|']),
+            "{name}"
+        );
     }
 }
 
 #[test]
 fn a_zip_in_a_zip_is_opened_one_level_deep_and_handled_by_the_same_rules() {
-    let inner = zip_of(&[("inner.ztd", b"in"), ("Opt/o.ztd", b"opt"), ("lang0.dll", b"d")]);
+    let inner = zip_of(&[
+        ("inner.ztd", b"in"),
+        ("Opt/o.ztd", b"opt"),
+        ("lang0.dll", b"d"),
+    ]);
     let s = Setup::new("nested");
     let outer = zip_of(&[("Pack/Inside.zip", &inner), ("Pack/readme.txt", b"hi")]);
     let added = s.added("Nested.zip", &outer).unwrap();
@@ -555,13 +587,19 @@ fn a_zip_in_a_zip_is_opened_one_level_deep_and_handled_by_the_same_rules() {
 
 #[test]
 fn the_limits_count_all_the_files_and_the_bytes_read_to_look_inside() {
-    let names: Vec<String> = (0..MAX_FILES / 2 + 1).map(|i| format!("f{i}.ztd")).collect();
+    let names: Vec<String> = (0..MAX_FILES / 2 + 1)
+        .map(|i| format!("f{i}.ztd"))
+        .collect();
     let entries: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), &b"x"[..])).collect();
     let half = zip_of(&entries);
     // Each half is within the limit, the two together are not.
     let s = Setup::new("limits");
     assert_eq!(s.add("Half.zip", &half).as_deref(), Ok("Half"));
-    let more: Vec<(&str, &[u8])> = entries.iter().cloned().chain([("In.zip", &half[..])]).collect();
+    let more: Vec<(&str, &[u8])> = entries
+        .iter()
+        .cloned()
+        .chain([("In.zip", &half[..])])
+        .collect();
     assert_eq!(s.add("Both.zip", &zip_of(&more)), Err(AddError::TooBig));
     assert_eq!(listed(&s), ["Half"]);
     // An inner ZIP file that declares more bytes than the limit is not read.
@@ -596,7 +634,11 @@ fn a_zip_with_no_mod_in_it_is_refused() {
     ];
     for (i, entries) in none.iter().enumerate() {
         let s = Setup::new(&format!("nomod{i}"));
-        assert_eq!(s.add("Nothing.zip", &zip_of(entries)), Err(AddError::NoMod), "{i}");
+        assert_eq!(
+            s.add("Nothing.zip", &zip_of(entries)),
+            Err(AddError::NoMod),
+            "{i}"
+        );
         assert!(s.names().is_empty(), "{i} {:?}", s.names());
     }
     // A scenario or a map in a folder of the game is part of a mod.
@@ -624,7 +666,14 @@ fn the_text_files_of_the_main_level_are_kept_up_to_five_of_a_megabyte() {
     // The first five in name order that are small and safe, and the mod.
     assert_eq!(
         s.files_in("Texts"),
-        ["Readme.txt", "a.ztd", "just.txt", "t1.txt", "t2.txt", "t3.txt"]
+        [
+            "Readme.txt",
+            "a.ztd",
+            "just.txt",
+            "t1.txt",
+            "t2.txt",
+            "t3.txt"
+        ]
     );
     // Only five are kept, however many there are.
     let names: Vec<String> = (0..MAX_FILES).map(|i| format!("t{i}.txt")).collect();
@@ -644,12 +693,22 @@ fn the_text_to_read_first_is_a_read_me_else_the_first_by_name() {
     assert_eq!(readme_of(&s.from.0.join("Mod")), None);
     s.from.write("Mod/b notes.txt", b"1");
     s.from.write("Mod/a.txt", b"1");
-    let name = |p: Option<PathBuf>| p.and_then(|p| p.file_name().map(|n| n.to_string_lossy().into()));
-    assert_eq!(name(readme_of(&s.from.0.join("Mod"))), Some("a.txt".to_string()));
+    let name =
+        |p: Option<PathBuf>| p.and_then(|p| p.file_name().map(|n| n.to_string_lossy().into()));
+    assert_eq!(
+        name(readme_of(&s.from.0.join("Mod"))),
+        Some("a.txt".to_string())
+    );
     s.from.write("Mod/Read Me.TXT", b"1");
-    assert_eq!(name(readme_of(&s.from.0.join("Mod"))), Some("Read Me.TXT".to_string()));
+    assert_eq!(
+        name(readme_of(&s.from.0.join("Mod"))),
+        Some("Read Me.TXT".to_string())
+    );
     s.from.write("Mod/lisez-moi.txt", b"1");
-    assert_eq!(name(readme_of(&s.from.0.join("Mod"))), Some("lisez-moi.txt".to_string()));
+    assert_eq!(
+        name(readme_of(&s.from.0.join("Mod"))),
+        Some("lisez-moi.txt".to_string())
+    );
     // A folder of that name is no text.
     s.from.write("Dir/readme.txt/x", b"1");
     assert_eq!(readme_of(&s.from.0.join("Dir")), None);
