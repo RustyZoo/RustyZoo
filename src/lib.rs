@@ -34,6 +34,7 @@ pub mod marketing;
 pub mod mcp;
 pub mod menu;
 mod minimap;
+pub mod modfiles;
 pub mod mods;
 pub mod money;
 pub mod month;

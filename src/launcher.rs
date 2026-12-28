@@ -870,3 +870,6 @@ const SHOW: &str = "showLauncher";
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod shots;
