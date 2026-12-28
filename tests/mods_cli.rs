@@ -149,3 +149,56 @@ fn a_broken_mod_is_one_warning_and_the_run_goes_on() {
     assert_eq!(warnings.len(), 1, "{}", err(&got));
     assert!(warnings[0].contains("left out"));
 }
+
+/// A small program image with a string table, as `lang0.dll` is: zero bytes with these pieces at
+/// these places.
+fn library() -> Vec<u8> {
+    const PIECES: [(usize, &str); 14] = [
+        (0, "4d5a"),
+        (60, "4000000050450000000001"),
+        (84, "e00000000b01"),
+        (180, "10"),
+        (201, "100000f2"),
+        (320, "f200000000100000f20000000002"),
+        (524, "01000100a0000080200000800600000038000080"),
+        (556, "01000000aa00008050000080"),
+        (582, "01000100000068000080"),
+        (606, "01000904000080"),
+        (630, "01000904000090000000b810000005"),
+        (656, "c010000032"),
+        (746, "030045006e0064"),
+        (672, "0400540045005800540004004c0049004f004e000000000068656c6c6f000000020048006900000003005a006f006f00010000d8"),
+    ];
+    let mut bytes = vec![0; 754];
+    for (at, hex) in PIECES {
+        for (i, pair) in hex.as_bytes().chunks(2).enumerate() {
+            let pair = std::str::from_utf8(pair).unwrap();
+            bytes[at + i] = u8::from_str_radix(pair, 16).unwrap();
+        }
+    }
+    bytes
+}
+
+#[test]
+fn strings_reads_the_language_libraries_of_the_mods_it_is_given() {
+    let s = Setup::new("strings");
+    std::fs::write(s.root.join("game/lang0.dll"), library()).unwrap();
+    let libraries = |words: &[&str]| -> Vec<String> {
+        let got = s.run(words);
+        assert!(got.status.success(), "{}", err(&got));
+        let text = out(&got);
+        text.lines()
+            .filter_map(|l| l.strip_prefix("LIB\t").map(String::from))
+            .collect()
+    };
+    assert_eq!(libraries(&["strings"]), ["lang0.dll"]);
+    // The library of a mod folder joins the install's, and the user's own folder is not read.
+    let dir = s.root.join("fan");
+    std::fs::create_dir_all(dir.join("Fan Mod")).unwrap();
+    std::fs::write(dir.join("Fan Mod/lang1.dll"), library()).unwrap();
+    let dir = dir.display().to_string();
+    let wanted = ["Fan Mod/lang1.dll", "lang0.dll"];
+    assert_eq!(libraries(&["--mods", &dir, "strings"]), wanted);
+    assert_eq!(libraries(&["strings", "--mods", &dir]), wanted);
+    assert_eq!(libraries(&["--no-mods", "strings"]), ["lang0.dll"]);
+}
