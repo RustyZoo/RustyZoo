@@ -36,7 +36,7 @@ impl Interface {
     }
 
     /// Adds a button made of its text alone, as the last child of the layout of the button
-    /// `template` and anchored to it: no picture, the font and shadow of the element `style`, the
+    /// `template` and anchored to it: no picture, the font and shadow of the element `style` (the template's own when there is none), the
     /// colours of its text at rest, lit and pressed, at `at` from the top left of the template and
     /// of the size `size`. Nothing is added for a missing element or an id already in use. The
     /// caller resolves the tree again.
@@ -48,10 +48,11 @@ impl Interface {
         size: (i32, i32),
         colors: [Rgb; 3],
     ) -> bool {
-        let found = self.tree.find(template).zip(self.tree.find(style));
-        let Some((t, s)) = found.filter(|_| self.tree.find(id).is_none()) else {
+        let (t, s) = (self.tree.find(template), self.tree.find(style));
+        let Some(t) = t.filter(|_| self.tree.find(id).is_none()) else {
             return false;
         };
+        let s = s.unwrap_or(t);
         let Some(parent) = self.tree.elements[t].parent else {
             return false;
         };
