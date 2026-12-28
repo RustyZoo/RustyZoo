@@ -1,8 +1,8 @@
 //! The game speed of the enhanced profile (not in the original): x1, x4, x8 or x16. A faster speed
 //! runs more simulation steps in the pass where one is due; a step is what it is at x1 (the
 //! same length, the same order, the same draws), so a run at x8 is the run at x1 with eight
-//! times the steps. The interface, the camera, the sounds' clock and the viewers' votes keep real
-//! time: they are not part of a step. The pause, a question and a scenario's hold stop the steps
+//! times the steps. The interface, the camera and the viewers' votes keep real time: they are not
+//! part of a step. The pause, a question and a scenario's hold stop the steps
 //! at any speed, and a pass that runs out of its time budget (a window only) runs fewer steps and
 //! never makes them up later.
 
