@@ -1,6 +1,7 @@
 //! The zoom, rotate, pause and play buttons of the game screen (camera 8.4, ui layout 7.11) and
 //! the keys that press them (input 4.4, 4.5).
 
+use super::game_speed::SPEED_BUTTON;
 use super::*;
 use crate::ui::interface::Message;
 use crate::zoom::Scale;
@@ -9,8 +10,8 @@ pub(super) const ZOOM_IN: i32 = 1007;
 pub(super) const ZOOM_OUT: i32 = 1023;
 pub(super) const ROTATE_CCW: i32 = 1008;
 pub(super) const ROTATE_CW: i32 = 1009;
-const PAUSE: i32 = 1071;
-const PLAY: i32 = 1072;
+pub(super) const PAUSE: i32 = 1071;
+pub(super) const PLAY: i32 = 1072;
 const ALL: [i32; 6] = [ZOOM_IN, ZOOM_OUT, ROTATE_CCW, ROTATE_CW, PAUSE, PLAY];
 
 impl App<'_> {
@@ -46,10 +47,14 @@ impl App<'_> {
     pub(super) fn main_pressed(&mut self) {
         // Before the view toggles, which take every toggle that was deselected.
         self.warning_ticked();
-        let ids = match &mut self.ui {
-            Some(ui) => ui.take_selected_of(&ALL),
+        let (ids, speeds) = match &mut self.ui {
+            Some(ui) => (
+                ui.take_selected_of(&ALL),
+                ui.take_selected_of(&[SPEED_BUTTON]),
+            ),
             None => return,
         };
+        speeds.iter().for_each(|_| self.main_button(SPEED_BUTTON));
         for id in ids {
             // The scenario's rules ask about these buttons too (zoom, rotate, pause, play).
             if let Some(scenario) = self.sim.scenario() {
@@ -67,6 +72,7 @@ impl App<'_> {
         }
         match id {
             PAUSE | PLAY => self.pause_to(id == PAUSE),
+            SPEED_BUTTON => self.cycle_speed(),
             ROTATE_CCW | ROTATE_CW => {
                 self.start_busy();
                 self.rotate(id == ROTATE_CW);
