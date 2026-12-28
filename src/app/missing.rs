@@ -277,4 +277,6 @@ impl App<'_> {
 }
 
 #[cfg(test)]
+mod names_tests;
+#[cfg(test)]
 mod tests;

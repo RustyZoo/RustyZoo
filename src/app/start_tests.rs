@@ -269,6 +269,20 @@ pub(super) fn with_game_held(
     held: bool,
     body: impl FnOnce(&mut App, &Install),
 ) {
+    with_game_mods(name, ini, expansions, more, (catalogue, &[]), held, body);
+}
+
+/// [`with_game_held`] with the mods `mods`, files or folders in the order of use, and the
+/// catalogue the test brings or the one the files make.
+pub(super) fn with_game_mods(
+    name: &str,
+    ini: &str,
+    expansions: i32,
+    more: &[(&str, Vec<u8>)],
+    (catalogue, mods): (Option<Catalogue>, &[PathBuf]),
+    held: bool,
+    body: impl FnOnce(&mut App, &Install),
+) {
     let files = Install::new(&format!("start-{name}"), &[]);
     std::fs::write(files.0.join("saved.zoo"), map()).unwrap();
     std::fs::write(files.0.join("bad.zoo"), b"not a map").unwrap();
@@ -338,7 +352,7 @@ pub(super) fn with_game_held(
         .map(|(_, e)| e.clone())
         .collect();
     let game = cache_install_with(&format!("start-game-{name}"), frame_file(), &extra);
-    let vfs = Vfs::open(&game.0).unwrap();
+    let vfs = Vfs::open_with(&game.0, mods).unwrap();
     let catalogue = catalogue.unwrap_or_else(|| Catalogue::load(&vfs).unwrap());
     let menu_app = if held { App::held_menu } else { App::menu };
     let mut app = menu_app(
