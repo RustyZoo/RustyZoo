@@ -11,8 +11,8 @@ rustyzoo --data "/path/to/Zoo Tycoon" dump-strings lang0.dll   # string table of
 rustyzoo --data "/path/to/Zoo Tycoon" dump-strings lang0.dll --text LION_GENERAL   # one long text, decoded by the language of the entry (UTF-8)
 rustyzoo --data "/path/to/Zoo Tycoon" strings   # the texts as the game resolves them, with the library that supplies each
 rustyzoo --data "/path/to/Zoo Tycoon" check-config   # read all configuration files (.ai, .cfg, .lyt, ...), report what is empty or ignored
-rustyzoo --data "/path/to/Zoo Tycoon" types   # the entity types (class, type, subtype, name id, footprint, base animation), then counts per class
-rustyzoo --data "/path/to/Zoo Tycoon" check-behaviours   # calls per operation name of the behaviour sets of every definition file, and the ambient tables; exit 1 on an unknown operation
+rustyzoo --data "/path/to/Zoo Tycoon" types   # the entity types (class, type, subtype, name id, footprint, base animation), then counts per class; the odd things in the definition files are warnings on standard error, once per run (a game prints them at its start too): a file that cannot be used, a call with an unknown operation, more than 64 MB of definition files (the types read after that have no settings, and a game says so on the message line)
+rustyzoo --data "/path/to/Zoo Tycoon" check-behaviours   # calls per operation name of the behaviour sets of every definition file, and the ambient tables; exit 1 on an unknown operation (a game only warns: the call fails when it runs, as in the original)
 rustyzoo --data "/path/to/Zoo Tycoon" check-behaviours --type lion   # the ambient rows and the calls of one type, as parsed
 rustyzoo check-sprites                            # decode every sprite file; a defective palette is a warning; exit 1 if one fails
 rustyzoo --data "/path/to/Zoo Tycoon" which animals/lion.ai   # which file or archive supplies it, and the copies it hides
