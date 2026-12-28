@@ -10,7 +10,8 @@
 //!   (`fFollow`, `fPlayWith`, `fPlayWithSoud`), become an [`Op`]; the three names, and every
 //!   call whose arguments break the rule of its operation, become [`Op::Fail`], with a warning
 //!   for the arguments;
-//! * any other name is a [`BehaviourError`] that names the section and the call.
+//! * any other name is a call that fails when run too, and one [`BehaviourError`] that names the
+//!   section and the call: the game warns, and `check-behaviours` exits 1.
 //!
 //! The runner of the sets is in [`run`], and the data of the shipped game for it in [`library`].
 
@@ -161,8 +162,8 @@ pub enum Op {
     Fail,
 }
 
-/// A call, the name it was written with (one of [`NAMES`]) and the text it was parsed from, which
-/// a save writes back.
+/// A call, the name it was written with (one of [`NAMES`], empty when the program does not know
+/// it) and the text it was parsed from, which a save writes back.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Call {
     pub name: &'static str,
@@ -217,6 +218,8 @@ pub struct Behaviours {
     pub tables: [Vec<Row>; 4],
     /// One line each for a call whose arguments make it fail and for an invalid table.
     pub warnings: Vec<String>,
+    /// The calls of a name the program does not know, in file order. They fail when run.
+    pub(crate) unknown: Vec<BehaviourError>,
 }
 
 /// A call whose name is not one the program interprets, or that has no name.
@@ -501,9 +504,9 @@ pub(crate) fn parse_call(text: &[u8]) -> Option<(Call, Option<&'static str>)> {
 }
 
 impl Behaviours {
-    /// Reads the sets and tables of a definition file. Stops at the first call with an unknown
-    /// name.
-    pub(crate) fn parse(config: &Config) -> Result<Behaviours, BehaviourError> {
+    /// Reads the sets and tables of a definition file. A call with an unknown name fails when
+    /// run, like one with bad arguments, and is listed in [`Behaviours::unknown`].
+    pub(crate) fn parse(config: &Config) -> Behaviours {
         let mut found = Behaviours::default();
         for (name, section) in config.sections() {
             if name.starts_with(b"BehaviorSet\\")
@@ -512,11 +515,21 @@ impl Behaviours {
                 let mut calls = Vec::new();
                 for (i, text) in section.get_all("f").iter().enumerate() {
                     let section = || String::from_utf8_lossy(name).into_owned();
-                    let (call, defect) = parse_call(text).ok_or_else(|| BehaviourError {
-                        section: section(),
-                        call: i + 1,
-                        text: String::from_utf8_lossy(text).into_owned(),
-                    })?;
+                    let (call, defect) = parse_call(text).unwrap_or_else(|| {
+                        let text = String::from_utf8_lossy(text).into_owned();
+                        let call = Call {
+                            name: "",
+                            op: Op::Fail,
+                            text: text.clone(),
+                        };
+                        let (section, call_at) = (section(), i + 1);
+                        found.unknown.push(BehaviourError {
+                            section,
+                            call: call_at,
+                            text,
+                        });
+                        (call, None)
+                    });
                     if let Some(why) = defect {
                         found.warnings.push(format!(
                             "section [{}], call {}: {} fails when run: {why}",
@@ -553,7 +566,7 @@ impl Behaviours {
                 })
                 .collect();
         }
-        Ok(found)
+        found
     }
 
     /// The sets in ascending order of their section name.
@@ -610,12 +623,13 @@ pub fn survey(vfs: &Vfs) -> Result<Survey, String> {
         }
         for bytes in vfs.read_copies(&member).map_err(|e| e.to_string())? {
             let config = Config::parse(&bytes).map_err(|e| format!("{member}: {e}"))?;
-            let found = Behaviours::parse(&config).map_err(|e| {
+            let found = Behaviours::parse(&config);
+            if let Some(e) = found.unknown.first() {
                 let at = e
                     .line(&bytes)
                     .map_or_else(String::new, |n| format!(" line {n}"));
-                format!("{member}{at}: {e}")
-            })?;
+                return Err(format!("{member}{at}: {e}"));
+            }
             survey
                 .warnings
                 .extend(found.warnings.iter().map(|w| format!("{member}: {w}")));

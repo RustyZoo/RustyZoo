@@ -225,9 +225,7 @@ fn report_config(vfs: &Vfs, out: &mut impl Write, failed: &mut usize) -> io::Res
 /// Prints one line per entity type, then the counts per class. Warnings go to standard error.
 pub fn types(vfs: &Vfs) -> Result<(), CliError> {
     let catalogue = Catalogue::load(vfs)?;
-    for warning in &catalogue.warnings {
-        let _ = writeln!(io::stderr(), "rustyzoo: warning: {warning}");
-    }
+    catalogue.print_warnings();
     let name = |bytes: &[u8]| escape(&String::from_utf8_lossy(bytes));
     let mut report = Report::new();
     for ty in &catalogue.types {
@@ -262,9 +260,7 @@ pub fn check_behaviours(vfs: &Vfs, type_name: Option<&str>) -> Result<(), CliErr
     let mut report = Report::new();
     if let Some(wanted) = type_name {
         let catalogue = Catalogue::load(vfs)?;
-        for warning in &catalogue.warnings {
-            let _ = writeln!(io::stderr(), "rustyzoo: warning: {warning}");
-        }
+        catalogue.print_warnings();
         let ty = catalogue
             .types
             .iter()

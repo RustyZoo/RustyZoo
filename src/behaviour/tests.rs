@@ -1,6 +1,6 @@
 use super::*;
 
-fn parse(text: &str) -> Result<Behaviours, BehaviourError> {
+fn parse(text: &str) -> Behaviours {
     Behaviours::parse(&Config::parse(text.as_bytes()).unwrap())
 }
 
@@ -231,8 +231,7 @@ fn a_file_gives_sets_with_nested_sets_and_tables() {
          [BehaviorSet\\bEmpty]\nx = 1\n\
          [AmbientAnims]\na = 21\na = 100\nb = bCalm\na = -100\na = 20\nb = bIdle\n\
          [AmbientAnimsWater]\na = 1\nb = bWater\n",
-    )
-    .unwrap();
+    );
     assert_eq!(found.sets().count(), 4);
     let idle = found.find(&[b"f"], b"bIdle").unwrap();
     assert_eq!(idle.len(), 2);
@@ -267,10 +266,12 @@ fn a_file_gives_sets_with_nested_sets_and_tables() {
 }
 
 #[test]
-fn an_unknown_name_is_an_error_with_its_section_call_and_line() {
+fn an_unknown_name_is_listed_with_its_section_call_and_line_and_fails_when_run() {
     let text = "; comment\n[Global]\nf = fPlay(x)\n\n[f\\BehaviorSet\\bOne]\nf = fPlay(a)\n\
                 [other]\nf = fNope(1)\n[f\\BehaviorSet\\bOne]\nx = 1\nf = fWait(2)\nf = fPlay(c)\n";
-    let error = parse(text).unwrap_err();
+    let found = parse(text);
+    assert_eq!(found.unknown.len(), 1);
+    let error = &found.unknown[0];
     assert_eq!(
         (error.section.as_str(), error.call, error.text.as_str()),
         ("f\\BehaviorSet\\bOne", 2, "fWait(2)")
@@ -280,8 +281,16 @@ fn an_unknown_name_is_an_error_with_its_section_call_and_line() {
         error.to_string(),
         "section [f\\BehaviorSet\\bOne], call 2: unknown operation in fWait(2)"
     );
+    // The set keeps the call, which fails when it runs, between the known ones.
+    let (_, calls) = found
+        .sets()
+        .find(|(n, _)| *n == b"f\\BehaviorSet\\bOne")
+        .unwrap();
+    let ops: Vec<_> = calls.iter().map(|c| (c.name, c.op == Op::Fail)).collect();
+    assert_eq!(ops, [("fPlay", false), ("", true), ("fPlay", false)]);
     // A call with no `(` has no name.
-    assert!(parse("[BehaviorSet\\x]\nf = fHalt\n").is_err());
+    assert_eq!(parse("[BehaviorSet\\x]\nf = fHalt\n").unknown.len(), 1);
+    assert!(parse("[BehaviorSet\\x]\nf = fHalt()\n").unknown.is_empty());
 }
 
 #[test]
