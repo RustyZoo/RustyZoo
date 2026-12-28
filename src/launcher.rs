@@ -50,7 +50,7 @@ mod focus;
 mod gamecenter;
 pub(crate) mod layout;
 mod lines;
-mod modpage;
+pub(crate) mod modpage;
 mod notes;
 mod panels;
 pub(crate) mod pick;

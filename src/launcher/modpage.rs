@@ -37,6 +37,8 @@ const NAME_RIGHT: i32 = 306;
 const UP: [i32; 2] = [316, 336];
 const DOWN: [i32; 2] = [340, 360];
 const REMOVE: [i32; 2] = [370, 440];
+/// The share of the width of a line that is kept free (one in so many), see [`fitted`].
+const SLACK: i32 = 14;
 /// The colours of a button that does nothing now.
 const OFF: ([Rgb; 3], Rgb) = (GREY, [210, 210, 195]);
 
@@ -135,6 +137,10 @@ type Said = (&'static Tr, String, bool);
 /// Where the files picked and dropped wait for the page, from another thread.
 pub(crate) type Inbox = Arc<Mutex<Vec<PathBuf>>>;
 
+/// Where the files picked wait for the page, as the picker of iOS sees it.
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+pub(crate) type Slot = std::sync::Weak<Mutex<Vec<PathBuf>>>;
+
 /// The page of the mods.
 pub(super) struct Page {
     /// The mods folder, and the folder of the settings that hold the list.
@@ -223,28 +229,34 @@ impl Page {
 
     /// What a click on `hit` does. `window` is where the picker of files opens.
     pub(super) fn act(&mut self, hit: Hit, window: &Window) {
-        let Hit::Mod(hit) = hit else { return };
+        match hit {
+            Hit::Mod(ModHit::Add) => self.pick(window),
+            Hit::Mod(ModHit::Open) => self.open_folder(),
+            Hit::Mod(hit) => self.change(hit),
+            _ => {}
+        }
+    }
+
+    /// What a click does to the list, the questions and the files.
+    pub(super) fn change(&mut self, hit: ModHit) {
         match hit {
             ModHit::On(i) if i < self.lines.len() => {
                 self.lines[i].m.on = !self.lines[i].m.on;
                 self.keep();
             }
             ModHit::Up(i) => self.swap(i.wrapping_sub(1), i),
-            ModHit::Down(i) => self.swap(i, i + 1),
+            ModHit::Down(i) => self.swap(i, i.saturating_add(1)),
             ModHit::Remove(i) => {
                 let line = self.lines.get(i);
-                let ask = line.map(|l| Ask::Remove(l.m.name.clone(), l.name().to_string()));
-                self.ask = ask;
+                self.ask = line.map(|l| Ask::Remove(l.m.name.clone(), l.name().to_string()));
             }
-            ModHit::Add => self.pick(window),
-            ModHit::Open => self.open_folder(),
             ModHit::Yes => match self.ask.take() {
                 Some(Ask::Remove(name, shown)) => self.remove(&name, &shown),
                 Some(Ask::Replace(source, _)) => self.add(&source, true),
                 None => {}
             },
             ModHit::No => self.ask = None,
-            ModHit::On(_) => {}
+            ModHit::On(_) | ModHit::Add | ModHit::Open => {}
         }
     }
 
@@ -448,20 +460,20 @@ impl Page {
         places.into_iter().find(inside).map(|p| p.0)
     }
 
-    /// The line under the title and its colour: what is being done or was done, else the help.
-    fn line(&self, french: bool) -> (String, Rgb) {
+    /// The line under the title, cut to the width of the panel, and its colour: what is being done
+    /// or was done, else the help.
+    fn line(&self, french: bool, font: &Font) -> (Vec<u8>, Rgb) {
+        let room = W - 48;
+        let make = |tr: &Tr, detail: &str, ink| {
+            (fitted(font, |n| tr.fill(french, &[n]), detail, room), ink)
+        };
         if let Some(source) = self.queue.front() {
             let name = source.file_name().map(|n| n.to_string_lossy().into_owned());
-            return (
-                text::MOD_ADDING.fill(french, &[&name.unwrap_or_default()]),
-                NOTE,
-            );
+            return make(&text::MOD_ADDING, &name.unwrap_or_default(), NOTE);
         }
         match &self.said {
-            Some((tr, detail, bad)) => {
-                (tr.fill(french, &[detail]), if *bad { RED } else { LEAF[2] })
-            }
-            None => (text::MODS_NOTE.get(french).to_string(), NOTE),
+            Some((tr, detail, bad)) => make(tr, detail, if *bad { RED } else { LEAF[2] }),
+            None => make(&text::MODS_NOTE, "", NOTE),
         }
     }
 }
@@ -472,6 +484,7 @@ fn area(n: usize, extra: i32) -> [i32; 4] {
 }
 
 /// The address that opens the folder `path` in the file manager.
+#[cfg_attr(target_os = "ios", allow(dead_code))]
 fn file_url(path: &Path) -> String {
     let text = path.to_string_lossy().replace('\\', "/");
     let mut url = String::from("file://");
@@ -511,14 +524,8 @@ pub(super) fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State, page
         INK,
         Justify::Left,
     );
-    let (line, ink) = page.line(fr);
-    write(
-        fb,
-        (&mut fonts.note, 24, W, 95),
-        &to_cp1252(&line),
-        ink,
-        Justify::Left,
-    );
+    let (line, ink) = page.line(fr, &fonts.note);
+    write(fb, (&mut fonts.note, 24, W, 95), &line, ink, Justify::Left);
     let list = area(n, extra);
     bevel(fb, list, [FIELD, SAND[2], SAND[1]], 1);
     let shown = page.shown(n, extra);
@@ -600,7 +607,7 @@ fn paint_row(fb: &mut Framebuffer, fonts: &mut Fonts, (line, at): (&Line, [i32; 
         );
         room -= width + 10;
     }
-    let name = fit(&fonts.body, line.name(), room);
+    let name = fit(&fonts.body, line.name(), room - room / SLACK);
     checkbox(fb, fonts, at, (&name, line.m.on, INK));
 }
 
@@ -640,8 +647,10 @@ fn paint_ask(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State, ask: &Ask, 
 }
 
 /// The text `make` gives for `name` in `room` pixels of `font`: the name is cut at its start, with
-/// "..." in front, until it fits.
+/// "..." in front, until it fits. The text is measured with the font of the layout; the font of a
+/// larger picture is a little wider, so a few pixels of the room are kept free.
 pub(super) fn fitted(font: &Font, make: impl Fn(&str) -> String, name: &str, room: i32) -> Vec<u8> {
+    let room = room - room / SLACK;
     let chars: Vec<char> = name.chars().collect();
     for cut in 0..chars.len() {
         let kept: String = chars[cut..].iter().collect();
@@ -654,11 +663,5 @@ pub(super) fn fitted(font: &Font, make: impl Fn(&str) -> String, name: &str, roo
     to_cp1252(&make(""))
 }
 
-impl Page {
-    pub(super) fn ask_remove_for_shot(&mut self, i: usize) {
-        self.ask = Some(Ask::Remove(self.lines[i].m.name.clone(), self.lines[i].name().to_string()));
-    }
-    pub(super) fn ask_replace_for_shot(&mut self, name: &str) {
-        self.ask = Some(Ask::Replace(PathBuf::from(name), name.to_string()));
-    }
-}
+#[cfg(test)]
+mod tests;

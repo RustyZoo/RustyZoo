@@ -31,24 +31,30 @@ static RZPickerDelegate *delegate;
 }
 @end
 
+// The view controller on top of the key window, or nil.
+static UIViewController *top_controller(void) {
+    UIViewController *top = nil;
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:UIWindowScene.class]) {
+            continue;
+        }
+        for (UIWindow *window in ((UIWindowScene *)scene).windows) {
+            if (window.isKeyWindow) {
+                top = window.rootViewController;
+            }
+        }
+    }
+    while (top.presentedViewController != nil) {
+        top = top.presentedViewController;
+    }
+    return top;
+}
+
 // Safe to call from any thread: the picker is shown by the main queue, which the game's event
 // loop serves.
 void rustyzoo_ios_pick_folder(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
-        UIViewController *top = nil;
-        for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
-            if (![scene isKindOfClass:UIWindowScene.class]) {
-                continue;
-            }
-            for (UIWindow *window in ((UIWindowScene *)scene).windows) {
-                if (window.isKeyWindow) {
-                    top = window.rootViewController;
-                }
-            }
-        }
-        while (top.presentedViewController != nil) {
-            top = top.presentedViewController;
-        }
+        UIViewController *top = top_controller();
         if (top == nil) {
             rustyzoo_ios_picked(NULL);
             return;
@@ -57,6 +63,44 @@ void rustyzoo_ios_pick_folder(void) {
         UIDocumentPickerViewController *picker =
             [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[ UTTypeFolder ]];
         picker.delegate = delegate;
+        [top presentViewController:picker animated:YES completion:nil];
+    });
+}
+
+// The Mods page of the launcher: the picker for `.ztd` and `.zip` files. It copies what is picked
+// into the app first (asCopy), so no security scope is needed; each file's path goes to the
+// engine (src/ios.rs). Closing the picker says nothing.
+extern void rustyzoo_ios_picked_mod(const char *path);
+
+@interface RZModsDelegate : NSObject <UIDocumentPickerDelegate>
+@end
+
+static RZModsDelegate *mods_delegate;
+
+@implementation RZModsDelegate
+- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    for (NSURL *url in urls) {
+        rustyzoo_ios_picked_mod(url.fileSystemRepresentation);
+    }
+}
+@end
+
+void rustyzoo_ios_pick_mods(void) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIViewController *top = top_controller();
+        if (top == nil) {
+            return;
+        }
+        NSMutableArray<UTType *> *types = [NSMutableArray arrayWithObject:UTTypeZIP];
+        UTType *ztd = [UTType typeWithFilenameExtension:@"ztd"];
+        if (ztd != nil) {
+            [types addObject:ztd];
+        }
+        mods_delegate = [[RZModsDelegate alloc] init];
+        UIDocumentPickerViewController *picker =
+            [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:types asCopy:YES];
+        picker.allowsMultipleSelection = YES;
+        picker.delegate = mods_delegate;
         [top presentViewController:picker animated:YES completion:nil];
     });
 }

@@ -1,5 +1,6 @@
 //! The iOS shell (docs/ios.md): the entry through SDL, which owns the application's run loop, and
-//! the pick of the game folder, whose files are copied once into the app's own storage.
+//! the pick of the game folder, whose files are copied once into the app's own storage, and the
+//! pick of the files of mods, which the system copies into the app.
 
 use std::ffi::{CStr, CString, c_char, c_int};
 use std::ops::ControlFlow;
@@ -11,10 +12,14 @@ use rustyzoo::install::{self, Progress};
 use rustyzoo::userdir;
 use sdl3::sys::main::SDL_RunApp;
 
+use crate::launcher::modpage;
 use crate::launcher::pick::{Slot, Told, tell};
 
 /// Where the launcher waits for the folder.
 static WAITING: Mutex<Option<Slot>> = Mutex::new(None);
+
+/// Where the Mods page waits for the files.
+static MODS_WAITING: Mutex<Option<modpage::Slot>> = Mutex::new(None);
 
 /// Held by the copy that runs: they all write to one folder. One that was stopped ends with the
 /// file it is at, and the next waits for that.
@@ -23,6 +28,8 @@ static COPY: Mutex<()> = Mutex::new(());
 unsafe extern "C" {
     /// `ios/picker.m`: shows the picker, which ends in [`rustyzoo_ios_picked`].
     fn rustyzoo_ios_pick_folder();
+    /// `ios/picker.m`: shows the picker of mod files, which ends in [`rustyzoo_ios_picked_mod`].
+    fn rustyzoo_ios_pick_mods();
     /// `ios/picker.m`: keeps the folder out of the backups.
     fn rustyzoo_ios_exclude_from_backup(path: *const c_char);
     /// `ios/picker.m`: starts the security scope of a file that Files opens in place.
@@ -87,6 +94,33 @@ pub fn pick_folder(slot: Slot) {
     }
     // SAFETY: the function takes no argument; the picker runs on the main queue.
     unsafe { rustyzoo_ios_pick_folder() }
+}
+
+/// Shows the picker of mod files; the paths of the files land in `slot`.
+pub fn pick_mods(slot: modpage::Slot) {
+    if let Ok(mut waiting) = MODS_WAITING.lock() {
+        *waiting = Some(slot);
+    }
+    // SAFETY: the function takes no argument; the picker runs on the main queue.
+    unsafe { rustyzoo_ios_pick_mods() }
+}
+
+/// One file of the mods picker, on the main thread: the path of its copy in the app.
+#[unsafe(no_mangle)]
+pub extern "C" fn rustyzoo_ios_picked_mod(path: *const c_char) {
+    if path.is_null() {
+        return;
+    }
+    // SAFETY: the picker passes a NUL-terminated string that lives for the call.
+    let path = PathBuf::from(std::ffi::OsStr::from_bytes(
+        unsafe { CStr::from_ptr(path) }.to_bytes(),
+    ));
+    let slot = MODS_WAITING.lock().ok().and_then(|waiting| waiting.clone());
+    if let Some(inbox) = slot.and_then(|slot| slot.upgrade())
+        && let Ok(mut inbox) = inbox.lock()
+    {
+        inbox.push(path);
+    }
 }
 
 /// The answer of the picker, on the main thread: the path the player picked, or NULL.

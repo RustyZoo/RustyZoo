@@ -61,7 +61,7 @@ table! {
     CHANGELOG = "Changelog", "Nouveautés";
     SETTINGS = "Settings", "Réglages";
     MODS = "Mods", "Mods";
-    MODS_NOTE = "The first mod wins. Changes apply the next time the game starts.", "Le premier mod l'emporte. Les changements comptent au prochain démarrage du jeu.";
+    MODS_NOTE = "The first mod wins. Changes apply the next time the game starts.", "Le premier mod l'emporte. Les changements comptent au prochain démarrage.";
     ADD_MOD = "Add a mod", "Ajouter un mod";
     OPEN_FOLDER = "Open the folder", "Ouvrir le dossier";
     MODS_EMPTY_1 = "Mods add or change things in the game, like animals.", "Les mods ajoutent ou changent des éléments du jeu, comme des animaux.";

@@ -13,7 +13,8 @@ fn save(fb: &Framebuffer, name: &str) {
 
 fn zip(name: &str) -> Vec<u8> {
     let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    z.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+    z.start_file(name, zip::write::SimpleFileOptions::default())
+        .unwrap();
     z.write_all(b"x").unwrap();
     z.finish().unwrap().into_inner()
 }
@@ -36,10 +37,20 @@ fn shots() {
     std::fs::create_dir_all(&user).unwrap();
     std::fs::write(mods.join("Safari Pack.ztd"), zip("a.ai")).unwrap();
     std::fs::write(mods.join("Winter Animals.zip"), zip("b.ai")).unwrap();
-    std::fs::write(mods.join("Old Lions.ztd"), b"this is not a zip file at all, just text").unwrap();
+    std::fs::write(
+        mods.join("Old Lions.ztd"),
+        b"this is not a zip file at all, just text",
+    )
+    .unwrap();
     std::fs::create_dir_all(mods.join("Big Tanks/animals")).unwrap();
     std::fs::write(mods.join("Blue Zebras.ztd"), zip("c.ai")).unwrap();
-    rustyzoo::userdir::save(&user, "RustyZoo", "mods", "+Safari Pack.ztd|+Winter Animals.zip|+Old Lions.ztd|-Big Tanks|+Blue Zebras.ztd").unwrap();
+    rustyzoo::userdir::save(
+        &user,
+        "RustyZoo",
+        "mods",
+        "+Safari Pack.ztd|+Winter Animals.zip|+Old Lions.ztd|-Big Tanks|+Blue Zebras.ztd",
+    )
+    .unwrap();
     for fr in [false, true] {
         let tag = if fr { "fr" } else { "en" };
         let mut state = tests_state(true, [true, true]);
@@ -59,11 +70,15 @@ fn shots() {
     let mut state = tests_state(true, [true, true]);
     state.french = true;
     let mut page = modpage::Page::open(Some(mods.clone()), Some(user.clone()));
-    page.ask_remove_for_shot(2);
+    page.change(modpage::ModHit::Remove(2));
     state.mods = Some(page);
     shot(&state, "remove-fr", 960);
     let mut page = modpage::Page::open(Some(mods.clone()), Some(user.clone()));
-    page.ask_replace_for_shot("Safari Pack.ztd");
+    let other = base.join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join("Safari Pack.ztd"), zip("z.ai")).unwrap();
+    page.dropped(other.join("Safari Pack.ztd").to_str().unwrap());
+    page.tick();
     state.mods = Some(page);
     shot(&state, "replace-fr", 960);
     state.mods = Some(modpage::Page::open(Some(mods.clone()), Some(user.clone())));
