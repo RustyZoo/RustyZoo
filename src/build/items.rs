@@ -215,7 +215,7 @@ pub(super) fn order(ty: &EntityType, tag: &str) -> [f32; 5] {
 
 /// The icons of a type, as the animation names its sections give them (entity types 9.4): the
 /// `Icon` values of the first section that has some, in file order.
-pub(super) fn icons(ty: &EntityType) -> Vec<String> {
+pub(crate) fn icons(ty: &EntityType) -> Vec<String> {
     let Some(config) = ty.config.as_deref() else {
         return Vec::new();
     };

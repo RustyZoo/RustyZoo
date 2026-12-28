@@ -21,7 +21,7 @@
 
 mod catalogue;
 pub(crate) use catalogue::is_of_class;
-pub use catalogue::{Catalogue, Loader};
+pub use catalogue::{Catalogue, Loader, is_registry, who};
 mod stems;
 pub(crate) use stems::{user_list, user_number};
 

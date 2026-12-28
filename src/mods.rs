@@ -48,6 +48,24 @@ pub struct Mod {
     pub on: bool,
 }
 
+impl Mod {
+    /// The name the Mods page shows: an archive without its ending.
+    pub fn shown(&self) -> &str {
+        display(&self.name, self.folder)
+    }
+}
+
+/// The name of a mod as the player reads it: an archive without its ending.
+pub fn display(name: &str, folder: bool) -> &str {
+    let lower = name.to_ascii_lowercase();
+    let ending = lower.ends_with(".ztd") || lower.ends_with(".zip");
+    if ending && !folder {
+        &name[..name.len() - ".ztd".len()]
+    } else {
+        name
+    }
+}
+
 /// The list of the user folder `user_dir`, as saved; empty if there is none.
 pub fn read(user_dir: &Path) -> Vec<Entry> {
     userdir::setting(user_dir, SECTION, KEY).map_or_else(Vec::new, |text| parse(&text))
@@ -297,6 +315,15 @@ mod tests {
         // No folder, no mods and no warning.
         assert!(list(&dir.0.join("none"), &saved, &mut warnings).is_empty());
         assert!(warnings.is_empty());
+    }
+
+    #[test]
+    fn the_mods_page_shows_an_archive_without_its_ending_and_a_folder_as_it_is() {
+        assert_eq!(display("Zebras.ztd", false), "Zebras");
+        assert_eq!(display("Tanks.ZIP", false), "Tanks");
+        assert_eq!(display("Old Lions", true), "Old Lions");
+        assert_eq!(display("Folder.ztd", true), "Folder.ztd");
+        assert_eq!(display("x", false), "x");
     }
 
     #[test]
