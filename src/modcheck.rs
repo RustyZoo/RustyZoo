@@ -184,8 +184,9 @@ pub fn check(base: &Vfs, with: &Vfs, mods: &[Mod]) -> Result<Report, String> {
         }
         let vfs = Vfs::of_mod(&m.path);
         let all = vfs.list(None);
-        let held: BTreeSet<String> = (all.iter().cloned())
+        let held: BTreeSet<String> = (all.iter())
             .filter(|n| !NOT_GAME_FILES.contains(&n.rsplit('.').next().unwrap_or("")))
+            .cloned()
             .collect();
         report.mods.push(ModSummary {
             name: name.clone(),
@@ -381,10 +382,9 @@ fn no_names(
     let mut ids: BTreeMap<usize, BTreeSet<i32>> = BTreeMap::new();
     for ty in &cat.types {
         let id = ty.name_id;
-        if id > 0 && !is_user_id(id) && tables.string(id as u32).is_empty() {
-            if let Some(i) = owner(ty) {
-                ids.entry(i).or_default().insert(id);
-            }
+        let nameless = id > 0 && !is_user_id(id) && tables.string(id as u32).is_empty();
+        if let Some(i) = owner(ty).filter(|_| nameless) {
+            ids.entry(i).or_default().insert(id);
         }
     }
     for (i, ids) in ids {
@@ -468,6 +468,27 @@ fn picture_usable(vfs: &Vfs, member: &str) -> bool {
     AnimSet::load(vfs, member).is_ok_and(|set| set.files.iter().all(|f| vfs.contains(f)))
 }
 
+/// The `extragoals` patterns of a kind of scenario, the goal files of the game each lists, and how
+/// many scenarios have them.
+struct GoalKind {
+    patterns: Vec<(String, String)>,
+    lists: Vec<Vec<String>>,
+    count: usize,
+}
+
+impl GoalKind {
+    /// Whether the goal file `file` would come before a goal file of the game in these scenarios.
+    fn lists_after(&self, file: &str) -> bool {
+        let matches = |(prefix, suffix): &(String, String)| {
+            file.starts_with(prefix.as_str()) && file.ends_with(suffix.as_str())
+        };
+        (self.patterns.iter().position(matches)).is_some_and(|at| {
+            self.lists[at].iter().any(|n| n.as_str() > file)
+                || self.lists[at + 1..].iter().any(|l| !l.is_empty())
+        })
+    }
+}
+
 /// Goal files of mods that sort before goal files of the game (`mods` 14.2): a scenario lists the
 /// files of each `extragoals` pattern in byte order, one pattern after the other, and the goal
 /// states of a saved zoo are read back by position.
@@ -494,29 +515,21 @@ fn goal_order(
             *scenarios.entry(patterns).or_default() += 1;
         }
     }
-    let lists: Vec<(Vec<(String, String)>, usize, Vec<Vec<String>>)> = scenarios
+    let kinds: Vec<GoalKind> = scenarios
         .into_iter()
-        .map(|(patterns, n)| {
-            let lists = (patterns.iter())
+        .map(|(patterns, count)| GoalKind {
+            lists: (patterns.iter())
                 .map(|(prefix, suffix)| base.listed(prefix, suffix))
-                .collect();
-            (patterns, n, lists)
+                .collect(),
+            patterns,
+            count,
         })
         .collect();
     for (held, name) in files.iter().zip(shown) {
         for file in held.iter().filter(|n| !base_names.contains(*n)) {
-            let affected: usize = lists
-                .iter()
-                .filter(|(patterns, _, lists)| {
-                    let at = patterns
-                        .iter()
-                        .position(|(p, s)| file.starts_with(p) && file.ends_with(s));
-                    at.is_some_and(|at| {
-                        lists[at].iter().any(|n| n > file)
-                            || lists[at + 1..].iter().any(|l| !l.is_empty())
-                    })
-                })
-                .map(|(_, n, _)| n)
+            let affected: usize = (kinds.iter())
+                .filter(|k| k.lists_after(file))
+                .map(|k| k.count)
                 .sum();
             if affected > 0 {
                 let (name, file) = (name.clone(), file.clone());

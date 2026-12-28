@@ -318,6 +318,15 @@ mod tests {
     }
 
     #[test]
+    fn the_mods_page_shows_an_archive_without_its_ending_and_a_folder_as_it_is() {
+        assert_eq!(display("Zebras.ztd", false), "Zebras");
+        assert_eq!(display("Tanks.ZIP", false), "Tanks");
+        assert_eq!(display("Old Lions", true), "Old Lions");
+        assert_eq!(display("Folder.ztd", true), "Folder.ztd");
+        assert_eq!(display("x", false), "x");
+    }
+
+    #[test]
     fn only_a_name_the_settings_file_gives_back_as_written_can_be_listed() {
         assert!(listable("Old Lions.ztd") && listable("a b"));
         for bad in ["a|b.ztd", "a\tb", "a\nb", " a", "a ", "\u{a0}a"] {

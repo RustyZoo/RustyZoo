@@ -295,3 +295,38 @@ fn no_mods_and_mods_that_are_off_are_nothing_to_check() {
         Report::default()
     );
 }
+
+/// An archive mod: a stored ZIP file with these members, written as `name` in `mods`.
+fn archive(mods: &TempDir, name: &str, members: &[(&str, String)]) {
+    use std::io::Write;
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let stored =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    for (member, text) in members {
+        zip.start_file(*member, stored).unwrap();
+        zip.write_all(text.as_bytes()).unwrap();
+    }
+    mods.write(name, &zip.finish().unwrap().into_inner());
+}
+
+#[test]
+fn archive_mods_are_looked_at_and_shown_without_their_ending() {
+    let (game, mods) = (game(), TempDir::new("mc-zip"));
+    let members = |id: i32| {
+        [
+            ("food_zeb.cfg", "[food]\nzeb = food/zeb.cfg\n".to_string()),
+            ("food/zeb.cfg", definition(id, "")),
+            (
+                "food/zeb/idle/idle.ani",
+                "[animation]\ndir0=food\ndir1=zeb\nanimation=spr\n".to_string(),
+            ),
+            ("food/zeb/spr", "sprite".to_string()),
+        ]
+    };
+    archive(&mods, "Zebras.ztd", &members(5000));
+    assert!(run(&game, &mods, "").findings.is_empty());
+    archive(&mods, "Other.zip", &members(5001));
+    let report = run(&game, &mods, "+Zebras.ztd|+Other.zip");
+    assert!(lines(&report)[0].starts_with("Zebras and Other both have the registry"));
+    assert_eq!(report.mods[0].files, 4);
+}

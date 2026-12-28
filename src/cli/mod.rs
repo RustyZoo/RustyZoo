@@ -384,11 +384,12 @@ mod tests {
         ))
     }
 
-    /// Only a player's window reads the mods folder: not a headless, scripted, seeded, replayed or
+    /// Only a player's window (and the check of the mods) reads the mods folder: not a headless, scripted, seeded, replayed or
     /// picture run, and not a command.
     #[test]
     fn only_a_players_own_game_reads_the_mods_folder() {
         assert!(own(&[]) && own(&["run"]) && own(&["run", "maps/a.zoo"]));
+        assert!(own(&["check-mods"]) && !own(&["check-config"]));
         assert!(own(&["run", "--log", "x"]) && own(&["run", "--size", "800x600"]));
         assert!(own(&["Saved Games/a.zoo"]) && own(&["a.zoo", "other.zoo"]));
         for not in [
