@@ -401,26 +401,6 @@ impl State {
         }
     }
 
-    /// The rows one step of the wheel moves: three, but never more than the rows of the Mods list,
-    /// so that a step skips none that was not shown.
-    fn wheel_step(&self, (n, extra): (usize, i32)) -> i32 {
-        let on_mods = self.mods.is_some()
-            && self.offer.is_none()
-            && self.log.is_none()
-            && self.settings.is_none();
-        if on_mods {
-            (modpage::rows_in(n, extra) as i32).min(3)
-        } else {
-            3
-        }
-    }
-
-    /// Scrolls by `clicks` steps of the wheel, up when positive.
-    fn wheel(&mut self, clicks: i32, fonts: &Fonts, ne: (usize, i32)) {
-        let by = clicks.saturating_mul(-self.wheel_step(ne));
-        self.scroll(by, fonts, ne);
-    }
-
     /// The extra height of the window: the row of trial buttons, reserved for the whole run.
     fn extra(&self) -> i32 {
         if self.row { trial::ROW } else { 0 }
@@ -633,7 +613,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                     ..
                 }) if !state.busy => return Ok(false),
                 Some(Event::MouseWheel { integer_y, .. }) => {
-                    state.wheel(integer_y, &fonts, (n, extra));
+                    state.scroll(integer_y.saturating_mul(-WHEEL_ROWS), &fonts, (n, extra));
                 }
                 Some(Event::DropFile { ref filename, .. }) => {
                     state
@@ -884,6 +864,10 @@ fn tests_state(playable: bool, asks: [bool; 2]) -> State {
     state.row = !playable;
     state
 }
+
+/// The rows one step of the mouse wheel moves. The Mods list shows at least as many at every
+/// size, so a step skips none that was not shown.
+const WHEEL_ROWS: i32 = 3;
 
 /// The settings key of that box, `[RustyZoo] showLauncher`.
 const SHOW: &str = "showLauncher";

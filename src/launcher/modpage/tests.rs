@@ -818,23 +818,22 @@ fn a_mod_with_a_text_has_a_read_me_button_in_the_room_before_the_arrows_but_not_
 }
 
 #[test]
-fn the_list_shows_three_rows_at_the_smallest_size_and_a_wheel_step_skips_none() {
+fn the_list_shows_at_least_a_wheel_step_of_rows_at_every_size_so_a_step_skips_none() {
     let dirs = Dirs::new("wheel");
-    for i in 0..5 {
+    for i in 0..9 {
         dirs.archive(&format!("mod{i}.ztd"));
     }
     let mut state = tests_state(true, [true, true]);
     state.mods = Some(dirs.page());
     let fonts = Fonts::new();
+    let step = crate::launcher::WHEEL_ROWS;
     for n in 0..=2 {
         for extra in [0, trial::ROW] {
             let rows = rows_in(n, extra);
-            assert!(rows >= 3, "{n} {extra}");
-            let step = state.wheel_step((n, extra));
-            assert_eq!(step as usize, rows.min(3), "{n} {extra}");
+            assert!(rows as i32 >= step, "{n} {extra}: {rows}");
             // Wheel down to the end: every row of the list is shown once at least.
-            let mut seen = vec![false; 5];
-            for _ in 0..6 {
+            let mut seen = vec![false; 9];
+            for _ in 0..9 {
                 let page = state.mods.as_ref().unwrap();
                 page.shown(n, extra).for_each(|i| seen[i] = true);
                 state.scroll(step, &fonts, (n, extra));
@@ -843,9 +842,6 @@ fn the_list_shows_three_rows_at_the_smallest_size_and_a_wheel_step_skips_none() 
             state.scroll(i32::MIN, &fonts, (n, extra));
         }
     }
-    // The other boxes keep their speed.
-    state.mods = None;
-    assert_eq!(state.wheel_step((2, 0)), 3);
 }
 
 #[test]
