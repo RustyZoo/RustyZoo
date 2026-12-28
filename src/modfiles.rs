@@ -2,22 +2,26 @@
 //! mod from a file or a folder the player picked, and removes one. The original is never changed.
 //!
 //! An archive (`.ztd` or `.zip`) is copied as it is, except a `.zip` that wraps a mod: one that
-//! holds `.ztd` or `lang*.dll` files, at its root or in one folder, and possibly under a folder
-//! named `dlupdate` or `updates`. The game opens no archive inside a ZIP file, so such a file is
-//! unpacked to a folder named like the ZIP file, with those files directly in it (see [`wrapped`]).
-//! A folder is copied with what is in it. Whatever is made is built in a hidden folder beside the
-//! mod, with a name the list of mods leaves out, and renamed at the end: a failure leaves nothing.
+//! holds `.ztd` or `lang*.dll` files at any depth, possibly under a folder named `dlupdate` or
+//! `updates`, or another ZIP file that does. The game opens no archive inside a ZIP file, so such
+//! a file is unpacked to a folder named like the ZIP file, with the files of its shallowest level
+//! directly in it. Every other `.ztd` of the ZIP file is an option: a mod of its own, a file named
+//! after the ZIP file and the option (see [`wrapped`]). A `.zip` with no mod in it, or a damaged
+//! one, is refused. A folder is copied with what is in it. Whatever is made is built in hidden
+//! files beside the mod, with names the list of mods leaves out, and renamed at the end: a failure
+//! leaves nothing.
 //!
 //! Nothing here goes outside the mods folder: a ZIP file with a path that leaves its folder, or a
 //! link, is refused, and so is a folder with a link in it.
 
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::mods::listable;
 
 mod wrapped;
+mod zipfile;
 use wrapped::Plan;
 
 /// The most files one mod added from a folder or unpacked from a ZIP file may hold.
@@ -40,6 +44,10 @@ pub enum AddError {
     Unsafe,
     /// More files or bytes than [`MAX_FILES`] and [`MAX_BYTES`].
     TooBig,
+    /// A `.zip` file with no mod in it.
+    NoMod,
+    /// A `.zip` file that is damaged, or not one this reads.
+    Damaged,
     /// The system or the content failed: the reason, in English.
     Io(String),
 }
@@ -68,10 +76,21 @@ impl Budget {
     }
 }
 
+/// What [`add`] made.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Added {
+    /// The name of the mod, in the folder.
+    pub name: String,
+    /// The names of its options, which are not part of it: mods of their own, to be turned off and
+    /// put before it.
+    pub options: Vec<String>,
+}
+
 /// Adds the mod at `source`, a `.ztd` or `.zip` file or a folder, to the folder `mods` (made if it
-/// is missing), and gives the name of the mod made there. A mod of that name already there is
-/// kept and gives [`AddError::Taken`], unless `replace`.
-pub fn add(mods: &Path, source: &Path, replace: bool) -> Result<String, AddError> {
+/// is missing), and gives the name of the mod made there, and of its options. A mod of that name
+/// already there is kept and gives [`AddError::Taken`], unless `replace`; an option takes a free
+/// name.
+pub fn add(mods: &Path, source: &Path, replace: bool) -> Result<Added, AddError> {
     let meta = fs::metadata(source)?;
     let from = source.file_name().and_then(|n| n.to_str());
     let lower = from.unwrap_or_default().to_ascii_lowercase();
@@ -94,9 +113,13 @@ pub fn add(mods: &Path, source: &Path, replace: bool) -> Result<String, AddError
         return Err(AddError::BadName);
     }
     let target = mods.join(name);
+    let alone = |name: &str| Added {
+        name: name.to_string(),
+        options: Vec::new(),
+    };
     if target.symlink_metadata().is_ok() {
         if same(&target, source) {
-            return Ok(name.to_string());
+            return Ok(alone(name));
         }
         if !replace {
             return Err(AddError::Taken(name.to_string()));
@@ -108,14 +131,65 @@ pub fn add(mods: &Path, source: &Path, replace: bool) -> Result<String, AddError
     fs::create_dir_all(mods)?;
     let temp = mods.join(format!(".{name}.adding"));
     remove_any(&temp);
+    // The options: their names, and the hidden files they are built in.
+    let mut options: Vec<(String, PathBuf)> = Vec::new();
+    if let Plan::Wrapped(w) = &plan {
+        for words in w.options() {
+            let own = free_name(mods, name, words, &options);
+            let hidden = mods.join(format!(".{own}.adding"));
+            options.push((own, hidden));
+        }
+    }
+    let mut put_options = Vec::new();
     let made = match &plan {
-        Plan::Wrapped(items) => wrapped::extract(source, items, &temp),
+        Plan::Wrapped(w) => {
+            let files: Vec<PathBuf> = options.iter().map(|o| o.1.clone()).collect();
+            w.extract(source, &temp, &files)
+        }
         Plan::Plain if meta.is_dir() => copy_folder(source, &temp, 0, &mut Budget::default()),
         Plan::Plain => fs::copy(source, &temp).map(drop).map_err(AddError::from),
     };
-    made.and_then(|()| put(&temp, &target, mods, name))
-        .inspect_err(|_| remove_any(&temp))?;
-    Ok(name.to_string())
+    let done = made.and_then(|()| {
+        for (own, hidden) in &options {
+            put(hidden, &mods.join(own), mods, own)?;
+            put_options.push(own);
+        }
+        put(&temp, &target, mods, name)
+    });
+    if let Err(e) = done {
+        remove_any(&temp);
+        options.iter().for_each(|o| remove_any(&o.1));
+        put_options.iter().for_each(|o| remove_any(&mods.join(o)));
+        return Err(e);
+    }
+    Ok(Added {
+        name: name.to_string(),
+        options: options.into_iter().map(|o| o.0).collect(),
+    })
+}
+
+/// The file name of an option of the mod `name`: `name, words.ztd`, made safe for any system, with
+/// a number when a mod of that name is there already or among the `taken`.
+fn free_name(mods: &Path, name: &str, words: &str, taken: &[(String, PathBuf)]) -> String {
+    let plain = |c: char| c.is_alphanumeric() || " ._-()[]+,'&!".contains(c);
+    let base: String = format!("{name}, {words}")
+        .chars()
+        .map(|c| if plain(c) { c } else { '_' })
+        .take(120)
+        .collect();
+    let base = base.trim_end_matches(['.', ' ', ',']);
+    let free = |own: &str| {
+        mods.join(own).symlink_metadata().is_err()
+            && !taken.iter().any(|t| t.0.eq_ignore_ascii_case(own))
+    };
+    let first = format!("{base}.ztd");
+    if free(&first) {
+        return first;
+    }
+    (2..)
+        .map(|n| format!("{base} {n}.ztd"))
+        .find(|own| free(own))
+        .unwrap_or(first)
 }
 
 /// Whether the two paths are the same file or folder.
@@ -180,6 +254,24 @@ fn copy_folder(from: &Path, to: &Path, depth: usize, budget: &mut Budget) -> Res
         }
     }
     Ok(())
+}
+
+/// The text file of the mod folder `dir` to read first, if it holds any: one named like a read-me
+/// (`readme`, `read me`, `lisez`), else the first by name.
+pub fn readme_of(dir: &Path) -> Option<PathBuf> {
+    let mut texts: Vec<(String, PathBuf)> = fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .filter_map(|e| {
+            let name = e.file_name().into_string().ok()?.to_ascii_lowercase();
+            name.ends_with(".txt").then(|| (name, e.path()))
+        })
+        .collect();
+    texts.sort();
+    let named = |n: &str| ["read", "lisez"].iter().any(|k| n.contains(k));
+    let first = texts.iter().position(|t| named(&t.0)).unwrap_or(0);
+    texts.into_iter().nth(first).map(|t| t.1)
 }
 
 /// Deletes the mod `name` of the folder `mods`: its file or folder, or a link to it, and never

@@ -94,7 +94,7 @@ pub fn run(args: Vec<OsString>) -> Result<(), CliError> {
         ["dump-strings", dll, "--text", name] => {
             files::dump_strings(game_folder(data_dir)?, dll, Some(name))
         }
-        ["strings"] => files::merged_strings(&game_folder(data_dir)?),
+        ["strings"] => files::merged_strings(&open_game(data_dir)?),
         ["types"] => files::types(&open_game(data_dir)?),
         ["check-config"] => files::check_config(&open_game(data_dir)?),
         ["check-behaviours"] => files::check_behaviours(&open_game(data_dir)?, None),

@@ -34,6 +34,10 @@ const ROW: i32 = 22;
 const BUTTON: i32 = 18;
 /// The right end of the box and the name, and the places of the arrows and of Remove.
 const NAME_RIGHT: i32 = 306;
+/// Where the name ends on the line of a mod that has a text to read, and the place of the Read me
+/// button that takes the room between it and the arrows.
+const NAME_RIGHT_READ: i32 = 218;
+const READ: [i32; 2] = [224, 306];
 /// The room kept between the list's edge and the first box, and above the first row.
 const LEFT: i32 = 30;
 const ABOVE: i32 = 4;
@@ -53,6 +57,8 @@ pub(super) enum ModHit {
     Up(usize),
     Down(usize),
     Remove(usize),
+    /// Opens the text that comes with the mod.
+    Read(usize),
     Add,
     Open,
     /// The answer to the question asked: do it, or not.
@@ -64,7 +70,11 @@ impl ModHit {
     /// The row of a hit on a mod, and the same column on another row.
     fn row(self) -> Option<usize> {
         match self {
-            ModHit::On(i) | ModHit::Up(i) | ModHit::Down(i) | ModHit::Remove(i) => Some(i),
+            ModHit::On(i)
+            | ModHit::Up(i)
+            | ModHit::Down(i)
+            | ModHit::Remove(i)
+            | ModHit::Read(i) => Some(i),
             _ => None,
         }
     }
@@ -75,6 +85,7 @@ impl ModHit {
             ModHit::Up(_) => ModHit::Up(i),
             ModHit::Down(_) => ModHit::Down(i),
             ModHit::Remove(_) => ModHit::Remove(i),
+            ModHit::Read(_) => ModHit::Read(i),
             other => other,
         }
     }
@@ -105,6 +116,8 @@ impl Problem {
 struct Line {
     m: Mod,
     problem: Option<Problem>,
+    /// The text file that comes with the mod, for a folder that has one.
+    readme: Option<PathBuf>,
 }
 
 impl Line {
@@ -133,9 +146,9 @@ enum Ask {
     Replace(PathBuf, String),
 }
 
-/// What the line under the title says: a text of the table and what fills its hole, and whether
-/// it is bad news.
-type Said = (&'static Tr, String, bool);
+/// What the line under the title says: a text of the table, what fills its hole (a name), whether
+/// it is bad news, and a number for a second hole.
+type Said = (&'static Tr, String, bool, usize);
 
 /// Where the files picked and dropped wait for the page, from another thread.
 pub(crate) type Inbox = Arc<Mutex<Vec<PathBuf>>>;
@@ -218,13 +231,14 @@ impl Page {
                         true => Problem::Unreadable,
                         false => Problem::NotZip,
                     });
-                Line { m, problem }
+                let readme = m.folder.then(|| modfiles::readme_of(&m.path)).flatten();
+                Line { m, problem, readme }
             })
             .collect();
     }
 
     fn say(&mut self, tr: &'static Tr, detail: &str, bad: bool) {
-        self.said = Some((tr, detail.to_string(), bad));
+        self.said = Some((tr, detail.to_string(), bad, 0));
     }
 
     /// Keeps the list as it is shown.
@@ -256,6 +270,7 @@ impl Page {
         match hit {
             Hit::Mod(ModHit::Add) => self.pick(window),
             Hit::Mod(ModHit::Open) => self.open_folder(),
+            Hit::Mod(ModHit::Read(i)) => self.open_readme(i),
             Hit::Mod(hit) => self.change(hit),
             _ => {}
         }
@@ -280,7 +295,7 @@ impl Page {
                 None => {}
             },
             ModHit::No => self.ask = None,
-            ModHit::On(_) | ModHit::Add | ModHit::Open => {}
+            ModHit::Read(_) | ModHit::On(_) | ModHit::Add | ModHit::Open => {}
         }
     }
 
@@ -324,25 +339,71 @@ impl Page {
             self.queue.clear();
             return;
         };
-        let (tr, detail, bad) = match modfiles::add(&dir, source, replace) {
-            Ok(name) if replace => (&text::MOD_REPLACED, name, false),
-            Ok(name) => (&text::MOD_ADDED, name, false),
+        let (tr, detail, bad, more) = match modfiles::add(&dir, source, replace) {
+            Ok(added) if !added.options.is_empty() => {
+                let more = added.options.len();
+                let tr = if more == 1 {
+                    &text::MOD_ADDED_1
+                } else {
+                    &text::MOD_ADDED_N
+                };
+                self.reload();
+                self.put_options(&added);
+                self.said = Some((tr, display(&added.name, false).to_string(), false, more));
+                return;
+            }
+            Ok(added) if replace => (&text::MOD_REPLACED, added.name, false, 0),
+            Ok(added) => (&text::MOD_ADDED, added.name, false, 0),
             Err(AddError::Taken(name)) => {
                 self.ask = Some(Ask::Replace(source.to_path_buf(), name));
                 return;
             }
-            Err(AddError::NotAMod) => (&text::NOT_A_MOD, String::new(), true),
-            Err(AddError::BadName) => (&text::MOD_NAME, String::new(), true),
-            Err(AddError::Unsafe) => (&text::MOD_UNSAFE, String::new(), true),
-            Err(AddError::TooBig) => (&text::MOD_TOO_BIG, String::new(), true),
+            Err(AddError::NotAMod) => (&text::NOT_A_MOD, String::new(), true, 0),
+            Err(AddError::BadName) => (&text::MOD_NAME, String::new(), true, 0),
+            Err(AddError::Unsafe) => (&text::MOD_UNSAFE, String::new(), true, 0),
+            Err(AddError::TooBig) => (&text::MOD_TOO_BIG, String::new(), true, 0),
+            Err(AddError::NoMod) => (&text::MOD_NO_MOD, String::new(), true, 0),
+            Err(AddError::Damaged) => (&text::MOD_DAMAGED, String::new(), true, 0),
             Err(AddError::Io(why)) => {
                 rustyzoo::sayln!("rustyzoo: warning: the mod is not added: {why}");
-                (&text::MOD_NOT_ADDED, why, true)
+                (&text::MOD_NOT_ADDED, why, true, 0)
             }
         };
-        self.said = Some((tr, detail, bad));
+        self.said = Some((tr, detail, bad, more));
         self.reload();
     }
+
+    /// Puts the options of a mod just added before it, turned off, and keeps the list.
+    fn put_options(&mut self, added: &modfiles::Added) {
+        let is_option = |l: &Line| added.options.contains(&l.m.name);
+        let (mut options, mut rest): (Vec<Line>, Vec<Line>) = std::mem::take(&mut self.lines)
+            .into_iter()
+            .partition(is_option);
+        for line in &mut options {
+            line.m.on = false;
+        }
+        let at = rest.iter().position(|l| l.m.name == added.name);
+        let at = at.unwrap_or(rest.len());
+        rest.splice(at..at, options);
+        self.lines = rest;
+        self.keep();
+    }
+
+    /// Opens the text that comes with the mod on row `i` in the program the system has for it.
+    #[cfg(not(target_os = "ios"))]
+    fn open_readme(&mut self, i: usize) {
+        let Some(path) = self.lines.get(i).and_then(|l| l.readme.clone()) else {
+            return;
+        };
+        if let Err(e) = sdl3::url::open_url(&file_url(&path)) {
+            rustyzoo::sayln!("rustyzoo: warning: the text does not open: {e}");
+            self.say(&text::FOLDER_NOT_OPENED, "", true);
+        }
+    }
+
+    /// There is no such button on iOS.
+    #[cfg(target_os = "ios")]
+    fn open_readme(&mut self, _i: usize) {}
 
     /// Takes the files that arrived, and adds the next one of the queue unless a question waits.
     /// Gives whether more are waiting, so that the window need not sleep.
@@ -476,7 +537,12 @@ impl Page {
         for (row, i) in self.shown(n, extra).enumerate() {
             let t = top + ROW * row as i32;
             let at = |[l, r]: [i32; 2]| [l, t, r, t + BUTTON];
-            all.push((Hit::Mod(ModHit::On(i)), [LEFT, t, NAME_RIGHT, t + BUTTON]));
+            let read = !self.ios && self.lines[i].readme.is_some();
+            let right = if read { NAME_RIGHT_READ } else { NAME_RIGHT };
+            all.push((Hit::Mod(ModHit::On(i)), [LEFT, t, right, t + BUTTON]));
+            if read {
+                all.push((Hit::Mod(ModHit::Read(i)), at(READ)));
+            }
             all.push((Hit::Mod(ModHit::Up(i)), at(UP)));
             all.push((Hit::Mod(ModHit::Down(i)), at(DOWN)));
             all.push((Hit::Mod(ModHit::Remove(i)), at(REMOVE)));
@@ -497,16 +563,20 @@ impl Page {
     /// or was done, else the help.
     fn line(&self, french: bool, font: &Font) -> (Vec<u8>, Rgb) {
         let room = W - 48;
-        let make = |tr: &Tr, detail: &str, ink| {
-            (fitted(font, |n| tr.fill(french, &[n]), detail, room), ink)
+        let make = |tr: &Tr, detail: &str, more: usize, ink| {
+            let more = more.to_string();
+            let fill = |n: &str| tr.fill(french, &[n, &more]);
+            (fitted(font, fill, detail, room), ink)
         };
         if let Some(source) = self.queue.front() {
             let name = source.file_name().map(|n| n.to_string_lossy().into_owned());
-            return make(&text::MOD_ADDING, &name.unwrap_or_default(), NOTE);
+            return make(&text::MOD_ADDING, &name.unwrap_or_default(), 0, NOTE);
         }
         match &self.said {
-            Some((tr, detail, bad)) => make(tr, detail, if *bad { RED } else { LEAF[2] }),
-            None => make(&text::MODS_NOTE, "", NOTE),
+            Some((tr, detail, bad, more)) => {
+                make(tr, detail, *more, if *bad { RED } else { LEAF[2] })
+            }
+            None => make(&text::MODS_NOTE, "", 0, NOTE),
         }
     }
 }
@@ -610,6 +680,7 @@ pub(super) fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State, page
             ModHit::Yes => (&text::REPLACE, sand),
             ModHit::No => (&text::CANCEL, sand),
             ModHit::Remove(_) => (&text::REMOVE, sand),
+            ModHit::Read(_) => (&text::READ_ME, sand),
             ModHit::On(i) => {
                 paint_row(fb, fonts, (&page.lines[i], at), fr);
                 continue;
