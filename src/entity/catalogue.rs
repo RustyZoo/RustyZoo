@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
+use std::io::Write as _;
 use std::iter;
 use std::ops::RangeInclusive;
 use std::sync::Arc;
@@ -52,6 +53,11 @@ pub struct Catalogue {
     pub(super) behaviours: BTreeMap<String, Behaviours>,
     /// The bytes of the definition files loaded.
     pub(super) loaded_bytes: usize,
+    /// The most bytes of definition files taken: [`MAX_DEFINITION_BYTES`].
+    byte_limit: usize,
+    /// Whether a definition file was left out for `byte_limit`: the types that name it, and the
+    /// ones read after it, have no settings.
+    pub definitions_cut: bool,
     /// The entries taken.
     entries: usize,
     /// Whether an entry was dropped for [`MAX_ENTRIES`].
@@ -66,6 +72,8 @@ enum Definition {
     /// The file holds no section: the original counts it as not loaded, without a message.
     NoSection,
     Failed(String),
+    /// The files read so far are over the limit: the file is not read, the type has no settings.
+    Cut,
 }
 
 /// How a registry section turns into types (specification 3.3).
@@ -296,7 +304,10 @@ pub struct Loader {
 impl Loader {
     pub fn new(vfs: &Vfs) -> Loader {
         Loader {
-            catalogue: Catalogue::default(),
+            catalogue: Catalogue {
+                byte_limit: MAX_DEFINITION_BYTES,
+                ..Catalogue::default()
+            },
             trial: vfs.is_base_trial(),
             class: 0,
             user: false,
@@ -575,6 +586,14 @@ impl Catalogue {
             .collect()
     }
 
+    /// Prints the warnings on the standard error, one line each. A run does it once, when the
+    /// catalogue is built.
+    pub fn print_warnings(&self) {
+        for warning in &self.warnings {
+            let _ = writeln!(std::io::stderr(), "rustyzoo: warning: {warning}");
+        }
+    }
+
     fn warn(&mut self, message: impl FnOnce() -> String) {
         if self.warnings.len() < MAX_WARNINGS {
             self.warnings.push(message());
@@ -601,21 +620,40 @@ impl Catalogue {
         if let Some(known) = self.files.get(file) {
             return Ok(known.clone());
         }
-        let definition = if self.loaded_bytes >= MAX_DEFINITION_BYTES {
-            Definition::Failed(format!(
-                "the definition files already hold {MAX_DEFINITION_BYTES} bytes, the limit"
-            ))
+        let definition = if self.loaded_bytes >= self.byte_limit {
+            // Once: the types that follow are not named one by one.
+            if !self.definitions_cut {
+                self.definitions_cut = true;
+                let megabytes = self.byte_limit >> 20;
+                self.warn(|| {
+                    format!(
+                        "the definition files hold more than {megabytes} MB: from {} on, the types have no settings",
+                        show(file.as_bytes())
+                    )
+                });
+            }
+            Definition::Cut
         } else {
             match read_config(vfs, file)? {
                 Ok((config, _)) if config.is_empty() => Definition::NoSection,
                 Ok((config, len)) => {
                     self.loaded_bytes += len;
-                    let found = Behaviours::parse(&config).map_err(|e| {
+                    let found = Behaviours::parse(&config);
+                    if let Some(e) = found.unknown.first() {
                         // The line is a courtesy: the file is read again to find it.
                         let line = vfs.read(file).ok().and_then(|bytes| e.line(&bytes));
                         let at = line.map_or_else(String::new, |line| format!(" line {line}"));
-                        EntityError(format!("{}{at}: {e}", show(file.as_bytes())))
-                    })?;
+                        let more = match found.unknown.len() {
+                            1 => String::new(),
+                            n => format!(" (and {} more)", n - 1),
+                        };
+                        self.warn(|| {
+                            format!(
+                                "{}{at}: {e}{more}; the call fails when it runs",
+                                show(file.as_bytes())
+                            )
+                        });
+                    }
                     if found.sets().next().is_some() || found.tables.iter().any(|t| !t.is_empty()) {
                         self.behaviours.insert(file.to_string(), found);
                     }
@@ -675,7 +713,7 @@ impl Catalogue {
             }
             Some(file) => match self.definition(vfs, file)? {
                 Definition::Config(config) => Some(config),
-                Definition::NoSection => None,
+                Definition::NoSection | Definition::Cut => None,
                 Definition::Failed(why) => {
                     self.warn(|| {
                         format!(

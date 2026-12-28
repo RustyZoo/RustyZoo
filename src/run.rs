@@ -412,6 +412,7 @@ fn load_game(
     cash: Option<f32>,
 ) -> Result<(Catalogue, Zoo, rustyzoo::money::Money), CliError> {
     let catalogue = Catalogue::load(vfs)?;
+    catalogue.print_warnings();
     let (zoo, mut money) = Zoo::parse_money_in(&vfs.read(member)?, &catalogue)
         .map_err(|e| format!("{member}: {e}"))?;
     if let Some(cash) = cash {
