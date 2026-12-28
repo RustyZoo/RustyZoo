@@ -40,8 +40,8 @@ fn saved_of(os: &str, env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf>
 }
 
 /// The folder of the mods, `Mods` next to the saved games, or `None` if the system does not say
-/// where. It is not created: the player does it (the Files app of iOS shows it beside `Saved
-/// Games`).
+/// where. It is not created here: the Mods page of the launcher makes it when it adds a mod (the
+/// Files app of iOS shows it beside `Saved Games`).
 pub fn mods() -> Option<PathBuf> {
     saved_games().map(|saved| beside(&saved, "Mods"))
 }

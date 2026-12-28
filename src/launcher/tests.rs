@@ -772,6 +772,7 @@ fn the_french_words_fit_their_buttons_and_lines() {
         (&text::CHANGELOG, Hit::Changelog),
         (&text::SETTINGS, Hit::Settings),
         (&text::FORM_TITLE, Hit::Report),
+        (&text::MODS, Hit::Mods),
         (&text::BROWSE, Hit::Browse),
         (&text::QUIT, Hit::Quit),
         (&text::CANCEL, Hit::Quit),
