@@ -144,6 +144,9 @@ struct Shell<'v> {
     /// (not on the web page).
     #[cfg(not(target_os = "emscripten"))]
     stream: Option<rustyzoo::stream::Stream>,
+    /// What to tell the player on the message line once a zoo is open: the port cannot be opened.
+    #[cfg(not(target_os = "emscripten"))]
+    notice: Option<String>,
     pass: u64,
     pad: Option<Pad>,
     sound: Sound,
@@ -217,7 +220,7 @@ impl<'v> Game<'v> {
         // The gamepads are opened before the intro movies, which they can skip.
         let pad = open_pad(&sdl, ini, &screen, flags.profile, scripted);
         #[cfg(not(target_os = "emscripten"))]
-        let stream = rustyzoo::stream::open(
+        let (stream, notice) = rustyzoo::stream::open(
             flags.profile,
             rustyzoo::userdir::dir().as_deref(),
             rustyzoo::bugreport::french(vfs.root()),
@@ -236,6 +239,8 @@ impl<'v> Game<'v> {
             log,
             #[cfg(not(target_os = "emscripten"))]
             stream,
+            #[cfg(not(target_os = "emscripten"))]
+            notice,
             pass: 0,
             pad,
             sound,
@@ -474,6 +479,8 @@ impl Play<'_> {
             log,
             #[cfg(not(target_os = "emscripten"))]
             stream,
+            #[cfg(not(target_os = "emscripten"))]
+            notice,
             pass,
             sound,
             pump,
@@ -552,6 +559,13 @@ impl Play<'_> {
             let (vote, suspend) = take(&mut state.viewer_keys);
             stream.press(vote, suspend);
             commands.splice(0..0, stream.commands(&self.app));
+        }
+        #[cfg(not(target_os = "emscripten"))]
+        if notice
+            .as_deref()
+            .is_some_and(|text| self.app.say_outside(text))
+        {
+            *notice = None;
         }
         let now = sdl3::timer::ticks() - self.start;
         // Fingers move and scale the view between two draws too; all else waits for the draw timer.
