@@ -251,6 +251,7 @@ fn make_app<'c>(
         if player {
             let folders = (userdir::dir(), userdir::saved_games());
             app.enable_autosave(flags.profile, folders, local_time);
+            app.tell_missing(local_time);
         }
         app
     });

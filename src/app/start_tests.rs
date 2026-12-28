@@ -1606,11 +1606,16 @@ fn a_saved_game_whose_scenario_cannot_be_read_is_refused_and_the_game_open_stays
         app.open_zoo(zoo("s/res.scn"), Money::default(), true)
             .unwrap();
         assert_eq!(app.sim.research_share(), 100);
-        // A missing file, an empty one and one with no section header are refused with the
-        // old-version message, and the game open before is kept; one header is enough to load.
+        // A missing file is refused with a message that names it, an empty one and one with no
+        // section header with the old-version message, and the game open before is kept; one
+        // header is enough to load.
+        let fr = crate::bugreport::french(app.renderer.vfs().root());
         for name in ["s/none.scn", "s/empty.scn", "s/garbage.scn"] {
             let refused = zoo(name);
-            let message = format!("unsupported old version {}", refused.version);
+            let message = match name {
+                "s/none.scn" => super::missing::scenario_text(name, fr),
+                _ => format!("unsupported old version {}", refused.version),
+            };
             assert_eq!(app.open_zoo(refused, Money::default(), true), Err(message));
             assert_eq!(app.sim.research_share(), 100);
         }
@@ -1718,9 +1723,10 @@ fn a_saved_game_resumes_its_scenario_with_the_stored_goal_states_and_writes_them
         assert!(app.sim.scenario().is_none());
         // A scenario that cannot be read refuses the load, from version 70 to 85 as from 86, and
         // the game open before stays.
+        let fr = crate::bugreport::french(app.renderer.vfs().root());
         for version in [80, 106] {
             let refused = zoo("s/none.scn", &[3, 1], version);
-            let message = format!("unsupported old version {version}");
+            let message = super::missing::scenario_text("s/none.scn", fr);
             assert_eq!(app.open_zoo(refused, Money::default(), true), Err(message));
             assert!(app.sim.scenario().is_none());
         }

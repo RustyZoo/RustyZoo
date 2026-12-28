@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::status::completed::Completed;
+use crate::zoo::Missing;
 
 impl App<'_> {
     /// Opens a game on `zoo`: its stored camera, the first draw, and a simulation whose next step is
@@ -31,9 +32,15 @@ impl App<'_> {
         let unread = zoo
             .scenario_file()
             .filter(|_| saved)
-            .is_some_and(|file| Scenario::prepare(self.renderer.vfs(), &file).is_none());
-        if unread {
-            return Err(crate::zoo::ZooError::TooOld(zoo.version).to_string());
+            .filter(|file| Scenario::prepare(self.renderer.vfs(), file).is_none());
+        if let Some(file) = unread {
+            // A file that is not there says so; one that is there and cannot be read keeps the
+            // old-version message (research 7.2).
+            let vfs = self.renderer.vfs();
+            return Err(match vfs.read(&file) {
+                Err(_) => missing::scenario_text(&file, crate::bugreport::french(vfs.root())),
+                Ok(_) => crate::zoo::ZooError::TooOld(zoo.version).to_string(),
+            });
         }
         self.open_game_as(zoo, money, saved)
             .map_err(|e| e.to_string())
@@ -66,6 +73,7 @@ impl App<'_> {
         saved: bool,
     ) -> Result<(), RenderError> {
         let zoo = self.dated(zoo);
+        self.notes.old = None;
         // Every file load stops the loops of the sleigh and the biplane (cheats 6.4, 6.5.1).
         self.cheats.season.loops_stopped();
         let file = zoo.scenario_file().filter(|_| saved);
@@ -261,8 +269,17 @@ impl App<'_> {
 
     /// Opens the game that was read, or tells why it was not. Whether it opened.
     pub(super) fn open(&mut self, start: &Start, read: Result<(Zoo, Money), String>) -> bool {
+        // A saved game of the player's: what it lacks is told, and its file kept before a save.
+        let lost = read.as_ref().ok().filter(|_| start.scenario.is_none());
+        let lost = lost.map(|(zoo, _)| Missing::of(zoo, self.renderer.vfs()));
         match self.open_read(start, read) {
-            Ok(()) => true,
+            Ok(()) => {
+                if let Some(lost) = lost {
+                    let file = self.menu.as_ref().and_then(|m| m.file(&start.path));
+                    self.read_without(&file.unwrap_or_else(|| start.path.clone().into()), lost);
+                }
+                true
+            }
             Err(why) => {
                 self.say(&why);
                 false

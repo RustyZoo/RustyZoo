@@ -231,6 +231,7 @@ impl Session<'_> {
         let cat = Catalogue::load(self.vfs).map_err(|e| e.to_string())?;
         let (zoo, money): (Zoo, Money) =
             Zoo::parse_money_in(&bytes, &cat).map_err(|e| format!("{what}: {e}"))?;
+        crate::zoo::Missing::warn(&zoo, self.vfs, what);
         let economy = self.vfs.read("economy.cfg").unwrap_or_default();
         let fences = (!saved).then_some(false);
         let run = Run::from_vfs(self.vfs, &economy, cat, (zoo, money), seed, fences);

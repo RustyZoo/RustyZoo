@@ -326,6 +326,8 @@ pub struct App<'a> {
     listing: Option<saves::Listing>,
     /// The autosaves and the marker of the enhanced profile; none in the faithful one.
     autosave: Option<crate::autosave::Autosave>,
+    /// What a zoo read without all its content leaves to tell and to keep.
+    notes: missing::Notes,
     /// The folder of the settings a game without the menu writes `[user] lastfile` to (none: not
     /// written), and that file: the menu keeps both for itself.
     user: Option<PathBuf>,
@@ -500,6 +502,7 @@ impl<'a> App<'a> {
             saving: None,
             listing: None,
             autosave: None,
+            notes: Default::default(),
             user: None,
             last_file,
             faded: false,
@@ -760,6 +763,7 @@ mod label_fit_tests;
 mod log;
 mod main_buttons;
 mod minimap_bar;
+mod missing;
 mod options;
 mod paint;
 mod settings_entry;

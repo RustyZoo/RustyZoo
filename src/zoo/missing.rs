@@ -4,7 +4,8 @@
 
 use std::collections::BTreeMap;
 
-use super::Tile;
+use super::{Tile, Zoo};
+use crate::vfs::Vfs;
 
 /// The kind of thing a record is, from the class it stores.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -76,10 +77,30 @@ pub struct Missing {
 
 impl Missing {
     /// One more record skipped, of the class, type name and subtype stored.
-    pub(super) fn add(&mut self, class: &str, type_name: &str, subtype: &str) {
+    pub fn add(&mut self, class: &str, type_name: &str, subtype: &str) {
         let names = [class, type_name, subtype].map(str::to_string);
         let n = self.types.entry((Kind::of(class), names)).or_default();
         *n = n.saturating_add(1);
+    }
+
+    /// What `zoo` lacks: the records its load skipped and its tiles of a ground no terrain type of
+    /// the install `vfs` has.
+    pub fn of(zoo: &Zoo, vfs: &Vfs) -> Missing {
+        let types = crate::terrain::types(vfs);
+        let mut lost = zoo.missing.clone();
+        // An install with no terrain types at all has nothing to compare the tiles with.
+        if !types.is_empty() {
+            lost.add_ground(&zoo.tiles, |t| types.iter().any(|ty| ty.kind == t));
+        }
+        lost
+    }
+
+    /// Says the counts on the standard error, as one line, when something is missing from `what`
+    /// (a run with no player to tell).
+    pub fn warn(zoo: &Zoo, vfs: &Vfs, what: &str) {
+        if let Some(line) = Missing::of(zoo, vfs).line(what) {
+            crate::sayln!("{line}");
+        }
     }
 
     /// Counts the tiles whose ground number `known` refuses.
@@ -98,12 +119,16 @@ impl Missing {
 
     /// How many tiles have a ground no type has.
     pub fn ground_tiles(&self) -> u32 {
-        self.ground.values().fold(0u32, |sum, n| sum.saturating_add(*n))
+        self.ground
+            .values()
+            .fold(0u32, |sum, n| sum.saturating_add(*n))
     }
 
     /// Records skipped and tiles of an unknown ground, together.
     pub fn total(&self) -> u32 {
-        let records = Kind::ALL.iter().fold(0u32, |sum, k| sum.saturating_add(self.count(*k)));
+        let records = Kind::ALL
+            .iter()
+            .fold(0u32, |sum, k| sum.saturating_add(self.count(*k)));
         records.saturating_add(self.ground_tiles())
     }
 
@@ -119,34 +144,47 @@ impl Missing {
         let mut parts: Vec<String> = Kind::ALL
             .iter()
             .filter(|k| self.count(**k) > 0)
-            .map(|k| format!("{} {}", self.count(*k), k.name()))
+            .map(|k| format!("{} {}", k.name(), self.count(*k)))
             .collect();
         if self.ground_tiles() > 0 {
-            parts.push(format!("{} ground tiles", self.ground_tiles()));
+            parts.push(format!("ground tiles {}", self.ground_tiles()));
         }
         Some(format!(
-            "rustyzoo: warning: {what}: {} things are missing: {}",
+            "rustyzoo: warning: {what}: {} things are missing ({})",
             self.total(),
             parts.join(", ")
         ))
     }
 
-    /// Writes the three names of each missing type, and the ground numbers, to the log file and
-    /// the standard error, never to the crash reports.
+    /// The three names of each missing type with its count, and the ground numbers with their
+    /// tiles, one line each (at most [`NAMED`] types).
+    pub fn lines(&self) -> Vec<String> {
+        let mut lines = Vec::new();
+        for ((kind, names), n) in self.types.iter().take(NAMED) {
+            let [class, type_name, subtype] = names.each_ref().map(|s| plain(s));
+            lines.push(format!(
+                "  {} {class} / {type_name} / {subtype}: {n}",
+                kind.name()
+            ));
+        }
+        if self.types.len() > NAMED {
+            lines.push(format!("  and {} more types", self.types.len() - NAMED));
+        }
+        for (ground, n) in &self.ground {
+            lines.push(format!("  ground {ground}: {n} tiles"));
+        }
+        lines
+    }
+
+    /// Writes [`Missing::lines`] to the log file and the standard error, never to the crash
+    /// reports.
     pub fn say(&self, what: &str) {
         if self.is_empty() {
             return;
         }
         crate::sayln!("rustyzoo: {what}: types missing for this zoo:");
-        for ((kind, names), n) in self.types.iter().take(NAMED) {
-            let [class, type_name, subtype] = names.each_ref().map(|s| plain(s));
-            crate::sayln!("rustyzoo:   {} {class} / {type_name} / {subtype}: {n}", kind.name());
-        }
-        if self.types.len() > NAMED {
-            crate::sayln!("rustyzoo:   and {} more types", self.types.len() - NAMED);
-        }
-        for (ground, n) in &self.ground {
-            crate::sayln!("rustyzoo:   ground {ground}: {n} tiles");
+        for line in self.lines() {
+            crate::sayln!("rustyzoo:{line}");
         }
     }
 }
@@ -157,3 +195,6 @@ fn plain(name: &str) -> String {
         .map(|c| if c.is_control() { '?' } else { c })
         .collect()
 }
+
+#[cfg(test)]
+mod tests;
