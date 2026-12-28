@@ -1,5 +1,5 @@
-//! The iCloud line of the launcher, on iOS: on, or off and why, or what the last sync could not do
-//! (see [`crate::icloud`]).
+//! The iCloud line of the launcher, on iOS and in the Mac App Store build: on, or off and why, or
+//! what the last sync could not do (see [`crate::icloud`]).
 
 use rustyzoo::Framebuffer;
 use rustyzoo::text::{Justify, to_cp1252};
@@ -8,8 +8,8 @@ use super::{Fonts, Hit, INK, Shown, State, W, checkbox, place, text, write};
 use crate::icloud::{self, Fault, Icloud, Why};
 use std::path::Path;
 
-/// The words of `state`, with the box `on` or not and what the last sync could not do; none off
-/// iOS.
+/// The words of `state`, with the box `on` or not and what the last sync could not do; none in a
+/// build without iCloud.
 fn words(state: &Icloud, on: bool, fault: Option<Fault>) -> Option<&'static text::Tr> {
     match state {
         Icloud::Ready(_) if !on => Some(&text::ICLOUD_SYNC_OFF),
@@ -22,6 +22,10 @@ fn words(state: &Icloud, on: bool, fault: Option<Fault>) -> Option<&'static text
         }),
         Icloud::Off(Why::Platform) => None,
         Icloud::Off(Why::Checking) => Some(&text::ICLOUD_CHECKING),
+        // The Mac launcher has its own "Settings" button beside this line.
+        Icloud::Off(Why::NoAccount) if cfg!(target_os = "macos") => {
+            Some(&text::ICLOUD_NO_ACCOUNT_MAC)
+        }
         Icloud::Off(Why::NoAccount) => Some(&text::ICLOUD_NO_ACCOUNT),
         Icloud::Off(Why::NoContainer) => Some(&text::ICLOUD_NO_CONTAINER),
     }
@@ -55,8 +59,17 @@ pub(super) fn toggle(state: &mut State, user: Option<&Path>) {
 mod tests {
     use super::*;
 
+    /// The least space between the folder title and the line at its right.
+    const MIN_GAP: i32 = 16;
+
+    fn gap_after_title(fonts: &Fonts, french: bool, line: &str) -> i32 {
+        let title = fonts.bold.width(&to_cp1252(text::GAME_FOLDER.get(french)));
+        let width = fonts.body.width(&to_cp1252(line));
+        (W - 24 - width) - (24 + title)
+    }
+
     #[test]
-    fn each_state_has_its_line_right_of_the_title_and_none_off_ios() {
+    fn each_state_has_its_line_right_of_the_title_and_none_where_not_built() {
         let ready = Icloud::Ready("/c".into());
         for on in [false, true] {
             assert!(words(&Icloud::Off(Why::Platform), on, Some(Fault::Full)).is_none());
@@ -80,9 +93,7 @@ mod tests {
                 for french in [false, true] {
                     let line = words(&state, on, fault).unwrap().get(french);
                     assert!(line.starts_with("iCloud"), "{state:?}");
-                    let title = fonts.bold.width(&to_cp1252(text::GAME_FOLDER.get(french)));
-                    let width = fonts.body.width(&to_cp1252(line));
-                    assert!(24 + title + 16 <= W - 24 - width, "{line}");
+                    assert!(gap_after_title(&fonts, french, line) >= MIN_GAP, "{line}");
                     lines.push(line);
                 }
             }
@@ -103,6 +114,13 @@ mod tests {
         let off = Icloud::Off(Why::NoAccount);
         let off_words = |on, fault| words(&off, on, fault).unwrap().get(false);
         assert_eq!(off_words(true, Some(Fault::Full)), off_words(false, None));
+        // Both systems' sign-in words fit, whatever the host, with the same gap as the others.
+        for tr in [&text::ICLOUD_NO_ACCOUNT, &text::ICLOUD_NO_ACCOUNT_MAC] {
+            for french in [false, true] {
+                let line = tr.get(french);
+                assert!(gap_after_title(&fonts, french, line) >= MIN_GAP, "{line}");
+            }
+        }
         lines.sort();
         lines.dedup();
         assert_eq!(lines.len(), 18);

@@ -76,8 +76,6 @@ pub fn run_app() -> u8 {
 }
 
 extern "C" fn entry(_argc: c_int, _argv: *mut *mut c_char) -> c_int {
-    super::icloud::start();
-    rustyzoo::savesync::on_save(super::icloud::sync);
     c_int::from(super::start())
 }
 
