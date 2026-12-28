@@ -397,6 +397,20 @@ impl State {
         }
     }
 
+    /// The rows one step of the wheel moves: three, but never more than the rows of the Mods list,
+    /// so that a step skips none that was not shown.
+    fn wheel_step(&self, (n, extra): (usize, i32)) -> i32 {
+        let on_mods = self.mods.is_some()
+            && self.offer.is_none()
+            && self.log.is_none()
+            && self.settings.is_none();
+        if on_mods {
+            (modpage::rows_in(n, extra) as i32).min(3)
+        } else {
+            3
+        }
+    }
+
     /// The extra height of the window: the row of trial buttons, reserved for the whole run.
     fn extra(&self) -> i32 {
         if self.row { trial::ROW } else { 0 }
@@ -608,7 +622,8 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                     ..
                 }) if !state.busy => return Ok(false),
                 Some(Event::MouseWheel { integer_y, .. }) => {
-                    state.scroll(integer_y.saturating_mul(-3), &fonts, (n, extra));
+                    let step = state.wheel_step((n, extra));
+                    state.scroll(integer_y.saturating_mul(-step), &fonts, (n, extra));
                 }
                 Some(Event::DropFile { ref filename, .. }) => {
                     state

@@ -24,11 +24,14 @@ use super::focus::{Dir, Spots};
 use super::text::{self, Tr};
 use super::{
     CREAM, FIELD, Fonts, GREY, Hit, INK, LEAF, Look, NOTE, RED, Rgb, SAND, State, W, bevel, button,
-    checkbox, fit, line, notes, place, write,
+    checkbox, line, notes, place, write,
 };
 
 /// The top of the buttons above the list; the list starts under them.
 const TOP: i32 = 104;
+/// The middle of the line under the title: high enough for the focus ring of the buttons below to
+/// leave its letters whole.
+const LINE: i32 = 92;
 /// The height of a row of the list, and of its buttons.
 const ROW: i32 = 22;
 const BUTTON: i32 = 18;
@@ -472,8 +475,7 @@ impl Page {
 
     /// The numbers of the mods shown.
     fn shown(&self, n: usize, extra: i32) -> std::ops::Range<usize> {
-        let [_, t, _, b] = area(n, extra);
-        let rows = ((b - t - 2 * ABOVE) / ROW).max(1) as usize;
+        let rows = rows_in(n, extra);
         let top = self.top.min(self.lines.len().saturating_sub(rows));
         top..(top + rows).min(self.lines.len())
     }
@@ -570,6 +572,13 @@ impl Page {
     }
 }
 
+/// How many rows the list shows: whole rows, `ABOVE` from the top and clear of the bottom by as
+/// much (the last row needs its button's height, not a whole row).
+pub(super) fn rows_in(n: usize, extra: i32) -> usize {
+    let [_, t, _, b] = area(n, extra);
+    ((b - t - 2 * ABOVE - BUTTON) / ROW + 1).max(1) as usize
+}
+
 /// The rectangle of the list: under the buttons, above the end of the panel.
 fn area(n: usize, extra: i32) -> [i32; 4] {
     [24, TOP + 26, W - 24, place(Hit::Quit, n, extra)[1] - 19]
@@ -630,11 +639,19 @@ pub(super) fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State, page
         Justify::Left,
     );
     let (line, ink) = page.line(fr, &fonts.note);
-    write(fb, (&mut fonts.note, 24, W, 95), &line, ink, Justify::Left);
+    write(
+        fb,
+        (&mut fonts.note, 24, W, LINE),
+        &line,
+        ink,
+        Justify::Left,
+    );
     let list = area(n, extra);
     bevel(fb, list, [FIELD, SAND[2], SAND[1]], 1);
     let shown = page.shown(n, extra);
-    notes::bar(fb, list, (shown.start, shown.len(), page.lines.len()));
+    if page.ask.is_none() {
+        notes::bar(fb, list, (shown.start, shown.len(), page.lines.len()));
+    }
     match &page.ask {
         Some(ask) => paint_ask(fb, fonts, state, ask, list),
         None if page.lines.is_empty() => {
@@ -713,11 +730,11 @@ fn paint_row(fb: &mut Framebuffer, fonts: &mut Fonts, (line, at): (&Line, [i32; 
         );
         room -= width + 10;
     }
-    let name = fit(&fonts.body, line.name(), room - room / SLACK);
+    let name = fit_end(&fonts.body, line.name(), room);
     checkbox(fb, fonts, at, (&name, line.m.on, INK));
 }
 
-/// The question over the list, in its middle, with the name cut at its start to fit.
+/// The question over the list, in its middle, with the name cut at its end to fit.
 fn paint_ask(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State, ask: &Ask, list: [i32; 4]) {
     let fr = state.french;
     let (question, note, shown) = match ask {
@@ -752,15 +769,27 @@ fn paint_ask(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State, ask: &Ask, 
     );
 }
 
-/// The text `make` gives for `name` in `room` pixels of `font`: the name is cut at its start, with
-/// "..." in front, until it fits. The text is measured with the font of the layout; the font of a
+/// The text `make` gives for `name` in `room` pixels of `font`: the name is cut at its end, with
+/// "..." after it, until it fits. The text is measured with the font of the layout; the font of a
 /// larger picture is a little wider, so a few pixels of the room are kept free.
 pub(super) fn fitted(font: &Font, make: impl Fn(&str) -> String, name: &str, room: i32) -> Vec<u8> {
-    let room = room - room / SLACK;
+    cut(font, make, name, room - room / SLACK)
+}
+
+/// `name` cut at its end to `room` pixels of `font`, with "..." after it when cut.
+fn fit_end(font: &Font, name: &str, room: i32) -> Vec<u8> {
+    cut(font, str::to_string, name, room - room / SLACK)
+}
+
+fn cut(font: &Font, make: impl Fn(&str) -> String, name: &str, room: i32) -> Vec<u8> {
     let chars: Vec<char> = name.chars().collect();
-    for cut in 0..chars.len() {
-        let kept: String = chars[cut..].iter().collect();
-        let short = if cut == 0 { kept } else { format!("...{kept}") };
+    for keep in (0..=chars.len()).rev() {
+        let kept: String = chars[..keep].iter().collect();
+        let short = if keep == chars.len() {
+            kept
+        } else {
+            format!("{kept}...")
+        };
         let bytes = to_cp1252(&make(&short));
         if font.width(&bytes) <= room {
             return bytes;

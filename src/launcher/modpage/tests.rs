@@ -583,7 +583,7 @@ fn every_label_fits_in_both_languages_at_every_scale() {
             }
             // A name in a row, up to the reason.
             for room_of in [NAME_RIGHT - LEFT - 26 - 130, NAME_RIGHT_READ - LEFT - 26] {
-                let name = fit(&fonts.body, long, room_of);
+                let name = fit_end(&fonts.body, long, room_of);
                 let width = fonts.body.at(&fb).width(&name);
                 assert!(width <= room(room_of), "{pixels}");
             }
@@ -811,4 +811,59 @@ fn a_mod_with_a_text_has_a_read_me_button_in_the_room_before_the_arrows_but_not_
     // A button that does nothing wrong: a row that is gone opens nothing.
     let mut page = dirs.page();
     page.open_readme(99);
+}
+
+#[test]
+fn the_list_shows_three_rows_at_the_smallest_size_and_a_wheel_step_skips_none() {
+    let dirs = Dirs::new("wheel");
+    for i in 0..5 {
+        dirs.archive(&format!("mod{i}.ztd"));
+    }
+    let mut state = tests_state(true, [true, true]);
+    state.mods = Some(dirs.page());
+    let fonts = Fonts::new();
+    for n in 0..=2 {
+        for extra in [0, trial::ROW] {
+            let rows = rows_in(n, extra);
+            assert!(rows >= 3, "{n} {extra}");
+            let step = state.wheel_step((n, extra));
+            assert_eq!(step as usize, rows.min(3), "{n} {extra}");
+            // Wheel down to the end: every row of the list is shown once at least.
+            let mut seen = vec![false; 5];
+            for _ in 0..6 {
+                let page = state.mods.as_ref().unwrap();
+                page.shown(n, extra).for_each(|i| seen[i] = true);
+                state.scroll(step, &fonts, (n, extra));
+            }
+            assert!(seen.iter().all(|&s| s), "{n} {extra} {seen:?}");
+            state.scroll(i32::MIN, &fonts, (n, extra));
+        }
+    }
+    // The other boxes keep their speed.
+    state.mods = None;
+    assert_eq!(state.wheel_step((2, 0)), 3);
+}
+
+#[test]
+fn a_long_name_keeps_its_beginning_and_ends_with_dots() {
+    let fonts = Fonts::new();
+    let long = "Une tres longue ligne pour voir si le nom tient dans la place";
+    let room = 150;
+    let name = fit_end(&fonts.body, long, room);
+    let text = String::from_utf8(name.clone()).unwrap();
+    assert!(
+        text.starts_with("Une tres") && text.ends_with("..."),
+        "{text}"
+    );
+    assert!(fonts.body.width(&name) <= room);
+    assert_eq!(fit_end(&fonts.body, "short", room), b"short");
+    // No room: nothing, not a panic.
+    assert!(fit_end(&fonts.body, long, 0).len() <= 3);
+    assert!(fit_end(&fonts.body, long, i32::MIN).len() <= 3);
+    let said = fitted(&fonts.bold, |n| format!("Remove {n}?"), long, 200);
+    let said = String::from_utf8(said).unwrap();
+    assert!(
+        said.starts_with("Remove Une") && said.ends_with("...?"),
+        "{said}"
+    );
 }
