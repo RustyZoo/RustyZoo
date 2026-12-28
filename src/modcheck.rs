@@ -16,7 +16,6 @@ use crate::build::icons;
 use crate::config::Config;
 use crate::entity::{Catalogue, EntityType, is_of_class, is_registry, who};
 use crate::mods::Mod;
-use crate::scenario::extra_pattern;
 use crate::strings::{StringTables, is_user_id};
 use crate::vfs::{Vfs, check_archive, normalise};
 
@@ -507,8 +506,10 @@ fn goal_order(
         let values = values.map_or(&[][..], |s| s.get_all("extragoals"));
         let patterns: Vec<(String, String)> = (values.iter())
             .filter_map(|v| {
-                extra_pattern(&String::from_utf8_lossy(v))
-                    .map(|(p, s)| (normalise(p), normalise(s)))
+                // The text before the last dot and the dot with the rest (`scenarios` 4.1).
+                let value = String::from_utf8_lossy(v);
+                let dot = value.rfind('.').filter(|dot| dot + 1 < value.len())?;
+                Some((normalise(&value[..dot]), normalise(&value[dot..])))
             })
             .collect();
         if !patterns.is_empty() {

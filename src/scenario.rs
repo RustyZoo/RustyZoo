@@ -537,13 +537,6 @@ pub(crate) struct Scenario {
     gui: Gui,
 }
 
-/// The prefix and the suffix an `extragoals` value stands for: the text before its last dot, and
-/// the dot with the rest. A value with no dot, or ending in one, lists nothing.
-pub(crate) fn extra_pattern(value: &str) -> Option<(&str, &str)> {
-    let dot = value.rfind('.').filter(|dot| dot + 1 < value.len())?;
-    Some((&value[..dot], &value[dot..]))
-}
-
 impl Scenario {
     /// Reads and prepares the scenario `file` (4.1). `None` when the file cannot be read: missing,
     /// empty or without a section header (zoo format 7.2). An
@@ -559,13 +552,13 @@ impl Scenario {
         // and the rest the suffix. A value with no dot, or ending in one, lists nothing.
         let extra = |s: Option<&Section>| -> Vec<(String, Config)> {
             let values = s.map_or(&[][..], |s| s.get_all("extragoals"));
-            let names =
-                values
-                    .iter()
-                    .flat_map(|v| match extra_pattern(&String::from_utf8_lossy(v)) {
-                        Some((prefix, suffix)) => vfs.listed(prefix, suffix),
-                        None => Vec::new(),
-                    });
+            let names = values.iter().flat_map(|v| {
+                let value = String::from_utf8_lossy(v);
+                match value.rfind('.') {
+                    Some(dot) if dot + 1 < value.len() => vfs.listed(&value[..dot], &value[dot..]),
+                    _ => Vec::new(),
+                }
+            });
             names.filter_map(|n| Some((n.clone(), read(&n)?))).collect()
         };
         Some(Scenario::build(file, &main, &extra(main.section("start"))))
