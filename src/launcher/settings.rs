@@ -370,7 +370,7 @@ impl Page {
                 self.said = Some(match done.and_then(|secret| clipboard(&secret)) {
                     Ok(()) => (&text::COPIED, false),
                     Err(e) => {
-                        eprintln!("rustyzoo: warning: nothing copied: {e}");
+                        rustyzoo::sayln!("rustyzoo: warning: nothing copied: {e}");
                         (&text::COPY_FAILED, true)
                     }
                 });
@@ -395,7 +395,7 @@ impl Page {
             .ok_or_else(|| NO_FOLDER.to_string())
             .and_then(|dir| userdir::save(dir, profile::SECTION, key, value));
         self.said = kept.err().map(|e| {
-            eprintln!("rustyzoo: warning: the setting is not kept: {e}");
+            rustyzoo::sayln!("rustyzoo: warning: the setting is not kept: {e}");
             (&text::NOT_KEPT, true)
         });
     }

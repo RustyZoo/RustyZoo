@@ -549,6 +549,7 @@ pub fn run(
 ) -> Result<(), CliError> {
     let mut flags = parse_flags(words, open.is_some())?;
     if flags.interactive() && !cfg!(test) {
+        rustyzoo::logfile::start();
         offer_crash_reports(vfs);
     }
     // Only a game that opens with the run has a main panel to leave out.
@@ -651,7 +652,7 @@ pub fn run(
             // The intro movies come first, on the passes of the same clock.
             let (intros, skipped) = intro::list(vfs, &ini);
             for why in skipped {
-                eprintln!("rustyzoo: warning: {why}");
+                rustyzoo::sayln!("rustyzoo: warning: {why}");
             }
             if play_intros(&intros, size, &mut passes, &mut report, &png)? {
                 return report.finish();

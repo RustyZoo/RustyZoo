@@ -136,7 +136,7 @@ impl Reader {
                 Err(e) => e,
             };
             if take(&mut self.joined) || !told {
-                eprintln!("rustyzoo: warning: lost the Twitch chat ({lost}), trying again");
+                crate::sayln!("rustyzoo: warning: lost the Twitch chat ({lost}), trying again");
                 told = true;
             }
             if began.elapsed() >= self.silence {
@@ -184,7 +184,7 @@ impl Reader {
                         send(&mut wire, "PING :rustyzoo\r\n")?;
                         // The server says nothing of a channel it does not know.
                         if !self.joined {
-                            eprintln!(
+                            crate::sayln!(
                                 "rustyzoo: warning: no answer from Twitch about the channel set in {KEY}; check its name"
                             );
                         }

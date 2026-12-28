@@ -238,7 +238,7 @@ fn restore() {
             .ok_or("the path is not valid Unicode".to_string())
             .and_then(|text| userdir::save(&user, SECTION, KEY, text))
     {
-        eprintln!("rustyzoo: warning: the game folder is not remembered: {e}");
+        crate::sayln!("rustyzoo: warning: the game folder is not remembered: {e}");
     }
 }
 

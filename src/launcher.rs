@@ -473,6 +473,7 @@ pub fn start(setup: bool, back: bool) -> Option<Vec<OsString>> {
     if !main && state.offer.is_none() {
         return Some(Vec::new());
     }
+    rustyzoo::logfile::start();
     let shown = show(&mut state, user.as_deref(), setup);
     finish(shown, main, state, user.as_deref())
 }
@@ -490,13 +491,13 @@ fn finish(
         Ok(true) => {}
         Ok(false) => return None,
         Err(e) => {
-            eprintln!("rustyzoo: warning: no launcher: {e}");
+            rustyzoo::sayln!("rustyzoo: warning: no launcher: {e}");
             return Some(Vec::new());
         }
     }
     let saved = user.ok_or_else(|| "the system gives no user folder".to_string());
     if let Err(e) = saved.and_then(|user| state.save(user)) {
-        eprintln!("rustyzoo: warning: the launcher choices are not kept: {e}");
+        rustyzoo::sayln!("rustyzoo: warning: the launcher choices are not kept: {e}");
     }
     let folder = state
         .folder
@@ -512,7 +513,7 @@ fn toggle_updates(state: &mut State, user: Option<&Path>, setup: bool) {
     state.updates = Some(on);
     let now = !setup || state.offer.is_some();
     if let Some(Err(e)) = user.filter(|_| now).map(|dir| update::set_enabled(dir, on)) {
-        eprintln!("rustyzoo: warning: the update choice is not kept: {e}");
+        rustyzoo::sayln!("rustyzoo: warning: the update choice is not kept: {e}");
     }
 }
 
@@ -647,7 +648,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                     if let (Some(Hit::Skip), Some(offer), Some(dir)) = (clicked, &state.offer, user)
                         && let Err(e) = update::skip(dir, &offer.version)
                     {
-                        eprintln!("rustyzoo: warning: the skipped version is not kept: {e}");
+                        rustyzoo::sayln!("rustyzoo: warning: the skipped version is not kept: {e}");
                     }
                     state.offer = None;
                     if !wanted(setup, false, state.at_start, state.missing()) {
