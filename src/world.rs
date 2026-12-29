@@ -33,6 +33,7 @@ mod edit;
 mod exhibit;
 mod filter;
 mod held;
+mod kept;
 mod portal;
 mod portal_anim;
 mod save;
@@ -323,6 +324,7 @@ impl World {
         world.mark_exterior();
         world.exhibits = Exhibits::new(&world);
         world.replay_areas();
+        world.load_kept_exhibits();
         world.load_gates();
         let drained = world.load_tanks();
         world.retank(false);
