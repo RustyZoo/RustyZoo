@@ -441,3 +441,6 @@ impl Zoo {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
