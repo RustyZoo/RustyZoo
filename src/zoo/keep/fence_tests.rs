@@ -45,7 +45,12 @@ fn cat(mods: &str) -> Catalogue {
     push(kind("animals", "lion", "m", ""));
     push(kind("keeper", "hand", "m", ""));
     if mods.contains('Z') {
-        push(kind("tankwall", "ztank", "f", "[TankFence]\n"));
+        push(kind(
+            "tankwall",
+            "ztank",
+            "f",
+            "[TankFence]\n[Characteristics/Integers]\ncIsShowFence=1\n",
+        ));
         push(kind("keeper", "zkeeper", "m", ""));
     }
     if mods.contains('Y') {
@@ -390,14 +395,9 @@ fn a_tank_closes_again_with_its_water_and_a_new_schedule() {
         (tank.height, tank.level, tank.salt, tank.purity),
         (5, 4, true, 77)
     );
-    assert!(
-        back.zoo
-            .shows
-            .infos
-            .iter()
-            .flatten()
-            .all(|i| i.schedule.is_empty())
-    );
+    assert!(tank.show);
+    let infos: Vec<_> = back.zoo.shows.infos.iter().flatten().collect();
+    assert!(infos.len() == 1 && infos[0].schedule.is_empty());
     // The record that was kept holds no show.
     let kept = &live.zoo.carried.keep.exhibits;
     let shows: Vec<_> = kept

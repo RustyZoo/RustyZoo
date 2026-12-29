@@ -260,7 +260,7 @@ fn a_damaged_section_is_told_on_the_message_line_and_the_old_file_is_copied() {
 
 #[test]
 fn what_would_really_be_lost_wins_the_box_over_what_is_kept() {
-    // A record of a class that is not kept (a fence) next to one that is.
+    // A record of a class that is not kept next to one that is.
     let bytes = crate::zoo::tests::file(
         106,
         8,
@@ -274,8 +274,8 @@ fn what_would_really_be_lost_wins_the_box_over_what_is_kept() {
                 crate::zoo::tests::scenery(106, 7, "Z"),
             ),
             (
-                "fences",
-                "fences",
+                "bogus",
+                "bogus",
                 "lost",
                 crate::zoo::tests::scenery(106, 8, "F"),
             ),
@@ -459,4 +459,32 @@ fn the_goal_a_missing_mod_had_done_stays_done_when_the_mod_is_back() {
     );
     let (states, _) = goals_run(true, Some(&gone), Profile::Faithful);
     assert_eq!(states, [0, 1, 0, 0]);
+}
+
+#[test]
+fn a_missing_fence_is_kept_and_the_box_says_so_but_the_original_loses_it() {
+    let mut body = crate::zoo::tests::scenery(106, 8, "F");
+    body.extend([0; 16]);
+    let bytes = crate::zoo::tests::file(106, 8, 8, &[], &[("fences", "fences", "lost", body)]);
+    let fr = {
+        let install = crate::fixtures::Install::new("keep-fr", &[]);
+        crate::bugreport::french(&install.0)
+    };
+    let seen = run(&bytes, &[], Profile::Enhanced);
+    assert_eq!(
+        seen.told,
+        [format!("message {}", kept_box_text(1, &[], fr))]
+    );
+    assert_eq!(
+        Zoo::addition(&seen.saved)
+            .unwrap()
+            .keep
+            .unwrap()
+            .records
+            .len(),
+        1
+    );
+    let original = run(&bytes, &[], Profile::Faithful);
+    assert_eq!(original.told, [format!("message {}", box_text(1, &[], fr))]);
+    assert!(Zoo::addition(&original.saved).unwrap().keep.is_none());
 }
