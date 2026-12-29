@@ -390,33 +390,45 @@ impl Zoo {
             top = top.max(id);
             highest.push(top);
         }
-        let mut still: HashMap<u32, u32> = HashMap::new();
-        for l in waiting.iter().chain(back.iter().map(|(l, _)| l)) {
-            still.entry(l.id).or_insert(l.neighbour);
+        // A neighbour that still waits for its mod is passed over for the one before it; the walks
+        // are remembered, so a chain of them costs once however many records end on it.
+        let mut before: HashMap<u32, u32> = HashMap::new();
+        for l in waiting {
+            before.entry(l.id).or_insert(l.neighbour);
         }
+        let mut ends: HashMap<u32, Option<u32>> = HashMap::new();
         let mut free = self.id_counter;
         let mut news: Vec<Entity> = Vec::with_capacity(back.len());
         for (left, mut entity) in back {
-            still.remove(&left.id);
-            let anchor = {
-                let mut cur = left.neighbour;
-                let mut steps = still.len() + 1;
-                loop {
-                    if cur == 0 {
-                        break Anchor::After(n);
+            let end = {
+                let (mut cur, mut path) = (left.neighbour, Vec::new());
+                let mut seen = HashSet::new();
+                let end = loop {
+                    if let Some(&end) = ends.get(&cur) {
+                        break end;
                     }
-                    if let Some(&node) = node_of.get(&cur) {
-                        break Anchor::After(node);
+                    let Some(&next) = before.get(&cur) else {
+                        break Some(cur);
+                    };
+                    if !seen.insert(cur) {
+                        break None;
                     }
-                    steps -= 1;
-                    match still.get(&cur) {
-                        Some(&next) if steps > 0 => cur = next,
-                        _ => {
-                            let at = highest.partition_point(|&m| m <= left.id);
-                            break Anchor::Before(at);
-                        }
-                    }
-                }
+                    path.push(cur);
+                    cur = next;
+                };
+                path.into_iter().for_each(|p| {
+                    ends.insert(p, end);
+                });
+                end
+            };
+            let after = end.map(|id| match id {
+                0 => Some(n),
+                id => node_of.get(&id).copied(),
+            });
+            let anchor = match after.flatten() {
+                Some(node) => Anchor::After(node),
+                // Gone: before the first entity with a greater id, else at the end.
+                None => Anchor::Before(highest.partition_point(|&m| m <= left.id)),
             };
             let node = match anchor {
                 Anchor::After(at) => chain.after(at),
