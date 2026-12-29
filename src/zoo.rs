@@ -41,7 +41,7 @@ pub(crate) use addition::{Back, Carried, Extra, Goals, Vers};
 mod animal;
 mod body;
 mod habitat;
-mod keep;
+pub(crate) mod keep;
 #[cfg(test)]
 pub(crate) use keep::put_right;
 pub(crate) use keep::{Keep, Left};
@@ -691,6 +691,7 @@ impl Zoo {
             lost: added.keep_lost || wrong,
             later: added.later,
             back: Back::default(),
+            pieces: Vec::new(),
         };
         Ok((zoo, money, marks))
     }

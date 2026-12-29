@@ -178,36 +178,8 @@ fn habitats(zoo: &Zoo) -> Result<Vec<u8>, String> {
     o.u32(tiles.len() as u32);
     let mut tanks = zoo.tanks.iter().peekable();
     for (n, ((tile, gate), info)) in tiles.iter().zip(gates).zip(infos).enumerate() {
-        o.i32(tile.0);
-        o.i32(tile.1);
-        o.string(&info.name)?;
-        o.i32((gate.0).0);
-        o.i32((gate.0).1);
-        o.i32(gate.1);
-        info.stats.iter().for_each(|&w| o.u32(w));
-        for date in [info.created, info.viewing] {
-            o.u32(date as u32);
-            o.u32((date >> 32) as u32);
-        }
-        o.u32(info.serviced);
         let tank = tanks.next_if(|t| t.tile == *tile);
-        o.u8(tank.is_some().into());
-        match zoo.shows.info(n) {
-            Some(info) => {
-                o.u8(1);
-                info.write(&mut o);
-            }
-            None => o.u8(0),
-        }
-        if let Some(t) = tank {
-            o.u32(t.height);
-            o.u32(t.level);
-            o.u8(t.filled.into());
-            // The salinity of salt water is 100 in every file of the game.
-            o.u32(if t.salt { 100 } else { 0 });
-            o.u32(if t.target { 100 } else { 0 });
-            o.u32(t.purity);
-        }
+        super::habitat::write(&mut o, (*tile, *gate), info, tank, zoo.shows.info(n))?;
     }
     o.u32(zoo.kept.name_counter);
     Ok(o.0)

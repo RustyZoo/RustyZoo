@@ -33,6 +33,7 @@ mod edit;
 mod exhibit;
 mod filter;
 mod held;
+mod kept;
 mod portal;
 mod portal_anim;
 mod save;
@@ -323,12 +324,13 @@ impl World {
         world.mark_exterior();
         world.exhibits = Exhibits::new(&world);
         world.replay_areas();
-        world.load_gates();
+        let named = world.load_kept_exhibits();
+        world.load_gates(&named);
         let drained = world.load_tanks();
         world.retank(false);
         world.load_infos();
         world.post_loaded_drains(drained);
-        world.name_loaded();
+        world.name_loaded(&named);
         world.reach_all();
         world.relink(false);
         // The loaded animals are placed in file order and join the show lists with the first step
