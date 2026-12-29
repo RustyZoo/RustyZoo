@@ -3805,7 +3805,7 @@ fn the_item_states_of_a_show_are_written_in_animal_id_order() {
 }
 
 /// The body of a keeper of version `v`, found by its id and name where its unit block ends.
-fn keeper_body(v: u32) -> Vec<u8> {
+pub(crate) fn keeper_body(v: u32) -> Vec<u8> {
     (0..600)
         .map(|n| unit(v, n, 31))
         .find(|b| {

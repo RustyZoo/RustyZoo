@@ -11,7 +11,9 @@ impl World {
     /// The exhibit that holds the tile (`x`, `y`), if there is one.
     fn exhibit_at(&self, (x, y): (i32, i32)) -> Option<u32> {
         let t = self.tile_index(x, y)?;
-        self.exhibits.region(t).filter(|&r| r != GROUNDS && r != EXTERIOR)
+        self.exhibits
+            .region(t)
+            .filter(|&r| r != GROUNDS && r != EXTERIOR)
     }
 
     /// Keeps and gives out the exhibit records of the load, once the exhibits are made from the
@@ -46,12 +48,23 @@ impl World {
     /// exhibit that received two or more: the walls between them are missing (28.2 point 1).
     fn stray_records(&self) -> Vec<Vec<u8>> {
         let z = &self.zoo;
-        let places: Vec<Option<u32>> = z.habitat_tiles.iter().map(|&t| self.exhibit_at(t)).collect();
+        let places: Vec<Option<u32>> = z
+            .habitat_tiles
+            .iter()
+            .map(|&t| self.exhibit_at(t))
+            .collect();
         let mut count: HashMap<u32, u32> = HashMap::new();
-        places.iter().flatten().for_each(|&r| *count.entry(r).or_default() += 1);
+        places
+            .iter()
+            .flatten()
+            .for_each(|&r| *count.entry(r).or_default() += 1);
         let mut tanks = z.tanks.iter().peekable();
         let mut out = Vec::new();
-        let records = z.habitat_tiles.iter().zip(&z.habitat_gates).zip(&z.habitat_info);
+        let records = z
+            .habitat_tiles
+            .iter()
+            .zip(&z.habitat_gates)
+            .zip(&z.habitat_info);
         for (n, ((tile, gate), info)) in records.enumerate() {
             let tank = tanks.next_if(|t| t.tile == *tile);
             if places[n].is_some_and(|r| count[&r] < 2) {

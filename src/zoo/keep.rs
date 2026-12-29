@@ -131,9 +131,12 @@ impl Keep {
     /// Whether a fence or a tank wall waits: the exhibit records stay as long as one does
     /// (mods 28.2 point 3).
     pub(crate) fn has_pieces(&self) -> bool {
-        self.records
-            .iter()
-            .any(|l| matches!(&l.names[0].to_ascii_lowercase()[..], b"fences" | b"tankwall"))
+        self.records.iter().any(|l| {
+            matches!(
+                &l.names[0].to_ascii_lowercase()[..],
+                b"fences" | b"tankwall"
+            )
+        })
     }
 
     /// The content of the section: the records, each with its names, language, counter,
@@ -585,5 +588,7 @@ impl Zoo {
 }
 
 pub(crate) mod exhibit;
+#[cfg(test)]
+mod fence_tests;
 #[cfg(test)]
 mod tests;
