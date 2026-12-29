@@ -22,6 +22,13 @@ fn types(mods: &str) -> Catalogue {
     let diver = "[Characteristics/Integers]\ncUnderwater=1\n";
     all.push(kind("keeper", "diver", "m", diver));
     all.push(kind("tour", "guide", "m", ""));
+    for (m, n) in [("V", "vrail"), ("X", "xrail"), ("W", "wrail")] {
+        for sub in ["f", "g"] {
+            if mods.contains(m) {
+                all.push(kind("fences", n, sub, "[HabitatFence]\n"));
+            }
+        }
+    }
     all.push(kind("guests", "man", "m", ""));
     all
 }
@@ -702,3 +709,5 @@ fn hostile_counts_and_assignments_cost_nothing() {
     let read = Keep::decode(&bare.encode()).unwrap().0;
     assert!(read.parked.is_empty() && exhibit::read(&[]).is_none());
 }
+
+mod rev;

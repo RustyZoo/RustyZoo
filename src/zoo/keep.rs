@@ -435,6 +435,17 @@ pub(crate) fn put_right(entity: &mut Entity) {
     }
 }
 
+/// The animals that one of the people `ids` had claimed to catch them are free again: he does it no
+/// more, since he came back or was put at rest.
+pub(crate) fn unclaim(entities: &mut [Entity], ids: &HashSet<u32>) {
+    let animals = entities
+        .iter_mut()
+        .filter_map(|e| e.common.as_mut()?.animal.as_mut());
+    for a in animals.filter(|a| ids.contains(&a.claim)) {
+        a.claim = 0;
+    }
+}
+
 /// The lines a load says of what it lost, so that a hostile file cannot write a line for each
 /// record: the first few, then one count at the end.
 struct Said<'a> {
@@ -622,7 +633,6 @@ impl Zoo {
             put_right(&mut entity);
             news.push(entity);
         }
-        self.carried.came = came;
         let mut old: Vec<Option<Entity>> = std::mem::take(&mut self.entities)
             .into_iter()
             .map(Some)
@@ -637,6 +647,8 @@ impl Zoo {
             self.entities.extend(entity);
             i = chain.next[i];
         }
+        unclaim(&mut self.entities, &came.iter().copied().collect());
+        self.carried.came = came;
     }
 }
 
