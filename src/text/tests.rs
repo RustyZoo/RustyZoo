@@ -991,7 +991,7 @@ fn the_vertical_fit_at_15_leaves_no_glyph_with_fewer_rows_of_ink() {
             let hinter = raster::hinter(&big.face.outlines, ppem);
             let mut thinned = String::new();
             for byte in 32..=255u8 {
-                let advance = i32::from(font.advance(byte));
+                let advance = font.advance(byte);
                 let id = big.face.id(byte);
                 let unfitted = raster::glyph(
                     &big.face.outlines,
