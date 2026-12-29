@@ -183,7 +183,10 @@ fn the_message_lines_say_what_waits_what_came_back_and_what_is_lost() {
         back_text(3, 0, 0, true),
         "3 éléments sont revenus avec leurs mods."
     );
-    assert_eq!(back_text(1, 0, 0, true), "1 élément est revenu avec son mod.");
+    assert_eq!(
+        back_text(1, 0, 0, true),
+        "1 élément est revenu avec son mod."
+    );
     assert_eq!(
         back_text(3, 2, 0, false),
         "3 things came back with their mods. 2 more had no room left."
@@ -228,7 +231,10 @@ fn the_message_lines_say_what_waits_what_came_back_and_what_is_lost() {
     // None came back and some found no room: only that.
     assert_eq!(back_text(0, 2, 0, false), "2 things had no room left.");
     assert_eq!(back_text(0, 1, 0, false), "1 thing had no room left.");
-    assert_eq!(back_text(0, 2, 0, true), "2 éléments n'avaient plus de place.");
+    assert_eq!(
+        back_text(0, 2, 0, true),
+        "2 éléments n'avaient plus de place."
+    );
     assert_eq!(back_text(0, 1, 0, true), "1 élément n'avait plus de place.");
     assert_eq!(
         damaged_text(false),
@@ -257,10 +263,7 @@ fn a_zoo_opened_without_its_mod_keeps_it_and_the_mod_brings_it_back() {
     // Without it: the box says they are kept, with the name, and the old file is copied.
     let gone = run(&first.saved, &[], Profile::Enhanced);
     let zebras = ["Zebras".to_string()];
-    assert_eq!(
-        gone.told,
-        [format!("message {}", kept_box(3, &zebras, fr))]
-    );
+    assert_eq!(gone.told, [format!("message {}", kept_box(3, &zebras, fr))]);
     assert!(gone.ids.is_empty());
     assert_eq!(gone.files.len(), 1, "{:?}", gone.files);
     // The save keeps them. Opened with the mod again, they are back where they were.
@@ -404,7 +407,12 @@ fn the_pictures_of_the_kept_box_and_the_line() {
             true,
             (200, 200, 400, 200, 3),
         ),
-        ("line-fr", back_text(3, 0, 0, true), false, (0, 0, 800, 40, 2)),
+        (
+            "line-fr",
+            back_text(3, 0, 0, true),
+            false,
+            (0, 0, 800, 40, 2),
+        ),
         (
             "line-fr-room",
             back_text(3, 2, 0, true),
@@ -532,10 +540,7 @@ fn a_missing_fence_is_kept_and_the_box_says_so_but_the_original_loses_it() {
         crate::bugreport::french(&install.0)
     };
     let seen = run(&bytes, &[], Profile::Enhanced);
-    assert_eq!(
-        seen.told,
-        [format!("message {}", kept_box(1, &[], fr))]
-    );
+    assert_eq!(seen.told, [format!("message {}", kept_box(1, &[], fr))]);
     assert_eq!(
         Zoo::addition(&seen.saved)
             .unwrap()

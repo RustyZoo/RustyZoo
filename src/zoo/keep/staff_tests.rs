@@ -65,12 +65,7 @@ const THREE: [i32; 2] = GATES[2];
 const FREE: [i32; 2] = GATES[3];
 
 /// A person of the zoo: the id, the type, the tile and the assignments.
-type Person = (
-    u32,
-    (&'static str, &'static str),
-    (i32, i32),
-    Vec<[i32; 2]>,
-);
+type Person = (u32, (&'static str, &'static str), (i32, i32), Vec<[i32; 2]>);
 
 const KEEPER: (&str, &str) = ("keeper", "zookeeper");
 
@@ -80,14 +75,14 @@ fn file(make: Make, people: &[Person]) -> Vec<u8> {
     let mut id = 100;
     let mut all = Vec::new();
     for (n, x0) in [1, 4, 7].into_iter().enumerate() {
-        all.extend(ring(&mut id, (x0, 1, x0 + 2, 3), |(x, y), d| {
+        all.extend(ring(&mut id, (x0, 1, x0 + 2, 3), |(x, _), d| {
             match (n, x - x0, d) {
                 (0, 0..=1, 0) => Some(make.north[x as usize - 1]),
                 (0 | 1, _, 2) => Some(make.walls[n]),
                 (1 | 2, _, 6) => None,
                 (0, 1, 4) if !make.gate => Some(RAIL),
                 (_, 1, 4) => Some(GATE),
-                _ => Some(if y > 0 { RAIL } else { GATE }),
+                _ => Some(RAIL),
             }
         }));
     }
@@ -105,12 +100,7 @@ fn file(make: Make, people: &[Person]) -> Vec<u8> {
     let (side, none) = (4, ((-1, -1), -1));
     let gates = GATES.map(|[x, y]| ((x, y), side));
     let pens = [
-        record(
-            1,
-            (1, 1),
-            if make.gate { gates[0] } else { none },
-            "One",
-        ),
+        record(1, (1, 1), if make.gate { gates[0] } else { none }, "One"),
         record(2, (4, 1), gates[1], "Two"),
         record(3, (7, 1), gates[2], "Three"),
         record(4, (1, 5), gates[3], "Free"),
@@ -120,7 +110,14 @@ fn file(make: Make, people: &[Person]) -> Vec<u8> {
     zoo.habitat_gates = pens.iter().map(|p| p.1.1).collect();
     zoo.habitat_info = pens.into_iter().map(|p| p.0).collect();
     let mut of_mod = zoo.entities.pop().unwrap();
-    of_mod.common.as_mut().unwrap().staff.as_mut().unwrap().tiles = Vec::new();
+    of_mod
+        .common
+        .as_mut()
+        .unwrap()
+        .staff
+        .as_mut()
+        .unwrap()
+        .tiles = Vec::new();
     for (id, (class, name), (tx, ty), tiles) in people {
         let mut e = of_mod.clone();
         (e.class, e.type_name) = (class.to_string(), name.to_string());
@@ -128,10 +125,13 @@ fn file(make: Make, people: &[Person]) -> Vec<u8> {
         (c.id, c.x, c.y) = (*id, 64 * tx + 32, 64 * ty + 32);
         let mut staff = c.staff.take().unwrap();
         match *class {
-            "guests" => c.guest = Some(Box::new(fresh::guest_new(50, 0))),
+            "guests" => {
+                (c.raw, c.unit) = Default::default();
+                c.guest = Some(Box::new(fresh::guest_new(50, 0)));
+            }
             _ => {
                 if *class != "keeper" {
-                    staff.own.clear();
+                    (c.raw, staff.own) = Default::default();
                 }
                 staff.tiles = tiles.clone();
                 c.staff = Some(staff);
@@ -243,10 +243,7 @@ fn two_exhibits_that_ran_together_go_back_each_to_its_keepers() {
     for id in [40, 41, 42] {
         assert_eq!(list(&off, id), ["12"], "{id}");
     }
-    assert_eq!(
-        parked(&off),
-        [(40, ONE), (41, TWO), (42, ONE), (42, TWO)]
-    );
+    assert_eq!(parked(&off), [(40, ONE), (41, TWO), (42, ONE), (42, TWO)]);
     // Once more without the mod: the list is the open area, which is not parked again.
     let off = play(&saved(&off, ""), "");
     assert_eq!(parked(&off).len(), 4);
@@ -298,13 +295,22 @@ fn an_exhibit_closed_by_one_mod_and_opened_by_another_at_the_same_load_still_wai
     let zoo = file(make, &people);
     let full = exhibits(&play(&zoo, "ZY"));
     let first = play(&zoo, "Y");
-    assert_eq!((list(&first, 40).len(), list(&first, 41)), (0, vec!["2".into()]));
+    assert_eq!(
+        (list(&first, 40).len(), list(&first, 41)),
+        (0, vec!["2".into()])
+    );
     // The north is back, the walls are gone: the three are one, and the record of each waits.
     let second = play(&saved(&first, "Y"), "Z");
-    assert_eq!((list(&second, 40), list(&second, 41)), (vec!["123".into()], vec!["123".into()]));
+    assert_eq!(
+        (list(&second, 40), list(&second, 41)),
+        (vec!["123".into()], vec!["123".into()])
+    );
     assert_eq!(parked(&second), [(40, ONE), (41, TWO)]);
     let back = play(&saved(&second, "Z"), "ZY");
-    assert_eq!((list(&back, 40), list(&back, 41)), (vec!["1".into()], vec!["2".into()]));
+    assert_eq!(
+        (list(&back, 40), list(&back, 41)),
+        (vec!["1".into()], vec!["2".into()])
+    );
     assert_eq!(exhibits(&back), full);
 }
 
@@ -448,7 +454,10 @@ fn a_piece_lost_on_the_way_back_ends_the_wait_and_one_built_since_closes_the_exh
     assert!(list(&back, 40).is_empty() && parked(&back).is_empty());
     // A fence of the player stands on that side: One closes with it.
     let mut zoo = Zoo::parse_in(&off, &with).unwrap();
-    let own = zoo.entities.iter().find(|e| e.type_name == "rail" && e.subtype == "f");
+    let own = zoo
+        .entities
+        .iter()
+        .find(|e| e.type_name == "rail" && e.subtype == "f");
     let mut own = own.unwrap().clone();
     let c = own.common.as_mut().unwrap();
     (c.id, c.x, c.y, c.rotation) = (9000, 64 + 32, 64, 0);
@@ -530,8 +539,14 @@ fn people_in_a_land_exhibit_that_closes_are_not_moved_and_without_a_gate_they_go
     let place = back.find(50).unwrap();
     let c = back.zoo.entities[place].common.as_ref().unwrap();
     assert_eq!((c.x, c.y, c.z), (2 * 64 + 32, 32, 0));
-    assert_eq!(c.unit.as_ref().unwrap().target.goal, fresh::unit_new(None).target.goal);
-    assert!(back.units_on(back.tile_index(2, 0).unwrap()).any(|e| e == place));
+    assert_eq!(
+        c.unit.as_ref().unwrap().target.goal,
+        fresh::unit_new(None).target.goal
+    );
+    assert!(
+        back.units_on(back.tile_index(2, 0).unwrap())
+            .any(|e| e == place)
+    );
 }
 
 #[test]
@@ -546,7 +561,10 @@ fn people_in_a_tank_that_closes_go_out_but_for_a_diver_and_a_user_of_a_building(
     let tank = back.tile_index(9, 6).and_then(|t| back.tank_at(t));
     assert!(tank.is_some());
     // The tank of this zoo has no gate: the nearest tile of the grounds.
-    assert_eq!([50, 40, 41].map(|id| at(&back, id)), [(9, 4), (7, 6), (9, 5)]);
+    assert_eq!(
+        [50, 40, 41].map(|id| at(&back, id)),
+        [(9, 4), (7, 6), (9, 5)]
+    );
 }
 
 /// The addition of a save with parked assignments, cut at every offset and with each byte changed:

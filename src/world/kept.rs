@@ -4,8 +4,8 @@
 //! 12). Everything here is bounded by the file: a record is read once and a piece looked at once.
 
 use super::World;
-use crate::exhibit::{EXTERIOR, GROUNDS};
 use crate::entity::{Catalogue, type_of};
+use crate::exhibit::{EXTERIOR, GROUNDS};
 use crate::path;
 use crate::unit::Kind;
 use crate::zoo::keep::{Keep, Parked, exhibit};

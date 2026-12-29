@@ -185,7 +185,12 @@ fn things_with(split: bool) -> Vec<Thing> {
 pub(super) type Place = ((i32, i32), ((i32, i32), i32));
 
 /// The record of the exhibit `n`: the first tile, the gate and the name, with nine figures.
-pub(super) fn record(n: u32, tile: (i32, i32), gate: ((i32, i32), i32), name: &str) -> (HabitatInfo, Place) {
+pub(super) fn record(
+    n: u32,
+    tile: (i32, i32),
+    gate: ((i32, i32), i32),
+    name: &str,
+) -> (HabitatInfo, Place) {
     let words = |k: u32| (n * 10 + k) as f32;
     let mut stats = [0; 9];
     for (k, w) in stats.iter_mut().enumerate() {
