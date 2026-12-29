@@ -76,7 +76,7 @@ pub(crate) use hooks::Hooks;
 pub(crate) use hooks::{Standard, update};
 
 /// What a unit is.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub(crate) enum Kind {
     #[default]
     Animal,
@@ -115,7 +115,7 @@ impl Kind {
     }
 
     /// The class that decides the costs of the path finder.
-    fn mover(self) -> path::Kind {
+    pub(crate) fn mover(self) -> path::Kind {
         match self {
             Kind::Animal => path::Kind::Animal,
             Kind::Guest => path::Kind::Guest,

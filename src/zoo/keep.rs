@@ -2,7 +2,8 @@
 //! its type is kept, byte for byte, in the `KEEP` section behind the zoo, and put back in the list
 //! at a load that finds its type again ([`Zoo::bring_back`]). Nothing here fails: a record that
 //! cannot be used is left out and counted. The fences and tank walls that wait also keep the exhibit
-//! records they need (`exhibit`), which the world gives out when the pieces are back.
+//! records they need (`exhibit`) and the staff assignments to those exhibits, which the world gives
+//! out when the pieces are back.
 
 use std::collections::{HashMap, HashSet};
 
@@ -63,9 +64,18 @@ pub(crate) struct Keep {
     /// The exhibit records the pieces that wait need (mods 28.2), each as the locale of its file
     /// and a habitat record of version 106 with no show info, written in that locale.
     pub exhibits: Vec<Vec<u8>>,
-    /// The bytes the records and the exhibits take in the section, which are bounded by [`BOUND`].
+    /// The assignments to exhibits that are open meanwhile (mods 28.2 point 4): the id of the staff
+    /// member and a tile of the exhibit.
+    pub parked: Vec<Parked>,
+    /// The bytes all of it takes in the section, which are bounded by [`BOUND`].
     pub(super) bytes: usize,
 }
+
+/// The id of a staff member and a tile of an exhibit he is assigned to.
+pub(crate) type Parked = (u32, [i32; 2]);
+
+/// The bytes of one assignment in the section.
+const PARKED: usize = 12;
 
 /// The body of a record read with the layout of `class`, which must decode to exactly its size.
 pub(super) fn decode(class: &[u8], body: &[u8], locale: u32) -> Option<Common> {
@@ -107,7 +117,7 @@ impl Left {
     }
 
     /// The class of the record in the case the types use.
-    pub(super) fn class(&self) -> String {
+    pub(crate) fn class(&self) -> String {
         String::from_utf8_lossy(&self.names[0]).into_owned()
     }
 }
@@ -141,7 +151,8 @@ impl Keep {
     }
 
     /// The content of the section: the records, each with its names, language, counter,
-    /// neighbour and body, then the count and the exhibit records when there are any.
+    /// neighbour and body, then, when there are exhibit records, their count, the records, the
+    /// count of the assignments and the assignments.
     pub(super) fn encode(&self) -> Vec<u8> {
         let mut out = (self.records.len() as u32).to_le_bytes().to_vec();
         for l in &self.records {
@@ -159,6 +170,12 @@ impl Keep {
         if self.has_pieces() && !self.exhibits.is_empty() {
             out.extend((self.exhibits.len() as u32).to_le_bytes());
             self.exhibits.iter().for_each(|e| out.extend(e));
+            out.extend((self.parked.len() as u32).to_le_bytes());
+            for (id, [x, y]) in &self.parked {
+                [id.to_le_bytes(), x.to_le_bytes(), y.to_le_bytes()]
+                    .iter()
+                    .for_each(|n| out.extend(n));
+            }
         }
         out
     }
@@ -166,7 +183,7 @@ impl Keep {
     /// The records of a section's content. A record that is not of a kept class, or whose body
     /// does not decode to exactly its size, is left out, and so are the ones after the bound;
     /// `None` when the content is not made of records to its end. The second value tells how many
-    /// were left out. The exhibit records are optional, as the first form of the section had none.
+    /// were left out. The part of the exhibit records and the assignments is optional.
     pub(super) fn decode(mut data: &[u8]) -> Option<(Keep, usize)> {
         let data = &mut data;
         let u32_of = |data: &mut &[u8]| -> Option<u32> {
@@ -208,9 +225,18 @@ impl Keep {
                 *data = tail;
                 left_out += usize::from(!keep.push_exhibit(record));
             }
+            let count = u32_of(data)? as usize;
+            if count > data.len() / PARKED {
+                return None;
+            }
+            for _ in 0..count {
+                let (id, x, y) = (u32_of(data)?, u32_of(data)?, u32_of(data)?);
+                left_out += usize::from(!keep.push_parked((id, [x as i32, y as i32])));
+            }
         }
         if !keep.has_pieces() {
             keep.take_exhibits();
+            keep.take_parked();
         }
         data.is_empty().then_some((keep, left_out))
     }
@@ -226,6 +252,30 @@ impl Keep {
         true
     }
 
+    /// Adds an assignment after the others, if the section has room for it. Whether it was added.
+    pub(crate) fn push_parked(&mut self, parked: Parked) -> bool {
+        let bytes = self.bytes.saturating_add(PARKED);
+        if !fits(bytes) {
+            return false;
+        }
+        self.bytes = bytes;
+        self.parked.push(parked);
+        true
+    }
+
+    /// Takes the assignments out.
+    pub(crate) fn take_parked(&mut self) -> Vec<Parked> {
+        self.bytes -= PARKED * self.parked.len();
+        std::mem::take(&mut self.parked)
+    }
+
+    /// Drops the assignments of the staff member `id` (mods 28.2 point 7.1).
+    pub(crate) fn drop_parked(&mut self, id: u32) {
+        for parked in self.take_parked().into_iter().filter(|p| p.0 != id) {
+            self.push_parked(parked);
+        }
+    }
+
     /// Takes the exhibit records out.
     pub(crate) fn take_exhibits(&mut self) -> Vec<Vec<u8>> {
         let out = std::mem::take(&mut self.exhibits);
@@ -234,9 +284,9 @@ impl Keep {
     }
 }
 
-/// Whether a section with `bytes` of records and exhibits is within the bound, with the two counts.
+/// Whether a section with `bytes` of content is within the bound, with its three counts.
 fn fits(bytes: usize) -> bool {
-    bytes.saturating_add(8) <= BOUND
+    bytes.saturating_add(12) <= BOUND
 }
 
 /// What the records that come back are tested against: the map of the zoo as it stands, and the
@@ -423,10 +473,11 @@ impl Zoo {
     /// [`Zoo::bring_back`], with the log lines going to `sink`.
     fn bring_back_say(&mut self, cat: &Catalogue, enhanced: bool, sink: &mut dyn FnMut(String)) {
         let mut keep = std::mem::take(&mut self.carried.keep);
-        let exhibits = keep.take_exhibits();
+        let (exhibits, parked) = (keep.take_exhibits(), keep.take_parked());
         let fresh = std::mem::take(&mut self.missing.kept) as usize;
         self.carried.back = Back::default();
-        self.carried.pieces.clear();
+        self.carried.came.clear();
+        self.carried.opened = 0;
         if !enhanced {
             self.carried.lost = false;
             let own = keep.records.len().saturating_sub(fresh);
@@ -481,6 +532,9 @@ impl Zoo {
         for record in exhibits {
             self.carried.keep.push_exhibit(&record);
         }
+        for parked in parked {
+            self.carried.keep.push_parked(parked);
+        }
     }
 
     /// Puts the records that came back in the list (mods 28.4 points 4 to 7), `waiting` being the
@@ -511,7 +565,7 @@ impl Zoo {
         let mut ends: HashMap<u32, Option<u32>> = HashMap::new();
         let mut free = self.id_counter;
         let mut news: Vec<Entity> = Vec::with_capacity(back.len());
-        let mut pieces = Vec::new();
+        let mut came = Vec::with_capacity(back.len());
         for (left, mut entity) in back {
             let end = {
                 let (mut cur, mut path) = (left.neighbour, Vec::new());
@@ -549,7 +603,6 @@ impl Zoo {
             };
             // Its own id, unless the zoo has it already: then the next one of the counter.
             self.id_counter = self.id_counter.saturating_add(1);
-            let piece = matches!(&entity.class[..], "fences" | "tankwall");
             if let Some(c) = entity.common.as_mut() {
                 if used.contains(&c.id) {
                     free = free.max(self.id_counter);
@@ -559,9 +612,7 @@ impl Zoo {
                     c.id = free;
                 }
                 used.insert(c.id);
-                if piece {
-                    pieces.push(c.id);
-                }
+                came.push(c.id);
                 node_of.entry(c.id).or_insert(node);
                 // A name in another language is made again by the load, like any entity's.
                 if left.locale != self.locale {
@@ -571,7 +622,7 @@ impl Zoo {
             put_right(&mut entity);
             news.push(entity);
         }
-        self.carried.pieces = pieces;
+        self.carried.came = came;
         let mut old: Vec<Option<Entity>> = std::mem::take(&mut self.entities)
             .into_iter()
             .map(Some)

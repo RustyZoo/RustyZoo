@@ -178,8 +178,10 @@ pub(crate) struct Carried {
     pub later: bool,
     /// What the last [`Zoo::bring_back`](super::Zoo::bring_back) did.
     pub back: Back,
-    /// The ids of the fences and tank walls the last bring-back put in the list.
-    pub pieces: Vec<u32>,
+    /// The ids of the records the last bring-back put in the list.
+    pub came: Vec<u32>,
+    /// How many exhibit records of the file this load keeps: these exhibits opened now.
+    pub opened: u32,
 }
 
 /// What a load did with the records missing mods left.
