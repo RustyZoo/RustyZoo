@@ -97,6 +97,7 @@ The rules profile (`profile`) is `faithful` (the original's behaviour) or `enhan
 The game carries it as `World::profile`.
 A saved zoo of ours ends with an addition behind the original's last section (`zoo::addition`): a mark, a layout number and sections that hold a tag, a length and a check word.
 `Zoo::save` is the one way a game saves: it puts the addition behind the bytes of `Zoo::write`, and its `VERS` section names the profile and its switches.
+The addition also holds `MODS` (the mods the zoo needs, found by `zoo::owned` from `Vfs::mod_owner`) and `GOAL` (the goals by name, `scenario::keys`).
 Reading never fails because of it.
 The state hash feeds the profile and its switches only in `enhanced`, so the hash of `faithful` is the original's.
 
