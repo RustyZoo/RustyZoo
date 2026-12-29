@@ -55,6 +55,13 @@ pub(super) struct Reader<'a> {
     pub(super) found: u32,
     /// The records `resolve` found no type for.
     pub(super) missing: Missing,
+    /// The id counter the file stores, and the id of the last record read that a missing mod
+    /// could have made (`KEEP` stores it as the neighbour of a record).
+    pub(super) counter: u32,
+    pub(super) last: u32,
+    /// The records of a file of version 106 that a load skips and that can be kept (mods 28.1),
+    /// as many as the bound of the section lets in, so a large file does not hold them all.
+    pub(super) left: Keep,
 }
 
 /// Finds the class of the type of a record from its class, type and subtype names.
@@ -119,6 +126,9 @@ impl<'a> Reader<'a> {
             resolve: None,
             found: 0,
             missing: Missing::default(),
+            counter: 0,
+            last: 0,
+            left: Keep::default(),
         }
     }
 
@@ -295,6 +305,7 @@ pub(super) fn read(r: &mut Reader, section: &mut &'static str, money: &mut Money
 
     *section = "id counter";
     let stored_counter = r.u32()?;
+    r.counter = stored_counter;
     r.mark("id counter");
 
     *section = "tiles";
@@ -356,7 +367,10 @@ pub(super) fn read(r: &mut Reader, section: &mut &'static str, money: &mut Money
         kept,
         awards,
         missing: std::mem::take(&mut r.missing),
-        carried: Default::default(),
+        carried: Carried {
+            keep: std::mem::take(&mut r.left),
+            ..Carried::default()
+        },
     })
 }
 
@@ -366,9 +380,9 @@ pub(super) fn taken(from: &[u8], r: &Reader) -> Vec<u8> {
 }
 
 pub(super) fn entity(r: &mut Reader) -> R<Entity> {
-    let stored = r.text()?;
-    let type_name = r.text()?;
-    let subtype = r.text()?;
+    let names = [r.string()?, r.string()?, r.string()?];
+    let lang = r.lang;
+    let [stored, type_name, subtype] = names.map(|n| crate::strings::decode(lang, n));
     // With the types at hand the type is found before the body is read, at every version, and the
     // body is read with the layout of the type's class; the stored class served the lookup only
     // (zoo format 6.16 points 1 and 2). Without them the stored class is the layout.
@@ -387,8 +401,19 @@ pub(super) fn entity(r: &mut Reader) -> R<Entity> {
         let size = r.u32()?;
         let data = r.take(size as usize)?;
         let common = match found {
-            // No type: the record is skipped by its size; `Zoo::drop_unknown` drops it.
-            Some(None) => None,
+            // No type: the record is skipped by its size; `Zoo::drop_unknown` drops it. The
+            // Enhanced version keeps it for the save when it can (mods 28.1).
+            Some(None) => {
+                if r.v == MAX_VERSION
+                    && let Some(left) = Left::of(names, (r.lang, r.counter, r.last), data)
+                {
+                    let id = left.id;
+                    if r.left.push(left) {
+                        r.last = id;
+                    }
+                }
+                None
+            }
             _ if size == 0 => None,
             // A body that does not decode to its size with its type's layout fails the load
             // (6.16 point 6).
@@ -422,6 +447,12 @@ pub(super) fn entity(r: &mut Reader) -> R<Entity> {
         }
     };
     let mut common: Option<Common> = common;
+    if let Some(c) = common
+        .as_ref()
+        .filter(|_| found != Some(None) && !keep::quiet(&class))
+    {
+        r.last = c.id;
+    }
     if class != "food"
         && !["poo", "dinopoo"]
             .iter()

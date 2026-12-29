@@ -234,12 +234,12 @@ fn a_length_past_the_end_stops_the_walk() {
 fn a_file_over_the_size_the_reader_accepts_is_left_without_the_addition() {
     let vers = Vers::of(Profile::Enhanced);
     let big = vec![0; MAX_SIZE];
-    assert_eq!(add(big.clone(), &vers, &Extra::default()), big);
-    let room = MAX_SIZE - super::add(Vec::new(), &vers, &Extra::default()).len();
+    assert_eq!(add(big.clone(), &vers, &Extra::default(), false), big);
+    let room = MAX_SIZE - super::add(Vec::new(), &vers, &Extra::default(), false).len();
     let fits = vec![0; room];
-    assert_eq!(add(fits, &vers, &Extra::default()).len(), MAX_SIZE);
+    assert_eq!(add(fits, &vers, &Extra::default(), false).len(), MAX_SIZE);
     assert_eq!(
-        add(vec![0; room + 1], &vers, &Extra::default()).len(),
+        add(vec![0; room + 1], &vers, &Extra::default(), false).len(),
         room + 1
     );
 }
@@ -251,7 +251,7 @@ fn a_version_section_over_its_bound_is_not_written() {
         switches: vec!["x".repeat(8); 40_000],
     };
     assert!(long.encode().len() > MAX_SMALL);
-    let file = add(vec![1, 2, 3], &long, &Extra::default());
+    let file = add(vec![1, 2, 3], &long, &Extra::default(), false);
     assert_eq!(file, [&[1, 2, 3][..], &frame(1, &[])].concat());
 }
 
@@ -292,6 +292,7 @@ fn goals() -> Goals {
             (1, "unlock".into()),
             (1, "unlock".into()),
         ],
+        parked: Vec::new(),
     }
 }
 
@@ -299,6 +300,7 @@ fn extra() -> Extra {
     Extra {
         mods: vec!["Zebras".into(), "Tanks".into()],
         goals: Some(goals()),
+        ..Default::default()
     }
 }
 
@@ -412,7 +414,7 @@ fn a_mods_or_goal_section_that_does_not_decode_is_dropped_whatever_its_counts_sa
 }
 
 #[test]
-fn parked_goals_are_read_and_left_out_until_something_parks_them() {
+fn parked_goals_are_written_and_read_back_in_their_own_list() {
     let mut content = goals().encode();
     let at = content.len() - 4;
     content[at..].copy_from_slice(&2u32.to_le_bytes());
@@ -423,7 +425,10 @@ fn parked_goals_are_read_and_left_out_until_something_parks_them() {
         content.extend(state.to_le_bytes());
     }
     let read = super::read(&frame(1, &[good(b"GOAL", &content)]));
-    assert_eq!(read.goals, Some(goals()));
+    let parked = vec![(0, "cash".to_string(), 1), (1, "unlock".to_string(), 3)];
+    let with = Goals { parked, ..goals() };
+    assert_eq!(read.goals, Some(with.clone()));
+    assert_eq!(with.encode(), content);
 }
 
 #[test]
@@ -431,6 +436,7 @@ fn a_list_of_names_over_its_bound_is_not_written_and_the_others_still_are() {
     let many = Extra {
         mods: vec!["x".repeat(40); 7000],
         goals: Some(goals()),
+        ..Default::default()
     };
     assert!(encode_mods(&many.mods).len() > MAX_SMALL);
     let read = back(&saved_with(&many));
@@ -460,6 +466,7 @@ fn hostile_counts_cost_no_memory_and_a_name_over_the_text_limit_is_refused() {
     let many = Goals {
         files: vec!["a.scn".into()],
         words: vec![(0, "g".into()); 20_000],
+        parked: Vec::new(),
     };
     let read = super::read(&frame(1, &[good(b"GOAL", &many.encode())]));
     assert_eq!(read.goals.map(|g| g.words.len()), Some(20_000));

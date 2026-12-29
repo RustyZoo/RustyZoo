@@ -127,7 +127,7 @@ fn a_zoo_with_no_mod_in_it_names_none_and_a_foreign_name_of_the_file_is_not_trus
         crate::profile::Profile::Faithful,
         &crate::zoo::Extra {
             mods: zoo.carried.mods.clone(),
-            goals: None,
+            ..Default::default()
         },
     );
     let (file, _) = saved_from(&bytes.unwrap(), &on, 17, false);
@@ -196,6 +196,7 @@ fn the_goal_states_of_a_saved_zoo_follow_the_goals_by_name_when_a_goal_file_appe
         let saved = crate::zoo::Goals {
             files: vec!["s/g.scn".into(), "s/g_b.scn".into()],
             words: vec![(0, String::new()), (0, "a".into()), (1, "b1".into())],
+            parked: Vec::new(),
         };
         let states = |app: &App| app.sim.scenario().map(|s| s.states());
         app.open_zoo(zoo(Some(saved.clone())), Money::default(), true)

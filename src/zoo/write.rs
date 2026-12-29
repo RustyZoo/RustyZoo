@@ -74,6 +74,7 @@ impl Zoo {
             file,
             &super::addition::Vers::of(profile),
             extra,
+            profile == Profile::Enhanced,
         ))
     }
 

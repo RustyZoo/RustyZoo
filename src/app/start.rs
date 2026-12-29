@@ -208,12 +208,8 @@ impl App<'_> {
         // The scenario resumes first (its triggers, then the goal states), then the research
         // section completes the programs over their availability, then the ini rewards (7.3).
         let mut forced = false;
-        if let Some(scenario) = scenario {
-            // The states go to the goals by name when the file knows the names and they fit, else
-            // by position, as the original does (mods 27 points 3 and 5); a save before the
-            // groups (version 86) has no words for them.
-            let words = names.filter(|_| goals.1);
-            let words = words.and_then(|names| scenario.words_by_name(&names, &goals.0));
+        if let Some(mut scenario) = scenario {
+            let words = self.goal_words(&mut scenario, names, &goals);
             self.sim
                 .resume_scenario(scenario, words.as_deref().unwrap_or(&goals.0), goals.1);
             // The section replaces a forced research for the types (7.3), not for the animals.
@@ -248,6 +244,23 @@ impl App<'_> {
         self.name_exhibits(saved);
         self.say_definitions_cut();
         Ok(())
+    }
+
+    /// The states for the goals of `scenario`: they go to the goals by name when the file knows the
+    /// names and they fit, else by position, as the original does (mods 27 points 3 and 5); a save
+    /// before the groups (version 86) has no words for them. The Enhanced version parks the states
+    /// no goal takes (27 point 6).
+    fn goal_words(
+        &self,
+        scenario: &mut Scenario,
+        names: Option<crate::zoo::Goals>,
+        goals: &(Vec<u32>, bool),
+    ) -> Option<Vec<u32>> {
+        let names = names.filter(|_| goals.1)?;
+        match self.options.profile == crate::profile::Profile::Enhanced {
+            true => scenario.words_parking(&names, &goals.0),
+            false => scenario.words_by_name(&names, &goals.0),
+        }
     }
 
     /// The load sets every exhibit's stored name again (cheats 2.2).
@@ -302,6 +315,10 @@ impl App<'_> {
     pub(super) fn open(&mut self, start: &Start, read: Result<(Zoo, Money), String>) -> bool {
         // What the file lacks is told for a saved game of the player's, and logged for a map or
         // scenario of the game's own files.
+        let read = read.map(|(mut zoo, money)| {
+            self.bring_back(&mut zoo);
+            (zoo, money)
+        });
         let lost = read.as_ref().ok();
         let lost = lost.map(|(zoo, _)| Missing::of(zoo, self.renderer.vfs()));
         match self.open_read(start, read) {
@@ -389,7 +406,16 @@ impl App<'_> {
     /// checks), with the menu `music` fading as the game starts. The window and the headless run
     /// share it. A file that does not load (its scenario is not installed) is a warning: the map
     /// as read stays, with its own money.
-    pub fn continue_game(&mut self, zoo: Zoo, money: Money, music: Option<Music>) -> bool {
+    pub fn continue_game(&mut self, mut zoo: Zoo, money: Money, music: Option<Music>) -> bool {
+        self.bring_back(&mut zoo);
+        // Nothing is looked at for a zoo that holds and did nothing with kept records.
+        let c = &zoo.carried;
+        if !c.keep.is_empty() || c.lost || c.back != Default::default() {
+            let vfs = self.renderer.vfs();
+            if let Some(line) = Missing::of(&zoo, vfs).keep_line("zoo") {
+                crate::sayln!("{line}");
+            }
+        }
         // A process that has played nothing holds the AI clock at 0 (zoo format 6.4).
         let ticks = self.sim.forget_ticks();
         self.music = music;

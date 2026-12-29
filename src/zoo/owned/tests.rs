@@ -112,6 +112,7 @@ fn a_goal_file_and_the_scenario_file_name_their_mod_when_it_is_the_one_served() 
         Some(Goals {
             files: files.iter().map(|f| f.to_string()).collect(),
             words: Vec::new(),
+            parked: Vec::new(),
         })
     };
     let small = Zoo::parse(&crate::zoo::tests::file(106, 2, 2, &[], &[])).unwrap();
@@ -141,6 +142,26 @@ fn a_name_of_the_file_that_is_not_on_stays_while_a_ground_no_type_has_is_left() 
     let mut small = Zoo::parse(&crate::zoo::tests::file(106, 2, 2, &[], &[])).unwrap();
     small.carried.mods = z.carried.mods.clone();
     assert!(named(&small, "Zebras", None).is_empty());
+}
+
+#[test]
+fn a_name_of_the_file_that_is_not_on_stays_while_a_parked_goal_is_left() {
+    let goals = |parked: Vec<(u32, String, u32)>| {
+        Some(Goals {
+            files: vec!["maps/own.scn".into()],
+            words: Vec::new(),
+            parked,
+        })
+    };
+    let mut small = Zoo::parse(&crate::zoo::tests::file(106, 2, 2, &[], &[])).unwrap();
+    small.carried.mods = vec!["Gone".into()];
+    // Nothing of the missing mod is left but a goal state parked for it.
+    assert!(named(&small, "Zebras", goals(Vec::new())).is_empty());
+    assert!(named(&small, "Zebras", None).is_empty());
+    assert_eq!(
+        named(&small, "Zebras", goals(vec![(1, "n1".into(), 4)])),
+        ["Gone"]
+    );
 }
 
 #[test]

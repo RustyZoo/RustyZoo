@@ -327,9 +327,9 @@ impl Scene {
         self.take(o, self.objects[o].footprint)
     }
 
-    /// Takes the quadrants of the footprint `fp` of object `o`, along its own axes, all or none.
-    fn take(&mut self, o: usize, fp: (i32, i32)) -> bool {
-        let obj = self.objects[o];
+    /// The quadrants (tile, slot) that `obj` takes with the footprint `fp`, along its own axes,
+    /// when every one is on the map and free.
+    fn wanted(&self, obj: &Object, fp: (i32, i32)) -> Option<Vec<(usize, usize)>> {
         let (fx, fy) = fp;
         // The footprint is given along the object's own axes; it turns with the facing.
         let (fx, fy) = if !obj.facing.is_multiple_of(4) {
@@ -338,7 +338,7 @@ impl Scene {
             (fx, fy)
         };
         if !(1..=MAX_FOOTPRINT).contains(&fx) || !(1..=MAX_FOOTPRINT).contains(&fy) {
-            return false;
+            return None;
         }
         let mut wanted = Vec::with_capacity((fx * fy) as usize);
         for j in 0..fy {
@@ -349,24 +349,43 @@ impl Scene {
                 let tile = i32::try_from(cx >> 1)
                     .ok()
                     .zip(i32::try_from(cy >> 1).ok())
-                    .and_then(|(tx, ty)| self.index(tx, ty));
-                match tile {
-                    Some(tile) if self.quad[tile][((cy & 1) * 2 + (cx & 1)) as usize].is_none() => {
-                        wanted.push((tile, ((cy & 1) * 2 + (cx & 1)) as usize))
-                    }
-                    _ => return false,
-                }
+                    .and_then(|(tx, ty)| self.index(tx, ty))?;
+                let slot = ((cy & 1) * 2 + (cx & 1)) as usize;
+                self.quad[tile][slot].is_none().then_some(())?;
+                wanted.push((tile, slot));
             }
         }
-        let large = fx > 2 || fy > 2;
+        Some(wanted)
+    }
+
+    /// Takes the quadrants of the footprint `fp` of object `o`, along its own axes, all or none.
+    fn take(&mut self, o: usize, fp: (i32, i32)) -> bool {
+        let obj = self.objects[o];
+        let Some(wanted) = self.wanted(&obj, fp) else {
+            return false;
+        };
+        let large = fp.0 > 2 || fp.1 > 2;
         for &(tile, q) in &wanted {
             self.quad[tile][q] = Some(o);
             if q == 3 && large {
                 self.big[tile] = Some(o);
             }
         }
-        self.covers[o] = (fx * fy) as u32;
+        self.covers[o] = wanted.len() as u32;
         true
+    }
+
+    /// Whether `obj`, a fixed object, could take the quadrants of its footprint now, and the tiles
+    /// under it (see [`Scene::large_tiles`]).
+    pub(crate) fn room_for(&self, obj: &Object) -> Option<Vec<usize>> {
+        self.wanted(obj, obj.footprint)?;
+        let (fx, fy) = obj.footprint;
+        let turned = if obj.facing.is_multiple_of(4) {
+            (fx, fy)
+        } else {
+            (fy, fx)
+        };
+        Some(self.tiles_of(obj.x, obj.y, turned))
     }
 
     /// Unit object `o` takes the quadrants of its crate's footprint `fp` around its position and

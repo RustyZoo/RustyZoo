@@ -37,10 +37,14 @@
 //! the size of the input, which is limited to [`MAX_SIZE`].
 
 mod addition;
-pub(crate) use addition::{Carried, Extra, Goals, Vers};
+pub(crate) use addition::{Back, Carried, Extra, Goals, Vers};
 mod animal;
 mod body;
 mod habitat;
+mod keep;
+#[cfg(test)]
+pub(crate) use keep::put_right;
+pub(crate) use keep::{Keep, Left};
 mod missing;
 mod owned;
 pub(crate) use owned::{Installed, Owned, absent, extra as save_extra};
@@ -669,9 +673,24 @@ impl Zoo {
             .notes
             .iter()
             .for_each(|note| crate::sayln!("rustyzoo: zoo: {note}"));
+        // The records this load skipped come after those the file's own `KEEP` holds; the ones
+        // that do not fit the bound are lost. A file of another version holds none of ours.
+        let fresh = std::mem::take(&mut zoo.carried.keep.records);
+        let wrong = added.keep.is_some() && zoo.version != MAX_VERSION;
+        let held = added.keep.filter(|_| !wrong);
+        let mut keep = held.unwrap_or_default();
+        let mut kept = 0;
+        for left in fresh {
+            kept += u32::from(keep.push(left));
+        }
+        zoo.missing.kept = kept;
         zoo.carried = Carried {
             mods: added.mods.unwrap_or_default(),
             goals: added.goals,
+            keep,
+            lost: added.keep_lost || wrong,
+            later: added.later,
+            back: Back::default(),
         };
         Ok((zoo, money, marks))
     }

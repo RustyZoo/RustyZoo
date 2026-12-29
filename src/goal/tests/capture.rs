@@ -187,6 +187,46 @@ fn the_nearest_animal_by_the_manhattan_distance_is_taken_and_a_live_claim_is_ski
 }
 
 #[test]
+fn an_animal_that_came_back_in_the_open_is_found_and_captured_by_a_keeper() {
+    use crate::animal::Class;
+    use crate::zoo::{AnimalRecord, Common, Entity};
+    let cat = types("");
+    // Saved loose, in the claim of a keeper who is alive now.
+    let saved = AnimalRecord {
+        escaped: true,
+        claim: KEEPER,
+        ..Default::default()
+    };
+    let back = |right: bool| {
+        let mut e = Entity {
+            class: "animals".into(),
+            type_name: "zebra".into(),
+            subtype: "m".into(),
+            body_size: None,
+            common: Some(Common {
+                animal: Some(Box::new(saved.clone())),
+                ..Default::default()
+            }),
+        };
+        if right {
+            crate::zoo::put_right(&mut e);
+        }
+        let record = e.common.unwrap().animal.unwrap();
+        let mut w = zoo(&[(BEAST, "zebra", (13, 10))]);
+        let k = crate::animal::Keys::read(&|_, fallback| fallback, &Class::default());
+        animal(&mut w, BEAST).restore(&record, &k, &Class::default());
+        tick(&mut w, &cat);
+        captured(&w)
+    };
+    assert_eq!(
+        back(false),
+        0,
+        "the claim of a live keeper skips it for good"
+    );
+    assert_eq!(back(true), BEAST);
+}
+
+#[test]
 fn the_zookeeper_takes_what_needs_no_helicopter_and_the_scientist_what_a_helicopter_darted() {
     let cat = types("");
     // (type of the animal, darted, type of the keeper) -> captures
