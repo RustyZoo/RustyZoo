@@ -860,7 +860,7 @@ impl World {
 
 /// The index of the entities of a zoo: the paint order's scene of the ones that have a shape, and
 /// the entity of each of its objects.
-pub(crate) fn index(zoo: &Zoo, shapes: &[Option<Shape>]) -> (Scene, Vec<usize>) {
+fn index(zoo: &Zoo, shapes: &[Option<Shape>]) -> (Scene, Vec<usize>) {
     let (mut objects, mut owner) = (Vec::new(), Vec::new());
     for (at, (entity, shape)) in zoo.entities.iter().zip(shapes).enumerate() {
         if let Some(object) = scene_object(entity, shape) {
