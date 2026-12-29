@@ -141,6 +141,7 @@ pub(super) fn browse(from: Option<&Path>, window: &Window, slot: Slot) {
         false,
         Some(window),
         Box::new(move |result, _| {
+            super::refocus::closed();
             let folder = match result {
                 Ok(dirs) => dirs.into_iter().next(),
                 Err(DialogError::Canceled) => None,

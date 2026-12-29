@@ -1,7 +1,8 @@
 //! What the Mods page of the launcher does to the files of the mods folder (see `mods`): it adds a
 //! mod from a file or a folder the player picked, and removes one. The original is never changed.
 //!
-//! An archive (`.ztd` or `.zip`) is copied as it is, except a `.zip` that wraps a mod: one that
+//! An archive (`.ztd` or `.zip`) is copied as it is, once the game can open it (a file that is no
+//! archive is refused and nothing is copied), except a `.zip` that wraps a mod: one that
 //! holds `.ztd` or `lang*.dll` files at any depth, possibly under a folder named `dlupdate` or
 //! `updates`, or another ZIP file that does. The game opens no archive inside a ZIP file, so such
 //! a file is unpacked to a folder named like the ZIP file, with the files of its shallowest level
@@ -18,7 +19,8 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::mods::listable;
+use crate::mods::{composed, listable};
+use crate::vfs::check_archive;
 
 mod wrapped;
 mod zipfile;
@@ -46,7 +48,7 @@ pub enum AddError {
     TooBig,
     /// A `.zip` file with no mod in it.
     NoMod,
-    /// A `.zip` file that is damaged, or not one this reads.
+    /// An archive that is damaged, or not one this reads.
     Damaged,
     /// The system or the content failed: the reason, in English.
     Io(String),
@@ -92,7 +94,8 @@ pub struct Added {
 /// name.
 pub fn add(mods: &Path, source: &Path, replace: bool) -> Result<Added, AddError> {
     let meta = fs::metadata(source)?;
-    let from = source.file_name().and_then(|n| n.to_str());
+    let from = source.file_name().and_then(|n| n.to_str()).map(composed);
+    let from = from.as_deref();
     let lower = from.unwrap_or_default().to_ascii_lowercase();
     let archive = meta.is_file() && (lower.ends_with(".ztd") || lower.ends_with(".zip"));
     if !archive && !meta.is_dir() {
@@ -112,7 +115,14 @@ pub fn add(mods: &Path, source: &Path, replace: bool) -> Result<Added, AddError>
     if name.is_empty() || name.starts_with('.') || !listable(name) {
         return Err(AddError::BadName);
     }
-    let target = mods.join(name);
+    // A `.ztd` that is no archive the game opens is refused, and nothing is copied.
+    if meta.is_file() && matches!(plan, Plan::Plain) {
+        check_archive(source).map_err(|u| match u.system {
+            true => AddError::Io(u.why),
+            false => AddError::Damaged,
+        })?;
+    }
+    let target = on_disk(mods, name).unwrap_or_else(|| mods.join(name));
     let alone = |name: &str| Added {
         name: name.to_string(),
         options: Vec::new(),
@@ -166,6 +176,17 @@ pub fn add(mods: &Path, source: &Path, replace: bool) -> Result<Added, AddError>
         name: name.to_string(),
         options: options.into_iter().map(|o| o.0).collect(),
     })
+}
+
+/// The path of the mod in `mods` whose name composes to `name`, whatever form is on disk.
+fn on_disk(mods: &Path, name: &str) -> Option<PathBuf> {
+    let found = fs::read_dir(mods).ok()?.flatten();
+    let mut same: Vec<PathBuf> = found
+        .filter(|e| e.file_name().to_str().is_some_and(|n| composed(n) == name))
+        .map(|e| e.path())
+        .collect();
+    same.sort();
+    same.into_iter().next()
 }
 
 /// The file name of an option of the mod `name`: `name, words.ztd`, made safe for any system, with
