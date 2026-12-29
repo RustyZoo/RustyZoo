@@ -56,7 +56,7 @@ impl Cx<'_, '_> {
     }
 
     /// Ladder point 2: a guest that decided to leave and is not frightened, not leaving, avoiding or
-    /// exiting, not using a building, not on water and not in an exhibit or a tank gets the leave
+    /// exiting, not using a building, not on water and not in a tank (a land exhibit does not stop it) gets the leave
     /// task, mode 1 (an afraid one runs out, 11.6). Whether it did (no other rung runs then).
     pub(super) fn leave_ladder(&mut self) -> bool {
         let task = self.record().task;
@@ -68,23 +68,21 @@ impl Cx<'_, '_> {
         let Some(tile) = self.tile() else {
             return false;
         };
-        let inside = self.world.exhibits().region(tile);
-        if self.world.is_water(tile) || inside.is_some_and(|r| r != GROUNDS && r != EXTERIOR) {
+        if self.world.is_water(tile) || self.world.tank_at(tile).is_some() {
             return false;
         }
         self.set_task(LEAVE, 1, 0, None);
         true
     }
 
-    /// Ladder point 1: a guest standing in an exhibit or a tank (put there, or fallen in) loses its
+    /// Ladder point 1: a guest standing in a tank (put there, or fallen in; a land exhibit is not
+    /// one, 10.2.2) loses its
     /// fright, stops everything, gets the exit task, mode 0, and thinks 10568, unless it has the task already or is
     /// drowning or avoiding. Whether it did.
     pub(super) fn exit_ladder(&mut self) -> bool {
         let task = self.record().task;
-        let inside = self.tile().and_then(|t| self.world.exhibits().region(t));
-        if [EXIT, DROWN, AVOID].contains(&task)
-            || !inside.is_some_and(|r| r != GROUNDS && r != EXTERIOR)
-        {
+        let in_tank = self.tile().is_some_and(|t| self.world.tank_at(t).is_some());
+        if [EXIT, DROWN, AVOID].contains(&task) || !in_tank {
             return false;
         }
         self.stop_and_exit();

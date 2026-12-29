@@ -115,6 +115,19 @@ fn a_guest_dropped_on_dry_land_only_chooses_a_new_goal() {
 }
 
 #[test]
+fn a_guest_dropped_in_a_land_exhibit_is_not_sent_out() {
+    // Goals 10.2.2: the pen is a land exhibit; the guest chooses a new goal like anywhere else.
+    let mut w = pond();
+    drop_at(&mut w, GUEST, (2, 2));
+    assert_eq!(w.exhibits().list().len(), 1);
+    assert_eq!(task(&w, GUEST), NONE);
+    assert!(wandered(&w));
+    on_guest(&mut w, |cx| assert!(!cx.exit_ladder()));
+    assert_eq!(task(&w, GUEST), NONE);
+    assert!(w.units.thoughts.of(GUEST).is_empty());
+}
+
+#[test]
 fn a_guest_dropped_in_a_tank_does_not_recover_from_water() {
     let guest = entity("guests", "man", GUEST, centre((3, 3)), 0);
     let mut w = tank_world_with(5, 5, &[], vec![guest]);

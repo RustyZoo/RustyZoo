@@ -41,6 +41,11 @@ fn cat(man: &str) -> Catalogue {
 /// The map with the animal of type `kind` at `beast`, loose when `escaped`, and the guest at
 /// `guest`; every countdown far from firing.
 fn zoo(kind: &str, beast: (i32, i32), escaped: bool, guest: (i32, i32)) -> World {
+    pen(kind, beast, escaped, guest, false)
+}
+
+/// [`zoo`] with a tank in place of the land exhibit when `tank`.
+fn pen(kind: &str, beast: (i32, i32), escaped: bool, guest: (i32, i32), tank: bool) -> World {
     let mut w = world((20, 20), |_, e| {
         for i in 0..3 {
             for (tile, d) in [
@@ -50,7 +55,13 @@ fn zoo(kind: &str, beast: (i32, i32), escaped: bool, guest: (i32, i32)) -> World
                 ((4, 2 + i), 2),
             ] {
                 let id = 100 + e.len() as u32;
-                e.push(entity("fences", "", id, centre(tile), d));
+                if tank {
+                    let side = [(32, 0), (63, 32), (32, 63), (0, 32)][d as usize / 2];
+                    let at = (tile.0 * 64 + side.0, tile.1 * 64 + side.1);
+                    e.push(entity("tankwall", "iron", id, at, d));
+                } else {
+                    e.push(entity("fences", "", id, centre(tile), d));
+                }
             }
         }
         for x in 0..20 {
@@ -296,15 +307,30 @@ fn a_frightened_guest_dropped_in_water_runs_with_the_water_set() {
 }
 
 #[test]
-fn a_guest_that_fled_into_an_exhibit_leaves_it_at_the_end_of_a_leg() {
+fn a_guest_that_fled_into_a_tank_leaves_it_at_the_end_of_a_leg() {
     let cat = cat("");
-    let mut w = zoo("lion", (4, 4), false, (3, 3));
+    let mut w = pen("lion", (4, 4), false, (3, 3), true);
+    assert!(w.tank_at(3 * 20 + 3).is_some());
     with(&mut w, &cat, GUEST, &[], |cx| {
         cx.set_task(AVOID, 3, BEAST, Some(3 * 20 + 3));
         cx.unit.predator = BEAST;
         cx.avoid_check_done();
         assert_eq!(cx.record().task, EXIT_TANK);
         assert_eq!(cx.world.units.thoughts.of(GUEST)[0].text, 10568);
+    });
+}
+
+#[test]
+fn a_guest_that_fled_into_a_land_exhibit_carries_on_at_the_end_of_a_leg() {
+    let cat = cat("");
+    let mut w = zoo("lion", (4, 4), false, (3, 3));
+    assert!(w.tank_at(3 * 20 + 3).is_none() && w.exhibits().list().len() == 1);
+    with(&mut w, &cat, GUEST, &[], |cx| {
+        cx.set_task(AVOID, 3, BEAST, Some(3 * 20 + 3));
+        cx.unit.predator = BEAST;
+        cx.avoid_check_done();
+        assert_ne!(cx.record().task, EXIT_TANK);
+        assert!(cx.world.units.thoughts.of(GUEST).is_empty());
     });
 }
 
@@ -445,9 +471,9 @@ fn an_afraid_guest_looks_for_the_way_out_at_the_normal_cost() {
 }
 
 #[test]
-fn a_frightened_guest_in_an_exhibit_is_calmed_and_sent_out() {
+fn a_frightened_guest_in_a_tank_is_calmed_and_sent_out() {
     let cat = cat("");
-    let mut w = zoo("lion", (4, 4), true, (3, 3));
+    let mut w = pen("lion", (4, 4), true, (3, 3), true);
     w.units.get_mut(GUEST).unwrap().frightened = true;
     with(&mut w, &cat, GUEST, &[], |cx| {
         assert!(cx.exit_ladder());
@@ -457,9 +483,38 @@ fn a_frightened_guest_in_an_exhibit_is_calmed_and_sent_out() {
 }
 
 #[test]
-fn a_guest_dropped_in_an_exhibit_stops_everything_before_exiting() {
+fn a_frightened_guest_in_a_land_exhibit_avoids_its_predator_and_is_not_sent_out() {
     let cat = cat("");
     let mut w = zoo("lion", (4, 4), true, (3, 3));
+    w.units.get_mut(GUEST).unwrap().frightened = true;
+    with(&mut w, &cat, GUEST, &[], |cx| {
+        assert!(!cx.exit_ladder());
+        assert!(cx.fright_ladder(NONE));
+        assert_eq!(cx.record().task, AVOID);
+        assert!(cx.unit.frightened);
+        assert!(cx.world.units.thoughts.of(GUEST).is_empty());
+    });
+}
+
+#[test]
+fn a_keeper_leaves_a_tank_but_not_a_land_exhibit_as_before() {
+    let cat = cat("");
+    for (tank, exits) in [(true, true), (false, false)] {
+        let mut w = pen("lion", (4, 4), false, (10, 10), tank);
+        let at = w.find(KEEPER).unwrap();
+        let c = w.zoo.entities[at].common.as_mut().unwrap();
+        (c.x, c.y) = centre((3, 3));
+        with(&mut w, &cat, KEEPER, &[], |cx| {
+            cx.keeper_ladder(NONE, false);
+            assert_eq!(cx.record().task == EXIT_TANK, exits, "tank {tank}");
+        });
+    }
+}
+
+#[test]
+fn a_guest_dropped_in_a_tank_stops_everything_before_exiting() {
+    let cat = cat("");
+    let mut w = pen("lion", (4, 4), true, (3, 3), true);
     let u = w.units.get_mut(GUEST).unwrap();
     u.path = vec![23, 24];
     (u.speed, u.moving, u.walking) = (3, true, true);
