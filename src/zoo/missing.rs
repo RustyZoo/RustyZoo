@@ -92,7 +92,9 @@ impl Missing {
         let names = [class, type_name, subtype].map(str::to_string);
         let n = self.types.entry((Kind::of(class), names)).or_default();
         *n = n.saturating_add(1);
-        self.quiet = self.quiet.saturating_add(u32::from(super::keep::quiet(class)));
+        self.quiet = self
+            .quiet
+            .saturating_add(u32::from(super::keep::quiet(class)));
     }
 
     /// What `zoo` lacks: the records its load skipped and its tiles of a ground no terrain type of
@@ -263,7 +265,8 @@ impl Missing {
         let parts: Vec<String> = (parts.iter().filter(|(n, _)| *n > 0))
             .map(|(n, word)| format!("{word} {n}"))
             .collect();
-        (!parts.is_empty()).then(|| format!("rustyzoo: {what}: missing mods left: {}", parts.join(", ")))
+        (!parts.is_empty())
+            .then(|| format!("rustyzoo: {what}: missing mods left: {}", parts.join(", ")))
     }
 
     /// The three names of each missing type with its count, and the ground numbers with their

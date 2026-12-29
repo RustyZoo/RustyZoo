@@ -406,11 +406,11 @@ pub(super) fn entity(r: &mut Reader) -> R<Entity> {
             // No type: the record is skipped by its size; `Zoo::drop_unknown` drops it. The
             // Enhanced version keeps it for the save when it can (mods 28.1).
             Some(None) => {
-                if r.v == MAX_VERSION {
-                    if let Some(left) = Left::of(names, (r.lang, r.counter, r.last), data) {
-                        r.last = left.id;
-                        r.left.push(left);
-                    }
+                if r.v == MAX_VERSION
+                    && let Some(left) = Left::of(names, (r.lang, r.counter, r.last), data)
+                {
+                    r.last = left.id;
+                    r.left.push(left);
                 }
                 None
             }
@@ -447,7 +447,10 @@ pub(super) fn entity(r: &mut Reader) -> R<Entity> {
         }
     };
     let mut common: Option<Common> = common;
-    if let Some(c) = common.as_ref().filter(|_| found != Some(None) && !keep::quiet(&class)) {
+    if let Some(c) = common
+        .as_ref()
+        .filter(|_| found != Some(None) && !keep::quiet(&class))
+    {
         r.last = c.id;
     }
     if class != "food"

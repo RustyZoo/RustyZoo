@@ -253,7 +253,9 @@ pub(crate) fn add(mut file: Vec<u8>, vers: &Vers, more: &Extra, keeping: bool) -
             return file;
         }
         if with_keep {
-            crate::logln!("rustyzoo: warning: save: the file is too big for what missing mods left");
+            crate::logln!(
+                "rustyzoo: warning: save: the file is too big for what missing mods left"
+            );
         }
     }
     crate::logln!("rustyzoo: warning: save: the file is too big for its addition");
@@ -339,9 +341,9 @@ pub(crate) fn read(rest: &[u8]) -> Addition {
                 MODS => decode_mods(content).map(|m| found.mods = Some(m)),
                 KEEP => Keep::decode(content).map(|(k, out)| {
                     if out > 0 {
-                        found
-                            .notes
-                            .push(format!("{out} kept records cannot be used and are left out"));
+                        found.notes.push(format!(
+                            "{out} kept records cannot be used and are left out"
+                        ));
                     }
                     found.keep = Some(k);
                 }),

@@ -172,7 +172,8 @@ impl Keep {
             let (body, tail) = data.split_at_checked(size)?;
             *data = tail;
             let here = [&names[0][..], &names[1], &names[2]];
-            let fits = Left::of(here, (locale, counter, neighbour), body).is_some_and(|l| keep.push(l));
+            let fits =
+                Left::of(here, (locale, counter, neighbour), body).is_some_and(|l| keep.push(l));
             left_out += usize::from(!fits);
         }
         data.is_empty().then_some((keep, left_out))
@@ -235,9 +236,11 @@ impl Standing {
             (Kind::Edge | Kind::Wall, Some(t)) => {
                 obj.facing.is_multiple_of(2) && scene.edge_object(t, obj.facing as usize).is_none()
             }
-            (Kind::Fixed, _) => scene
-                .room_for(&obj)
-                .is_some_and(|under| under.iter().all(|&t| !self.since(scene.path_of(t), counter))),
+            (Kind::Fixed, _) => scene.room_for(&obj).is_some_and(|under| {
+                under
+                    .iter()
+                    .all(|&t| !self.since(scene.path_of(t), counter))
+            }),
             (Kind::Path | Kind::Edge | Kind::Wall, None) => false,
             _ => true,
         };

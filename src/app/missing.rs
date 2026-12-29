@@ -152,7 +152,10 @@ pub(super) fn kept_box_text(n: u32, names: &[String], fr: bool) -> String {
         };
     }
     let (list, one) = name_list(names, fr, (SHOWN, KEPT_ROOM));
-    let (is, mod_) = (if one { "is" } else { "are" }, if one { "mod" } else { "mods" });
+    let (is, mod_) = (
+        if one { "is" } else { "are" },
+        if one { "mod" } else { "mods" },
+    );
     let with = if one { "le mod" } else { "les mods" };
     match (fr, n == 1) {
         (false, true) => format!(
@@ -364,7 +367,11 @@ impl App<'_> {
             crate::sayln!("{line}");
         }
         let fr = crate::bugreport::french(self.renderer.vfs().root());
-        let real = if enhanced { lost.lost() } else { lost.records() };
+        let real = if enhanced {
+            lost.lost()
+        } else {
+            lost.records()
+        };
         if saved && real > 0 {
             self.say(&box_text(real, lost.mods(), fr));
         } else if saved && lost.kept() > 0 {

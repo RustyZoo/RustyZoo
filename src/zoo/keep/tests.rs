@@ -51,9 +51,21 @@ impl Install {
     /// The types with the mods `on` (names separated by `|`).
     fn cat(&self, on: &str) -> Catalogue {
         let all = ["Zebras", "Other"];
-        let mut saved: Vec<String> = on.split('|').filter(|m| !m.is_empty()).map(|m| format!("+{m}")).collect();
-        saved.extend(all.iter().filter(|m| !on.split('|').any(|o| o == **m)).map(|m| format!("-{m}")));
-        let list = mods::list(&self.folder.0, &mods::parse(&saved.join("|")), &mut Vec::new());
+        let mut saved: Vec<String> = on
+            .split('|')
+            .filter(|m| !m.is_empty())
+            .map(|m| format!("+{m}"))
+            .collect();
+        saved.extend(
+            all.iter()
+                .filter(|m| !on.split('|').any(|o| o == **m))
+                .map(|m| format!("-{m}")),
+        );
+        let list = mods::list(
+            &self.folder.0,
+            &mods::parse(&saved.join("|")),
+            &mut Vec::new(),
+        );
         let vfs = Vfs::open_with(&self.game.0, &mods::enabled(&list)).unwrap();
         Catalogue::load(&vfs).unwrap()
     }
@@ -61,7 +73,12 @@ impl Install {
 
 /// The record of a thing of `class`, `name` and `subtype`, its id and the tile (column, row) whose
 /// centre it stands on; a building has its figures after the entity base.
-fn thing(class: &'static str, name: &'static str, id: u32, (tx, ty): (i32, i32)) -> (&'static str, &'static str, &'static str, Vec<u8>) {
+fn thing(
+    class: &'static str,
+    name: &'static str,
+    id: u32,
+    (tx, ty): (i32, i32),
+) -> (&'static str, &'static str, &'static str, Vec<u8>) {
     let mut body = crate::zoo::tests::scenery(106, id, "N");
     for (at, n) in [(4, 64 * tx + 32), (8, 64 * ty + 32), (12, 0)] {
         body[at..at + 4].copy_from_slice(&n.to_le_bytes());
@@ -83,7 +100,9 @@ fn file(things: Things) -> Vec<u8> {
 }
 
 /// What a list holds of its entities that the load decides: the names, the id and the place.
-fn list(zoo: &Zoo) -> Vec<(String, String, u32, i32, i32)> {
+type Row = (String, String, u32, i32, i32);
+
+fn list(zoo: &Zoo) -> Vec<Row> {
     let of = |e: &Entity| {
         let c = e.common.as_ref().unwrap();
         (e.class.clone(), e.subtype.clone(), c.id, c.x, c.y)
@@ -97,7 +116,8 @@ fn saved(zoo: &Zoo) -> Vec<u8> {
         keep: zoo.carried.keep.clone(),
         ..Default::default()
     };
-    zoo.save(&Money::default(), Profile::Enhanced, &extra).unwrap()
+    zoo.save(&Money::default(), Profile::Enhanced, &extra)
+        .unwrap()
 }
 
 /// The zoo of `bytes` read with `cat`, with what missing mods left put back when `back`.
@@ -139,15 +159,27 @@ fn what_a_missing_mod_left_comes_back_with_the_mod_as_if_it_had_never_gone() {
         assert_eq!(zoo.carried.keep.records.len(), 4);
         // The id counter of the file grows with each load, as in the original; what is kept does not.
         let again = saved(&zoo);
-        let (a, b) = (Zoo::addition(&again).unwrap(), Zoo::addition(&bytes).unwrap());
-        assert_eq!(a.keep, b.keep, "ten saves without the mod keep the same bytes");
+        let (a, b) = (
+            Zoo::addition(&again).unwrap(),
+            Zoo::addition(&bytes).unwrap(),
+        );
+        assert_eq!(
+            a.keep, b.keep,
+            "ten saves without the mod keep the same bytes"
+        );
         assert_eq!(a.keep.unwrap().encode(), first);
         bytes = again;
     }
     // With the mod back, the list is the one the file had, ids and order included.
     let back = open(&bytes, &with, true);
     assert_eq!(list(&back), list(&original));
-    assert_eq!(back.carried.back, Back { back: 4, no_room: 0 });
+    assert_eq!(
+        back.carried.back,
+        Back {
+            back: 4,
+            no_room: 0
+        }
+    );
     assert!(back.carried.keep.is_empty());
     // And that saved again keeps nothing.
     assert!(Zoo::addition(&saved(&back)).unwrap().keep.is_none());
@@ -160,7 +192,9 @@ fn a_zoo_with_no_mod_missing_is_written_as_it_was() {
     let zoo = open(&zeb_zoo(), &with, true);
     let bytes = saved(&zoo);
     assert!(Zoo::addition(&bytes).unwrap().keep.is_none());
-    let plain = zoo.save(&Money::default(), Profile::Enhanced, &Default::default()).unwrap();
+    let plain = zoo
+        .save(&Money::default(), Profile::Enhanced, &Default::default())
+        .unwrap();
     assert_eq!(bytes, plain);
 }
 
@@ -173,7 +207,9 @@ fn only_the_enhanced_version_writes_and_brings_back() {
         keep: zoo.carried.keep.clone(),
         ..Default::default()
     };
-    let original = zoo.save(&Money::default(), Profile::Faithful, &extra).unwrap();
+    let original = zoo
+        .save(&Money::default(), Profile::Faithful, &extra)
+        .unwrap();
     assert!(Zoo::addition(&original).unwrap().keep.is_none());
     // A file with kept records, read by the Original: nothing comes back, and the records count
     // as missing things, the mod being on or not.
@@ -232,17 +268,35 @@ fn after(since: Vec<Entity>) -> (Vec<u32>, Back) {
     zoo.entities.extend(since);
     let bytes = saved(&zoo);
     let back = open(&bytes, &with, true);
-    (back.entities.iter().map(|e| e.common.as_ref().unwrap().id).collect(), back.carried.back)
+    (
+        back.entities
+            .iter()
+            .map(|e| e.common.as_ref().unwrap().id)
+            .collect(),
+        back.carried.back,
+    )
 }
 
 #[test]
 fn what_was_built_on_the_place_wins_and_the_record_is_lost() {
     // Nothing built: all four come back.
     let (_, back) = after(vec![]);
-    assert_eq!(back, Back { back: 4, no_room: 0 });
+    assert_eq!(
+        back,
+        Back {
+            back: 4,
+            no_room: 0
+        }
+    );
     // A food on a quadrant of the 2 by 2 zebra food at (3, 3): the zebra food is lost, the rest stays.
     let (ids, back) = after(vec![built("food", "old", 9000, (3, 3))]);
-    assert_eq!(back, Back { back: 3, no_room: 1 });
+    assert_eq!(
+        back,
+        Back {
+            back: 3,
+            no_room: 1
+        }
+    );
     assert!(ids.contains(&9000) && !ids.contains(&11), "{ids:?}");
     // A path where a kept path was, and an object over a kept path: both of the paths are lost.
     let (ids, back) = after(vec![built("paths", "walk", 9001, (5, 5))]);
@@ -257,7 +311,13 @@ fn what_was_built_on_the_place_wins_and_the_record_is_lost() {
     assert!(ids.contains(&9003) && !ids.contains(&15));
     // A fence slot or an unrelated tile: nothing is lost.
     let (_, back) = after(vec![built("food", "old", 9004, (7, 7))]);
-    assert_eq!(back, Back { back: 4, no_room: 0 });
+    assert_eq!(
+        back,
+        Back {
+            back: 4,
+            no_room: 0
+        }
+    );
 }
 
 #[test]
@@ -266,17 +326,24 @@ fn a_record_goes_after_its_neighbour_or_before_the_first_greater_id_or_at_the_en
     let (with, without) = (install.cat("Zebras"), install.cat(""));
     let order = |sell: &[u32], add: Vec<Entity>| {
         let mut zoo = open(&zeb_zoo(), &without, true);
-        zoo.entities.retain(|e| !sell.contains(&e.common.as_ref().unwrap().id));
+        zoo.entities
+            .retain(|e| !sell.contains(&e.common.as_ref().unwrap().id));
         zoo.entities.extend(add);
         let back = open(&saved(&zoo), &with, true);
-        back.entities.iter().map(|e| e.common.as_ref().unwrap().id).collect::<Vec<_>>()
+        back.entities
+            .iter()
+            .map(|e| e.common.as_ref().unwrap().id)
+            .collect::<Vec<_>>()
     };
     // The neighbours are there: the file's own order.
     assert_eq!(order(&[], vec![]), [10, 11, 12, 13, 14, 15]);
     // The first of the file is sold: the record that followed it is put after nothing, at the top.
     assert_eq!(order(&[10], vec![]), [11, 12, 13, 14, 15]);
     // The neighbour of 15 (the path 14) is sold and an entity with a greater id was made: before it.
-    assert_eq!(order(&[14], vec![built("food", "old", 9000, (7, 7))]), [10, 11, 12, 13, 15, 9000]);
+    assert_eq!(
+        order(&[14], vec![built("food", "old", 9000, (7, 7))]),
+        [10, 11, 12, 13, 15, 9000]
+    );
     // Sold and nothing greater: at the end.
     assert_eq!(order(&[14], vec![]), [10, 11, 12, 13, 15]);
 }
@@ -290,7 +357,11 @@ fn a_record_whose_id_is_taken_gets_the_next_one_of_the_counter() {
     zoo.entities.push(built("food", "old", 11, (7, 7)));
     let counter = zoo.id_counter;
     let back = open(&saved(&zoo), &with, true);
-    let ids: Vec<u32> = back.entities.iter().map(|e| e.common.as_ref().unwrap().id).collect();
+    let ids: Vec<u32> = back
+        .entities
+        .iter()
+        .map(|e| e.common.as_ref().unwrap().id)
+        .collect();
     let mut sorted = ids.clone();
     sorted.sort_unstable();
     sorted.dedup();
@@ -308,7 +379,13 @@ fn a_mod_back_in_part_brings_back_its_own_and_keeps_the_rest() {
     let kept = saved(&open(&file, &install.cat(""), true));
     let part = open(&kept, &install.cat("Other"), true);
     assert_eq!(list(&part).iter().map(|e| e.2).collect::<Vec<_>>(), [12]);
-    assert_eq!(part.carried.back, Back { back: 1, no_room: 0 });
+    assert_eq!(
+        part.carried.back,
+        Back {
+            back: 1,
+            no_room: 0
+        }
+    );
     assert_eq!(part.carried.keep.records.len(), 1);
     // The record that stayed is the one nobody has: it is saved again, and comes back later.
     let again = saved(&part);
@@ -331,7 +408,13 @@ fn a_body_that_no_longer_fits_its_type_is_lost_with_a_log_line_and_nothing_else(
     };
     zoo.carried.keep.records.push(bad);
     zoo.bring_back(&with, true);
-    assert_eq!(zoo.carried.back, Back { back: 4, no_room: 1 });
+    assert_eq!(
+        zoo.carried.back,
+        Back {
+            back: 4,
+            no_room: 1
+        }
+    );
     assert!(zoo.carried.keep.is_empty());
 }
 
@@ -364,7 +447,7 @@ fn the_records_over_the_bound_are_lost_and_counted_as_lost() {
 }
 
 /// The addition of a save that keeps four records, its zoo and where the addition starts.
-fn kept_file() -> (Vec<u8>, usize, Vec<(String, String, u32, i32, i32)>) {
+fn kept_file() -> (Vec<u8>, usize, Vec<Row>) {
     let install = Install::new();
     let without = install.cat("");
     let zoo = open(&zeb_zoo(), &without, true);
@@ -437,14 +520,23 @@ fn counts_that_the_bytes_do_not_back_cost_nothing_and_neighbours_in_a_ring_end()
     };
     zoo.carried.keep.records = vec![record(50, 51), record(51, 50), record(52, 52)];
     zoo.bring_back(&with, true);
-    assert_eq!(zoo.carried.back, Back { back: 3, no_room: 0 });
+    assert_eq!(
+        zoo.carried.back,
+        Back {
+            back: 3,
+            no_room: 0
+        }
+    );
     assert_eq!(zoo.entities.len(), 3);
 }
 
 /// The animal `zebra` of the mod at `at`, with the unit block of a fresh body.
 fn zebra(id: u32, (tx, ty): (i32, i32)) -> (&'static str, &'static str, &'static str, Vec<u8>) {
     let mut body = crate::zoo::tests::unit(106, 387, id);
-    let mark: Vec<u8> = [100i32, -5, 32].iter().flat_map(|n| n.to_le_bytes()).collect();
+    let mark: Vec<u8> = [100i32, -5, 32]
+        .iter()
+        .flat_map(|n| n.to_le_bytes())
+        .collect();
     let at = body.windows(12).position(|w| w == mark).unwrap();
     for (k, n) in [64 * tx + 32, 64 * ty + 32, 0].iter().enumerate() {
         body[at + 4 * k..at + 4 * k + 4].copy_from_slice(&n.to_le_bytes());
@@ -454,7 +546,10 @@ fn zebra(id: u32, (tx, ty): (i32, i32)) -> (&'static str, &'static str, &'static
 
 fn with_animals() -> Install {
     let install = Install::new();
-    install.folder.write("Zebras/animal_zebra.cfg", b"[animals]\nzebra = animals/zebra.cfg\n");
+    install.folder.write(
+        "Zebras/animal_zebra.cfg",
+        b"[animals]\nzebra = animals/zebra.cfg\n",
+    );
     install.folder.write(
         "Zebras/animals/zebra.cfg",
         b"[m]\n[Characteristics/Integers]\ncNameID = 5\ncFootprintX = 2\ncFootprintY = 2\n\
@@ -473,17 +568,42 @@ fn an_animal_comes_back_where_it_stood_with_its_goal_and_its_building_users_clea
         thing("food", "old", 10, (1, 1)),
     ]);
     let original = open(&bytes, &with, true);
-    let shed = original.entities[1].common.as_ref().unwrap().building.clone().unwrap();
+    let shed = original.entities[1]
+        .common
+        .as_ref()
+        .unwrap()
+        .building
+        .clone()
+        .unwrap();
     assert_eq!((shed.users.len(), shed.users_now), (1, 1));
     let zoo = open(&bytes, &without, true);
     assert_eq!(zoo.carried.keep.records.len(), 2);
     let back = open(&saved(&zoo), &with, true);
-    assert_eq!(list(&back).iter().map(|e| (e.0.as_str(), e.2)).collect::<Vec<_>>(), [("animals", 30), ("building", 13), ("food", 10)]);
-    let (animal, shed) = (back.entities[0].common.as_ref().unwrap(), back.entities[1].common.as_ref().unwrap());
+    assert_eq!(
+        list(&back)
+            .iter()
+            .map(|e| (e.0.as_str(), e.2))
+            .collect::<Vec<_>>(),
+        [("animals", 30), ("building", 13), ("food", 10)]
+    );
+    let (animal, shed) = (
+        back.entities[0].common.as_ref().unwrap(),
+        back.entities[1].common.as_ref().unwrap(),
+    );
     let before = original.entities[0].common.as_ref().unwrap();
-    assert_eq!((animal.x, animal.y, animal.z), (before.x, before.y, before.z));
+    assert_eq!(
+        (animal.x, animal.y, animal.z),
+        (before.x, before.y, before.z)
+    );
     let unit = animal.unit.as_ref().unwrap();
-    assert_eq!((unit.target.active, unit.target.active_sub, unit.pending_flag), (-1, -1, 1));
+    assert_eq!(
+        (
+            unit.target.active,
+            unit.target.active_sub,
+            unit.pending_flag
+        ),
+        (-1, -1, 1)
+    );
     assert_eq!(animal.animal, before.animal);
     let shed = shed.building.as_ref().unwrap();
     assert_eq!((shed.users.len(), shed.users_now, shed.price), (0, 0, 7));
@@ -500,8 +620,14 @@ fn a_waiting_crate_is_tested_like_an_object() {
         let mut e = built("animals", "", 40, (3, 3));
         e.type_name = "zebra".into();
         let c = e.common.as_mut().unwrap();
-        c.animal = Some(Box::new(crate::zoo::AnimalRecord { crated, ..Default::default() }));
-        c.unit = Some(Box::new(crate::zoo::UnitBlock { b11: u8::from(crated), ..Default::default() }));
+        c.animal = Some(Box::new(crate::zoo::AnimalRecord {
+            crated,
+            ..Default::default()
+        }));
+        c.unit = Some(Box::new(crate::zoo::UnitBlock {
+            b11: u8::from(crated),
+            ..Default::default()
+        }));
         e
     };
     let live = Zoo::parse_in(&file(&[thing("food", "old", 1, (3, 3))]), &with).unwrap();

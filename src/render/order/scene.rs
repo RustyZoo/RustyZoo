@@ -364,12 +364,7 @@ impl Scene {
         let Some(wanted) = self.wanted(&obj, fp) else {
             return false;
         };
-        let (fx, fy) = fp;
-        let large = if obj.facing.is_multiple_of(4) {
-            fx > 2 || fy > 2
-        } else {
-            fy > 2 || fx > 2
-        };
+        let large = fp.0 > 2 || fp.1 > 2;
         for &(tile, q) in &wanted {
             self.quad[tile][q] = Some(o);
             if q == 3 && large {
@@ -385,7 +380,11 @@ impl Scene {
     pub(crate) fn room_for(&self, obj: &Object) -> Option<Vec<usize>> {
         self.wanted(obj, obj.footprint)?;
         let (fx, fy) = obj.footprint;
-        let turned = if obj.facing.is_multiple_of(4) { (fx, fy) } else { (fy, fx) };
+        let turned = if obj.facing.is_multiple_of(4) {
+            (fx, fy)
+        } else {
+            (fy, fx)
+        };
         Some(self.tiles_of(obj.x, obj.y, turned))
     }
 
