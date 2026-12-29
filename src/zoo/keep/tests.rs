@@ -206,3 +206,237 @@ fn guests_birds_and_rubble_are_not_kept_and_say_only_a_log() {
     assert!(zoo.carried.keep.is_empty());
     assert_eq!((zoo.missing.records(), zoo.missing.lost()), (5, 2));
 }
+
+/// A thing made in play after the file was saved: an id above the file's counter.
+fn built(class: &str, sub: &str, id: u32, (tx, ty): (i32, i32)) -> Entity {
+    Entity {
+        class: class.into(),
+        type_name: class.into(),
+        subtype: sub.into(),
+        body_size: None,
+        common: Some(Common {
+            x: 64 * tx + 32,
+            y: 64 * ty + 32,
+            id,
+            rotation: 2,
+            ..Common::default()
+        }),
+    }
+}
+
+/// The ids of the list after the mod is back, with `since` made while it was missing.
+fn after(since: Vec<Entity>) -> (Vec<u32>, Back) {
+    let install = Install::new();
+    let (with, without) = (install.cat("Zebras"), install.cat(""));
+    let mut zoo = open(&zeb_zoo(), &without, true);
+    zoo.entities.extend(since);
+    let bytes = saved(&zoo);
+    let back = open(&bytes, &with, true);
+    (back.entities.iter().map(|e| e.common.as_ref().unwrap().id).collect(), back.carried.back)
+}
+
+#[test]
+fn what_was_built_on_the_place_wins_and_the_record_is_lost() {
+    // Nothing built: all four come back.
+    let (_, back) = after(vec![]);
+    assert_eq!(back, Back { back: 4, no_room: 0 });
+    // A food on a quadrant of the 2 by 2 zebra food at (3, 3): the zebra food is lost, the rest stays.
+    let (ids, back) = after(vec![built("food", "old", 9000, (3, 3))]);
+    assert_eq!(back, Back { back: 3, no_room: 1 });
+    assert!(ids.contains(&9000) && !ids.contains(&11), "{ids:?}");
+    // A path where a kept path was, and an object over a kept path: both of the paths are lost.
+    let (ids, back) = after(vec![built("paths", "walk", 9001, (5, 5))]);
+    assert_eq!(back.no_room, 1);
+    assert!(ids.contains(&9001) && !ids.contains(&12));
+    let (ids, back) = after(vec![built("food", "old", 9002, (5, 5))]);
+    assert_eq!(back.no_room, 1);
+    assert!(ids.contains(&9002) && !ids.contains(&12));
+    // A path made since under the 2 by 2 food at (3, 6): the food is lost.
+    let (ids, back) = after(vec![built("paths", "walk", 9003, (3, 6))]);
+    assert_eq!(back.no_room, 1);
+    assert!(ids.contains(&9003) && !ids.contains(&15));
+    // A fence slot or an unrelated tile: nothing is lost.
+    let (_, back) = after(vec![built("food", "old", 9004, (7, 7))]);
+    assert_eq!(back, Back { back: 4, no_room: 0 });
+}
+
+#[test]
+fn a_record_goes_after_its_neighbour_or_before_the_first_greater_id_or_at_the_end() {
+    let install = Install::new();
+    let (with, without) = (install.cat("Zebras"), install.cat(""));
+    let order = |sell: &[u32], add: Vec<Entity>| {
+        let mut zoo = open(&zeb_zoo(), &without, true);
+        zoo.entities.retain(|e| !sell.contains(&e.common.as_ref().unwrap().id));
+        zoo.entities.extend(add);
+        let back = open(&saved(&zoo), &with, true);
+        back.entities.iter().map(|e| e.common.as_ref().unwrap().id).collect::<Vec<_>>()
+    };
+    // The neighbours are there: the file's own order.
+    assert_eq!(order(&[], vec![]), [10, 11, 12, 13, 14, 15]);
+    // The first of the file is sold: the record that followed it is put after nothing, at the top.
+    assert_eq!(order(&[10], vec![]), [11, 12, 13, 14, 15]);
+    // The neighbour of 15 (the path 14) is sold and an entity with a greater id was made: before it.
+    assert_eq!(order(&[14], vec![built("food", "old", 9000, (7, 7))]), [10, 11, 12, 13, 15, 9000]);
+    // Sold and nothing greater: at the end.
+    assert_eq!(order(&[14], vec![]), [10, 11, 12, 13, 15]);
+}
+
+#[test]
+fn a_record_whose_id_is_taken_gets_the_next_one_of_the_counter() {
+    let install = Install::new();
+    let (with, without) = (install.cat("Zebras"), install.cat(""));
+    let mut zoo = open(&zeb_zoo(), &without, true);
+    // A thing made since took the id of a kept record.
+    zoo.entities.push(built("food", "old", 11, (7, 7)));
+    let counter = zoo.id_counter;
+    let back = open(&saved(&zoo), &with, true);
+    let ids: Vec<u32> = back.entities.iter().map(|e| e.common.as_ref().unwrap().id).collect();
+    let mut sorted = ids.clone();
+    sorted.sort_unstable();
+    sorted.dedup();
+    assert_eq!(sorted.len(), ids.len(), "{ids:?}");
+    assert!(ids.iter().any(|&i| i > counter), "{ids:?} {counter}");
+}
+
+#[test]
+fn a_mod_back_in_part_brings_back_its_own_and_keeps_the_rest() {
+    let install = Install::new();
+    let file = file(&[
+        thing("food", "zeb", 11, (3, 3)),
+        thing("food", "oth", 12, (5, 5)),
+    ]);
+    let kept = saved(&open(&file, &install.cat(""), true));
+    let part = open(&kept, &install.cat("Other"), true);
+    assert_eq!(list(&part).iter().map(|e| e.2).collect::<Vec<_>>(), [12]);
+    assert_eq!(part.carried.back, Back { back: 1, no_room: 0 });
+    assert_eq!(part.carried.keep.records.len(), 1);
+    // The record that stayed is the one nobody has: it is saved again, and comes back later.
+    let again = saved(&part);
+    let all = open(&again, &install.cat("Zebras|Other"), true);
+    assert_eq!(list(&all).iter().map(|e| e.2).collect::<Vec<_>>(), [11, 12]);
+}
+
+#[test]
+fn a_body_that_no_longer_fits_its_type_is_lost_with_a_log_line_and_nothing_else() {
+    let install = Install::new();
+    let with = install.cat("Zebras");
+    let mut zoo = open(&zeb_zoo(), &install.cat(""), true);
+    let bad = Left {
+        names: ["food", "food", "zeb"].map(|n| n.as_bytes().to_vec()),
+        locale: 1033,
+        counter: 7777,
+        neighbour: 0,
+        id: 99,
+        body: vec![1, 2, 3],
+    };
+    zoo.carried.keep.records.push(bad);
+    zoo.bring_back(&with, true);
+    assert_eq!(zoo.carried.back, Back { back: 4, no_room: 1 });
+    assert!(zoo.carried.keep.is_empty());
+}
+
+#[test]
+fn a_kept_record_is_not_taken_from_a_file_of_another_version() {
+    let install = Install::new();
+    let without = install.cat("");
+    let kept = saved(&open(&zeb_zoo(), &without, true));
+    // The version word of the file is 105: nothing in the addition is ours to read.
+    let mut old = kept.clone();
+    old[4..8].copy_from_slice(&105u32.to_le_bytes());
+    let zoo = Zoo::parse_in(&old, &without).unwrap();
+    assert!(zoo.carried.keep.is_empty() && zoo.carried.lost);
+}
+
+#[test]
+fn the_records_over_the_bound_are_lost_and_counted_as_lost() {
+    let mut keep = Keep::default();
+    let record = |n: u32| Left {
+        names: [b"food".to_vec(), b"food".to_vec(), b"zeb".to_vec()],
+        locale: 1033,
+        counter: 1,
+        neighbour: 0,
+        id: n,
+        body: vec![0; 1024 * 1024],
+    };
+    let fits: Vec<bool> = (0..6).map(|n| keep.push(record(n))).collect();
+    assert_eq!(fits, [true, true, true, false, false, false]);
+    assert!(keep.encode().len() <= BOUND);
+}
+
+/// The addition of a save that keeps four records, its zoo and where the addition starts.
+fn kept_file() -> (Vec<u8>, usize, Vec<(String, String, u32, i32, i32)>) {
+    let install = Install::new();
+    let without = install.cat("");
+    let zoo = open(&zeb_zoo(), &without, true);
+    let bytes = saved(&zoo);
+    let plain = zoo.write(&Money::default()).unwrap();
+    (bytes, plain.len(), list(&zoo))
+}
+
+#[test]
+fn a_file_cut_at_every_offset_or_changed_in_every_byte_of_its_addition_loads_the_same_zoo() {
+    let install = Install::new();
+    let (with, without) = (install.cat("Zebras"), install.cat(""));
+    let (bytes, start, live) = kept_file();
+    assert!(Zoo::addition(&bytes).unwrap().keep.is_some());
+    for cut in start..bytes.len() {
+        let zoo = open(&bytes[..cut], &without, true);
+        assert_eq!(list(&zoo), live, "cut at {cut}");
+        // What is read is the whole of what was kept or nothing of it.
+        let n = zoo.carried.keep.records.len();
+        assert!(n == 0 || n == 4, "{n} records at {cut}");
+        let back = open(&bytes[..cut], &with, true);
+        assert!(back.entities.len() == 2 || back.entities.len() == 6);
+    }
+    for at in start..bytes.len() {
+        let mut changed = bytes.clone();
+        changed[at] ^= 0x5a;
+        let zoo = open(&changed, &without, true);
+        assert_eq!(list(&zoo), live, "byte {at}");
+        let n = zoo.carried.keep.records.len();
+        assert!(n == 0 || n == 4, "{n} records at {at}");
+    }
+}
+
+#[test]
+fn a_damaged_section_is_told_a_cut_one_too_and_a_later_layout_is_ignored() {
+    let without = Install::new().cat("");
+    let (bytes, start, _) = kept_file();
+    let whole = open(&bytes, &without, true);
+    assert!(!whole.carried.lost && !whole.carried.later);
+    let mut changed = bytes.clone();
+    *changed.last_mut().unwrap() ^= 1;
+    assert!(open(&changed, &without, true).carried.lost);
+    assert!(open(&bytes[..bytes.len() - 3], &without, true).carried.lost);
+    // A later layout number: nothing of the addition is read, and it is said.
+    let mut later = bytes.clone();
+    later[start + 8..start + 12].copy_from_slice(&2u32.to_le_bytes());
+    let zoo = open(&later, &without, true);
+    assert!(zoo.carried.later && zoo.carried.keep.is_empty());
+}
+
+#[test]
+fn counts_that_the_bytes_do_not_back_cost_nothing_and_neighbours_in_a_ring_end() {
+    // Four billion records of no bytes.
+    assert!(Keep::decode(&u32::MAX.to_le_bytes()).is_none());
+    // A string longer than the section.
+    let mut hostile = 1u32.to_le_bytes().to_vec();
+    hostile.extend(u32::MAX.to_le_bytes());
+    assert!(Keep::decode(&hostile).is_none());
+    // Records that name each other as neighbours still end, and each comes back once.
+    let install = Install::new();
+    let with = install.cat("Zebras");
+    let mut zoo = open(&file(&[]), &with, true);
+    let body = thing("food", "zeb", 50, (1, 1)).3;
+    let record = |id: u32, neighbour: u32| {
+        let at = (id as i32 - 50) * 2 + 1;
+        let mut body = body.clone();
+        body[4..8].copy_from_slice(&(64 * at + 32).to_le_bytes());
+        body[20..24].copy_from_slice(&id.to_le_bytes());
+        Left::of([b"food", b"food", b"zeb"], (1033, 7777, neighbour), &body).unwrap()
+    };
+    zoo.carried.keep.records = vec![record(50, 51), record(51, 50), record(52, 52)];
+    zoo.bring_back(&with, true);
+    assert_eq!(zoo.carried.back, Back { back: 3, no_room: 0 });
+    assert_eq!(zoo.entities.len(), 3);
+}
