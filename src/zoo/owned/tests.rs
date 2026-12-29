@@ -127,7 +127,12 @@ fn a_goal_file_and_the_scenario_file_name_their_mod_when_it_is_the_one_served() 
 #[test]
 fn a_name_of_the_file_that_is_not_on_stays_while_a_ground_no_type_has_is_left() {
     let mut z = zoo(&[]);
-    z.carried.mods = vec!["Zebras".into(), "Gone".into(), "Gone".into(), "Grounds".into()];
+    z.carried.mods = vec![
+        "Zebras".into(),
+        "Gone".into(),
+        "Gone".into(),
+        "Grounds".into(),
+    ];
     // The grounds 10 to 17 are in the zoo and the mod that has them is off: ground is left.
     assert_eq!(named(&z, "Zebras", None), ["Gone", "Grounds"]);
     // With the mod on there is none left: the names of the file are dropped.
@@ -170,7 +175,11 @@ fn the_names_a_file_lists_that_are_not_on_are_found_once_each_in_order() {
 #[test]
 fn a_run_with_no_window_names_the_same_mods_as_the_game() {
     let (game, folder) = (game(), mods_folder());
-    let list = mods::list(&folder.0, &mods::parse("+Zebras|+Other|+Pics|-Grounds|-Goals"), &mut Vec::new());
+    let list = mods::list(
+        &folder.0,
+        &mods::parse("+Zebras|+Other|+Pics|-Grounds|-Goals"),
+        &mut Vec::new(),
+    );
     let vfs = Vfs::open_with(&game.0, &mods::enabled(&list)).unwrap();
     let cat = Catalogue::load(&vfs).unwrap();
     let owned = Owned::of(&vfs, &cat, &terrain::types(&vfs));

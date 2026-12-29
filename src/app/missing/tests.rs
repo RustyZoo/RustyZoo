@@ -344,12 +344,18 @@ fn the_texts_of_the_box_fit_it_without_scrolling() {
         for names in worst_names() {
             for n in [1, 2, 118, 999_999] {
                 for fr in [false, true] {
-                    texts.push((box_text(n, &names, fr), format!("{n} things, {} names, French {fr}", names.len())));
+                    texts.push((
+                        box_text(n, &names, fr),
+                        format!("{n} things, {} names, French {fr}", names.len()),
+                    ));
                 }
             }
             for fr in [false, true] {
                 let file = "freeform/unlock15a.scn";
-                texts.push((scenario_text(file, &names, fr), format!("scenario, {} names, French {fr}", names.len())));
+                texts.push((
+                    scenario_text(file, &names, fr),
+                    format!("scenario, {} names, French {fr}", names.len()),
+                ));
             }
         }
         let mut ui = question_box(dir);
@@ -405,9 +411,15 @@ fn the_box_names_the_missing_mods_first_at_most_three_and_cuts_a_long_name() {
     // control character or spaces around it is cleaned.
     let long = "Z".repeat(80);
     let one = box_text(3, &names(&[&long]), false);
-    assert!(one.starts_with(&format!("{}... is missing", "Z".repeat(13))), "{one}");
+    assert!(
+        one.starts_with(&format!("{}... is missing", "Z".repeat(13))),
+        "{one}"
+    );
     let two = box_text(3, &names(&[&long, "ok"]), false);
-    assert!(two.starts_with(&format!("{}... and ok are missing", "Z".repeat(6))), "{two}");
+    assert!(
+        two.starts_with(&format!("{}... and ok are missing", "Z".repeat(6))),
+        "{two}"
+    );
     assert!(text(3, &["  A\u{7}B \n"], false).starts_with("A B is missing"));
     // The names of a hostile file: only the first ones are looked at.
     let many = vec!["x".to_string(); 1_000_000];
@@ -426,7 +438,11 @@ fn the_scenario_message_names_the_mods_when_the_file_lists_them() {
         "Ce zoo a besoin du fichier s/x.scn, qui n'est pas là. Il manque : Zebras."
     );
     // One name, then how many more, so that the message always fits.
-    let two = ["Zebras".to_string(), "Tanks".to_string(), "Pens".to_string()];
+    let two = [
+        "Zebras".to_string(),
+        "Tanks".to_string(),
+        "Pens".to_string(),
+    ];
     assert_eq!(
         scenario_text("s/x.scn", &two, false),
         "This zoo needs the file s/x.scn, which is not here. Missing: Zebras and 2 more."

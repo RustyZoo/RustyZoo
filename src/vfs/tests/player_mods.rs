@@ -150,7 +150,10 @@ fn a_mod_owns_the_files_it_serves_that_no_folder_of_the_game_has() {
     mods.archive("c.ztd", &[("animals/patched.ai", "C")]);
     let vfs = open(&install, &mods, "+a.ztd|+b.zip|+Folder|+c.ztd");
     // The Mods page shows an archive without its ending.
-    assert_eq!(vfs.mod_names().collect::<Vec<_>>(), ["a", "b", "Folder", "c"]);
+    assert_eq!(
+        vfs.mod_names().collect::<Vec<_>>(),
+        ["a", "b", "Folder", "c"]
+    );
     let owner = |name: &str| vfs.mod_owner(name);
     assert_eq!(owner("animals/only_a.ai"), Some(0));
     assert_eq!(owner("ANIMALS\\Only_B.ai"), Some(1));

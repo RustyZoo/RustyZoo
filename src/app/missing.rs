@@ -36,8 +36,8 @@ const SCENARIO_ROOM: usize = 16;
 fn width(c: char) -> usize {
     match c {
         'W' | 'M' | 'm' | 'w' | '@' | '%' => 4,
-        'I' | 'i' | 'l' | 'j' | 't' | 'f' | 'r' | '.' | ',' | ':' | ';' | '\'' | '!' | '|' | ' '
-        | '(' | ')' | '[' | ']' | '-' => 1,
+        'I' | 'i' | 'l' | 'j' | 't' | 'f' | 'r' | '.' | ',' | ':' | ';' | '\'' | '!' | '|'
+        | ' ' | '(' | ')' | '[' | ']' | '-' => 1,
         c if c.is_uppercase() => 3,
         _ => 2,
     }
@@ -158,9 +158,7 @@ pub(super) fn scenario_text(file: &str, names: &[String], fr: bool) -> String {
     }
     let (list, _) = name_list(names, fr, (1, SCENARIO_ROOM));
     match fr {
-        true => format!(
-            "Ce zoo a besoin du fichier {file}, qui n'est pas là. Il manque : {list}."
-        ),
+        true => format!("Ce zoo a besoin du fichier {file}, qui n'est pas là. Il manque : {list}."),
         false => format!("This zoo needs the file {file}, which is not here. Missing: {list}."),
     }
 }
@@ -251,7 +249,10 @@ impl App<'_> {
             self.notes.old = Some(path.to_path_buf());
         }
         if self.notes.clock.is_none() {
-            let lines = lost.line(&what).into_iter().chain(Missing::mod_lines(lost.mods()));
+            let lines = lost
+                .line(&what)
+                .into_iter()
+                .chain(Missing::mod_lines(lost.mods()));
             return lines.for_each(|l| crate::sayln!("{l}"));
         }
         lost.say(&what);

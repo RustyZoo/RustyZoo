@@ -44,7 +44,8 @@ fn saved(files: &[&str], words: &[(u32, &str)]) -> Goals {
 
 #[test]
 fn every_word_has_the_key_of_its_file_and_section_and_the_timer_has_an_empty_one() {
-    let group = "[g]\nrtype=1\nchild=x\nchild=y\n[x]\nrulea=99\n[y]\nrtype=2\nchild=z\n[z]\nrulea=99\n";
+    let group =
+        "[g]\nrtype=1\nchild=x\nchild=y\n[x]\nrulea=99\n[y]\nrtype=2\nchild=z\n[z]\nrulea=99\n";
     let main = format!("[duration]\nnummonths=3\n[goals]\ngoal=a\ngoal=g\n[a]\nrulea=99\n{group}");
     let s = build(&main, &[("Freeform/B.scn", &goals(&["b"]))]);
     let names = s.goal_names();
@@ -98,7 +99,10 @@ fn a_file_that_sorts_first_shifts_nothing_and_neither_does_one_taken_away() {
     // Nothing changed: the words are the file's own.
     let mut same = build(&main, &[("freeform/unlock.scn", &goals(&["u1", "u2"]))]);
     let names = same.goal_names();
-    assert_eq!(resumed(&mut same, &names, &[0, 3, 2, 1, 0]), [0, 3, 2, 1, 0]);
+    assert_eq!(
+        resumed(&mut same, &names, &[0, 3, 2, 1, 0]),
+        [0, 3, 2, 1, 0]
+    );
 }
 
 #[test]
@@ -111,13 +115,23 @@ fn an_order_that_changed_changes_nothing_and_a_new_goal_starts_at_zero() {
 
 #[test]
 fn goals_of_one_section_name_take_the_saved_ones_in_turn() {
-    let was = build(&goals(&["d", "d", "e"]).replace("goal=e", "goal=d\ngoal=e"), &[]);
+    let was = build(
+        &goals(&["d", "d", "e"]).replace("goal=e", "goal=d\ngoal=e"),
+        &[],
+    );
     // d, d, d, e saved as 1, 2, 3, 1 (after the timer).
     let (names, words) = (was.goal_names(), [0, 1, 2, 3, 1]);
     assert_eq!(names.words.len(), 5);
-    let same = |list: &[&str]| build(&format!("[goals]\n{}[d]\nrulea=99\n[e]\nrulea=99\n", {
-        list.iter().map(|n| format!("goal={n}\n")).collect::<String>()
-    }), &[]);
+    let same = |list: &[&str]| {
+        build(
+            &format!("[goals]\n{}[d]\nrulea=99\n[e]\nrulea=99\n", {
+                list.iter()
+                    .map(|n| format!("goal={n}\n"))
+                    .collect::<String>()
+            }),
+            &[],
+        )
+    };
     // The first takes the first: one of three left, then more than were saved.
     assert_eq!(resumed(&mut same(&["d", "e"]), &names, &words), [0, 1, 1]);
     assert_eq!(
@@ -131,14 +145,23 @@ fn goals_of_one_section_name_take_the_saved_ones_in_turn() {
 fn a_group_whose_children_changed_keeps_the_states_of_the_children_that_stay() {
     let text = |children: &[&str]| {
         let list: String = children.iter().map(|c| format!("child={c}\n")).collect();
-        let secs: String = children.iter().map(|c| format!("[{c}]\nrulea=99\n")).collect();
+        let secs: String = children
+            .iter()
+            .map(|c| format!("[{c}]\nrulea=99\n"))
+            .collect();
         format!("[goals]\ngoal=g\n[g]\nrtype=1\n{list}{secs}")
     };
     let was = build(&text(&["x", "y"]), &[]);
     // Timer, the group and its two children.
     let (names, words) = (was.goal_names(), [0, 1, 2, 3]);
-    assert_eq!(resumed(&mut build(&text(&["y", "z"]), &[]), &names, &words), [0, 1, 3, 0]);
-    assert_eq!(resumed(&mut build(&text(&["y"]), &[]), &names, &words), [0, 1, 3]);
+    assert_eq!(
+        resumed(&mut build(&text(&["y", "z"]), &[]), &names, &words),
+        [0, 1, 3, 0]
+    );
+    assert_eq!(
+        resumed(&mut build(&text(&["y"]), &[]), &names, &words),
+        [0, 1, 3]
+    );
 }
 
 #[test]
@@ -200,7 +223,11 @@ fn a_shipped_zoo_with_no_mod_resumes_with_exactly_the_words_of_its_block() {
         // A zoo saved with fewer goal files than the install has (the original's own maps were
         // made before the expansions) has no names to match, and goes by position.
         if names.words.len() != words.len() {
-            eprintln!("{member}: {} words, {} goals today", words.len(), names.words.len());
+            eprintln!(
+                "{member}: {} words, {} goals today",
+                words.len(),
+                names.words.len()
+            );
             continue;
         }
         assert_eq!(s.words_by_name(&names, &words), Some(words), "{member}");

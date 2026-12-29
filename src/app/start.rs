@@ -42,7 +42,9 @@ impl App<'_> {
                     let mods = Missing::mods_of(&zoo, vfs);
                     if !mods.is_empty() {
                         crate::sayln!("rustyzoo: the scenario file {file} is not here");
-                        Missing::mod_lines(&mods).iter().for_each(|l| crate::sayln!("{l}"));
+                        Missing::mod_lines(&mods)
+                            .iter()
+                            .for_each(|l| crate::sayln!("{l}"));
                     }
                     let fr = crate::bugreport::french(vfs.root());
                     missing::scenario_text(&file, &mods, fr)

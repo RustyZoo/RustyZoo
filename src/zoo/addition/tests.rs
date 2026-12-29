@@ -238,7 +238,10 @@ fn a_file_over_the_size_the_reader_accepts_is_left_without_the_addition() {
     let room = MAX_SIZE - super::add(Vec::new(), &vers, &Extra::default()).len();
     let fits = vec![0; room];
     assert_eq!(add(fits, &vers, &Extra::default()).len(), MAX_SIZE);
-    assert_eq!(add(vec![0; room + 1], &vers, &Extra::default()).len(), room + 1);
+    assert_eq!(
+        add(vec![0; room + 1], &vers, &Extra::default()).len(),
+        room + 1
+    );
 }
 
 #[test]
@@ -335,7 +338,8 @@ fn a_section_with_nothing_to_say_is_not_written() {
 }
 
 #[test]
-fn a_file_cut_or_changed_anywhere_in_the_new_sections_loads_the_same_zoo_and_loses_only_what_it_hits() {
+fn a_file_cut_or_changed_anywhere_in_the_new_sections_loads_the_same_zoo_and_loses_only_what_it_hits()
+ {
     let file = saved_with(&extra());
     let start = plain().len();
     let (want_mods, want_goals) = (extra().mods, goals());
@@ -350,8 +354,14 @@ fn a_file_cut_or_changed_anywhere_in_the_new_sections_loads_the_same_zoo_and_los
         bytes[at] ^= 0x01;
         loads_the_same(&bytes, &format!("byte {at}"));
         let read = Zoo::addition(&bytes).unwrap();
-        assert!(read.mods.as_ref().is_none_or(|m| *m == want_mods), "byte {at}");
-        assert!(read.goals.as_ref().is_none_or(|g| *g == want_goals), "byte {at}");
+        assert!(
+            read.mods.as_ref().is_none_or(|m| *m == want_mods),
+            "byte {at}"
+        );
+        assert!(
+            read.goals.as_ref().is_none_or(|g| *g == want_goals),
+            "byte {at}"
+        );
     }
     // A change inside one section leaves the sections after it.
     let mods_at = file.windows(4).position(|w| w == b"MODS").unwrap();
@@ -388,7 +398,10 @@ fn a_mods_or_goal_section_that_does_not_decode_is_dropped_whatever_its_counts_sa
         (b"GOAL", "a parked goal that is not there", parked),
         (b"GOAL", "empty", Vec::new()),
     ] {
-        let read = super::read(&frame(1, &[good(tag, &content), good(b"VERS", &vers("x", &[]))]));
+        let read = super::read(&frame(
+            1,
+            &[good(tag, &content), good(b"VERS", &vers("x", &[]))],
+        ));
         assert_eq!((read.mods, read.goals), (None, None), "{what}");
         assert_eq!(read.notes.len(), 1, "{what}");
         assert!(read.vers.is_some(), "{what}: the section after it is read");

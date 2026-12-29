@@ -20,7 +20,12 @@ fn zebras() -> (TempDir, Vec<PathBuf>) {
 
 /// A map of four tiles (the grounds 0 to 3) with one zebra food record.
 fn zoo_of_zebras() -> Vec<u8> {
-    let ents = [("food", "food", "zeb", crate::zoo::tests::scenery(106, 7, "Zebra"))];
+    let ents = [(
+        "food",
+        "food",
+        "zeb",
+        crate::zoo::tests::scenery(106, 7, "Zebra"),
+    )];
     crate::zoo::tests::file(106, 2, 2, &[], &ents)
 }
 
@@ -35,7 +40,12 @@ fn today() -> Option<String> {
 }
 
 /// The file the game saves from `bytes` opened as a zoo of the player's, with the mods `mods`.
-fn saved_from(bytes: &[u8], mods: &[PathBuf], last_ground: u32, say: bool) -> (Vec<u8>, Vec<String>) {
+fn saved_from(
+    bytes: &[u8],
+    mods: &[PathBuf],
+    last_ground: u32,
+    say: bool,
+) -> (Vec<u8>, Vec<String>) {
     let out = RefCell::new((Vec::new(), Vec::new()));
     with_game_mods(
         "names-save",
@@ -110,11 +120,14 @@ fn a_zoo_with_no_mod_in_it_names_none_and_a_foreign_name_of_the_file_is_not_trus
     let (_keep, on) = zebras();
     let mut zoo = Zoo::parse(&lost_zoo()).unwrap();
     zoo.carried.mods = vec!["Zebras".into()];
-    let bytes = zoo
-        .save(&Money::default(), crate::profile::Profile::Faithful, &crate::zoo::Extra {
+    let bytes = zoo.save(
+        &Money::default(),
+        crate::profile::Profile::Faithful,
+        &crate::zoo::Extra {
             mods: zoo.carried.mods.clone(),
             goals: None,
-        });
+        },
+    );
     let (file, _) = saved_from(&bytes.unwrap(), &on, 17, false);
     assert_eq!(mods_of(&file), None);
 }
@@ -131,7 +144,10 @@ fn a_missing_scenario_file_names_the_mods_the_file_lists_when_there_are_any() {
         app.pass(0, &[]);
         let fr = crate::bugreport::french(app.renderer.vfs().root());
         let zoo = |mods: &[&str]| {
-            let bytes = crate::zoo::tests::naming(crate::zoo::tests::file(106, 2, 2, &[], &[]), Some("s/none.scn"));
+            let bytes = crate::zoo::tests::naming(
+                crate::zoo::tests::file(106, 2, 2, &[], &[]),
+                Some("s/none.scn"),
+            );
             let mut zoo = Zoo::parse(&bytes).unwrap();
             zoo.carried.mods = mods.iter().map(|m| m.to_string()).collect();
             zoo
@@ -196,9 +212,6 @@ fn the_goal_states_of_a_saved_zoo_follow_the_goals_by_name_when_a_goal_file_appe
         let read = Zoo::addition(&bytes).unwrap().goals.unwrap();
         assert_eq!(read.files, ["s/g.scn", "s/g_a.scn", "s/g_b.scn"]);
         let names: Vec<_> = read.words.iter().map(|(f, n)| (*f, n.as_str())).collect();
-        assert_eq!(
-            names,
-            [(0, ""), (0, "a"), (1, "n1"), (1, "n2"), (2, "b1")]
-        );
+        assert_eq!(names, [(0, ""), (0, "a"), (1, "n1"), (1, "n2"), (2, "b1")]);
     });
 }
