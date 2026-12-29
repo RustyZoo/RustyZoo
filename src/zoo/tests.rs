@@ -3205,6 +3205,57 @@ fn a_guide_written_with_a_zero_countdown_reads_it_back() {
 }
 
 #[test]
+fn parse_in_counts_the_records_it_skips_by_kind_and_names() {
+    let mut cat = Catalogue::default();
+    cat.push(crate::entity::EntityType {
+        class: "objects",
+        type_name: b"tree".to_vec(),
+        subtype: b"oak".to_vec(),
+        file: None,
+        config: None,
+        name_id: 0,
+        footprint: [1, 1, 1],
+        height: 0,
+    });
+    let ents = [
+        ("objects", "tree", "oak", scenery(70, 1, "Tree")),
+        ("animals", "zqlion", "male", vec![0; 8]),
+        ("animals", "zqlion", "male", vec![0; 8]),
+        ("building", "zqhut", "", vec![0; 8]),
+        ("tankwall", "zqglass", "x", vec![0; 8]),
+        ("keeper", "zqkeep", "", vec![0; 8]),
+        ("food", "zqcake", "", vec![0; 8]),
+        ("objects", "tree", "oak", scenery(70, 2, "Tree")),
+    ];
+    let z = Zoo::parse_in(&file(70, 1, 1, &[], &ents), &cat).unwrap();
+    let m = &z.missing;
+    let counts = Kind::ALL.map(|k| m.count(k));
+    assert_eq!(counts, [2, 1, 0, 1, 0, 0, 1, 1]);
+    assert_eq!(m.total(), 6);
+    assert_eq!(m.lines().len(), 5);
+    assert!(
+        m.lines()
+            .contains(&"  animals animals / zqlion / male: 2".to_string())
+    );
+    // The load itself is as before: the known records stay, in order.
+    assert_eq!(z.entities.len(), 2);
+    // Without the types, nothing is told; nothing missing, nothing counted.
+    assert!(
+        Zoo::parse(&file(70, 1, 1, &[], &ents))
+            .unwrap()
+            .missing
+            .is_empty()
+    );
+    let known = [ents[0].clone(), ents[7].clone()];
+    assert!(
+        Zoo::parse_in(&file(70, 1, 1, &[], &known), &cat)
+            .unwrap()
+            .missing
+            .is_empty()
+    );
+}
+
+#[test]
 fn parse_in_drops_the_entities_of_an_unknown_type_after_the_load() {
     let mut cat = Catalogue::default();
     cat.push(crate::entity::EntityType {

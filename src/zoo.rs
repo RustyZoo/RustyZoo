@@ -14,7 +14,8 @@
 //! (the habitat and show records, the body of every entity, the scenario, research, marketing
 //! and cheats; the thoughts are kept as five words each, the statistics of the habitats are
 //! patched in by [`Zoo::write`]). The awards are read into [`Zoo::awards`]. Bytes after the last
-//! section are ignored, as the original does.
+//! section are ignored, as the original does; [`Zoo::save`] adds ours there (`addition`), and
+//! the reader only says in the log what it cannot use.
 //!
 //! From version 70 every entity record states the size of its body, so a record whose class or
 //! layout is not understood is skipped (its [`Entity::common`] is `None`). Before version 70 the
@@ -35,11 +36,15 @@
 //! left before anything is allocated or looped over, so the time and memory used are linear in
 //! the size of the input, which is limited to [`MAX_SIZE`].
 
+mod addition;
+pub(crate) use addition::Vers;
 mod animal;
 mod body;
 mod habitat;
+mod missing;
 mod read;
 use habitat::{HABITAT_MIN, habitat};
+pub use missing::{Kind, Missing};
 pub(crate) use read::knows;
 use read::{Bad, Marks, R, Reader, bad, read};
 pub(crate) mod fresh;
@@ -417,6 +422,8 @@ pub struct Zoo {
     pub(crate) kept: Kept,
     /// The awards the zoo holds: no duplicates, largest id first (`awards.md` 4).
     pub awards: Vec<i32>,
+    /// The records no type was found for, which the load skipped ([`Zoo::parse_in`] only).
+    pub missing: Missing,
 }
 
 /// What a habitat record stores besides its place (zoo format 4.1): the name, the nine
@@ -641,11 +648,30 @@ impl Zoo {
         Zoo::parse_marked(bytes, true, None).map(|(_, _, marks)| marks)
     }
 
+    /// What the file holds after its last section (mods 24), found by a whole read of the file.
+    #[cfg(test)]
+    pub(crate) fn addition(bytes: &[u8]) -> Result<addition::Addition, ZooError> {
+        Zoo::parse_to_end(bytes, false, None).map(|(.., end)| addition::read(&bytes[end..]))
+    }
+
     fn parse_marked(
         bytes: &[u8],
         marked: bool,
         resolve: Option<read::Resolve>,
     ) -> Result<(Zoo, Money, Marks), ZooError> {
+        let (zoo, money, marks, end) = Zoo::parse_to_end(bytes, marked, resolve)?;
+        for note in addition::read(&bytes[end..]).notes {
+            crate::sayln!("rustyzoo: zoo: {note}");
+        }
+        Ok((zoo, money, marks))
+    }
+
+    /// The zoo, its cash, its marks and the offset where its last section ends.
+    fn parse_to_end(
+        bytes: &[u8],
+        marked: bool,
+        resolve: Option<read::Resolve>,
+    ) -> Result<(Zoo, Money, Marks, usize), ZooError> {
         if bytes.get(..4) != Some(b"TZFB") {
             return Err(ZooError::NotASavedGame);
         }
@@ -668,7 +694,7 @@ impl Zoo {
         let mut section = "header";
         let mut money = Money::default();
         read(&mut r, &mut section, &mut money)
-            .map(|zoo| (zoo, money, r.marks.take().unwrap_or_default()))
+            .map(|zoo| (zoo, money, r.marks.take().unwrap_or_default(), 8 + r.pos()))
             .map_err(|Bad(why)| ZooError::Corrupted(format!("{section}: {why}")))
     }
 }

@@ -223,6 +223,11 @@ fn local_time() -> Option<String> {
     })
 }
 
+/// Whether a player's window runs: a script, log, picture or seed run replays the same everywhere.
+fn player(flags: &Flags) -> bool {
+    flags.script.is_empty() && flags.log.is_none() && flags.shot.is_none() && flags.seed.is_none()
+}
+
 /// The shortest time between two pictures of the start-up: about one refresh of a 60 Hz display.
 const LOADING_FRAME: Duration = Duration::from_millis(16);
 
@@ -243,14 +248,12 @@ fn make_app<'c>(
         if follows(flags.profile) {
             app.follow_window(&flags.ui_scale.to_string());
         }
+        app.profile(flags.profile);
         app.view_in_map(flags.profile.on("view_in_map") == Some(true));
         app.fix_original_bugs(flags.profile.on("fix_original_bugs") == Some(true));
         app.external_commands(flags.profile.on("external_commands") == Some(true));
         app.game_speed(flags.profile.on("game_speed") == Some(true));
-        // A player's window only: a script, log, picture or seed run replays the same everywhere.
-        let player = flags.script.is_empty()
-            && (flags.log.is_none() && flags.shot.is_none() && flags.seed.is_none());
-        if player {
+        if player(flags) {
             app.step_budget(Some(rustyzoo::app::STEP_BUDGET));
             app.slide_speed_plate();
             let folders = (userdir::dir(), userdir::saved_games());
@@ -323,6 +326,10 @@ fn build_app<'c>(
             }
             // The warning over the menu reads the switch, so it comes first.
             app.fix_original_bugs(flags.profile.on("fix_original_bugs") == Some(true));
+            // A saved game of the command line opens now: a player is told what it lacks.
+            if player(flags) {
+                app.tell_missing(local_time);
+            }
             app.start_up(flags.open.as_deref());
             app
         }

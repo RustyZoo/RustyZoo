@@ -677,6 +677,38 @@ fn the_hash_follows_fnv_1a_and_each_part_of_the_state() {
 }
 
 #[test]
+fn the_hash_follows_the_enhanced_profile_and_never_the_faithful_one() {
+    use crate::profile::Profile;
+    let hash = |profile| {
+        let mut run = game(3);
+        run.world.profile = profile;
+        run.hash()
+    };
+    // The faithful profile feeds nothing: the hash is the one of a game that has no profile.
+    assert_eq!(hash(Profile::Faithful), game(3).hash());
+    assert_ne!(hash(Profile::Enhanced), hash(Profile::Faithful));
+    assert_eq!(hash(Profile::Enhanced), hash(Profile::Enhanced));
+}
+
+#[test]
+fn a_save_of_a_run_says_its_profile() {
+    use crate::profile::Profile;
+    let (zoo, money) = Zoo::parse_money(&crate::zoo::tests::file(106, 8, 8, &[], &[])).unwrap();
+    let world = World::with_language(zoo, |_| None, crate::strings::Language::shipped());
+    let mut run = Run::new((b"", b""), own(), world, money, 1);
+    let said = |run: &mut Run| {
+        Zoo::addition(&run.save().unwrap())
+            .unwrap()
+            .vers
+            .unwrap()
+            .profile
+    };
+    assert_eq!(said(&mut run), "faithful");
+    run.world.profile = Profile::Enhanced;
+    assert_eq!(said(&mut run), "enhanced");
+}
+
+#[test]
 fn the_hash_follows_a_hidden_user() {
     let base = game(3).hash();
     let mut run = game(3);

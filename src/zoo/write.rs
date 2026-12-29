@@ -5,6 +5,7 @@
 use super::{Behaviour, Common, Entity, Event, MAX_VERSION, MIN_VERSION, Zoo};
 use super::{fresh, unit, upgrade};
 use crate::money::{CATEGORIES, Money, YEARS};
+use crate::profile::Profile;
 use crate::timing::Calendar;
 
 /// The bytes written, and the language of the file, which gives the code page of its strings.
@@ -60,6 +61,16 @@ impl Out {
 }
 
 impl Zoo {
+    /// The file the game saves: [`Zoo::write`] and, behind its bytes, the addition of a game of
+    /// `profile` (mods 24 and 29 point 3). Every way of saving goes through here.
+    pub(crate) fn save(&self, money: &Money, profile: Profile) -> Result<Vec<u8>, String> {
+        let file = self.write(money)?;
+        Ok(super::addition::add(
+            file,
+            &super::addition::Vers::of(profile),
+        ))
+    }
+
     /// The file of this zoo, with the cash and accounts of `money`, as version 106 (save games 6
     /// and 11.2): what the file read lacks of that version takes the values of the original. Fails
     /// for an entity the writer has no body for, for a zoo that was not read from a file, and for

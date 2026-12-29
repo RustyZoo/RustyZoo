@@ -194,7 +194,21 @@ fn u32_at(b: &[u8], at: usize) -> u32 {
 /// The file `member` of the install opened as Continue does and saved back at once, or why it is
 /// refused.
 fn resaved(vfs: &crate::vfs::Vfs, cat: Catalogue, member: &str) -> Result<Vec<u8>, String> {
-    crate::app::continued_save(vfs, &cat, &vfs.read(member).unwrap())
+    crate::app::continued_save(vfs, &cat, &vfs.read(member).unwrap()).and_then(without_addition)
+}
+
+/// The bytes of a save of the engine up to the end of its last section, once checked that what
+/// follows is the addition of mods 24: the original writes nothing after it (mods 30).
+fn without_addition(saved: Vec<u8>) -> Result<Vec<u8>, String> {
+    let marks = Zoo::sections(&saved).map_err(|e| e.to_string())?;
+    let end = marks.last().map_or(0, |m| m.1);
+    match saved
+        .get(end..)
+        .filter(|rest| rest.starts_with(b"RustyZoo"))
+    {
+        Some(_) => Ok(saved[..end].to_vec()),
+        None => Err("the save does not end with the addition".into()),
+    }
 }
 
 /// The file `member` saved back by a run started on it (a new game's start) after `before` has
@@ -217,7 +231,7 @@ fn resaved_after(
     let types = (cat, Class::load(vfs));
     let mut run = Run::start((vfs.ini(), &economy), types, world, money, 1, false);
     before(&mut run);
-    run.save()
+    run.save().and_then(without_addition)
 }
 
 /// A file of version 105 or 106 saved back: the report of what differs from the expected file
