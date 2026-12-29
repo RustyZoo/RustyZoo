@@ -419,20 +419,21 @@ fn the_scenario_message_names_the_mods_when_the_file_lists_them() {
     let one = ["Zebras".to_string()];
     assert_eq!(
         scenario_text("s/x.scn", &one, false),
-        "This zoo needs the file s/x.scn, which is not here. Zebras is probably missing."
+        "This zoo needs the file s/x.scn, which is not here. Missing: Zebras."
     );
     assert_eq!(
         scenario_text("s/x.scn", &one, true),
-        "Ce zoo a besoin du fichier s/x.scn, qui n'est pas là. Il manque probablement Zebras."
+        "Ce zoo a besoin du fichier s/x.scn, qui n'est pas là. Il manque : Zebras."
     );
-    let two = ["Zebras".to_string(), "Tanks".to_string()];
+    // One name, then how many more, so that the message always fits.
+    let two = ["Zebras".to_string(), "Tanks".to_string(), "Pens".to_string()];
     assert_eq!(
         scenario_text("s/x.scn", &two, false),
-        "This zoo needs the file s/x.scn, which is not here. Zebras and Tanks are probably missing."
+        "This zoo needs the file s/x.scn, which is not here. Missing: Zebras and 2 more."
     );
     assert_eq!(
         scenario_text("s/x.scn", &two, true),
-        "Ce zoo a besoin du fichier s/x.scn, qui n'est pas là. Il manque probablement Zebras et Tanks."
+        "Ce zoo a besoin du fichier s/x.scn, qui n'est pas là. Il manque : Zebras et 2 autres."
     );
 }
 
