@@ -321,6 +321,38 @@ fn the_player_is_told_of_the_animals_once_when_exhibits_open() {
 }
 
 #[test]
+fn a_message_line_told_with_a_box_waits_for_it_to_close() {
+    let shown = |app: &mut App| app.interface().unwrap().text(7001);
+    with_game_mods("keep-line", "", 0, &[], (None, &[]), false, |app, _| {
+        app.pass(0, &[]);
+        let bytes = crate::zoo::tests::file(106, 8, 8, &[], &[]);
+        let zoo = Zoo::parse(&bytes).unwrap();
+        app.open_zoo(zoo, Money::default(), true).unwrap();
+        app.say("box");
+        app.tell_line("one");
+        app.tell_line("two");
+        app.pass(100, &[]);
+        app.pass(200, &[]);
+        assert_ne!(shown(app), Some(b"one two".to_vec()));
+        app.ui.as_mut().unwrap().answer(1);
+        for now in 3..6 {
+            app.pass(100 * now, &[]);
+        }
+        assert_eq!(shown(app), Some(b"one two".to_vec()));
+        assert!(app.notes.lines.is_empty());
+        // With no box it is said at once.
+        app.tell_line("three");
+        assert!(app.notes.lines.is_empty());
+        // And a load forgets the lines of the zoo before.
+        app.say("box");
+        app.tell_line("four");
+        let zoo = Zoo::parse(&bytes).unwrap();
+        app.open_zoo(zoo, Money::default(), true).unwrap();
+        assert!(app.notes.lines.is_empty());
+    });
+}
+
+#[test]
 fn the_original_keeps_nothing_says_lost_and_brings_nothing_back() {
     let (_keep, on) = zebras();
     let first = run(&zoo_of_zebras(3), &on, Profile::Enhanced);

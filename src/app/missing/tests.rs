@@ -374,7 +374,7 @@ fn the_texts_of_the_box_fit_it_without_scrolling() {
                         names: &names,
                         fr: bits & 4 == 0,
                     };
-                    let mut fits = |t: &str| ui.question_fits(QUESTION, &to_cp1252(t));
+                    let mut fits = |t: &str| ui.text_fits(QUESTION + 6, &to_cp1252(t));
                     let (text, left) = box_text(told, &mut fits);
                     let what = format!("{told:?}: {text}");
                     assert!(ui.ask(QUESTION, &to_cp1252(&text), Buttons::OK), "{what}");
@@ -393,6 +393,14 @@ fn the_texts_of_the_box_fit_it_without_scrolling() {
                     assert!(ui.ask(QUESTION, &to_cp1252(&text), Buttons::OK));
                     assert_eq!(ui.text_scrolls(QUESTION + 6), Some(false), "{text}");
                 }
+            }
+        }
+        // The message line shows two lines: what came back, what found no room and what waits.
+        assert!(ui.text(7001).is_none() && ui.tree.find(7001).is_some());
+        for fr in [false, true] {
+            for (back, no_room, wait) in [(999, 99, 999), (0, 999, 999), (999_999, 0, 999_999)] {
+                let text = back_text(back, no_room, wait, fr);
+                assert!(ui.text_fits(7001, &to_cp1252(&text)), "{text}");
             }
         }
     }

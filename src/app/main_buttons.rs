@@ -193,5 +193,6 @@ impl App<'_> {
             ui.end_message();
         }
         self.pause_said = paused;
+        self.held_lines();
     }
 }

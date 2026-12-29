@@ -291,6 +291,7 @@ impl App<'_> {
     fn set_up_loaded(&mut self, file: Option<&str>, saved: bool, zoo: &Zoo) {
         self.opened = self.opened.wrapping_add(1);
         self.notes.old = None;
+        self.notes.lines.clear();
         if saved {
             if let Some(file) = file {
                 self.scenario_economy(file);

@@ -97,13 +97,13 @@ impl Interface {
         self.open_dialog(layout, message, buttons, true)
     }
 
-    /// Whether the question layout `layout` shows `message` whole, with nothing to scroll.
-    pub(crate) fn question_fits(&mut self, layout: i32, message: &[u8]) -> bool {
-        let Some(i) = self.tree.find(layout + MESSAGE) else {
+    /// Whether the text element `id` shows `text` whole, with nothing to scroll or left out.
+    pub(crate) fn text_fits(&mut self, id: i32, text: &[u8]) -> bool {
+        let Some(i) = self.tree.find(id) else {
             return true;
         };
-        let (total, visible) =
-            (self.painter).text_lines(&self.tree.elements[i], &self.strings, message);
+        let e = &self.tree.elements[i];
+        let (total, visible) = self.painter.text_lines(e, &self.strings, text);
         total <= visible
     }
 

@@ -16,6 +16,9 @@ pub(super) struct Notes {
     clock: Option<fn() -> Option<String>>,
     /// The file the zoo was read from, until its copy is made.
     pub(super) old: Option<PathBuf>,
+    /// The texts for the message line that wait for the box to close: the pause it makes takes the
+    /// line.
+    pub(super) lines: Vec<String>,
 }
 
 /// How many copies of one file one day can have.
@@ -380,11 +383,23 @@ impl App<'_> {
         zoo.bring_back(self.renderer.catalogue(), enhanced);
     }
 
-    /// Puts `text` on the message line, and in the log of a run that has no interface.
+    /// Puts `text` on the message line once no box is open, and in the log of a run that has no
+    /// interface.
     fn tell_line(&mut self, text: &str) {
         self.menu_events.push(format!("line {text}"));
-        if let Some(ui) = &mut self.ui {
-            ui.message_after_pause(&to_cp1252(text), kinds::PLAIN);
+        self.notes.lines.push(text.to_string());
+        self.held_lines();
+    }
+
+    /// The texts for the message line that waited for the box, once it is closed.
+    pub(super) fn held_lines(&mut self) {
+        if self.notes.lines.is_empty() {
+            return;
+        }
+        if let Some(ui) = self.ui.as_mut().filter(|ui| !ui.modal_open()) {
+            // In one message: a second one would take the place of the first at once.
+            let text = std::mem::take(&mut self.notes.lines).join(" ");
+            ui.message_after_pause(&to_cp1252(&text), kinds::PLAIN);
         }
     }
 
@@ -436,7 +451,7 @@ impl App<'_> {
             let ui = &mut self.ui;
             let mut fits = |text: &str| {
                 let ui = ui.as_mut();
-                ui.is_none_or(|ui| ui.question_fits(QUESTION, &to_cp1252(text)))
+                ui.is_none_or(|ui| ui.text_fits(QUESTION + 6, &to_cp1252(text)))
             };
             let (text, escape) = box_text(told, &mut fits);
             self.say(&text);
