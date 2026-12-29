@@ -8,7 +8,6 @@
 //! leaves it at the end of a leg. Not here: the caught flag of a chase and the animal's own avoid.
 
 use super::{AVOID, Cx, EXIT_TANK};
-use crate::exhibit::{EXTERIOR, GROUNDS};
 use crate::unit::{Kind, Part, movement, predator, walk};
 use std::collections::VecDeque;
 
@@ -176,11 +175,11 @@ impl Cx<'_, '_> {
         }
     }
 
-    /// The exit rule (11.11, also the complete action): a guest standing in an exhibit or a tank
-    /// stops everything and takes the exit task, mode 0, with thought 10568.
+    /// The exit rule (11.11, also the complete action): a guest standing in a tank (not in a land
+    /// exhibit) stops everything and takes the exit task, mode 0, with thought 10568.
     pub(super) fn avoid_exit(&mut self) {
-        let region = self.tile().and_then(|t| self.world.exhibits().region(t));
-        if self.unit.kind != Kind::Guest || !region.is_some_and(|r| r != GROUNDS && r != EXTERIOR) {
+        let in_tank = self.tile().is_some_and(|t| self.world.tank_at(t).is_some());
+        if self.unit.kind != Kind::Guest || !in_tank {
             return;
         }
         self.stop_and_exit();

@@ -240,6 +240,24 @@ fn fences_close_or_charge_each_kind() {
 }
 
 #[test]
+fn a_gate_is_open_to_a_guest_from_inside_an_exhibit_and_closed_from_the_grounds() {
+    // A 3 by 3 exhibit (4..=6, 4..=6) with its gate on the west side of (4, 5).
+    let w = world(|_, e| {
+        for i in 4..=6 {
+            for (x, y, side) in [(i, 4, 0), (i, 6, 4), (4, i, 6), (6, i, 2)] {
+                let kind = ["f", "g"][usize::from((x, y, side) == (4, 5, 6))];
+                e.push(entity("fences", "", kind, (x, y), side));
+            }
+        }
+    });
+    let into = |kind| cost(&w, &unit(kind, (3, 5)), (3, 5), (4, 5));
+    let out = |kind| cost(&w, &unit(kind, (4, 5)), (4, 5), (3, 5));
+    assert_eq!((into(Kind::Guest), out(Kind::Guest)), (MAX, 8));
+    // A keeper goes both ways.
+    assert!(into(Kind::Keeper) < MAX && out(Kind::Keeper) < MAX);
+}
+
+#[test]
 fn the_path_goes_round_a_fence_through_its_gate() {
     let w = world(|_, e| {
         for y in 0..9 {

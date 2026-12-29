@@ -17,6 +17,11 @@ use crate::zoo::Clocks;
 /// A 10 by 10 map with the zoo entrance at (8, 5) and guest 1 at tile (2, 5), who wants to leave.
 /// With `pen`, a pen of 3 by 3 tiles round tile (2, 5) as well.
 fn map(pen: bool) -> World {
+    penned(pen, false)
+}
+
+/// [`map`] with a gate on the east side of the pen when `gate`.
+fn penned(pen: bool, gate: bool) -> World {
     let mut w = world_with((10, 10), |zoo| {
         zoo.entrance = (8, 5);
         zoo.entities
@@ -30,7 +35,11 @@ fn map(pen: bool) -> World {
                     ((3, 4 + i), 2),
                 ] {
                     let id = 100 + zoo.entities.len() as u32;
-                    zoo.entities.push(entity("fences", "", id, centre(at), d));
+                    let mut piece = entity("fences", "", id, centre(at), d);
+                    if gate && at == (3, 5) {
+                        piece.subtype = "g".into();
+                    }
+                    zoo.entities.push(piece);
                 }
             }
         }
@@ -219,18 +228,21 @@ fn only_a_free_guest_that_is_out_in_the_open_takes_the_leave_task() {
         g.leave = false;
     }
     assert_eq!(try_with(&mut w, 1), (false, 1));
-    // In a tank, on water, in an exhibit.
+    // In a tank, on water; a land exhibit does not stop it (goals 10.2.2).
     let mut tank = map(false);
     let at = tank.find(1).unwrap();
     tank.zoo.entities[at].common.as_mut().unwrap().movement_mode = 3;
     assert!(!try_with(&mut tank, 1).0);
+    let mut tank = in_tank();
+    assert!(tank.tank_at(3 * 12 + 3).is_some());
+    assert!(!try_with(&mut tank, 1).0, "inside a tank");
     let mut wet = map(false);
     wet.set_water(vec![false, true]);
     assert!(wet.set_tile(2, 5, 0, 0, 1));
     assert!(!try_with(&mut wet, 1).0);
     let mut pen = map(true);
     assert_eq!(pen.exhibits().list().len(), 1);
-    assert!(!try_with(&mut pen, 1).0, "inside a pen");
+    assert!(try_with(&mut pen, 1).0, "inside a pen");
 }
 
 #[test]
@@ -489,9 +501,21 @@ fn viewing_lasts_by_the_average_happiness_of_the_exhibit() {
     );
 }
 
+/// The guest 1 of [`map`] inside the tank of `tank_world_with` (tile (3, 3) of 12 by 8), who
+/// wants to leave.
+fn in_tank() -> World {
+    let guest = entity("guests", "man", 1, centre((3, 3)), 0);
+    let mut w = crate::unit::testing::tank_world_with(5, 5, &[], vec![guest]);
+    w.units.get_mut(1).unwrap().part = Part::Guest(Guest {
+        leave: true,
+        ..Guest::default()
+    });
+    w
+}
+
 #[test]
-fn a_guest_in_an_exhibit_gets_the_exit_task_before_anything_else() {
-    let mut w = map(true);
+fn a_guest_in_a_tank_gets_the_exit_task_before_anything_else() {
+    let mut w = in_tank();
     let (mut s, mut money) = (sim(), Money::default());
     // It wants to leave, but the exit task comes first (ladder point 1 before point 2).
     let log = run(&mut w, &mut s, &mut money, 3);
@@ -501,6 +525,90 @@ fn a_guest_in_an_exhibit_gets_the_exit_task_before_anything_else() {
     );
     assert!(!log.iter().any(|l| l.contains("leave 1")), "{log:?}");
     assert!(flag(&w), "the wish to leave stays");
+}
+
+/// The tiles of the pen of [`penned`] (x 1 to 3, y 4 to 6) a guest's `tile` lines name.
+fn pen_tiles(log: &[String]) -> Vec<bool> {
+    let tile = |l: &String| {
+        let (x, y) = l.strip_prefix("tile 1 ")?.split_once(',')?;
+        Some((x.parse::<i32>().ok()?, y.parse::<i32>().ok()?))
+    };
+    let inside = |(x, y): (i32, i32)| (1..=3).contains(&x) && (4..=6).contains(&y);
+    log.iter().filter_map(tile).map(inside).collect()
+}
+
+/// A land exhibit sends nobody out (goals 10.2.2): no exit task and no thought 10568.
+fn no_exit(w: &World, log: &[String]) {
+    assert!(!log.iter().any(|l| l.contains("exittank")), "{log:?}");
+    assert!(w.units.get(1).is_none_or(|u| u.goal.record.task != 127));
+    assert!(w.units.thoughts.of(1).iter().all(|t| t.text != 10568));
+}
+
+#[test]
+fn a_guest_shut_in_a_land_exhibit_with_a_gate_walks_out_by_it_and_leaves_the_zoo() {
+    // Case 2, with the wish to leave: the leave task inside the pen, out by the gate, then out.
+    let mut w = penned(true, true);
+    let (mut s, mut money) = (sim(), Money::default());
+    let log = run(&mut w, &mut s, &mut money, 600);
+    no_exit(&w, &log);
+    assert!(log.contains(&"goal 1 leave 1 - -".to_string()), "{log:?}");
+    assert!(pen_tiles(&log).contains(&true) && pen_tiles(&log).contains(&false));
+    assert!(log.contains(&"guest leave 1".to_string()), "{log:?}");
+    assert!(w.units.get(1).is_none());
+}
+
+#[test]
+fn a_guest_shut_in_a_land_exhibit_with_a_gate_and_no_wish_to_leave_walks_out() {
+    // Case 1, and case 4 (a guest dropped there starts the same way): it goes on with the ladder.
+    let mut w = penned(true, true);
+    if let Part::Guest(g) = &mut w.units.get_mut(1).unwrap().part {
+        g.leave = false;
+    }
+    let (mut s, mut money) = (sim(), Money::default());
+    let log = run(&mut w, &mut s, &mut money, 600);
+    no_exit(&w, &log);
+    assert!(pen_tiles(&log).contains(&false), "{log:?}");
+}
+
+#[test]
+fn a_guest_shut_in_a_land_exhibit_without_a_gate_stays_and_the_open_fence_frees_it() {
+    // Case 3: it walks about inside, with no exit task, as long as the pen is closed.
+    let mut w = penned(true, false);
+    let (mut s, mut money) = (sim(), Money::default());
+    let log = run(&mut w, &mut s, &mut money, 300);
+    no_exit(&w, &log);
+    assert!(
+        pen_tiles(&log).contains(&true) && !pen_tiles(&log).contains(&false),
+        "{log:?}"
+    );
+    assert!(w.units.get(1).is_some());
+    // The east piece taken away, it walks out and, wanting to leave, leaves the zoo.
+    let east = centre((3, 5));
+    let id = (w.zoo.entities.iter())
+        .find(|e| e.class == "fences" && e.common.as_ref().is_some_and(|c| (c.x, c.y) == east))
+        .and_then(|e| e.common.as_ref().map(|c| c.id))
+        .unwrap();
+    assert!(w.remove(id));
+    let log = run(&mut w, &mut s, &mut money, 600);
+    no_exit(&w, &log);
+    assert!(log.contains(&"guest leave 1".to_string()), "{log:?}");
+}
+
+#[test]
+fn a_guest_on_the_grounds_never_goes_into_a_closed_exhibit_by_its_gate() {
+    // Case 8: it walks about beside the pen all the same.
+    let mut w = penned(true, true);
+    let at = w.find(1).unwrap();
+    let c = w.zoo.entities[at].common.as_mut().unwrap();
+    (c.x, c.y) = centre((0, 5));
+    if let Part::Guest(g) = &mut w.units.get_mut(1).unwrap().part {
+        g.leave = false;
+    }
+    let (mut s, mut money) = (sim(), Money::default());
+    let log = run(&mut w, &mut s, &mut money, 600);
+    no_exit(&w, &log);
+    let seen = pen_tiles(&log);
+    assert!(!seen.is_empty() && !seen.contains(&true), "{log:?}");
 }
 
 #[test]
