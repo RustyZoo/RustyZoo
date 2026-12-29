@@ -265,7 +265,7 @@ fn make_app<'c>(
     rustyzoo::stats::after_start(
         made,
         (flags.stats, flags.profile),
-        dir.as_deref(),
+        (dir.as_deref(), rustyzoo::bugreport::french(vfs.root())),
         crate::ask_statistics,
     )
 }
@@ -324,6 +324,8 @@ fn build_app<'c>(
             if let Some(seed) = flags.seed {
                 app.set_seed(seed);
             }
+            // The warning over the menu reads the switch, so it comes first.
+            app.fix_original_bugs(flags.profile.on("fix_original_bugs") == Some(true));
             // A saved game of the command line opens now: a player is told what it lacks.
             if player(flags) {
                 app.tell_missing(local_time);

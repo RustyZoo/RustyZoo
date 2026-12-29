@@ -482,6 +482,24 @@ fn apply_profile(app: &mut App, profile: Profile, flag: Option<crate::window::Ui
     app.game_speed(profile.on("game_speed") == Some(true));
 }
 
+/// Sets the seeds of the run and ends the start-up of the menu. The warning over the menu reads
+/// the fixes switch of the profile, so it is set first.
+fn start_menu(
+    app: &mut App,
+    (seed, seeds): (Option<u32>, Vec<u32>),
+    profile: Profile,
+    open: Option<&str>,
+) {
+    if let Some(seed) = seed {
+        app.set_seed(seed);
+    }
+    if !seeds.is_empty() {
+        app.set_seeds(seeds);
+    }
+    app.fix_original_bugs(profile.on("fix_original_bugs") == Some(true));
+    app.start_up(open);
+}
+
 /// Plays the intro movies on the passes of the clock, until the end of each or a command that
 /// skips it. Gives true when the run ended (the passes ran out or a command closed the game).
 fn play_intros(
@@ -697,13 +715,7 @@ pub fn run(
                 booted.menu,
                 Music::from_config(&ini),
             )?;
-            if let Some(seed) = flags.seed {
-                app.set_seed(seed);
-            }
-            if !seeds.is_empty() {
-                app.set_seeds(seeds);
-            }
-            app.start_up(open);
+            start_menu(&mut app, (flags.seed, seeds), profile, open);
             app
         }
     };

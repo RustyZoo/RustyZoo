@@ -2,6 +2,7 @@
 //! start-up (main menu 3.5 points 4 to 6).
 
 use super::start_tests::{click, key, shown, with_game_held};
+use super::start_up::own_warning;
 use super::*;
 use crate::fixtures::Install;
 use crate::ui::layout::{HIDDEN, NEVER_SHOWN};
@@ -327,4 +328,44 @@ fn the_setting_decides_and_only_a_menu_that_shows_untouched_asks() {
     started_up("warn-tut", "", true, &good, None, |app, _| {
         assert!(app.camera().is_some() && !asking(app));
     });
+}
+
+/// The message of the warning over the menu, as drawn, for a game of the language `number` (the
+/// text of string 22015) with the fixes on or off.
+fn warning_text(name: &str, number: &str, fixes: bool) -> Vec<u8> {
+    let mut text = vec![];
+    with_game_held(name, DONE, 0, &[], None, false, |app, _| {
+        app.fix_original_bugs(fixes);
+        app.interface().unwrap().set_string(22015, number.into());
+        app.menu.as_mut().unwrap().set_user_types(true);
+        app.start_up(None);
+        assert!(asking(app));
+        text = app.interface().unwrap().text(45506).unwrap();
+    });
+    text
+}
+
+#[test]
+fn the_enhanced_profile_words_the_warning_in_english_and_french_only() {
+    let game = to_cp1252("text-162");
+    let ours = |text: &str| to_cp1252(text);
+    let (en, fr) = (own_warning(1033).unwrap(), own_warning(1036).unwrap());
+    assert!(en.starts_with("Animals or objects made by players") && fr.starts_with("Des animaux"));
+    {
+        let mods = !cfg!(target_os = "emscripten");
+        assert_eq!(en.ends_with("in RustyZoo Settings."), mods);
+        assert_eq!(fr.ends_with("dans Réglages RustyZoo."), mods);
+    }
+    // The faithful profile and any other language keep the game's own string.
+    assert_eq!(warning_text("warn-orig", "1033", false), game);
+    assert_eq!(warning_text("warn-orig-fr", "1036", false), game);
+    assert_eq!(warning_text("warn-de", "1031", true), game);
+    assert_eq!(warning_text("warn-ja", "1041", true), game);
+    // English and French, the regional ones too; no number is the shipped English.
+    assert_eq!(warning_text("warn-en", "1033", true), ours(&en));
+    assert_eq!(warning_text("warn-en-gb", "2057", true), ours(&en));
+    assert_eq!(warning_text("warn-en-none", "", true), ours(&en));
+    assert_eq!(warning_text("warn-fr", "1036", true), ours(&fr));
+    assert_eq!(warning_text("warn-fr-ca", "3084", true), ours(&fr));
+    assert!(own_warning(0x7ff).is_none() && own_warning(0).is_none());
 }
