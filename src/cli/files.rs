@@ -3,7 +3,7 @@
 use std::io::{self, Write};
 use std::path::PathBuf;
 
-use super::{CliError, Report, ignore_closed_pipe, mods_found, open_with};
+use super::{CliError, Report, ignore_closed_pipe, mods_found, open_keeping};
 use rustyzoo::behaviour::{self, Survey};
 use rustyzoo::config::Config;
 use rustyzoo::entity::Catalogue;
@@ -258,6 +258,9 @@ pub fn types(vfs: &Vfs) -> Result<(), CliError> {
     report.finish()
 }
 
+/// How many archives stay open in each of the two copies of the game that `check-mods` holds.
+const HALF_OPEN: usize = 64;
+
 /// What is wrong in the mods that are on, and what clashes between them: one line per finding
 /// and a summary. A conflict is a warning; a mod that cannot be used or is broken makes the
 /// command fail.
@@ -268,8 +271,10 @@ pub fn check_mods(install: PathBuf) -> Result<(), CliError> {
     for warning in warnings {
         report.line(format_args!("rustyzoo: warning: {warning}"));
     }
-    let base = open_with(&install, &[], false)?;
-    let with = open_with(&install, &mods::enabled(&on), false)?;
+    // The game is open twice: half of the archives stay open in each (see `KEPT_OPEN`), so that
+    // the check fits under the 256 open files macOS allows.
+    let base = open_keeping(&install, &[], false, Some(HALF_OPEN))?;
+    let with = open_keeping(&install, &mods::enabled(&on), false, Some(HALF_OPEN))?;
     let found = modcheck::check(&base, &with, &on)?;
     for m in &found.mods {
         let (name, files, replaces) = (escape(&m.name), m.files, m.replaces);

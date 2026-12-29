@@ -54,10 +54,26 @@ fn fit_rows(bold: bool, ppem: u32) -> &'static [(f32, f32)] {
     }
 }
 
+/// The rows of the fit for one glyph: a row that lands on the same Arial row as the next one up
+/// (the capitals' tops and the ascenders' tops at 15 pixels) is left out when the glyph reaches
+/// that next row (within half a pixel, as the nearest-row rule counts it), so that a stroke between
+/// the two keeps its thickness (the hook of `f`).
+fn own_rows(rows: &[(f32, f32)], unfitted: &Path) -> Vec<(f32, f32)> {
+    let reaches = |y: f32| unfitted.edges.iter().any(|e| (e[1] - y).abs() <= 0.5);
+    let keep = |i: usize| {
+        rows.get(i + 1)
+            .is_none_or(|n| n.1 != rows[i].1 || !reaches(n.0))
+    };
+    (0..rows.len())
+        .filter(|&i| keep(i))
+        .map(|i| rows[i])
+        .collect()
+}
+
 /// An outline pen that moves every point vertically by the shift of the reference row nearest to
 /// it (ties go to the upper row); a point beyond the first or last row takes that row's shift.
 struct Fit<'a> {
-    rows: &'static [(f32, f32)],
+    rows: &'a [(f32, f32)],
     path: &'a mut Path,
 }
 
@@ -110,18 +126,14 @@ pub(super) fn glyph(
     let Some(outline) = outlines.get(id) else {
         return Path::default().fill();
     };
-    let draw = |hinter: Option<&HintingInstance>, ppem: u32, moved: bool| {
+    let draw = |hinter: Option<&HintingInstance>, ppem: u32, rows: &[(f32, f32)]| {
         let settings = match hinter {
             Some(h) => DrawSettings::hinted(h, false),
             None => DrawSettings::unhinted(Size::new(ppem as f32), LocationRef::default()),
         };
         let mut path = Path::default();
         let mut fit = Fit {
-            rows: if moved && hinter.is_some() {
-                fit_rows(bold, ppem)
-            } else {
-                &[]
-            },
+            rows: if hinter.is_some() { rows } else { &[] },
             path: &mut path,
         };
         // A glyph that fails to draw stays empty.
@@ -129,9 +141,15 @@ pub(super) fn glyph(
         path.close();
         path
     };
-    let mut path = draw(hinter, ppem, fit);
+    let unfitted = draw(hinter, ppem, &[]);
+    let rows = if fit {
+        own_rows(fit_rows(bold, ppem), &unfitted)
+    } else {
+        vec![]
+    };
+    let mut path = draw(hinter, ppem, &rows);
     if hinter.is_some() && path.right() >= advance as f32 + 1.0 {
-        let narrow = draw(self::hinter(outlines, ppem - 1).as_ref(), ppem - 1, fit);
+        let narrow = draw(self::hinter(outlines, ppem - 1).as_ref(), ppem - 1, &[]);
         if narrow.edges.len() == path.edges.len() {
             for (edge, n) in path.edges.iter_mut().zip(&narrow.edges) {
                 edge[0] = n[0];
@@ -141,7 +159,7 @@ pub(super) fn glyph(
     }
     if fit && hinter.is_some() {
         let min = if bilevel(bold, ppem) { 128 } else { 64 };
-        let (unfitted, raw) = (draw(hinter, ppem, false), draw(None, ppem, false));
+        let raw = draw(None, ppem, &[]);
         keep_parts(&mut path, &unfitted, &raw, min);
     }
     path.fill()

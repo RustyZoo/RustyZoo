@@ -58,6 +58,7 @@ pub(crate) mod pick;
 mod places;
 mod press;
 mod questions;
+mod refocus;
 mod settings;
 pub(crate) mod text;
 mod touch;
@@ -230,6 +231,8 @@ struct State {
     french: bool,
     /// What the mouse does to the buttons.
     pointer: press::Pointer,
+    /// Gets the keyboard back after a picker of the system closes.
+    refocus: refocus::Refocus,
     answers: [Option<bool>; 2],
     /// The rules profile chosen, Original (faithful) or Enhanced.
     profile: Profile,
@@ -283,6 +286,7 @@ impl State {
             data: install::Data::Full,
             french: false,
             pointer: press::Pointer::default(),
+            refocus: refocus::Refocus::default(),
             answers,
             profile: Profile::default(),
             asks,
@@ -562,6 +566,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
             state.told(told, Instant::now());
         }
         let adding = state.mods.as_mut().is_some_and(modpage::Page::tick);
+        state.refocus.tick(canvas.window_mut(), Instant::now());
         // Drawn in the safe area of the window, at one scale, again after a move to a screen of
         // another density or a turn of the device.
         let out = canvas.output_size()?;
@@ -608,7 +613,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                     ..
                 }) if !state.busy => return Ok(false),
                 Some(Event::MouseWheel { integer_y, .. }) => {
-                    state.scroll(integer_y.saturating_mul(-3), &fonts, (n, extra));
+                    state.scroll(integer_y.saturating_mul(-WHEEL_ROWS), &fonts, (n, extra));
                 }
                 Some(Event::DropFile { ref filename, .. }) => {
                     state
@@ -859,6 +864,10 @@ fn tests_state(playable: bool, asks: [bool; 2]) -> State {
     state.row = !playable;
     state
 }
+
+/// The rows one step of the mouse wheel moves. The Mods list shows at least as many at every
+/// size, so a step skips none that was not shown.
+const WHEEL_ROWS: i32 = 3;
 
 /// The settings key of that box, `[RustyZoo] showLauncher`.
 const SHOW: &str = "showLauncher";

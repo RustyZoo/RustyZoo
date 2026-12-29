@@ -228,10 +228,11 @@ pub struct Vfs {
     /// The names of the mods in use, and the folders of those that are folders (they may hold
     /// language libraries).
     mods: Vec<String>,
-    /// For each of `mods`: its name as the Mods page shows it, and how many sources the game had
-    /// when that mod was done, so that the sources of the mods are the first of the list.
+    /// For each of `mods`: its name on the Mods page and where its sources end (mods come first).
     spans: Vec<(String, usize)>,
     library_dirs: Vec<PathBuf>,
+    /// How many archives stay open (see [`KEPT_OPEN`]).
+    keep: usize,
 }
 
 impl Vfs {
@@ -253,6 +254,16 @@ impl Vfs {
     /// before every folder of the search path. A mod that cannot be used is left out with one
     /// warning and never fails the open.
     pub fn open_with(install_dir: &Path, mods: &[PathBuf]) -> Result<Vfs, VfsError> {
+        Vfs::open_keeping(install_dir, mods, KEPT_OPEN)
+    }
+
+    /// [`open_with`](Vfs::open_with) with only the first `keep` archives kept open, for a caller
+    /// that holds several at once (see [`KEPT_OPEN`]). The others are opened for each read.
+    pub fn open_keeping(
+        install_dir: &Path,
+        mods: &[PathBuf],
+        keep: usize,
+    ) -> Result<Vfs, VfsError> {
         let ini_path = ["zoo.ini", "zoodemo.ini"]
             .iter()
             .find_map(|name| find_ignoring_case(install_dir, name, false).transpose())
@@ -277,6 +288,7 @@ impl Vfs {
             mods: Vec::new(),
             spans: Vec::new(),
             library_dirs: Vec::new(),
+            keep,
         };
         let (search_path, cut) = cut_path(search_path);
         if cut {

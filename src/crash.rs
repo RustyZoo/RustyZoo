@@ -465,7 +465,10 @@ struct Armed {
     dir: Option<PathBuf>,
     install: PathBuf,
     roots: Vec<String>,
-    ask: fn(&str) -> Option<bool>,
+    /// Whether the game is French (decided at `install`, never in the panic): the questions and
+    /// their buttons are in that language.
+    french: bool,
+    ask: fn(&str, bool) -> Option<bool>,
 }
 
 static ARMED: Mutex<Option<Armed>> = Mutex::new(None);
@@ -496,6 +499,26 @@ pub const POLICY: &str = "https://rustyzoo.com/privacy/";
 /// The French page of the privacy policy, which the French form points to.
 pub const POLICY_FR: &str = "https://rustyzoo.com/fr/confidentialite/";
 
+/// The last line of every question: the privacy policy, in the language of the question.
+pub fn policy_line(french: bool) -> String {
+    if french {
+        format!("Politique de confidentialité : {POLICY_FR}")
+    } else {
+        format!("Privacy policy: {POLICY}")
+    }
+}
+
+/// The end of the statistics and crash report questions: where to change the answer, then the
+/// policy. The web page has no RustyZoo Settings entry, so it leaves the first line out.
+pub fn footer(french: bool) -> String {
+    let change = match (cfg!(target_os = "emscripten"), french) {
+        (true, _) => "",
+        (false, true) => "Vous pourrez changer de réponse dans Réglages RustyZoo.\n",
+        (false, false) => "You can change your answer later in RustyZoo Settings.\n",
+    };
+    format!("{change}{}", policy_line(french))
+}
+
 /// Arms the panic hook of an interactive game: the hook only records the report; [`guard`] asks
 /// and sends once the panic ends the game. `ask` shows the question and gives the answer (`None` if
 /// it could not be asked). Without a server address in the build, or with `RUSTYZOO_NO_CRASH_REPORTS`
@@ -504,7 +527,7 @@ pub fn install(
     dsn: Option<&str>,
     dir: Option<PathBuf>,
     install: &Path,
-    ask: fn(&str) -> Option<bool>,
+    ask: fn(&str, bool) -> Option<bool>,
 ) -> bool {
     let Some(dsn) = dsn.and_then(Dsn::parse).filter(|_| !disabled()) else {
         return false;
@@ -516,6 +539,7 @@ pub fn install(
             dir,
             install: install.to_path_buf(),
             roots,
+            french: crate::bugreport::french(install),
             ask,
         });
     }
@@ -552,18 +576,30 @@ pub fn guard<T>(play: impl FnOnce() -> T) -> T {
 
 /// The question shown once, at the first crash. A save that cannot be sent is said here: the
 /// second question is only for one that can.
-fn question(save: &save::Candidate) -> String {
-    let no_save = save
-        .as_ref()
-        .err()
-        .map(|why| format!(" Your save file cannot be sent: {why}."))
-        .unwrap_or_default();
-    format!(
-        "RustyZoo stopped because of an error. Send a crash report? It holds the error, the \
-        version, your system and the last warnings, never your files or folder names. Your save \
-        is sent only if you agree to a second question.{no_save} Your answer is kept in zoo.ini \
-        ([RustyZoo] {KEY}). Policy: {POLICY}"
-    )
+fn question(save: &save::Candidate, french: bool) -> String {
+    let why = save.as_ref().err();
+    let footer = footer(french);
+    if french {
+        let no_save = why
+            .map(|why| format!(" Votre sauvegarde ne peut pas être envoyée : {why}."))
+            .unwrap_or_default();
+        format!(
+            "RustyZoo s'est arrêté à cause d'une erreur. Envoyer un rapport ?\n\n\
+            Il contient l'erreur, la version du jeu, votre système et les derniers avertissements, \
+            jamais vos fichiers ni les noms de vos dossiers. Votre sauvegarde ne part que si vous \
+            répondez oui à une deuxième question.{no_save}\n\n{footer}"
+        )
+    } else {
+        let no_save = why
+            .map(|why| format!(" Your save file cannot be sent: {why}."))
+            .unwrap_or_default();
+        format!(
+            "RustyZoo stopped because of an error. Send a report?\n\n\
+            It contains the error, the game's version, your system and the last warnings, never \
+            your files or folder names. Your save is only sent if you say yes to a second \
+            question.{no_save}\n\n{footer}"
+        )
+    }
 }
 
 fn report_pending() {
@@ -579,11 +615,13 @@ fn report_pending() {
 /// Offers `report` as [`offer`] does and hands the body to `post` on Yes. The question about the
 /// save comes on every report that is about to be sent, a kept answer included.
 fn deliver(armed: &Armed, report: &Report, post: impl FnOnce(&Dsn, Vec<u8>) -> Result<(), String>) {
-    let save = || save::candidate(armed.dir.as_deref(), &armed.install);
-    let ask = || (armed.ask)(&question(&save()));
+    let french = armed.french;
+    let save = || save::candidate(armed.dir.as_deref(), &armed.install, french);
+    let say = |text: &str| (armed.ask)(text, french);
+    let ask = || say(&question(&save(), french));
     let send = |dsn: &Dsn| {
         let mut body = envelope(report, &armed.roots, &event_id(), now()).into_bytes();
-        if let Some(path) = save::choose(&save(), armed.ask) {
+        if let Some(path) = save::choose(&save(), french, say) {
             save::attach(&mut body, &path);
         }
         post(dsn, body)

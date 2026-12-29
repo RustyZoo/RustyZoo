@@ -304,7 +304,21 @@ pub fn open_game(data_dir: Option<OsString>) -> Result<Vfs, CliError> {
 /// The game folder `install` with the mods `used`, and the settings of the user folder; the
 /// warnings of the files are printed when `say`.
 pub fn open_with(install: &Path, used: &[PathBuf], say: bool) -> Result<Vfs, CliError> {
-    let mut vfs = Vfs::open_with(install, used)?;
+    open_keeping(install, used, say, None)
+}
+
+/// [`open_with`] with only the first `keep` archives kept open, when given: for a command that
+/// holds the game open twice.
+pub fn open_keeping(
+    install: &Path,
+    used: &[PathBuf],
+    say: bool,
+    keep: Option<usize>,
+) -> Result<Vfs, CliError> {
+    let mut vfs = match keep {
+        Some(keep) => Vfs::open_keeping(install, used, keep)?,
+        None => Vfs::open_with(install, used)?,
+    };
     for warning in vfs.warnings().iter().filter(|_| say) {
         rustyzoo::sayln!("rustyzoo: warning: {warning}");
     }

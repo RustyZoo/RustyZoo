@@ -196,3 +196,30 @@ fn archives_are_not_limited_in_number() {
         assert_eq!(open, KEPT_OPEN, "{count}");
     }
 }
+
+#[test]
+fn a_caller_can_keep_fewer_archives_open_and_a_mod_alone_keeps_none() {
+    let dir = TempDir::new("mod-keep");
+    dir.ini("./updates");
+    for i in 0..5 {
+        dir.archive(&format!("updates/a{i}.ztd"), &[(&format!("n{i}.txt"), "x")]);
+    }
+    dir.archive("mod.ztd", &[("m.txt", "y")]);
+    let open = |vfs: &Vfs| {
+        (vfs.sources.iter())
+            .filter(|s| matches!(s, Source::Archive { file: Some(_), .. }))
+            .count()
+    };
+    let mods = [dir.0.join("mod.ztd")];
+    // 0, 1, 3 and a number over the count: what is not kept open is still read.
+    for (keep, want) in [(0, 0), (1, 1), (3, 3), (usize::MAX, 6)] {
+        let vfs = Vfs::open_keeping(&dir.0, &mods, keep).unwrap();
+        assert_eq!(open(&vfs), want, "{keep}");
+        assert_eq!(vfs.archive_count(), 6);
+        assert_eq!(text(&vfs, "m.txt"), "y");
+        assert_eq!(text(&vfs, "n0.txt"), "x");
+    }
+    let alone = Vfs::of_mod(&mods[0]);
+    assert_eq!((open(&alone), alone.archive_count()), (0, 1));
+    assert_eq!(text(&alone, "m.txt"), "y");
+}

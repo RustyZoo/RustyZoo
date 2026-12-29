@@ -42,6 +42,7 @@ pub(super) fn finger(
             mouse_btn: MouseButton::Left,
             ..
         } if state.pointer.finger_up() => {
+            state.pointer.tap = None;
             state.pointer.release(None, now);
             return (0, true);
         }

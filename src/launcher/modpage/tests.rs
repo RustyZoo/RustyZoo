@@ -206,7 +206,7 @@ fn a_name_that_is_taken_is_asked_about_and_replaced_only_on_yes() {
     let dirs = Dirs::new("taken");
     dirs.archive("Zebras.ztd");
     let mut page = dirs.page();
-    let new = dirs.picked("Zebras.ztd", b"new content");
+    let new = dirs.picked("Zebras.ztd", &zip_of(&[("a.ai", b"new content")]));
     page.dropped(new.to_str().unwrap());
     // Another one waits behind the question.
     let other = dirs.picked("Lions.ztd", &zip_of(&[("a.ai", b"1")]));
@@ -230,7 +230,7 @@ fn a_name_that_is_taken_is_asked_about_and_replaced_only_on_yes() {
     page.change(ModHit::Yes);
     assert_eq!(
         std::fs::read(dirs.mods().join("Zebras.ztd")).unwrap(),
-        b"new content"
+        std::fs::read(&new).unwrap()
     );
     assert!(new.is_file());
     assert!(matches!(page.said, Some((tr, _, false, _)) if *tr == text::MOD_REPLACED));
@@ -261,9 +261,13 @@ fn what_cannot_be_added_is_said_and_a_bad_archive_is_a_line_that_says_so() {
     page.dropped(dirs.0.join("picked").join("gone.ztd").to_str().unwrap());
     page.tick();
     assert!(matches!(&page.said, Some((tr, _, true, _)) if **tr == text::MOD_NOT_ADDED));
-    // A file that is not a ZIP is added as it is, and its line says it cannot be used.
+    // A file that is no archive is refused with the words for a damaged one, and nothing is copied.
     page.dropped(dirs.picked("Old Lions.ztd", b"just text").to_str().unwrap());
     page.tick();
+    assert!(matches!(&page.said, Some((tr, _, true, _)) if **tr == text::MOD_DAMAGED));
+    assert!(!dirs.mods().join("Old Lions.ztd").exists());
+    // One that is in the folder already stays listed, and its line says so.
+    dirs.broken("Old Lions.ztd");
     dirs.archive("Good.ztd");
     page.reload();
     let problems: Vec<_> = page.lines.iter().map(|l| (l.name(), l.problem)).collect();
@@ -583,7 +587,7 @@ fn every_label_fits_in_both_languages_at_every_scale() {
             }
             // A name in a row, up to the reason.
             for room_of in [NAME_RIGHT - LEFT - 26 - 130, NAME_RIGHT_READ - LEFT - 26] {
-                let name = fit(&fonts.body, long, room_of);
+                let name = fit_end(&fonts.body, long, room_of);
                 let width = fonts.body.at(&fb).width(&name);
                 assert!(width <= room(room_of), "{pixels}");
             }
@@ -811,4 +815,109 @@ fn a_mod_with_a_text_has_a_read_me_button_in_the_room_before_the_arrows_but_not_
     // A button that does nothing wrong: a row that is gone opens nothing.
     let mut page = dirs.page();
     page.open_readme(99);
+}
+
+#[test]
+fn the_list_shows_at_least_a_wheel_step_of_rows_at_every_size_so_a_step_skips_none() {
+    let dirs = Dirs::new("wheel");
+    for i in 0..9 {
+        dirs.archive(&format!("mod{i}.ztd"));
+    }
+    let mut state = tests_state(true, [true, true]);
+    state.mods = Some(dirs.page());
+    let fonts = Fonts::new();
+    let step = crate::launcher::WHEEL_ROWS;
+    for n in 0..=2 {
+        for extra in [0, trial::ROW] {
+            let rows = rows_in(n, extra);
+            assert!(rows as i32 >= step, "{n} {extra}: {rows}");
+            // Wheel down to the end: every row of the list is shown once at least.
+            let mut seen = vec![false; 9];
+            for _ in 0..9 {
+                let page = state.mods.as_ref().unwrap();
+                page.shown(n, extra).for_each(|i| seen[i] = true);
+                state.scroll(step, &fonts, (n, extra));
+            }
+            assert!(seen.iter().all(|&s| s), "{n} {extra} {seen:?}");
+            state.scroll(i32::MIN, &fonts, (n, extra));
+        }
+    }
+}
+
+#[test]
+fn a_long_name_keeps_its_beginning_and_ends_with_dots() {
+    let fonts = Fonts::new();
+    let long = "Une tres longue ligne pour voir si le nom tient dans la place";
+    let room = 150;
+    let name = fit_end(&fonts.body, long, room);
+    let text = String::from_utf8(name.clone()).unwrap();
+    assert!(
+        text.starts_with("Une tres") && text.ends_with("..."),
+        "{text}"
+    );
+    assert!(fonts.body.width(&name) <= room);
+    assert_eq!(fit_end(&fonts.body, "short", room), b"short");
+    // No room: nothing, not a panic.
+    assert!(fit_end(&fonts.body, long, 0).len() <= 3);
+    assert!(fit_end(&fonts.body, long, i32::MIN).len() <= 3);
+    // A text that goes on with dots after the name does not show six.
+    let line = fitted(&fonts.note, |n| format!("Adding {n}..."), long, 200);
+    let line = String::from_utf8(line).unwrap();
+    assert!(line.ends_with("...") && !line.ends_with("...."), "{line}");
+    assert!(fitted(&fonts.note, |n| format!("Adding {n}..."), "ab", 200).ends_with(b"ab..."));
+    let said = fitted(&fonts.bold, |n| format!("Remove {n}?"), long, 200);
+    let said = String::from_utf8(said).unwrap();
+    assert!(
+        said.starts_with("Remove Une") && said.ends_with("...?"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_name_the_system_gives_apart_is_shown_and_named_composed_and_still_removed() {
+    let dirs = Dirs::new("nfc");
+    // A mod that is on disk apart ("e" and its accent), an archive picked apart, and a ZIP file
+    // with an option, apart too.
+    dirs.archive("Pre\u{301}s.ztd");
+    let mut page = dirs.page();
+    let picked = dirs.picked("tre\u{301}s.ztd", &zip_of(&[("a.ai", b"1")]));
+    let pack = dirs.picked(
+        "Ve\u{301}ge\u{301}.zip",
+        &zip_of(&[("a.ztd", b"1"), ("x/b.ztd", b"2")]),
+    );
+    for path in [&picked, &pack] {
+        page.dropped(path.to_str().unwrap());
+        page.tick();
+    }
+    let shown: Vec<&str> = page.lines.iter().map(|l| l.name()).collect();
+    assert_eq!(
+        shown,
+        [
+            "Pr\u{e9}s",
+            "V\u{e9}g\u{e9}, x b",
+            "V\u{e9}g\u{e9}",
+            "tr\u{e9}s"
+        ]
+    );
+    let line = line_of(&page, false);
+    assert!(line.contains("V\u{e9}g\u{e9}"), "{line}");
+    // The option's file is named from the composed name.
+    assert!(dirs.mods().join("V\u{e9}g\u{e9}, x b.ztd").is_file());
+    // The one on disk, apart, is asked about and removed as it is on disk.
+    page.change(ModHit::Remove(0));
+    assert!(matches!(&page.ask, Some(Ask::Remove(_, shown)) if shown == "Pr\u{e9}s"));
+    let ask = fitted(
+        &Fonts::new().bold,
+        |n| text::ASK_REMOVE.fill(false, &[n]),
+        "Pr\u{e9}s",
+        400,
+    );
+    assert_eq!(ask, to_cp1252("Remove Pr\u{e9}s?"));
+    page.change(ModHit::Yes);
+    assert!(!dirs.mods().join("Pre\u{301}s.ztd").exists());
+    assert!(page.lines.iter().all(|l| l.name() != "Pr\u{e9}s"));
+    // The same name picked again is the one already there, apart or composed, and is asked about.
+    page.dropped(picked.to_str().unwrap());
+    page.tick();
+    assert!(matches!(&page.ask, Some(Ask::Replace(_, name)) if name == "tr\u{e9}s.ztd"));
 }
