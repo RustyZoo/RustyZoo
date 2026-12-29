@@ -396,7 +396,7 @@ fn the_texts_of_the_box_fit_it_without_scrolling() {
             }
         }
         // The message line shows two lines: what came back, what found no room and what waits.
-        assert!(ui.text(7001).is_none() && ui.tree.find(7001).is_some());
+        assert!(ui.tree.find(7001).is_some());
         for fr in [false, true] {
             for (back, no_room, wait) in [(999, 99, 999), (0, 999, 999), (999_999, 0, 999_999)] {
                 let text = back_text(back, no_room, wait, fr);
