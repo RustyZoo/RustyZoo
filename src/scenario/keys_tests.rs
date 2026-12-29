@@ -177,3 +177,35 @@ fn a_hostile_list_of_entries_with_one_key_is_matched_in_one_pass() {
     };
     assert_eq!(s.words_by_name(&big, &words), Some(vec![0, 1]));
 }
+
+/// Every shipped saved zoo of version 86 and later that holds a scenario: its words read by the
+/// names of today's goals are the words of its block, exactly (mods 31 point 2).
+#[test]
+#[ignore = "needs the game: set ZT_DATA_DIR to the install folder"]
+fn a_shipped_zoo_with_no_mod_resumes_with_exactly_the_words_of_its_block() {
+    let dir = std::env::var_os("ZT_DATA_DIR").expect("ZT_DATA_DIR is not set");
+    let vfs = Vfs::open(std::path::Path::new(&dir)).unwrap();
+    let mut checked = 0;
+    for member in vfs.list(Some("*.zoo")) {
+        let Ok(zoo) = crate::zoo::Zoo::parse(&vfs.read(&member).unwrap()) else {
+            continue;
+        };
+        let Some(file) = zoo.scenario_file().filter(|_| zoo.version >= 86) else {
+            continue;
+        };
+        let Some(s) = Scenario::prepare(&vfs, &file) else {
+            continue;
+        };
+        let (words, names) = (zoo.scenario_states(), s.goal_names());
+        // A zoo saved with fewer goal files than the install has (the original's own maps were
+        // made before the expansions) has no names to match, and goes by position.
+        if names.words.len() != words.len() {
+            eprintln!("{member}: {} words, {} goals today", words.len(), names.words.len());
+            continue;
+        }
+        assert_eq!(s.words_by_name(&names, &words), Some(words), "{member}");
+        checked += 1;
+    }
+    assert!(checked > 0, "no shipped zoo holds a scenario");
+    eprintln!("{checked} zoos with a scenario whose words match by name");
+}
