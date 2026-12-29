@@ -787,7 +787,7 @@ fn a_dropped_piece_of_litter_faces_a_drawn_direction() {
     let piece = w.zoo.entities.iter().find(|e| e.subtype == "trash");
     assert_eq!(piece.unwrap().common.as_ref().unwrap().rotation, facing);
     assert_eq!(rng, seen);
-    // In an exhibit nothing happens: no draw, no piece, and the flag keeps its value.
+    // A land exhibit takes litter like the grounds (guests 10 point 3).
     let mut pen = world_with((10, 10), |zoo| {
         zoo.entities
             .push(entity("guests", "man", 1, centre((2, 6)), 0));
@@ -804,12 +804,33 @@ fn a_dropped_piece_of_litter_faces_a_drawn_direction() {
         }
     });
     assert_eq!(pen.exhibits().list().len(), 1);
-    let before = rng.clone();
+    assert!(pen.tank_at(6 * 10 + 2).is_none());
+    let mut seen = Rng::default();
+    seen.rand();
+    let mut rng = Rng::default();
     assert_eq!(
         crate::guest::litter::drop(&mut pen, &cat, 0, 1, &mut rng),
-        None
+        Some(true)
     );
-    assert!(rng == before && pieces(&pen) == 0);
+    assert!(rng == seen && pieces(&pen) == 1);
+}
+
+#[test]
+fn litter_is_refused_on_a_tank_tile_and_on_water_with_no_draw() {
+    let cat = types();
+    // A tank, filled with water or not.
+    let guest = entity("guests", "man", 1, centre((3, 3)), 0);
+    let mut tank = crate::unit::testing::tank_world_with(5, 5, &[], vec![guest]);
+    assert!(tank.tank_at(3 * 12 + 3).is_some());
+    let mut water = littered(false);
+    water.set_water(vec![false, true]);
+    assert!(water.set_tile(2, 6, 0, 0, 1) && water.is_water(6 * 10 + 2));
+    for w in [&mut tank, &mut water] {
+        let (mut rng, before) = (Rng::default(), Rng::default());
+        let at = w.find(1).unwrap();
+        assert_eq!(crate::guest::litter::drop(w, &cat, at, 1, &mut rng), None);
+        assert!(rng == before && pieces(w) == 0);
+    }
 }
 
 #[test]

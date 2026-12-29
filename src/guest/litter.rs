@@ -5,7 +5,6 @@
 
 use crate::animal::dirt;
 use crate::entity::Catalogue;
-use crate::exhibit::{EXTERIOR, GROUNDS};
 use crate::sim::Rng;
 use crate::world::{World, piece_event};
 
@@ -15,7 +14,7 @@ pub(crate) const DROPPED: u16 = 10031;
 pub(crate) const CAN_FILLING: u16 = 10030;
 
 /// The guest `id` at position `at` of the entity list drops a piece of litter at its feet. It
-/// lands on a free quarter of a tile that is not in an exhibit or a tank and not water, facing a
+/// lands on a free quarter of a tile that is not in a tank and not water (a land exhibit takes it), facing a
 /// drawn direction (`rand() & 7`, drawn before the add as for dung). Whether it did; `None` when
 /// the tile takes no litter (nothing is drawn or done).
 pub(crate) fn drop(
@@ -37,11 +36,7 @@ pub(crate) fn drop(
     let Some(tile) = world.tile_index(x.div_euclid(64), y.div_euclid(64)) else {
         return Some(false);
     };
-    let inside = world
-        .exhibits()
-        .region(tile)
-        .is_some_and(|r| r != GROUNDS && r != EXTERIOR);
-    if inside {
+    if world.is_water(tile) || world.tank_at(tile).is_some() {
         return None;
     }
     let quarter = (y.rem_euclid(64) / 32 * 2 + x.rem_euclid(64) / 32) as usize;
@@ -49,9 +44,6 @@ pub(crate) fn drop(
         return Some(false);
     };
     let names = ("objects", "other", "trash");
-    if world.is_water(tile) {
-        return Some(false);
-    }
     let facing = rng.rand() & 7;
     if world.quadrant(tile, quarter).is_some() || !dirt::put_at(world, ty, names, (x, y), facing, 0)
     {
