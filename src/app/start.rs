@@ -302,6 +302,10 @@ impl App<'_> {
     pub(super) fn open(&mut self, start: &Start, read: Result<(Zoo, Money), String>) -> bool {
         // What the file lacks is told for a saved game of the player's, and logged for a map or
         // scenario of the game's own files.
+        let read = read.map(|(mut zoo, money)| {
+            self.bring_back(&mut zoo);
+            (zoo, money)
+        });
         let lost = read.as_ref().ok();
         let lost = lost.map(|(zoo, _)| Missing::of(zoo, self.renderer.vfs()));
         match self.open_read(start, read) {
@@ -389,7 +393,12 @@ impl App<'_> {
     /// checks), with the menu `music` fading as the game starts. The window and the headless run
     /// share it. A file that does not load (its scenario is not installed) is a warning: the map
     /// as read stays, with its own money.
-    pub fn continue_game(&mut self, zoo: Zoo, money: Money, music: Option<Music>) -> bool {
+    pub fn continue_game(&mut self, mut zoo: Zoo, money: Money, music: Option<Music>) -> bool {
+        self.bring_back(&mut zoo);
+        let vfs = self.renderer.vfs();
+        if let Some(line) = Missing::of(&zoo, vfs).keep_line("zoo") {
+            crate::sayln!("{line}");
+        }
         // A process that has played nothing holds the AI clock at 0 (zoo format 6.4).
         let ticks = self.sim.forget_ticks();
         self.music = music;

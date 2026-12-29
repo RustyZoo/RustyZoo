@@ -60,7 +60,7 @@ pub(crate) struct Left {
 pub(crate) struct Keep {
     pub records: Vec<Left>,
     /// The bytes the records take in the section, which are bounded by [`BOUND`].
-    bytes: usize,
+    pub(super) bytes: usize,
 }
 
 /// The body of a record read with the layout of `class`, which must decode to exactly its size.

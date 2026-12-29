@@ -127,6 +127,87 @@ pub(super) fn box_text(n: u32, names: &[String], fr: bool) -> String {
     }
 }
 
+/// The text of the box when the records skipped are kept in the save and come back with their
+/// mods (mods 28.7 point 1): the missing mods by name when the file names them.
+pub(super) fn kept_box_text(n: u32, names: &[String], fr: bool) -> String {
+    if names.is_empty() {
+        return match (fr, n == 1) {
+            (false, true) => "The mod for 1 thing in this zoo is missing. \
+                 It is kept and will come back with the mod."
+                .to_string(),
+            (false, false) => format!(
+                "The mods for {n} things in this zoo are missing. \
+                 They are kept and will come back with the mods."
+            ),
+            (true, true) => "Il manque le mod d'un élément de ce zoo. \
+                 Il est gardé et reviendra avec le mod."
+                .to_string(),
+            (true, false) => format!(
+                "Il manque les mods de {n} éléments de ce zoo. \
+                 Ils sont gardés et reviendront avec les mods."
+            ),
+        };
+    }
+    let (list, one) = name_list(names, fr, (SHOWN, ROOM));
+    let (is, mod_) = (if one { "is" } else { "are" }, if one { "mod" } else { "mods" });
+    match (fr, n == 1) {
+        (false, true) => format!(
+            "{list} {is} missing: 1 thing in this zoo is kept and will come back with the {mod_}."
+        ),
+        (false, false) => format!(
+            "{list} {is} missing: {n} things in this zoo are kept and will come back with the {mod_}."
+        ),
+        (true, true) => format!(
+            "Il manque {list} : 1 élément de ce zoo est gardé et reviendra avec le {mod_}."
+        ),
+        (true, false) => format!(
+            "Il manque {list} : {n} éléments de ce zoo sont gardés et reviendront avec les mods."
+        ),
+    }
+}
+
+/// The message line when nothing was skipped now and some kept records still wait for a mod
+/// (mods 28.7 point 3).
+pub(super) fn waiting_text(n: u32, fr: bool) -> String {
+    match (fr, n == 1) {
+        (false, true) => "1 thing is waiting for a missing mod.".to_string(),
+        (false, false) => format!("{n} things are waiting for a missing mod."),
+        (true, true) => "1 élément attend un mod manquant.".to_string(),
+        (true, false) => format!("{n} éléments attendent un mod manquant."),
+    }
+}
+
+/// The message line when records came back, and some of them found no room (mods 28.7 point 4).
+pub(super) fn back_text(back: u32, no_room: u32, fr: bool) -> String {
+    let first = match (fr, back) {
+        (_, 0) => String::new(),
+        (false, 1) => "1 thing came back with its mod.".to_string(),
+        (false, n) => format!("{n} things came back with their mods."),
+        (true, 1) => "1 élément est revenu avec son mod.".to_string(),
+        (true, n) => format!("{n} éléments sont revenus avec leurs mods."),
+    };
+    let plain = back == 0;
+    let second = match (fr, no_room) {
+        (_, 0) => String::new(),
+        (false, 1) if plain => "1 thing had no room left.".to_string(),
+        (false, n) if plain => format!("{n} things had no room left."),
+        (false, n) => format!(" {n} more had no room left."),
+        (true, 1) if plain => "1 élément n'avait plus de place.".to_string(),
+        (true, n) if plain => format!("{n} éléments n'avaient plus de place."),
+        (true, 1) => " 1 autre n'avait plus de place.".to_string(),
+        (true, n) => format!(" {n} autres n'avaient plus de place."),
+    };
+    first + &second
+}
+
+/// The message line when the kept records of the file cannot be read (mods 28.7 point 5).
+pub(super) fn damaged_text(fr: bool) -> &'static str {
+    match fr {
+        false => "The things kept from missing mods are damaged and lost.",
+        true => "Les éléments gardés des mods manquants sont abîmés et perdus.",
+    }
+}
+
 /// What the message line says once the old file is copied: the copy's name without `.zoo`.
 fn kept_text(copy: &str, fr: bool) -> String {
     match fr {
@@ -234,17 +315,35 @@ impl App<'_> {
         self.notes.clock = Some(clock);
     }
 
+    /// Brings back what missing mods left in the zoo just read (mods 28.4); Original brings
+    /// nothing back.
+    pub(super) fn bring_back(&self, zoo: &mut Zoo) {
+        let enhanced = self.options.profile == crate::profile::Profile::Enhanced;
+        zoo.bring_back(self.renderer.catalogue(), enhanced);
+    }
+
+    /// Puts `text` on the message line, and in the log of a run that has no interface.
+    fn tell_line(&mut self, text: &str) {
+        self.menu_events.push(format!("line {text}"));
+        if let Some(ui) = &mut self.ui {
+            ui.message_after_pause(&to_cp1252(text), kinds::PLAIN);
+        }
+    }
+
     /// The file of `path` was read and lacks content (`lost`). A saved game of the player's is
     /// told in a box, or by one line on the standard error in a run with no player, and its file
     /// is kept for the copy. A map or scenario of the game's own files (`shipped`) only gets the
-    /// lines of the log: nobody saved it, so there is nothing to keep.
+    /// lines of the log: nobody saved it, so there is nothing to keep. The Enhanced version keeps
+    /// what a missing mod left: the box then says it is kept, unless something would really be lost.
     pub(super) fn read_without(&mut self, path: &Path, lost: Missing, shipped: bool) {
         if lost.is_empty() {
             return;
         }
         let what = path.display().to_string();
-        // Only records are lost by a save: the number of an unknown ground is kept in it.
-        let saved = lost.records() > 0 && !shipped;
+        let enhanced = self.options.profile == crate::profile::Profile::Enhanced;
+        // Only records are lost by a save: the number of an unknown ground is kept in it. A
+        // later layout would lose what a later game wrote.
+        let saved = (lost.records() > 0 || lost.later() || lost.damaged()) && !shipped;
         if saved {
             self.notes.old = Some(path.to_path_buf());
         }
@@ -252,13 +351,32 @@ impl App<'_> {
             let lines = lost
                 .line(&what)
                 .into_iter()
+                .chain(lost.keep_line(&what))
                 .chain(Missing::mod_lines(lost.mods()));
             return lines.for_each(|l| crate::sayln!("{l}"));
         }
         lost.say(&what);
-        if saved {
-            let fr = crate::bugreport::french(self.renderer.vfs().root());
-            self.say(&box_text(lost.records(), lost.mods(), fr));
+        if let Some(line) = lost.keep_line(&what) {
+            crate::sayln!("{line}");
+        }
+        let fr = crate::bugreport::french(self.renderer.vfs().root());
+        let real = if enhanced { lost.lost() } else { lost.records() };
+        if saved && real > 0 {
+            self.say(&box_text(real, lost.mods(), fr));
+        } else if saved && lost.kept() > 0 {
+            self.say(&kept_box_text(lost.kept(), lost.mods(), fr));
+        }
+        if !enhanced || shipped {
+            return;
+        }
+        let (back, no_room) = lost.back();
+        if back > 0 || no_room > 0 {
+            self.tell_line(&back_text(back, no_room, fr));
+        } else if lost.waiting() > 0 && lost.kept() == 0 && real == 0 {
+            self.tell_line(&waiting_text(lost.waiting(), fr));
+        }
+        if lost.damaged() {
+            self.tell_line(damaged_text(fr));
         }
     }
 

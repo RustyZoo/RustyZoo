@@ -407,8 +407,7 @@ pub(super) fn entity(r: &mut Reader) -> R<Entity> {
             // Enhanced version keeps it for the save when it can (mods 28.1).
             Some(None) => {
                 if r.v == MAX_VERSION {
-                    let left = Left::of(names, (r.lang, r.counter, r.last), data);
-                    for left in left {
+                    if let Some(left) = Left::of(names, (r.lang, r.counter, r.last), data) {
                         r.last = left.id;
                         r.left.push(left);
                     }

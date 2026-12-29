@@ -234,12 +234,12 @@ fn a_length_past_the_end_stops_the_walk() {
 fn a_file_over_the_size_the_reader_accepts_is_left_without_the_addition() {
     let vers = Vers::of(Profile::Enhanced);
     let big = vec![0; MAX_SIZE];
-    assert_eq!(add(big.clone(), &vers, &Extra::default()), big);
-    let room = MAX_SIZE - super::add(Vec::new(), &vers, &Extra::default()).len();
+    assert_eq!(add(big.clone(), &vers, &Extra::default(), false), big);
+    let room = MAX_SIZE - super::add(Vec::new(), &vers, &Extra::default(), false).len();
     let fits = vec![0; room];
-    assert_eq!(add(fits, &vers, &Extra::default()).len(), MAX_SIZE);
+    assert_eq!(add(fits, &vers, &Extra::default(), false).len(), MAX_SIZE);
     assert_eq!(
-        add(vec![0; room + 1], &vers, &Extra::default()).len(),
+        add(vec![0; room + 1], &vers, &Extra::default(), false).len(),
         room + 1
     );
 }
@@ -251,7 +251,7 @@ fn a_version_section_over_its_bound_is_not_written() {
         switches: vec!["x".repeat(8); 40_000],
     };
     assert!(long.encode().len() > MAX_SMALL);
-    let file = add(vec![1, 2, 3], &long, &Extra::default());
+    let file = add(vec![1, 2, 3], &long, &Extra::default(), false);
     assert_eq!(file, [&[1, 2, 3][..], &frame(1, &[])].concat());
 }
 
@@ -299,6 +299,7 @@ fn extra() -> Extra {
     Extra {
         mods: vec!["Zebras".into(), "Tanks".into()],
         goals: Some(goals()),
+        ..Default::default()
     }
 }
 
@@ -431,6 +432,7 @@ fn a_list_of_names_over_its_bound_is_not_written_and_the_others_still_are() {
     let many = Extra {
         mods: vec!["x".repeat(40); 7000],
         goals: Some(goals()),
+        ..Default::default()
     };
     assert!(encode_mods(&many.mods).len() > MAX_SMALL);
     let read = back(&saved_with(&many));

@@ -249,6 +249,23 @@ impl Missing {
         ))
     }
 
+    /// One line for a run that tells nobody else, on the records kept for their mods: `None` when
+    /// there is nothing to say of them.
+    pub fn keep_line(&self, what: &str) -> Option<String> {
+        let (back, no_room) = self.back();
+        let parts = [
+            (self.kept, "kept"),
+            (self.waiting, "waiting"),
+            (back, "back"),
+            (no_room, "without room"),
+            (u32::from(self.damaged), "damaged"),
+        ];
+        let parts: Vec<String> = (parts.iter().filter(|(n, _)| *n > 0))
+            .map(|(n, word)| format!("{word} {n}"))
+            .collect();
+        (!parts.is_empty()).then(|| format!("rustyzoo: {what}: missing mods left: {}", parts.join(", ")))
+    }
+
     /// The three names of each missing type with its count, and the ground numbers with their
     /// tiles, one line each (at most [`NAMED`] types).
     pub fn lines(&self) -> Vec<String> {

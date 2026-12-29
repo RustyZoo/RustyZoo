@@ -127,7 +127,7 @@ fn a_zoo_with_no_mod_in_it_names_none_and_a_foreign_name_of_the_file_is_not_trus
         crate::profile::Profile::Faithful,
         &crate::zoo::Extra {
             mods: zoo.carried.mods.clone(),
-            goals: None,
+            ..Default::default()
         },
     );
     let (file, _) = saved_from(&bytes.unwrap(), &on, 17, false);
