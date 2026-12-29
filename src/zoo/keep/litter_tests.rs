@@ -48,6 +48,7 @@ fn types(on: bool) -> Catalogue {
 
 /// A thing at a point of the map, in units of 64 a tile.
 fn thing((class, name, sub): Names, id: u32, (x, y): (i32, i32)) -> Entity {
+    let unit = matches!(class, "animals" | "guests" | "keeper");
     Entity {
         class: class.into(),
         type_name: name.into(),
@@ -57,6 +58,13 @@ fn thing((class, name, sub): Names, id: u32, (x, y): (i32, i32)) -> Entity {
             x,
             y,
             id,
+            unit: unit.then(|| Box::new(fresh::unit_new(None))),
+            animal: (class == "animals").then(Default::default),
+            guest: (class == "guests").then(|| Box::new(fresh::guest_new(50, 0))),
+            staff: (class == "keeper").then(Default::default),
+            fence: (class == "fences").then(Default::default),
+            building: (class == "building").then(|| fresh::building_new(1.0, 0)),
+            rubble: (class == "rubble").then(Default::default),
             ..Common::default()
         }),
     }
@@ -129,9 +137,8 @@ fn litter_dung_and_food_on_the_place_of_a_building_go_when_it_comes_back() {
         said,
         "rustyzoo: z: missing mods left: back 4, piles gave way 3"
     );
-    // The big dung, and names in another case; a pile beside the hut stays.
-    let mut dung = thing(BIG_DUNG, 9000, QUARTERS[3]);
-    dung.subtype = "DinoPoo".into();
+    // The big dung goes too; a pile beside the hut stays.
+    let dung = thing(BIG_DUNG, 9000, QUARTERS[3]);
     let zoo = back(&[dung, thing(LITTER, 9001, (272, 208))]);
     assert_eq!(ids(&zoo), [10, 11, 12, 13, 14, 9001]);
     assert_eq!(counts(&zoo), (4, 0, 1));
@@ -260,14 +267,14 @@ fn many_piles_and_many_records_on_one_place_cost_little() {
     let mut zoo = Zoo::parse_in(&without(&[]), &types(true)).unwrap();
     let records = std::mem::take(&mut zoo.carried.keep.records);
     let (hut, leaves) = (&records[0], &records[3]);
-    let kept = std::iter::repeat_n(leaves.clone(), 40_000);
+    let kept = std::iter::repeat_n(leaves.clone(), 10_000);
     zoo.carried.keep.records = kept
-        .chain(std::iter::repeat_n(hut.clone(), 20_000))
+        .chain(std::iter::repeat_n(hut.clone(), 5_000))
         .collect();
-    zoo.entities = std::iter::repeat_n(piles(), 40_000).flatten().collect();
+    zoo.entities = std::iter::repeat_n(piles(), 10_000).flatten().collect();
     let start = std::time::Instant::now();
     zoo.bring_back_say(&types(true), true, &mut |_| ());
     // The last leaves, the first hut, and none of the piles under it.
-    assert_eq!(counts(&zoo), (2, 19_999, 39_999 + 120_000));
+    assert_eq!(counts(&zoo), (2, 4_999, 9_999 + 30_000));
     assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
 }

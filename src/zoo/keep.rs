@@ -303,12 +303,11 @@ fn fits(bytes: usize) -> bool {
 /// Whether the game itself put this down where it lies: litter, dung or food (mods 28.4 point 3). It
 /// gives way to a record that comes back, whose place it cannot hold.
 fn pile(entity: &Entity) -> bool {
-    let is = str::eq_ignore_ascii_case;
-    let dropped = ["trash", "poo", "dinopoo"];
-    is(&entity.class, "food")
-        || is(&entity.class, "objects")
-            && is(&entity.type_name, "other")
-            && dropped.iter().any(|sub| is(&entity.subtype, sub))
+    let names = [&entity.class, &entity.type_name, &entity.subtype].map(String::as_str);
+    matches!(
+        names,
+        ["food", ..] | ["objects", "other", "trash" | "poo" | "dinopoo"]
+    )
 }
 
 /// The object of `entity` on the map. A crate that waits holds the quadrants of its box, so it is

@@ -1214,3 +1214,76 @@ fn a_worker_stops_at_once_when_the_pile_of_its_exhibit_is_gone_in_the_enhanced_b
     g.run(600);
     assert_eq!(g.jobs(), ["ZooDoo", "none"], "{:?}", g.lines(&["staff"]));
 }
+
+/// Two things of a mod that is back take the place of the litter a worker walks to and of the food a
+/// zebra eats: the save names both piles, and nobody minds that they are gone.
+#[test]
+fn a_worker_and_an_eater_whose_piles_gave_way_choose_something_else() {
+    let mut zebra = entity("animals", "zebra", 300, centre((8, 4)), 0);
+    zebra.subtype = "m".into();
+    let mut g = Game::with("", &[(WORKER, (1, 9))], &[zebra]);
+    g.calm();
+    g.dung((8, 4), "food", false);
+    g.litter((9, 9), true);
+    g.run(20);
+    assert_eq!(g.jobs(), ["TrashPile"]);
+    let food = g.w.zoo.entities.iter_mut().find(|e| e.class == "food");
+    let food = food.unwrap().common.as_mut().unwrap();
+    food.food = 40;
+    let food = food.id;
+    let crate::unit::Part::Animal(a) = &mut g.w.units.get_mut(300).unwrap().part else {
+        panic!("no animal");
+    };
+    (a.food, a.eating) = (food, true);
+    let mut zoo = g.w.saved(|_| true);
+    g.w.finish_save(&mut zoo, &g.cat);
+    let file = crate::zoo::tests::file(106, 22, 12, &[], &[]);
+    let zoo = crate::zoo::Zoo {
+        entities: zoo.entities,
+        tiles: zoo.tiles,
+        ..crate::zoo::Zoo::parse(&file).unwrap()
+    };
+    let extra = crate::zoo::Extra::default();
+    let bytes = zoo.save(&g.money, crate::profile::Profile::Enhanced, &extra);
+
+    let mut back = Game::new("");
+    back.cat.push(EntityType {
+        footprint: [2, 2, 1],
+        ..ty("objects", "other", "statue", "")
+    });
+    let mut zoo = crate::zoo::Zoo::parse(&bytes.unwrap()).unwrap();
+    for (id, (x, y)) in [(500, (8, 4)), (501, (9, 9))] {
+        let mut body = crate::zoo::tests::scenery(106, id, "Statue");
+        for (at, n) in [(4, 64 * x + 32), (8, 64 * y + 32), (12, 0)] {
+            body[at..at + 4].copy_from_slice(&i32::to_le_bytes(n));
+        }
+        zoo.carried.keep.records.push(crate::zoo::keep::Left {
+            names: ["objects", "other", "statue"].map(|n| n.as_bytes().to_vec()),
+            locale: zoo.locale,
+            counter: 9000,
+            neighbour: 0,
+            id,
+            body,
+        });
+    }
+    zoo.bring_back(&back.cat, true);
+    let shape = |e: &Entity| crate::render::shape_of(&back.cat, e);
+    back.w = World::with_language(zoo, shape, crate::strings::Language::shipped());
+    back.sim.load(&mut back.w, &back.cat);
+    back.calm();
+    // The event of the litter was still in the file: its task finds nothing and ends.
+    let event = piece_event(CAN, DROPPED, Game::tile((9, 9)) as u32);
+    back.sim.events.post(event);
+    back.run(400);
+    let left = |class: &str, sub: &str| {
+        let mut all = back.w.zoo.entities.iter();
+        all.any(|e| e.class == class && e.subtype == sub)
+    };
+    assert!(left("objects", "statue") && !left("objects", "trash") && !left("food", ""));
+    assert_eq!(back.jobs(), ["none", "TrashPile", "none"]);
+    assert!(back.w.units.pool.tasks.is_empty());
+    let crate::unit::Part::Animal(a) = &back.w.units.get(300).unwrap().part else {
+        panic!("no animal");
+    };
+    assert!(!a.eating);
+}
