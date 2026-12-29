@@ -26,7 +26,14 @@ impl World {
     /// to it, so the next load knows both from the ones of an exhibit of its own.
     pub(super) fn held_tiles(&self) -> HashMap<u32, (i32, i32)> {
         let mut out = HashMap::new();
-        for tile in self.zoo.carried.keep.exhibits.iter().filter_map(first_tile) {
+        for tile in self
+            .zoo
+            .carried
+            .keep
+            .exhibits
+            .iter()
+            .filter_map(|b| first_tile(b))
+        {
             if let Some(r) = self.exhibit_at(tile) {
                 out.entry(r).or_insert(tile);
             }
@@ -184,7 +191,7 @@ impl World {
     /// too when they close again (28.2 point 7.3).
     pub(crate) fn park_under(&mut self, id: u32, x: u32) {
         let tiles: Vec<_> = (self.zoo.carried.keep.exhibits.iter())
-            .filter_map(first_tile)
+            .filter_map(|b| first_tile(b))
             .filter(|&t| self.exhibit_at(t) == Some(x))
             .collect();
         let keep = &mut self.zoo.carried.keep;
@@ -408,7 +415,7 @@ impl Open {
 }
 
 /// The first tile of a held record.
-fn first_tile(bytes: &Vec<u8>) -> Option<(i32, i32)> {
+fn first_tile(bytes: &[u8]) -> Option<(i32, i32)> {
     exhibit::read(bytes).map(|r| r.0.0)
 }
 

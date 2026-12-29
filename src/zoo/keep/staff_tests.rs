@@ -6,11 +6,13 @@ use crate::entity::Catalogue;
 use crate::money::Money;
 use crate::profile::Profile;
 use crate::sim::Sim;
-use crate::staff::assign::{Outcome, assign, unassign};
+use crate::staff::assign::{Outcome, assign, clear_habitat, unassign};
 use crate::unit::Part;
 use crate::world::World;
 use crate::zoo::keep::{Keep, Parked, exhibit};
-use crate::zoo::{Clocks, Extra, Zoo, fresh};
+use crate::zoo::{Clocks, Common, Extra, Zoo, fresh};
+use std::collections::BTreeSet;
+use std::sync::OnceLock;
 
 /// The types of the game and of the mods `mods` (see [`cat`](super::fence_tests::cat)), with the
 /// game's own staff and guests.
@@ -22,11 +24,10 @@ fn types(mods: &str) -> Catalogue {
     let diver = "[Characteristics/Integers]\ncUnderwater=1\n";
     all.push(kind("keeper", "diver", "m", diver));
     all.push(kind("tour", "guide", "m", ""));
-    for (m, n) in [("V", "vrail"), ("X", "xrail"), ("W", "wrail")] {
-        for sub in ["f", "g"] {
-            if mods.contains(m) {
-                all.push(kind("fences", n, sub, "[HabitatFence]\n"));
-            }
+    for (letter, name) in [("V", "vrail"), ("X", "xrail"), ("W", "wrail")] {
+        if mods.contains(letter) {
+            all.push(kind("fences", name, "f", "[HabitatFence]\n"));
+            all.push(kind("fences", name, "g", "[HabitatFence]\n"));
         }
     }
     all.push(kind("guests", "man", "m", ""));
@@ -350,6 +351,12 @@ fn the_open_exhibit_given_meanwhile_gives_each_of_the_exhibits_it_lies_on() {
         // Given again: nothing changes.
         let before = parked(&off).to_vec();
         give(&mut off, id, THREE, "");
+        assert_eq!(list(&off, id), ["23"]);
+        assert_eq!(parked(&off), before);
+        // The game takes it off his list and it is given again: parked once.
+        let x = on(&off, TWO);
+        clear_habitat(&mut off, x);
+        give(&mut off, id, TWO, "");
         assert_eq!(parked(&off), before);
     }
     let back = play(&saved(&off, ""), "Z");
@@ -437,6 +444,19 @@ fn an_assignment_waits_with_a_member_who_is_kept_himself() {
     assert_eq!(parked(&second), [(40, ONE)]);
     let back = play(&saved(&second, ""), "ZY");
     assert_eq!(list(&back, 40), ["1"]);
+    // He served the open area when he went: that is no exhibit of his own when he is back.
+    let make = Make {
+        walls: [YRAIL, RAIL],
+        ..PLAIN
+    };
+    let zoo = file(make, &[(40, ("keeper", "zkeeper"), (12, 9), vec![TWO])]);
+    let mut live = play(&zoo, "Z");
+    for mods in ["", "Z"] {
+        live = play(&saved(&live, if mods.is_empty() { "Z" } else { "" }), mods);
+        assert_eq!(parked(&live), [(40, TWO)]);
+    }
+    assert_eq!(list(&live, 40), ["12"]);
+    assert_eq!(list(&play(&saved(&live, "Z"), "ZY"), 40), ["2"]);
 }
 
 #[test]
@@ -543,18 +563,32 @@ fn people_in_a_land_exhibit_that_closes_are_not_moved_and_without_a_gate_they_go
     assert_eq!(places(&off), was);
     let back = play(&saved(&off, ""), "Y");
     assert_eq!(places(&back), [(2, 0), (3, 4), was[2], was[3]]);
-    // At the centre of the tile, at rest, and on the lists of the map.
+    // At the centre of the tile, and on the lists of the map.
     let place = back.find(50).unwrap();
     let c = back.zoo.entities[place].common.as_ref().unwrap();
     assert_eq!((c.x, c.y, c.z), (2 * 64 + 32, 32, 0));
-    assert_eq!(
-        c.unit.as_ref().unwrap().target.goal,
-        fresh::unit_new(None).target.goal
-    );
     assert!(
         back.units_on(back.tile_index(2, 0).unwrap())
             .any(|e| e == place)
     );
+    // At rest: who is put out starts again, who is not goes on with what he did.
+    let mut zoo = open(&saved(&off, ""), &types("Y"));
+    let goal = |zoo: &mut Zoo, id: u32, set: Option<i32>| {
+        let ours = |c: &&mut Common| c.id == id;
+        let c = (zoo.entities.iter_mut()).filter_map(|e| e.common.as_mut());
+        let unit = c.filter(ours).last().unwrap().unit.as_mut().unwrap();
+        if let Some(goal) = set {
+            unit.target.goal = goal;
+        }
+        unit.target.goal
+    };
+    for id in [50, 51] {
+        goal(&mut zoo, id, Some(3));
+    }
+    let mut live = world(zoo, &types("Y"));
+    live.let_people_out(&types("Y"));
+    let rest = fresh::unit_new(None).target.goal;
+    assert_eq!([50, 51].map(|id| goal(&mut live.zoo, id, None)), [rest, 3]);
 }
 
 #[test]
@@ -597,6 +631,96 @@ fn people_in_a_tank_that_closes_go_out_but_for_a_diver_and_a_user_of_a_building(
     assert!(out != (9, 4) && live.exhibits().region(outside) != Some(tank));
     assert_eq!(places(&live), [out, (9, 6), out, (9, 5)]);
     assert_eq!(at(&live, 42), (9, 7));
+}
+
+#[test]
+fn an_animal_is_free_again_when_its_catcher_is_put_out_or_comes_back() {
+    // Keeper 40 is shut in a pen with no gate and put out; 41 stands outside; the keeper of Zebras
+    // comes back himself. Each was after a lion of his own.
+    let closed = Make {
+        gate: false,
+        ..PLAIN
+    };
+    let people = [
+        (40, KEEPER, (3, 3), vec![]),
+        (41, KEEPER, (12, 9), vec![]),
+        (42, ("keeper", "zkeeper"), (12, 8), vec![]),
+    ];
+    let off = saved(&play(&file(closed, &people), ""), "");
+    let cat = types("ZY");
+    let mut zoo = Zoo::parse_in(&off, &cat).unwrap();
+    for (lion, keeper) in [(300, 40), (301, 41), (302, 42)] {
+        for e in &mut zoo.entities {
+            let c = e.common.as_mut().unwrap();
+            if c.id == lion {
+                c.animal.as_mut().unwrap().claim = keeper;
+            }
+            if c.id == keeper {
+                c.staff.as_mut().unwrap().captured = lion;
+            }
+        }
+    }
+    zoo.bring_back(&cat, true);
+    let live = play_zoo(zoo, "ZY");
+    let claim = |id| match &live.units.get(id).unwrap().part {
+        Part::Animal(a) => a.claim,
+        _ => panic!("no animal"),
+    };
+    let captured = |id| match &live.units.get(id).unwrap().part {
+        Part::Staff(s) => s.captured,
+        _ => panic!("not staff"),
+    };
+    assert_ne!(at(&live, 40), (3, 3));
+    assert_eq!([300, 301, 302].map(claim), [0, 41, 0]);
+    assert_eq!([40, 41, 42].map(captured), [0, 301, 0]);
+}
+
+#[test]
+fn people_are_put_out_where_they_can_stand() {
+    // Everyone stands behind the north side of a pen with no gate: (2, 0) is the nearest tile, then
+    // (1, 0) and (3, 0).
+    let closed = Make {
+        gate: false,
+        ..PLAIN
+    };
+    let worker = ("maint", "worker");
+    let people = [
+        (50, MAN, (2, 1), vec![]),
+        (40, KEEPER, (2, 1), vec![]),
+        (41, worker, (2, 1), vec![]),
+        (42, ("tour", "guide"), (2, 1), vec![]),
+    ];
+    let with = |mods: &str| {
+        let mut cat = types(mods);
+        cat.push(kind("maint", "worker", "m", ""));
+        let mut hut = kind("building", "hut", "b", "");
+        hut.footprint = [2, 2, 1];
+        cat.push(hut);
+        cat
+    };
+    let bytes = file(closed, &people);
+    let places = |zoo: Zoo, water: &[(usize, usize)]| {
+        let off = world(zoo, &with(""));
+        let mut live = world(open(&save(&off, &with("")), &with("Y")), &with("Y"));
+        live.set_water(vec![false, true]);
+        for &(x, y) in water {
+            live.zoo.tiles[y * 14 + x].terrain = 1;
+        }
+        live.let_people_out(&with("Y"));
+        [50, 40, 41, 42].map(|id| at(&live, id))
+    };
+    let zoo = || open(&bytes, &with(""));
+    assert_eq!(places(zoo(), &[]), [(2, 0); 4]);
+    // Water.
+    assert_eq!(places(zoo(), &[(2, 0)]), [(1, 0); 4]);
+    assert_eq!(places(zoo(), &[(2, 0), (1, 0)]), [(3, 0); 4]);
+    // A building that fills the tile.
+    let mut built = zoo();
+    let mut hut = crate::unit::testing::entity("building", "hut", 60, (2 * 64 + 32, 32), 0);
+    hut.subtype = "b".into();
+    hut.common.as_mut().unwrap().building = Some(fresh::building_new(1.0, 0));
+    built.entities.push(hut);
+    assert_eq!(places(built, &[]), [(1, 0); 4]);
 }
 
 /// The addition of a save with parked assignments, cut at every offset and with each byte changed:
@@ -710,4 +834,207 @@ fn hostile_counts_and_assignments_cost_nothing() {
     assert!(read.parked.is_empty() && exhibit::read(&[]).is_none());
 }
 
-mod rev;
+/// What each fence piece that can be of a mod is made of: the walls One-Two and Two-Three, the
+/// north sides of the three pens, their gates and the north side of Free; 0 is the game, 1 to 4 the
+/// mods Z, V, X and W.
+type Parts = [usize; 9];
+
+/// The pens of [`file`] without the tank, made of `parts`, with the [`keepers`]. The first
+/// tile of each pen is the one `first` gives, as any tile of an exhibit can be.
+fn file_of_parts(parts: &Parts, first: [(i32, i32); 4]) -> Vec<u8> {
+    // The zoo the people come from is the same for all.
+    static FROM: OnceLock<Vec<u8>> = OnceLock::new();
+    let of = |part: usize, sub| {
+        (
+            "fences",
+            ["rail", "zrail", "vrail", "xrail", "wrail"][part],
+            sub,
+        )
+    };
+    let mut id = 100;
+    let mut all = Vec::new();
+    for (n, x0) in [1, 4, 7].into_iter().enumerate() {
+        all.extend(ring(&mut id, (x0, 1, x0 + 2, 3), |(x, _), d| {
+            match (n, x - x0, d) {
+                (0 | 1, _, 2) => Some(of(parts[n], "f")),
+                (1 | 2, _, 6) => None,
+                (_, _, 0) => Some(of(parts[2 + n], "f")),
+                (_, 1, 4) => Some(of(parts[5 + n], "g")),
+                _ => Some(RAIL),
+            }
+        }));
+    }
+    all.extend(ring(&mut id, (1, 5, 3, 7), |t, d| match (t, d) {
+        ((2, 7), 4) => Some(GATE),
+        (_, 0) => Some(of(parts[8], "f")),
+        _ => Some(RAIL),
+    }));
+    let mut zoo = Zoo::parse(&bytes_of(&all)).unwrap();
+    let from = Zoo::parse(FROM.get_or_init(|| file(PLAIN, &keepers()))).unwrap();
+    let ours = |id: u32| (300..304).contains(&id) || (40..47).contains(&id);
+    let more = (from.entities.into_iter()).filter(|e| ours(e.common.as_ref().unwrap().id));
+    zoo.entities.extend(more);
+    (zoo.habitat_tiles, zoo.tanks) = (first.to_vec(), Vec::new());
+    zoo.habitat_gates = from.habitat_gates[..4].to_vec();
+    zoo.habitat_info = from.habitat_info[..4].to_vec();
+    zoo.write(&Money::default()).unwrap()
+}
+
+/// The mods of [`Parts`], in their order.
+const MODS: &str = "ZVXW";
+/// The first tiles of the pens as the other files of these tests have them.
+const FIRST: [(i32, i32); 4] = [(1, 1), (4, 1), (7, 1), (1, 5)];
+
+/// The people of the zoo of parts: a keeper of each pen, two with two of them, one with none.
+fn keepers() -> Vec<Person> {
+    let all = [
+        vec![ONE],
+        vec![TWO],
+        vec![THREE],
+        vec![FREE],
+        vec![ONE, THREE],
+        vec![TWO, FREE],
+    ];
+    let all = all.into_iter().chain([vec![]]);
+    (40..)
+        .zip(all)
+        .map(|(id, tiles)| (id, KEEPER, (12, 9), tiles))
+        .collect()
+}
+
+/// [`list`] for each of the keepers, sorted.
+fn lists(live: &World) -> Vec<Vec<String>> {
+    let sorted = |id| {
+        let mut list = list(live, id);
+        list.sort();
+        list
+    };
+    (40..47).map(sorted).collect()
+}
+
+#[test]
+fn mods_that_leave_and_come_back_one_after_the_other_change_nothing() {
+    // One and Two share a wall of Z, and the north of Two is of X.
+    let parts = [1, 0, 0, 3, 0, 0, 0, 0, 0];
+    // One, open to the grounds with Z, is alone when X goes.
+    let north = [1, 0, 3, 0, 0, 0, 0, 0, 0];
+    for (parts, steps) in [
+        (parts, vec!["X", ""]),
+        (parts, vec!["X", "", "X"]),
+        (north, vec!["X", ""]),
+        (north, vec![""]),
+        (north, vec!["Z", "X"]),
+        (north, vec!["X", "", "Z"]),
+        (north, vec!["X", "", "X"]),
+    ] {
+        let mut bytes = file_of_parts(&parts, FIRST);
+        let full = play(&bytes, MODS);
+        for mods in &steps {
+            bytes = saved(&play(&bytes, mods), mods);
+        }
+        let back = play(&bytes, MODS);
+        assert_eq!(lists(&back), lists(&full), "{steps:?}");
+        assert_eq!(exhibits(&back), exhibits(&full), "{steps:?}");
+        // And so does the save after it.
+        let next = play(&saved(&back, MODS), MODS);
+        assert_eq!(lists(&next), lists(&full), "{steps:?}");
+    }
+}
+
+/// A small generator, for the same runs every time.
+struct Dice(u64);
+
+impl Dice {
+    fn roll(&mut self, n: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        ((self.0 >> 11) % n as u64) as usize
+    }
+}
+
+/// One zoo of random parts, opened a few times with random mods on and saved, while the player
+/// gives and takes exhibits; with all the mods back each keeper has what he had, what was given to
+/// him and nothing else, and each exhibit its own record.
+fn random_run(seed: u64) {
+    let mut dice = Dice(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
+    let mods = 1 + dice.roll(4);
+    let parts: Parts = std::array::from_fn(|_| match dice.roll(5) {
+        0..=2 => 0,
+        _ => 1 + dice.roll(mods),
+    });
+    let first = FIRST.map(|(x, y)| (x + dice.roll(3) as i32, y + dice.roll(3) as i32));
+    let mut bytes = file_of_parts(&parts, first);
+    let full = play(&bytes, MODS);
+    let mut want: Vec<BTreeSet<usize>> = [
+        vec![1],
+        vec![2],
+        vec![3],
+        vec![4],
+        vec![1, 3],
+        vec![2, 4],
+        vec![],
+    ]
+    .map(BTreeSet::from_iter)
+    .to_vec();
+    let mut told = format!("seed {seed}: {parts:?} {first:?}");
+    for _ in 0..1 + dice.roll(4) {
+        let on: String = (MODS[..mods].chars())
+            .filter(|_| dice.roll(2) == 0)
+            .collect();
+        let mut live = play(&bytes, &on);
+        told += &format!(" {on:?}");
+        let (who, pen) = (dice.roll(7), dice.roll(4));
+        let x = on_exhibit(&live, GATES[pen]);
+        match (dice.roll(3), x) {
+            (0, _) => {
+                told += &format!(" -{who}");
+                // Nothing is dropped for him while his list is empty.
+                if !list(&live, 40 + who as u32).is_empty() {
+                    want[who].clear();
+                }
+                unassign(&mut live, 40 + who as u32, None);
+            }
+            (1, Some(x)) => {
+                told += &format!(" +{who}:{}", pen + 1);
+                // An exhibit he serves already changes nothing.
+                let under = |p: &usize| on_exhibit(&live, GATES[*p]) == Some(x);
+                let pens: Vec<usize> = (0..4).filter(under).map(|p| p + 1).collect();
+                let name: String = pens.iter().map(usize::to_string).collect();
+                if !list(&live, 40 + who as u32).contains(&name) {
+                    want[who].extend(pens);
+                }
+                give(&mut live, 40 + who as u32, GATES[pen], &on);
+            }
+            _ => {}
+        }
+        let once: BTreeSet<_> = parked(&live).iter().collect();
+        assert_eq!(once.len(), parked(&live).len(), "{told}");
+        bytes = saved(&live, &on);
+    }
+    let back = play(&bytes, MODS);
+    let want: Vec<Vec<String>> = (want.iter())
+        .map(|pens| pens.iter().map(usize::to_string).collect())
+        .collect();
+    assert_eq!(lists(&back), want, "{told}");
+    assert_eq!(exhibits(&back), exhibits(&full), "{told}");
+    assert!(back.zoo.carried.keep == Keep::default(), "{told}");
+}
+
+/// The exhibit on a tile, if one is closed there.
+fn on_exhibit(live: &World, tile: [i32; 2]) -> Option<u32> {
+    let x = on(live, tile);
+    live.exhibits().get(x).map(|_| x)
+}
+
+/// Random runs with fixed seeds; `KEEP_RUNS` asks for more of them.
+#[test]
+fn whatever_mods_leave_and_come_back_each_keeper_ends_with_his_exhibits() {
+    let runs = std::env::var("KEEP_RUNS").ok().and_then(|n| n.parse().ok());
+    let runs: u64 = runs.unwrap_or(200);
+    std::thread::scope(|s| {
+        for n in 0..4 {
+            s.spawn(move || (n..runs).step_by(4).for_each(random_run));
+        }
+    });
+}
