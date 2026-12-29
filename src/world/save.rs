@@ -108,7 +108,7 @@ impl World {
         let (mut tiles, mut gates, mut infos, mut shows) = (vec![], vec![], vec![], vec![]);
         let mut tanks = self.tank_records().into_iter();
         let mut kept_tanks = Vec::new();
-        let held = self.held_tiles();
+        let (areas, mut open) = (self.open_areas(), Vec::new());
         for e in self.exhibits.list() {
             let rec = (self.zoo.habitat_tiles.iter()).rposition(|p| region(p) == Some(e.id));
             let old = rec.map(|n| (&self.zoo.habitat_gates[n], &self.zoo.habitat_info[n]));
@@ -129,10 +129,13 @@ impl World {
                     true => was,
                     false => d.to_file_time(),
                 });
-            // The first tile of its list, the last one its last fill put in (3.8), or the one that
-            // tells an exhibit with held records.
+            // The first tile of its list, the last one its last fill put in (3.8).
             let first = at(e.order.first().copied().unwrap_or(e.first));
-            let first = held.get(&e.id).copied().unwrap_or(first);
+            // The next load must not take an open area for an exhibit of its own (mods 28.3).
+            if areas.contains(&e.id) {
+                let gate = crate::staff::gate_tile(self, e.id).unwrap_or([-1; 2]);
+                open.push((tiles.len() as u32, gate));
+            }
             tiles.push(first);
             if e.tank.is_some() {
                 kept_tanks.extend(tanks.next().map(|t| crate::zoo::Tank { tile: first, ..t }));
@@ -151,6 +154,7 @@ impl World {
         (zoo.habitat_tiles, zoo.habitat_gates, zoo.habitat_info) = (tiles, gates, infos);
         zoo.tanks = kept_tanks;
         zoo.shows.infos = shows;
+        zoo.carried.keep.open = open;
     }
 
     /// The place in the list [`World::saved`] makes that the position `at` of the entity list
@@ -177,7 +181,6 @@ impl World {
         // A save writes the install language, whatever the file loaded said (localisation 10).
         zoo.locale = self.language.number;
         let now = crate::timing::file_time(zoo.clocks.calendar);
-        let held = self.held_tiles();
         for e in &mut zoo.entities {
             let (Some(ty), Some(c)) = (type_of(cat, e), e.common.as_mut()) else {
                 continue;
@@ -256,10 +259,7 @@ impl World {
                 c.staff = Some(Box::new(match live.map(|u| &u.part) {
                     Some(Part::Staff(s)) => {
                         let tiles = (s.assigned.iter())
-                            .filter_map(|&x| match held.get(&x) {
-                                Some(&(x, y)) => Some([x, y]),
-                                None => crate::staff::gate_tile(self, x),
-                            })
+                            .filter_map(|&x| crate::staff::gate_tile(self, x))
                             .collect();
                         let mut record = s.record(
                             base,

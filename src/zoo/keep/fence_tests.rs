@@ -568,7 +568,7 @@ fn a_section_with_no_exhibit_record_ends_with_the_records() {
     assert_eq!((keep.records.len(), keep.exhibits.len(), out), (22, 0, 0));
     assert_eq!(Keep::default().encode(), 0u32.to_le_bytes());
     assert_eq!(keep.encode(), content);
-    let counted = [&content[..], &[0; 8]].concat();
+    let counted = [&content[..], &[0; 12]].concat();
     assert_eq!(Keep::decode(&counted).unwrap().0.records, keep.records);
     // And such a section is kept as it is until something comes back: the zoo has its records.
     assert_eq!(
@@ -683,9 +683,10 @@ fn an_exhibit_record_has_the_locale_of_its_file() {
     other[..4].copy_from_slice(&1033u32.to_le_bytes());
     assert_ne!(exhibit::read(&other).unwrap().0.3.name, "ライオン");
     assert!(exhibit::read(&one[..3]).is_none());
-    // The locale is part of the record, so of the bytes the section holds.
+    // The locale is part of the record, so of the bytes the section holds, with the room of an open
+    // area.
     let mut keep = Keep::default();
-    assert!(keep.push_exhibit(&one) && keep.bytes == one.len());
+    assert!(keep.push_exhibit(&one) && keep.bytes == one.len() + 12);
 }
 
 #[test]

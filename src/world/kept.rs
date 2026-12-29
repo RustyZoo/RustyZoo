@@ -21,24 +21,12 @@ impl World {
             .filter(|&r| r != GROUNDS && r != EXTERIOR)
     }
 
-    /// The first tile of a held record in each exhibit that has one: an open area, or one the player
-    /// closed himself. A save writes this tile for the exhibit, in its record and in the assignments
-    /// to it, so the next load knows both from the ones of an exhibit of its own.
-    pub(super) fn held_tiles(&self) -> HashMap<u32, (i32, i32)> {
-        let mut out = HashMap::new();
-        for tile in self
-            .zoo
-            .carried
-            .keep
-            .exhibits
-            .iter()
-            .filter_map(|b| first_tile(b))
-        {
-            if let Some(r) = self.exhibit_at(tile) {
-                out.entry(r).or_insert(tile);
-            }
-        }
-        out
+    /// The open areas: the exhibits that hold the first tile of a kept exhibit record. They lie over
+    /// exhibits that wait, by what the mods took away or by what the player built there since.
+    pub(super) fn open_areas(&self) -> HashSet<u32> {
+        let kept = self.zoo.carried.keep.exhibits.iter();
+        kept.filter_map(|b| self.exhibit_at(first_tile(b)?))
+            .collect()
     }
 
     /// Keeps and gives out the exhibit records of the load, once the exhibits are made from the
@@ -53,20 +41,23 @@ impl World {
         let mut keep = std::mem::take(&mut self.zoo.carried.keep);
         let (held, parked) = (keep.take_exhibits(), keep.take_parked());
         let read: Vec<_> = held.iter().map(|bytes| exhibit::read(bytes)).collect();
-        let marks: HashSet<(i32, i32)> = read.iter().flatten().map(|r| r.0.0).collect();
-        // The records on each exhibit, the held ones and the file's own.
+        let (areas, gates): (HashSet<_>, HashSet<_>) =
+            std::mem::take(&mut keep.open).into_iter().unzip();
+        // The records on each exhibit: the held ones, and while a piece waits the file's own.
         let mut kept: HashMap<u32, u32> = HashMap::new();
-        let own = self.zoo.habitat_tiles.iter().filter(|t| !marks.contains(t));
-        for r in (read.iter().flatten().map(|r| &r.0.0))
-            .chain(own)
-            .filter_map(|&t| self.exhibit_at(t))
+        let own = (self.zoo.habitat_tiles.iter().enumerate())
+            .filter(|(n, _)| keep.has_pieces() && !areas.contains(&(*n as u32)));
+        for r in (read.iter().flatten().map(|r| r.0.0))
+            .chain(own.map(|o| *o.1))
+            .filter_map(|t| self.exhibit_at(t))
         {
             *kept.entry(r).or_default() += 1;
         }
         let fresh = match keep.has_pieces() {
-            true => self.stray_records(&marks, &kept),
+            true => self.stray_records(&areas, &kept),
             false => Vec::new(),
         };
+        let joined: HashSet<u32> = fresh.iter().filter_map(|f| f.0).collect();
         let mut left = Vec::new();
         let bounded = self.bounded_by_pieces();
         let mut at = self.record_places();
@@ -92,32 +83,30 @@ impl World {
             }
         }
         if keep.has_pieces() {
-            for bytes in left.into_iter().chain(fresh) {
+            for bytes in left.into_iter().chain(fresh.into_iter().map(|f| f.1)) {
                 keep.push_exhibit(&bytes);
             }
         }
-        let back = !bounded.is_empty();
-        self.load_parked(&mut keep, parked, &marks, (&kept, &closed, back));
+        let now = Now {
+            gates,
+            joined,
+            kept,
+            closed,
+            back: !bounded.is_empty(),
+        };
+        self.load_parked(&mut keep, parked, &now);
         self.zoo.carried.keep = keep;
         named
     }
 
     /// The assignments to the exhibits that open or close at this load, on the tiles of the file,
-    /// before the staff is made from them. `marks` are the first tiles of the held records, which
-    /// stand for an open area; `kept` counts the records on each exhibit, `closed` are the exhibits
-    /// that got their record back, and `back` tells whether a piece came back.
-    fn load_parked(
-        &mut self,
-        keep: &mut Keep,
-        mut parked: Vec<Parked>,
-        marks: &HashSet<(i32, i32)>,
-        (kept, closed, back): (&HashMap<u32, u32>, &HashSet<u32>, bool),
-    ) {
+    /// before the staff is made from them.
+    fn load_parked(&mut self, keep: &mut Keep, mut parked: Vec<Parked>, now: &Now) {
         let waits = keep.has_pieces() && !keep.exhibits.is_empty();
         if !waits && parked.is_empty() {
             return;
         }
-        let shared = |r: u32| kept.get(&r).is_some_and(|&n| n > 1);
+        let shared = |r: u32| now.kept.get(&r).is_some_and(|&n| n > 1);
         let had: HashSet<u32> = parked.iter().map(|p| p.0).collect();
         let mut seen: HashSet<Parked> = parked.iter().copied().collect();
         let came: HashSet<u32> = self.zoo.carried.came.iter().copied().collect();
@@ -128,39 +117,46 @@ impl World {
                 continue;
             };
             staff.entry(id).or_insert(at);
-            // His own exhibit opened (28.2 point 5). The tile of an open area is not parked: what he
-            // has there is parked already, unless he comes back himself and has nothing.
+            // His exhibit opened now, or was open already when a member who comes back left (28.2
+            // point 5). The gate of an open area is not parked: it stands for what is parked already.
+            let back = came.contains(&id);
             for &tile in s.tiles.iter().filter(|_| waits) {
-                let own = !marks.contains(&tile.into()) || came.contains(&id) && !had.contains(&id);
-                let open = self.exhibit_at(tile.into()).is_none_or(shared);
-                if own && open && seen.insert((id, tile)) {
+                let r = self.exhibit_at(tile.into());
+                let opened = r.is_none_or(|r| now.joined.contains(&r));
+                let since = back && !had.contains(&id) && r.is_some_and(shared);
+                let own = back || !now.gates.contains(&tile);
+                if own && (opened || since) && seen.insert((id, tile)) {
                     parked.push((id, tile));
                 }
             }
         }
-        // The exhibits each member with something parked waits for, where their tiles lie now.
-        let waiting: HashSet<u32> = parked.iter().map(|p| p.0).collect();
-        let on: HashSet<(u32, u32)> = (parked.iter())
-            .filter_map(|&(id, tile)| Some((id, self.exhibit_at(tile.into())?)))
-            .collect();
-        // An open area that fell apart leaves his list, but for a part he still waits for.
-        for (id, &at) in staff.iter().filter(|(id, _)| waiting.contains(id)) {
-            let mut tiles = self.staff_tiles(at).map(std::mem::take).unwrap_or_default();
-            tiles.retain(|&tile| {
-                let r = self.exhibit_at(tile.into());
-                let his = |r| on.contains(&(*id, r)) && !closed.contains(&r);
-                !marks.contains(&tile.into()) || r.is_some_and(his)
-            });
-            if let Some(own) = self.staff_tiles(at) {
-                *own = tiles;
+        if now.back {
+            // What only stood for an open area leaves the lists of the members who wait for an
+            // exhibit, unless it is as open as before for him (28.4 point 11.1).
+            let waiting: HashSet<u32> = parked.iter().map(|p| p.0).collect();
+            let on: HashSet<(u32, u32)> = (parked.iter())
+                .filter_map(|&(id, tile)| Some((id, self.exhibit_at(tile.into())?)))
+                .collect();
+            for (id, &at) in staff.iter().filter(|(id, _)| waiting.contains(id)) {
+                let mut tiles = self.staff_tiles(at).map(std::mem::take).unwrap_or_default();
+                tiles.retain(|&tile| {
+                    let r = self.exhibit_at(tile.into());
+                    let closed = r.is_some_and(|r| now.closed.contains(&r));
+                    if came.contains(id) {
+                        return !closed;
+                    }
+                    let his = r.is_some_and(|r| on.contains(&(*id, r)) && !shared(r));
+                    !now.gates.contains(&tile) || his && !closed
+                });
+                if let Some(own) = self.staff_tiles(at) {
+                    *own = tiles;
+                }
             }
-        }
-        // The exhibits that closed again go on the lists, and the ones that still run together with
-        // others are served whole (28.4 point 11).
-        if back {
+            // Then the exhibits that closed again go on them, and the ones that still run together
+            // with others are served whole (point 11.2).
             parked.retain(|&(id, tile)| {
                 let r = self.exhibit_at(tile.into());
-                let closed = r.is_some_and(|r| closed.contains(&r));
+                let closed = r.is_some_and(|r| now.closed.contains(&r));
                 if (closed || r.is_some_and(shared))
                     && let Some(own) = staff.get(&id).and_then(|&at| self.staff_tiles(at))
                 {
@@ -260,15 +256,15 @@ impl World {
         crate::zoo::keep::unclaim(&mut self.zoo.entities, &moved);
     }
 
-    /// The records of the file to keep (28.2 point 1): the ones whose first tile lies in no exhibit,
-    /// and the ones that share their exhibit with another record, by the counts `kept`: the walls
-    /// between them are missing. The record of an open area, whose tile is one of `marks`, is not
-    /// kept: the held ones stand for it. Counts the exhibits that opened now.
+    /// The records of the file to keep, each with its exhibit (28.2 point 1): the ones whose first
+    /// tile lies in no exhibit, and the ones that share their exhibit with another record, by the
+    /// counts `kept`: the walls between them are missing. The ones at the places `areas` are of open
+    /// areas and never kept. Counts the exhibits that opened now.
     fn stray_records(
         &mut self,
-        marks: &HashSet<(i32, i32)>,
+        areas: &HashSet<u32>,
         kept: &HashMap<u32, u32>,
-    ) -> Vec<Vec<u8>> {
+    ) -> Vec<(Option<u32>, Vec<u8>)> {
         let z = &self.zoo;
         let mut tanks = z.tanks.iter().peekable();
         let (mut out, mut opened) = (Vec::new(), 0);
@@ -277,15 +273,16 @@ impl World {
             .iter()
             .zip(&z.habitat_gates)
             .zip(&z.habitat_info);
-        for ((tile, gate), info) in records {
+        for (n, ((tile, gate), info)) in records.enumerate() {
             let tank = tanks.next_if(|t| t.tile == *tile);
-            let (area, on) = (marks.contains(tile), self.exhibit_at(*tile));
+            let (area, on) = (areas.contains(&(n as u32)), self.exhibit_at(*tile));
             if on.is_some_and(|r| area || kept[&r] < 2) {
                 continue;
             }
             opened += 1;
             if !area {
-                out.extend(exhibit::make((*tile, *gate), info, tank, z.locale));
+                let record = exhibit::make((*tile, *gate), info, tank, z.locale);
+                out.extend(record.map(|record| (on, record)));
             }
         }
         self.zoo.carried.opened = opened;
@@ -366,6 +363,20 @@ impl World {
         }
         n
     }
+}
+
+/// What a load made of the exhibits, for the assignments to them.
+struct Now {
+    /// The gate tiles the file has for its open areas.
+    gates: HashSet<[i32; 2]>,
+    /// The exhibits of which a record of the file is kept at this load.
+    joined: HashSet<u32>,
+    /// How many kept records lie on each exhibit.
+    kept: HashMap<u32, u32>,
+    /// The exhibits that closed again and got their record back.
+    closed: HashSet<u32>,
+    /// Whether a piece came back.
+    back: bool,
 }
 
 /// The tiles of the grounds where people of one kind may stand, to find the nearest one of many

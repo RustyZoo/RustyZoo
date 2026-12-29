@@ -67,14 +67,20 @@ pub(crate) struct Keep {
     /// The assignments to exhibits that are open meanwhile (mods 28.2 point 4): the id of the staff
     /// member and a tile of the exhibit.
     pub parked: Vec<Parked>,
+    /// The open areas of the file (mods 28.3 point 4), made anew at each save and forgotten once the
+    /// load used them: the place of the exhibit record of each in the file and the tile inside its
+    /// gate, (-1, -1) for none. A kept exhibit record has at most one, and room for it is taken with
+    /// the record.
+    pub open: Vec<Parked>,
     /// The bytes all of it takes in the section, which are bounded by [`BOUND`].
     pub(super) bytes: usize,
 }
 
-/// The id of a staff member and a tile of an exhibit he is assigned to.
+/// The id of a staff member and a tile of an exhibit he is assigned to; also the place of a record
+/// and the tile of its gate ([`Keep::open`]).
 pub(crate) type Parked = (u32, [i32; 2]);
 
-/// The bytes of one assignment in the section.
+/// The bytes of one of them in the section.
 const PARKED: usize = 12;
 
 /// The body of a record read with the layout of `class`, which must decode to exactly its size.
@@ -151,8 +157,8 @@ impl Keep {
     }
 
     /// The content of the section: the records, each with its names, language, counter,
-    /// neighbour and body, then, when there are exhibit records, their count, the records, the
-    /// count of the assignments and the assignments.
+    /// neighbour and body, then, when there are exhibit records, those, the assignments and the open
+    /// areas, each list after its count.
     pub(super) fn encode(&self) -> Vec<u8> {
         let mut out = (self.records.len() as u32).to_le_bytes().to_vec();
         for l in &self.records {
@@ -170,11 +176,13 @@ impl Keep {
         if self.has_pieces() && !self.exhibits.is_empty() {
             out.extend((self.exhibits.len() as u32).to_le_bytes());
             self.exhibits.iter().for_each(|e| out.extend(e));
-            out.extend((self.parked.len() as u32).to_le_bytes());
-            for (id, [x, y]) in &self.parked {
-                [id.to_le_bytes(), x.to_le_bytes(), y.to_le_bytes()]
-                    .iter()
-                    .for_each(|n| out.extend(n));
+            for list in [&self.parked, &self.open] {
+                out.extend((list.len() as u32).to_le_bytes());
+                for (n, [x, y]) in list {
+                    [n.to_le_bytes(), x.to_le_bytes(), y.to_le_bytes()]
+                        .iter()
+                        .for_each(|n| out.extend(n));
+                }
             }
         }
         out
@@ -183,7 +191,7 @@ impl Keep {
     /// The records of a section's content. A record that is not of a kept class, or whose body
     /// does not decode to exactly its size, is left out, and so are the ones after the bound;
     /// `None` when the content is not made of records to its end. The second value tells how many
-    /// were left out. The part of the exhibit records and the assignments is optional.
+    /// were left out. The part from the exhibit records on is optional.
     pub(super) fn decode(mut data: &[u8]) -> Option<(Keep, usize)> {
         let data = &mut data;
         let u32_of = |data: &mut &[u8]| -> Option<u32> {
@@ -225,25 +233,28 @@ impl Keep {
                 *data = tail;
                 left_out += usize::from(!keep.push_exhibit(record));
             }
-            let count = u32_of(data)? as usize;
-            if count > data.len() / PARKED {
-                return None;
+            let list_of = |data: &mut &[u8]| -> Option<Vec<Parked>> {
+                let count = u32_of(data)? as usize;
+                let mut one =
+                    || Some((u32_of(data)?, [u32_of(data)? as i32, u32_of(data)? as i32]));
+                (0..count).map(|_| one()).collect()
+            };
+            for one in list_of(data)? {
+                left_out += usize::from(!keep.push_parked(one));
             }
-            for _ in 0..count {
-                let (id, x, y) = (u32_of(data)?, u32_of(data)?, u32_of(data)?);
-                left_out += usize::from(!keep.push_parked((id, [x as i32, y as i32])));
-            }
+            keep.open = list_of(data)?;
         }
         if !keep.has_pieces() {
             keep.take_exhibits();
             keep.take_parked();
+            keep.open.clear();
         }
         data.is_empty().then_some((keep, left_out))
     }
 
     /// Adds an exhibit record, if the section has room for it. Whether it was added.
     pub(crate) fn push_exhibit(&mut self, record: &[u8]) -> bool {
-        let bytes = self.bytes.saturating_add(record.len());
+        let bytes = self.bytes.saturating_add(record.len() + PARKED);
         if !fits(bytes) {
             return false;
         }
@@ -279,14 +290,14 @@ impl Keep {
     /// Takes the exhibit records out.
     pub(crate) fn take_exhibits(&mut self) -> Vec<Vec<u8>> {
         let out = std::mem::take(&mut self.exhibits);
-        self.bytes -= out.iter().map(Vec::len).sum::<usize>();
+        self.bytes -= out.iter().map(|e| e.len() + PARKED).sum::<usize>();
         out
     }
 }
 
-/// Whether a section with `bytes` of content is within the bound, with its three counts.
+/// Whether a section with `bytes` of content is within the bound, with its four counts.
 fn fits(bytes: usize) -> bool {
-    bytes.saturating_add(12) <= BOUND
+    bytes.saturating_add(16) <= BOUND
 }
 
 /// What the records that come back are tested against: the map of the zoo as it stands, and the
@@ -485,6 +496,7 @@ impl Zoo {
     fn bring_back_say(&mut self, cat: &Catalogue, enhanced: bool, sink: &mut dyn FnMut(String)) {
         let mut keep = std::mem::take(&mut self.carried.keep);
         let (exhibits, parked) = (keep.take_exhibits(), keep.take_parked());
+        let open = std::mem::take(&mut keep.open);
         let fresh = std::mem::take(&mut self.missing.kept) as usize;
         self.carried.back = Back::default();
         self.carried.came.clear();
@@ -546,6 +558,7 @@ impl Zoo {
         for parked in parked {
             self.carried.keep.push_parked(parked);
         }
+        self.carried.keep.open = open;
     }
 
     /// Puts the records that came back in the list (mods 28.4 points 4 to 7), `waiting` being the

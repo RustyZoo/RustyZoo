@@ -10,7 +10,7 @@ use crate::staff::assign::{Outcome, assign, clear_habitat, unassign};
 use crate::unit::Part;
 use crate::world::World;
 use crate::zoo::keep::{Keep, Parked, exhibit};
-use crate::zoo::{Clocks, Common, Extra, Zoo, fresh};
+use crate::zoo::{Clocks, Common, Entity, Extra, Zoo, fresh};
 use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
@@ -735,8 +735,9 @@ fn a_cut_or_changed_section_with_assignments_costs_nothing_and_never_panics() {
     let live = play(&file(SHARED, &people), "");
     let bytes = saved(&live, "");
     let start = plain_len(&live, &without);
-    let whole = live.zoo.carried.keep.clone();
+    let whole = Zoo::addition(&bytes).unwrap().keep.unwrap();
     assert_eq!(whole.parked, [(40, ONE), (41, TWO)]);
+    assert_eq!(whole.open, [(0, TWO)]);
     let check = |bytes: &[u8], play_it: bool| {
         let keep = open(bytes, &without).carried.keep;
         assert!(keep == whole || keep == Keep::default());
@@ -772,9 +773,9 @@ fn a_cut_or_changed_section_with_assignments_costs_nothing_and_never_panics() {
             let Some((keep, _)) = Keep::decode(&changed) else {
                 continue;
             };
-            assert!(keep.parked.len() <= 2, "flip {at}");
-            // The bytes of the exhibit records and the assignments: a world is made of them.
-            if at >= records && (at % 7 == 0 || at + 28 > content.len()) {
+            assert!(keep.parked.len() <= 2 && keep.open.len() <= 1, "flip {at}");
+            // The bytes of the exhibit records, the assignments and the open area: a world is made of them.
+            if at >= records && (at % 7 == 0 || at + 44 > content.len()) {
                 let mut zoo = Zoo::parse_in(&bytes, &types("Z")).unwrap();
                 zoo.carried.keep = keep;
                 zoo.bring_back(&types("Z"), true);
@@ -790,13 +791,17 @@ fn hostile_counts_and_assignments_cost_nothing() {
     let mut keep = live.zoo.carried.keep.clone();
     keep.take_parked();
     let content = keep.encode();
-    let end = content.len() - 4;
-    // No count of assignments at all, a count the bytes do not back, and one too many or too few.
-    assert!(Keep::decode(&content[..end]).is_none());
-    for count in [1, 2, 0x1000_0000, u32::MAX] {
-        let one = [&content[..end], &count.to_le_bytes(), &[0xff; 12]].concat();
-        assert_eq!(Keep::decode(&one).is_some(), count == 1, "{count}");
-        assert!(Keep::decode(&one[..one.len() - 1]).is_none());
+    // The assignments and the open areas: no count at all, a count the bytes do not back, and one
+    // too many or too few.
+    let end = content.len() - 8;
+    for (list, after) in [(end, &[0; 4][..]), (end + 4, &[])] {
+        assert!(Keep::decode(&content[..list]).is_none());
+        for count in [1, 2, 0x1000_0000, u32::MAX] {
+            let head = [&content[..list], &count.to_le_bytes(), &[0xff; 12]].concat();
+            let one = [&head, after].concat();
+            assert_eq!(Keep::decode(&one).is_some(), count == 1, "{count}");
+            assert!(Keep::decode(&one[..one.len() - 1]).is_none());
+        }
     }
     // Tiles off the map, ids of nobody, of an animal, of a fence, the same one many times.
     let mut odd = keep.clone();
@@ -815,9 +820,25 @@ fn hostile_counts_and_assignments_cost_nothing() {
         assert_eq!(list(&live, 40), [if mods == "Z" { "1" } else { "12" }]);
         assert!(parked(&live).iter().all(|p| p.0 == 40));
     }
-    // The bound counts them: as many as it holds, and the section is never longer.
+    // Open areas at places the file has no record for, with gates off the map or of another
+    // exhibit, the same one many times: the first record is the one of the open area.
+    let mut zoo = open(&saved(&live, ""), &types("Z"));
+    let open_too = &mut zoo.carried.keep.open;
+    open_too.extend(
+        [
+            (u32::MAX, [i32::MIN; 2]),
+            (99, [-1; 2]),
+            (99, FREE),
+            (0, TWO),
+        ]
+        .repeat(9),
+    );
+    assert_eq!(list(&play_zoo(zoo, "Z"), 40), ["1"]);
+    // The bound counts them, with room for an open area for each exhibit record: as many as it
+    // holds, and the section is never longer.
     let mut full = keep.clone();
     while full.push_parked((40, ONE)) {}
+    full.open = vec![(0, TWO); full.exhibits.len()];
     let len = full.encode().len();
     assert!(len <= super::BOUND && len + 12 > super::BOUND, "{len}");
     let (read, left_out) = Keep::decode(&full.encode()).unwrap();
@@ -829,9 +850,10 @@ fn hostile_counts_and_assignments_cost_nothing() {
     // An assignment with no exhibit record is not written, nor one with no piece that waits.
     let mut bare = keep.clone();
     bare.push_parked((40, ONE));
+    bare.open.push((0, TWO));
     bare.take_exhibits();
     let read = Keep::decode(&bare.encode()).unwrap().0;
-    assert!(read.parked.is_empty() && exhibit::read(&[]).is_none());
+    assert!(read.parked.is_empty() && read.open.is_empty() && exhibit::read(&[]).is_none());
 }
 
 /// What each fence piece that can be of a mod is made of: the walls One-Two and Two-Three, the
@@ -914,30 +936,117 @@ fn lists(live: &World) -> Vec<Vec<String>> {
 
 #[test]
 fn mods_that_leave_and_come_back_one_after_the_other_change_nothing() {
-    // One and Two share a wall of Z, and the north of Two is of X.
-    let parts = [1, 0, 0, 3, 0, 0, 0, 0, 0];
-    // One, open to the grounds with Z, is alone when X goes.
-    let north = [1, 0, 3, 0, 0, 0, 0, 0, 0];
+    // One and Two share a wall of Z; the north of One is of X, and in the second its gate of V.
+    let shared = [1, 0, 3, 0, 0, 0, 0, 0, 0];
+    let gated = [1, 0, 3, 0, 0, 2, 0, 0, 0];
+    // The wall of One and Two is of X, the one of Two and Three of Z.
+    let row = [3, 1, 0, 0, 0, 0, 0, 0, 0];
     for (parts, steps) in [
-        (parts, vec!["X", ""]),
-        (parts, vec!["X", "", "X"]),
-        (north, vec!["X", ""]),
-        (north, vec![""]),
-        (north, vec!["Z", "X"]),
-        (north, vec!["X", "", "Z"]),
-        (north, vec!["X", "", "X"]),
+        (shared, vec!["X", ""]),
+        (shared, vec![""]),
+        (shared, vec!["Z", "X"]),
+        (shared, vec!["X", "", "Z"]),
+        (shared, vec!["X", "", "X"]),
+        (gated, vec!["XV", "X", ""]),
+        (gated, vec!["X", "", "Z"]),
+        (row, vec!["Z", "X"]),
     ] {
         let mut bytes = file_of_parts(&parts, FIRST);
         let full = play(&bytes, MODS);
+        let mut lone = Vec::new();
         for mods in &steps {
-            bytes = saved(&play(&bytes, mods), mods);
+            let live = play(&bytes, mods);
+            lone = list(&live, 40);
+            bytes = saved(&live, mods);
         }
+        // The keeper of One has it alone as soon as it is closed.
+        assert!(parts != row || lone == ["1"], "{lone:?}");
         let back = play(&bytes, MODS);
         assert_eq!(lists(&back), lists(&full), "{steps:?}");
         assert_eq!(exhibits(&back), exhibits(&full), "{steps:?}");
         // And so does the save after it.
         let next = play(&saved(&back, MODS), MODS);
         assert_eq!(lists(&next), lists(&full), "{steps:?}");
+        assert_eq!(exhibits(&next), exhibits(&full), "{steps:?}");
+    }
+}
+
+#[test]
+fn an_exhibit_the_player_closed_meanwhile_is_an_open_area() {
+    let people = [
+        (40, KEEPER, (12, 9), vec![ONE]),
+        (41, KEEPER, (12, 8), vec![]),
+    ];
+    let zoo = file(NORTH, &people);
+    let full = exhibits(&play(&zoo, "Z"));
+    let off = saved(&play(&zoo, ""), "");
+    // The player builds on the other side of the line: One closes, and it is given to a keeper.
+    let mut zoo = open(&off, &types(""));
+    let rail = |e: &&Entity| e.type_name == "rail" && e.subtype == "f";
+    let rail = zoo.entities.iter().find(rail).unwrap().clone();
+    for x in [1, 2] {
+        let mut own = rail.clone();
+        let c = own.common.as_mut().unwrap();
+        (c.id, c.x, c.y, c.rotation) = (9000 + x as u32, 64 * x + 32, 63, 4);
+        zoo.entities.push(own);
+    }
+    zoo.id_counter = 9100;
+    let mut off = play_zoo(zoo, "");
+    let x = on(&off, ONE);
+    move_gate(&mut off, x, 0);
+    give(&mut off, 41, ONE, "");
+    for _ in 0..2 {
+        off = play(&saved(&off, ""), "");
+        assert_eq!(off.zoo.carried.opened, 0);
+        assert_eq!(off.zoo.carried.keep.exhibits.len(), 2, "One and the tank");
+        assert_eq!(parked(&off), [(40, ONE), (41, [1, 1])]);
+        assert_eq!(
+            (list(&off, 40).len(), list(&off, 41)),
+            (0, vec!["1".into()])
+        );
+    }
+    let back = play(&saved(&off, ""), "Z");
+    assert_eq!([40, 41].map(|id| list(&back, id).join(" ")), ["1", "1"]);
+    assert_eq!(exhibits(&back), full);
+}
+
+/// Another piece of the exhibit `x` on the edge of the grounds, the `nth`, becomes its gate.
+fn move_gate(live: &mut World, x: u32, nth: usize) {
+    let on = |t: Option<usize>| live.exhibits().region(t?);
+    let edge = |at: &usize| {
+        let slot = live
+            .slot(*at)
+            .filter(|_| live.zoo.entities[*at].class == "fences");
+        slot.is_some_and(|(t, d)| {
+            on(Some(t)) == Some(x) && on(live.neighbour(t, d)) == Some(crate::exhibit::GROUNDS)
+        })
+    };
+    let pieces: Vec<usize> = (0..live.zoo.entities.len()).filter(edge).collect();
+    let piece = pieces[nth % pieces.len()];
+    let id = live.zoo.entities[piece].common.as_ref().unwrap().id;
+    live.set_gate(x, id);
+}
+
+#[test]
+fn an_open_area_whose_gate_is_moved_and_that_opens_to_the_grounds_is_still_one() {
+    // The wall of One and Two is of Z, the north of Two of V.
+    let bytes = file_of_parts(&[1, 0, 0, 2, 0, 0, 0, 0, 0], FIRST);
+    let full = play(&bytes, MODS);
+    for nth in 0..12 {
+        let mut off = play(&bytes, "V");
+        assert_eq!(off.zoo.carried.opened, 2);
+        let x = on(&off, ONE);
+        move_gate(&mut off, x, nth);
+        // The area opens too: that is told, and it is no third exhibit that waits.
+        let open = play(&saved(&off, "V"), "");
+        assert_eq!(open.zoo.carried.opened, 1);
+        assert_eq!(open.zoo.carried.keep.exhibits.len(), 2);
+        assert_eq!(parked(&open), parked(&off));
+        let next = play(&saved(&open, ""), "");
+        assert_eq!(next.zoo.carried.opened, 0);
+        let back = play(&saved(&next, ""), MODS);
+        assert_eq!(lists(&back), lists(&full), "{nth}");
+        assert_eq!(exhibits(&back), exhibits(&full), "{nth}");
     }
 }
 
@@ -954,7 +1063,7 @@ impl Dice {
 }
 
 /// One zoo of random parts, opened a few times with random mods on and saved, while the player
-/// gives and takes exhibits; with all the mods back each keeper has what he had, what was given to
+/// gives and takes exhibits and moves the gates of open areas; with all the mods back each keeper has what he had, what was given to
 /// him and nothing else, and each exhibit its own record.
 fn random_run(seed: u64) {
     let mut dice = Dice(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
@@ -986,7 +1095,7 @@ fn random_run(seed: u64) {
         told += &format!(" {on:?}");
         let (who, pen) = (dice.roll(7), dice.roll(4));
         let x = on_exhibit(&live, GATES[pen]);
-        match (dice.roll(3), x) {
+        match (dice.roll(4), x) {
             (0, _) => {
                 told += &format!(" -{who}");
                 // Nothing is dropped for him while his list is empty.
@@ -1006,6 +1115,10 @@ fn random_run(seed: u64) {
                 }
                 give(&mut live, 40 + who as u32, GATES[pen], &on);
             }
+            (2, Some(x)) if is_open(&live, x) => {
+                told += &format!(" gate {}", pen + 1);
+                move_gate(&mut live, x, dice.roll(100));
+            }
             _ => {}
         }
         let once: BTreeSet<_> = parked(&live).iter().collect();
@@ -1019,6 +1132,15 @@ fn random_run(seed: u64) {
     assert_eq!(lists(&back), want, "{told}");
     assert_eq!(exhibits(&back), exhibits(&full), "{told}");
     assert!(back.zoo.carried.keep == Keep::default(), "{told}");
+}
+
+/// Whether an exhibit lies over a kept record.
+fn is_open(live: &World, x: u32) -> bool {
+    let mut kept = live.zoo.carried.keep.exhibits.iter();
+    kept.any(|b| {
+        let (tx, ty) = exhibit::read(b).unwrap().0.0;
+        on(live, [tx, ty]) == x
+    })
 }
 
 /// The exhibit on a tile, if one is closed there.
