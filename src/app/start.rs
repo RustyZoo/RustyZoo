@@ -209,15 +209,7 @@ impl App<'_> {
         // section completes the programs over their availability, then the ini rewards (7.3).
         let mut forced = false;
         if let Some(mut scenario) = scenario {
-            // The states go to the goals by name when the file knows the names and they fit, else
-            // by position, as the original does (mods 27 points 3 and 5); a save before the
-            // groups (version 86) has no words for them.
-            let words = names.filter(|_| goals.1);
-            let enhanced = self.options.profile == crate::profile::Profile::Enhanced;
-            let words = words.and_then(|names| match enhanced {
-                true => scenario.words_parking(&names, &goals.0),
-                false => scenario.words_by_name(&names, &goals.0),
-            });
+            let words = self.goal_words(&mut scenario, names, &goals);
             self.sim
                 .resume_scenario(scenario, words.as_deref().unwrap_or(&goals.0), goals.1);
             // The section replaces a forced research for the types (7.3), not for the animals.
@@ -252,6 +244,23 @@ impl App<'_> {
         self.name_exhibits(saved);
         self.say_definitions_cut();
         Ok(())
+    }
+
+    /// The states for the goals of `scenario`: they go to the goals by name when the file knows the
+    /// names and they fit, else by position, as the original does (mods 27 points 3 and 5); a save
+    /// before the groups (version 86) has no words for them. The Enhanced version parks the states
+    /// no goal takes (27 point 6).
+    fn goal_words(
+        &self,
+        scenario: &mut Scenario,
+        names: Option<crate::zoo::Goals>,
+        goals: &(Vec<u32>, bool),
+    ) -> Option<Vec<u32>> {
+        let names = names.filter(|_| goals.1)?;
+        match self.options.profile == crate::profile::Profile::Enhanced {
+            true => scenario.words_parking(&names, &goals.0),
+            false => scenario.words_by_name(&names, &goals.0),
+        }
     }
 
     /// The load sets every exhibit's stored name again (cheats 2.2).
