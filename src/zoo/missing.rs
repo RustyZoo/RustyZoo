@@ -125,9 +125,14 @@ impl Missing {
     /// Says the counts on the standard error, as one line, when something is missing from `what`
     /// (a run with no player to tell).
     pub fn warn(zoo: &Zoo, vfs: &Vfs, what: &str) {
-        if let Some(line) = Missing::of(zoo, vfs).line(what) {
-            crate::sayln!("{line}");
-        }
+        let lost = Missing::of(zoo, vfs);
+        let lines = lost.line(what).into_iter();
+        let mods = if lost.is_empty() {
+            Vec::new()
+        } else {
+            Missing::mod_lines(&lost.mods)
+        };
+        lines.chain(mods).for_each(|line| crate::sayln!("{line}"));
     }
 
     /// Counts the tiles whose ground number `known` refuses.
