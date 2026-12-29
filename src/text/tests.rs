@@ -760,7 +760,7 @@ fn drawn_pictures_have_the_same_hash_on_every_system() {
     // Bold smoothed and heavier (ppem 15), regular smoothed (ppem 19). The values are pinned by CI on three systems.
     assert_eq!(
         format!("{:016x}", sample("Arial Bold", "11", Justify::Center)),
-        "83f335b13cbfd6a1"
+        "94353889c76b5189"
     );
     assert_eq!(
         format!("{:016x}", sample("Arial", "14", Justify::Right)),
@@ -953,4 +953,58 @@ fn separate_parts_of_a_glyph_stay_visible_and_apart() {
     let known = [(false, 9, "èöü")];
     let lost: Vec<_> = lost.iter().map(|(b, p, c)| (*b, *p, c.as_str())).collect();
     assert_eq!(lost, known);
+}
+
+/// How many rows of a glyph show ink (coverage of `min` or more).
+fn inked_rows(g: &Glyph, min: u8) -> usize {
+    (g.coverage.chunks(g.width.max(1)).take(g.height))
+        .filter(|row| row.iter().any(|&c| c >= min))
+        .count()
+}
+
+/// The hook of `f` at every size: its top row shows ink right of the stem as well. At 15 pixels
+/// per em the vertical fit once brought the two edges of the hook onto the same row.
+#[test]
+fn f_keeps_the_hook_at_its_top_at_every_size() {
+    for bold in [false, true] {
+        for ppem in 9..=20 {
+            let mut font = Font::new(bold, ppem, bold);
+            let min = if font.bilevel() { 128 } else { 64 };
+            let g = font.glyph(b'f');
+            let top = &g.coverage[..g.width];
+            let inked = top.iter().filter(|&&c| c >= min).count();
+            assert!(inked >= 2, "bold {bold} ppem {ppem}: {top:?}");
+        }
+    }
+}
+
+/// At 15 pixels per em two reference rows of the vertical fit land on the same row; a glyph keeps
+/// as many rows with ink as the hinted outline has there, so that a stroke between the two stays
+/// one row thick (the tops of `f ( ) [ ] î ô`).
+#[test]
+fn the_vertical_fit_at_15_leaves_no_glyph_with_fewer_rows_of_ink() {
+    for bold in [false, true] {
+        let big = Font::new(bold, 100, bold);
+        for ppem in [15] {
+            let mut font = Font::new(bold, ppem, bold);
+            let min = if font.bilevel() { 128 } else { 64 };
+            let hinter = raster::hinter(&big.face.outlines, ppem);
+            let mut thinned = String::new();
+            for byte in 32..=255u8 {
+                let advance = i32::from(font.advance(byte));
+                let id = big.face.id(byte);
+                let unfitted = raster::glyph(
+                    &big.face.outlines,
+                    hinter.as_ref(),
+                    id,
+                    (bold, ppem, false),
+                    advance,
+                );
+                if inked_rows(font.glyph(byte), min) < inked_rows(&unfitted, min) {
+                    thinned.push(from_cp1252(byte));
+                }
+            }
+            assert_eq!(thinned, "", "bold {bold} ppem {ppem}");
+        }
+    }
 }
