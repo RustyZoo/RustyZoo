@@ -10,7 +10,7 @@ use crate::path;
 use crate::unit::Kind;
 use crate::zoo::keep::{Keep, Parked, exhibit};
 use crate::zoo::{HabitatInfo, Tank};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 impl World {
     /// The exhibit that holds the tile (`x`, `y`), if there is one.
@@ -109,8 +109,8 @@ impl World {
         let shared = |r: u32| now.kept.get(&r).is_some_and(|&n| n > 1);
         let had: HashSet<u32> = parked.iter().map(|p| p.0).collect();
         let mut seen: HashSet<Parked> = parked.iter().copied().collect();
-        let came: HashSet<u32> = self.zoo.carried.came.iter().copied().collect();
-        let mut staff: HashMap<u32, usize> = HashMap::new();
+        let returned: HashSet<u32> = self.zoo.carried.came.iter().copied().collect();
+        let mut staff: BTreeMap<u32, usize> = BTreeMap::new();
         for (at, e) in self.zoo.entities.iter().enumerate() {
             let Some((id, s)) = (e.common.as_ref()).and_then(|c| Some((c.id, c.staff.as_ref()?)))
             else {
@@ -119,7 +119,7 @@ impl World {
             staff.entry(id).or_insert(at);
             // His exhibit opened now, or was open already when a member who comes back left (28.2
             // point 5). The gate of an open area is not parked: it stands for what is parked already.
-            let back = came.contains(&id);
+            let back = returned.contains(&id);
             for &tile in s.tiles.iter().filter(|_| waits) {
                 let r = self.exhibit_at(tile.into());
                 let opened = r.is_none_or(|r| now.joined.contains(&r));
@@ -142,7 +142,7 @@ impl World {
                 tiles.retain(|&tile| {
                     let r = self.exhibit_at(tile.into());
                     let closed = r.is_some_and(|r| now.closed.contains(&r));
-                    if came.contains(id) {
+                    if returned.contains(id) {
                         return !closed;
                     }
                     let his = r.is_some_and(|r| on.contains(&(*id, r)) && !shared(r));
@@ -218,11 +218,11 @@ impl World {
         if leave.is_empty() {
             return;
         }
-        let users: HashSet<u32> = (self.zoo.entities.iter())
+        let seated: HashSet<u32> = (self.zoo.entities.iter())
             .filter_map(|e| e.common.as_ref()?.building.as_ref())
             .flat_map(|b| b.users.iter().map(|u| u.0))
             .collect();
-        let mut open: HashMap<Kind, Open> = HashMap::new();
+        let mut grounds: HashMap<Kind, Open> = HashMap::new();
         let mut moved = HashSet::new();
         let width = self.zoo.width as usize;
         for at in 0..self.zoo.entities.len() {
@@ -238,11 +238,11 @@ impl World {
             let dives = type_of(cat, e)
                 .and_then(|t| crate::build::number(t, "cUnderwater"))
                 .is_some_and(|n| n != 0.0);
-            if users.contains(&c.id) || tank && dives {
+            if seated.contains(&c.id) || tank && dives {
                 continue;
             }
             let (id, rotation) = (c.id, c.rotation);
-            let open = open.entry(kind).or_insert_with(|| Open::of(self, kind));
+            let open = grounds.entry(kind).or_insert_with(|| Open::of(self, kind));
             let out = gate.filter(|&t| open.free[t]);
             let Some(out) = out.or_else(|| open.nearest(here)) else {
                 continue;
@@ -290,9 +290,9 @@ impl World {
     }
 
     /// The exhibits on either side of a piece that came back at this load.
-    fn bounded_by_pieces(&self) -> HashSet<u32> {
+    fn bounded_by_pieces(&self) -> BTreeSet<u32> {
         let back: HashSet<u32> = self.zoo.carried.came.iter().copied().collect();
-        let mut out = HashSet::new();
+        let mut out = BTreeSet::new();
         if back.is_empty() {
             return out;
         }
