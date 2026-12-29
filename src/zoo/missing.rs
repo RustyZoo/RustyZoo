@@ -75,6 +75,15 @@ pub struct Missing {
     ground: BTreeMap<u8, u32>,
     /// The mods the file names that are not on now (mods 26 point 5).
     mods: Vec<String>,
+    /// Records of this load that the save keeps for their mods (mods 28), and the ones of a class
+    /// whose loss is only said in the log.
+    pub(super) kept: u32,
+    quiet: u32,
+    /// What the load did with what the file's `KEEP` held, as [`Zoo::bring_back`] left it.
+    waiting: u32,
+    back: super::Back,
+    damaged: bool,
+    later: bool,
 }
 
 impl Missing {
@@ -83,6 +92,7 @@ impl Missing {
         let names = [class, type_name, subtype].map(str::to_string);
         let n = self.types.entry((Kind::of(class), names)).or_default();
         *n = n.saturating_add(1);
+        self.quiet = self.quiet.saturating_add(u32::from(super::keep::quiet(class)));
     }
 
     /// What `zoo` lacks: the records its load skipped and its tiles of a ground no terrain type of
@@ -91,6 +101,9 @@ impl Missing {
         let types = crate::terrain::types(vfs);
         let mut lost = zoo.missing.clone();
         lost.mods = Missing::mods_of(zoo, vfs);
+        let carried = &zoo.carried;
+        lost.waiting = carried.keep.records.len() as u32;
+        (lost.back, lost.damaged, lost.later) = (carried.back, carried.lost, carried.later);
         // An install with no terrain types at all has nothing to compare the tiles with.
         if !types.is_empty() {
             lost.add_ground(&zoo.tiles, |t| types.iter().any(|ty| ty.kind == t));
@@ -169,13 +182,56 @@ impl Missing {
         self.records().saturating_add(self.ground_tiles())
     }
 
+    /// Whether the load left nothing out and has nothing to say of the kept records.
     pub fn is_empty(&self) -> bool {
+        self.nothing_skipped()
+            && self.waiting == 0
+            && self.back == super::Back::default()
+            && !self.damaged
+            && !self.later
+    }
+
+    /// Whether no record and no ground was left out by this load.
+    pub fn nothing_skipped(&self) -> bool {
         self.types.is_empty() && self.ground.is_empty()
+    }
+
+    /// The records of this load kept for their mods.
+    pub fn kept(&self) -> u32 {
+        self.kept
+    }
+
+    /// The records skipped that would really be lost by a save of the Enhanced version: the ones
+    /// not kept, but those of a class said in the log only (visitors, birds, rubble).
+    pub fn lost(&self) -> u32 {
+        self.records()
+            .saturating_sub(self.kept)
+            .saturating_sub(self.quiet)
+    }
+
+    /// The records the file held that still wait for their mod.
+    pub fn waiting(&self) -> u32 {
+        self.waiting
+    }
+
+    /// The records put back by this load, and the ones that found their place taken.
+    pub fn back(&self) -> (u32, u32) {
+        (self.back.back, self.back.no_room)
+    }
+
+    /// The kept records of the file could not be read.
+    pub fn damaged(&self) -> bool {
+        self.damaged
+    }
+
+    /// The addition of the file is of a later game, which this one does not read.
+    pub fn later(&self) -> bool {
+        self.later
     }
 
     /// One line with the counts, for a run that tells nobody else: `None` when nothing is missing.
     pub fn line(&self, what: &str) -> Option<String> {
-        if self.is_empty() {
+        if self.nothing_skipped() {
             return None;
         }
         let mut parts: Vec<String> = Kind::ALL
@@ -216,7 +272,7 @@ impl Missing {
     /// Writes [`Missing::lines`] to the log file and the standard error, never to the crash
     /// reports.
     pub fn say(&self, what: &str) {
-        if self.is_empty() {
+        if self.nothing_skipped() {
             return;
         }
         if let Some(line) = self.line(what) {

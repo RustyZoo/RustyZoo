@@ -1,0 +1,443 @@
+//! What a missing mod left in a zoo (mods 28), Enhanced only: a record the load skips for want of
+//! its type is kept, byte for byte, in the `KEEP` section behind the zoo, and put back in the list
+//! at a load that finds its type again ([`Zoo::bring_back`]). Nothing here fails: a record that
+//! cannot be used is left out and counted.
+
+use std::collections::{HashMap, HashSet};
+
+use super::{Back, Behaviour, Common, Entity, Reader, Zoo};
+use crate::entity::Catalogue;
+use crate::render::order::{Kind, Scene};
+use crate::render::shape_of;
+use crate::world::Shape;
+
+/// The classes of the records that are kept (mods 28.1 point 4). Guests, ambient creatures and
+/// rubble are not: they come and go by themselves.
+const CLASSES: [&[u8]; 12] = [
+    b"animals",
+    b"building",
+    b"objects",
+    b"food",
+    b"paths",
+    b"fences",
+    b"tankwall",
+    b"filter",
+    b"keeper",
+    b"maint",
+    b"tour",
+    b"helicopter",
+];
+
+/// The most bytes `KEEP` holds (mods 24.3 point 2).
+pub(super) const BOUND: usize = 4 * 1024 * 1024;
+
+/// The classes whose loss is only said in the log: visitors, birds and rubble (mods 28.7 point 2).
+pub(super) fn quiet(class: &str) -> bool {
+    ["guests", "ambient", "rubble"]
+        .iter()
+        .any(|q| class.eq_ignore_ascii_case(q))
+}
+
+/// One record a missing mod left.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Left {
+    /// The class, type and subtype as stored, in the code page of `locale`.
+    pub names: [Vec<u8>; 3],
+    /// The language of the file the record was skipped from.
+    pub locale: u32,
+    /// The id counter stored in that file: an entity with a greater id was made since.
+    pub counter: u32,
+    /// The id of the nearest record before it in that file's list, 0 for none.
+    pub neighbour: u32,
+    /// Its own id, from the body.
+    pub id: u32,
+    /// The body, in the layout of version 106.
+    pub body: Vec<u8>,
+}
+
+/// What the zoo holds of the records missing mods left.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Keep {
+    pub records: Vec<Left>,
+    /// The bytes the records take in the section, which are bounded by [`BOUND`].
+    bytes: usize,
+}
+
+/// The body of a record read with the layout of `class`, which must decode to exactly its size.
+pub(super) fn decode(class: &[u8], body: &[u8], locale: u32) -> Option<Common> {
+    let mut r = Reader::new(body, super::MAX_VERSION);
+    r.lang = locale;
+    match super::body::decode(&mut r, class) {
+        Ok(Some(common)) if r.data.is_empty() && !body.is_empty() => Some(common),
+        _ => None,
+    }
+}
+
+impl Left {
+    /// The bytes the record takes in the section.
+    fn size(&self) -> usize {
+        let names: usize = self.names.iter().map(|n| 4 + n.len()).sum();
+        names + 16 + 4 + self.body.len()
+    }
+
+    /// The record `body` of the class, type and subtype `names`, if it can be kept: of a class
+    /// that is kept and a body that decodes to exactly its size.
+    pub(super) fn of(
+        names: [&[u8]; 3],
+        (locale, counter, neighbour): (u32, u32, u32),
+        body: &[u8],
+    ) -> Option<Left> {
+        let class = names[0].to_ascii_lowercase();
+        if !CLASSES.contains(&&class[..]) || names.iter().any(|n| n.len() >= 4096) {
+            return None;
+        }
+        let id = decode(&class, body, locale)?.id;
+        Some(Left {
+            names: names.map(<[u8]>::to_vec),
+            locale,
+            counter,
+            neighbour,
+            id,
+            body: body.to_vec(),
+        })
+    }
+
+    /// The class of the record in the case the types use.
+    pub(super) fn class(&self) -> String {
+        String::from_utf8_lossy(&self.names[0]).into_owned()
+    }
+}
+
+impl Keep {
+    /// Whether the section holds nothing.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.records.is_empty()
+    }
+
+    /// Adds `left` after the others, if the section has room for it. Whether it was added.
+    pub(super) fn push(&mut self, left: Left) -> bool {
+        let bytes = self.bytes.saturating_add(left.size());
+        if bytes > BOUND {
+            return false;
+        }
+        self.bytes = bytes;
+        self.records.push(left);
+        true
+    }
+
+    /// The content of the section: the records, each with its names, language, counter,
+    /// neighbour and body.
+    pub(super) fn encode(&self) -> Vec<u8> {
+        let mut out = (self.records.len() as u32).to_le_bytes().to_vec();
+        for l in &self.records {
+            for n in &l.names {
+                out.extend((n.len() as u32).to_le_bytes());
+                out.extend(n);
+            }
+            for n in [l.locale, l.counter, l.neighbour, l.body.len() as u32] {
+                out.extend(n.to_le_bytes());
+            }
+            out.extend(&l.body);
+        }
+        out
+    }
+
+    /// The records of a section's content. A record that is not of a kept class, or whose body
+    /// does not decode to exactly its size, is left out, and so are the ones after the bound;
+    /// `None` when the content is not made of records to its end. The second value tells how many
+    /// were left out.
+    pub(super) fn decode(mut data: &[u8]) -> Option<(Keep, usize)> {
+        let data = &mut data;
+        let u32_of = |data: &mut &[u8]| -> Option<u32> {
+            let (head, tail) = data.split_at_checked(4)?;
+            *data = tail;
+            Some(u32::from_le_bytes(head.try_into().ok()?))
+        };
+        let bytes_of = |data: &mut &[u8]| -> Option<Vec<u8>> {
+            let len = u32_of(data)? as usize;
+            let (head, tail) = data.split_at_checked(len).filter(|_| len < 4096)?;
+            *data = tail;
+            Some(head.to_vec())
+        };
+        let mut keep = Keep::default();
+        let mut left_out = 0;
+        // Every record has at least 28 bytes, so the count is checked against what is left.
+        let count = u32_of(data)? as usize;
+        if count > data.len() / 28 {
+            return None;
+        }
+        for _ in 0..count {
+            let names = [bytes_of(data)?, bytes_of(data)?, bytes_of(data)?];
+            let (locale, counter, neighbour) = (u32_of(data)?, u32_of(data)?, u32_of(data)?);
+            let size = u32_of(data)? as usize;
+            let (body, tail) = data.split_at_checked(size)?;
+            *data = tail;
+            let here = [&names[0][..], &names[1], &names[2]];
+            let fits = Left::of(here, (locale, counter, neighbour), body).is_some_and(|l| keep.push(l));
+            left_out += usize::from(!fits);
+        }
+        data.is_empty().then_some((keep, left_out))
+    }
+}
+
+/// What the records that come back are tested against: the map of the zoo as it stands, and the
+/// id of each object on it, 0 for one that came back (mods 28.4 point 3).
+struct Standing {
+    scene: Scene,
+    ids: Vec<u32>,
+}
+
+impl Standing {
+    fn of(zoo: &Zoo, cat: &Catalogue) -> Standing {
+        let shapes: Vec<_> = zoo.entities.iter().map(|e| shape_of(cat, e)).collect();
+        let (scene, owner) = crate::world::index(zoo, &shapes);
+        let ids = owner
+            .iter()
+            .map(|&at| zoo.entities[at].common.as_ref().map_or(0, |c| c.id))
+            .collect();
+        Standing { scene, ids }
+    }
+
+    /// Whether the object `o` was made after the record was skipped.
+    fn since(&self, o: Option<usize>, counter: u32) -> bool {
+        o.is_some_and(|o| self.ids[o] > counter)
+    }
+
+    /// Takes the place of `entity` if what was built since does not hold it: a fence or tank wall
+    /// needs its edge slot, a path its tile, any other object the quadrants of its footprint on
+    /// the map, and a path made since never lies under an object, nor an object since on a path.
+    /// Units share tiles and are never refused. Whether it was taken.
+    fn take(&mut self, entity: &Entity, shape: &Shape, counter: u32) -> bool {
+        let Some(obj) = crate::world::scene_object(entity, &Some(*shape)) else {
+            return false;
+        };
+        let scene = &self.scene;
+        let tile = scene.tile_at(obj.x, obj.y);
+        let free = match (obj.kind, tile) {
+            (Kind::Path, Some(t)) => {
+                scene.path_of(t).is_none()
+                    && (0..4).all(|q| !self.since(scene.quadrant_object(t, q), counter))
+            }
+            (Kind::Edge | Kind::Wall, Some(t)) => {
+                obj.facing.is_multiple_of(2) && scene.edge_object(t, obj.facing as usize).is_none()
+            }
+            (Kind::Fixed, _) => scene
+                .room_for(&obj)
+                .is_some_and(|under| under.iter().all(|&t| !self.since(scene.path_of(t), counter))),
+            (Kind::Path | Kind::Edge | Kind::Wall, None) => false,
+            _ => true,
+        };
+        if free {
+            self.scene.push(obj);
+            self.ids.push(0);
+        }
+        free
+    }
+}
+
+/// The list of entities with room to put records in it, in constant time: a circular list over
+/// the positions of the entities, with one more node at the end that stands for both ends.
+struct Chain {
+    next: Vec<usize>,
+    prev: Vec<usize>,
+}
+
+impl Chain {
+    fn new(len: usize) -> Chain {
+        Chain {
+            next: (0..=len).map(|i| (i + 1) % (len + 1)).collect(),
+            prev: (0..=len).map(|i| (i + len) % (len + 1)).collect(),
+        }
+    }
+
+    /// A new node right after `at`; its number.
+    fn after(&mut self, at: usize) -> usize {
+        let (node, after) = (self.next.len(), self.next[at]);
+        self.next.push(after);
+        self.prev.push(at);
+        self.next[at] = node;
+        self.prev[after] = node;
+        node
+    }
+}
+
+/// Where a record goes: right after a node, or right before one.
+enum Anchor {
+    After(usize),
+    Before(usize),
+}
+
+/// Makes the record `left` ready to stand in the zoo again: what the rest of the zoo went on
+/// without (mods 28.4 point 7).
+fn put_right(entity: &mut Entity) {
+    let Some(c) = entity.common.as_mut() else {
+        return;
+    };
+    if let Some(b) = c.building.as_mut() {
+        b.users.clear();
+        b.users_now = 0;
+    }
+    // A unit stands where it was and chooses again: its goal, path, pending call and behaviour
+    // set are empty, as when the building it was using is gone.
+    if let Some(u) = c.unit.as_mut() {
+        let new = super::fresh::unit_new(None);
+        u.target = new.target;
+        u.records.clear();
+        u.p3 = new.p3;
+        u.pending.clear();
+        u.pending_flag = new.pending_flag;
+        u.behaviour = Behaviour::default();
+        u.building = new.building;
+        (u.move_kind, u.move_data) = (new.move_kind, Vec::new());
+        u.text.clear();
+    }
+}
+
+impl Zoo {
+    /// What the load does with the records missing mods left (mods 28.4). Enhanced puts back the
+    /// records whose type is there again and keeps the others; Original brings nothing back and
+    /// counts the records of the file as missing things (28.6).
+    pub(crate) fn bring_back(&mut self, cat: &Catalogue, enhanced: bool) {
+        let keep = std::mem::take(&mut self.carried.keep);
+        let fresh = std::mem::take(&mut self.missing.kept) as usize;
+        self.carried.back = Back::default();
+        if !enhanced {
+            self.carried.lost = false;
+            let own = keep.records.len().saturating_sub(fresh);
+            for l in keep.records.iter().take(own) {
+                let name = |n: &[u8]| crate::strings::decode(l.locale, n);
+                self.missing
+                    .add(&l.class(), &name(&l.names[1]), &name(&l.names[2]));
+            }
+            return;
+        }
+        self.missing.kept = fresh as u32;
+        let (mut waiting, mut back) = (Vec::new(), Vec::new());
+        let mut lost = 0;
+        let mut standing: Option<Standing> = None;
+        for left in keep.records {
+            let Some(ty) = cat.find(&left.class(), &left.names[1], &left.names[2]) else {
+                waiting.push(left);
+                continue;
+            };
+            let name = |n: &[u8]| crate::strings::decode(self.locale, n);
+            let Some(common) = decode(ty.class.as_bytes(), &left.body, left.locale) else {
+                crate::logln!("rustyzoo: warning: a kept record no longer fits its type");
+                lost += 1;
+                continue;
+            };
+            let entity = Entity {
+                class: ty.class.to_string(),
+                type_name: name(&left.names[1]),
+                subtype: name(&left.names[2]),
+                body_size: Some(left.body.len() as u32),
+                common: Some(common),
+            };
+            let standing = standing.get_or_insert_with(|| Standing::of(self, cat));
+            let fits = shape_of(cat, &entity)
+                .is_none_or(|shape| standing.take(&entity, &shape, left.counter));
+            if fits {
+                back.push((left, entity));
+            } else {
+                crate::logln!("rustyzoo: a kept record found its place taken and is lost");
+                lost += 1;
+            }
+        }
+        self.carried.back = Back {
+            back: back.len() as u32,
+            no_room: lost,
+        };
+        self.place(back, &waiting);
+        self.carried.keep = Keep::default();
+        for left in waiting {
+            self.carried.keep.push(left);
+        }
+    }
+
+    /// Puts the records that came back in the list (mods 28.4 points 4 to 7), `waiting` being the
+    /// ones that stay kept.
+    fn place(&mut self, back: Vec<(Left, Entity)>, waiting: &[Left]) {
+        if back.is_empty() {
+            return;
+        }
+        let n = self.entities.len();
+        let mut chain = Chain::new(n);
+        let mut node_of: HashMap<u32, usize> = HashMap::new();
+        let mut used: HashSet<u32> = HashSet::new();
+        let mut highest = Vec::with_capacity(n);
+        let mut top = 0;
+        for (i, c) in self.entities.iter().enumerate() {
+            let id = c.common.as_ref().map_or(0, |c| c.id);
+            node_of.entry(id).or_insert(i);
+            used.insert(id);
+            top = top.max(id);
+            highest.push(top);
+        }
+        let mut still: HashMap<u32, u32> = HashMap::new();
+        for l in waiting.iter().chain(back.iter().map(|(l, _)| l)) {
+            still.entry(l.id).or_insert(l.neighbour);
+        }
+        let mut free = self.id_counter;
+        let mut news: Vec<Entity> = Vec::with_capacity(back.len());
+        for (left, mut entity) in back {
+            still.remove(&left.id);
+            let anchor = {
+                let mut cur = left.neighbour;
+                let mut steps = still.len() + 1;
+                loop {
+                    if cur == 0 {
+                        break Anchor::After(n);
+                    }
+                    if let Some(&node) = node_of.get(&cur) {
+                        break Anchor::After(node);
+                    }
+                    steps -= 1;
+                    match still.get(&cur) {
+                        Some(&next) if steps > 0 => cur = next,
+                        _ => {
+                            let at = highest.partition_point(|&m| m <= left.id);
+                            break Anchor::Before(at);
+                        }
+                    }
+                }
+            };
+            let node = match anchor {
+                Anchor::After(at) => chain.after(at),
+                Anchor::Before(at) => chain.after(chain.prev[at]),
+            };
+            // Its own id, unless the zoo has it already: then the next one of the counter.
+            self.id_counter = self.id_counter.saturating_add(1);
+            if let Some(c) = entity.common.as_mut() {
+                if used.contains(&c.id) {
+                    free = free.max(self.id_counter);
+                    while used.contains(&free) {
+                        free = free.wrapping_add(1);
+                    }
+                    c.id = free;
+                }
+                used.insert(c.id);
+                node_of.entry(c.id).or_insert(node);
+                // A name in another language is made again by the load, like any entity's.
+                if left.locale != self.locale {
+                    c.name.clear();
+                }
+            }
+            put_right(&mut entity);
+            news.push(entity);
+        }
+        let mut old: Vec<Option<Entity>> = std::mem::take(&mut self.entities)
+            .into_iter()
+            .map(Some)
+            .collect();
+        let mut news: Vec<Option<Entity>> = news.into_iter().map(Some).collect();
+        let mut i = chain.next[n];
+        while i != n {
+            let entity = match i < n {
+                true => old[i].take(),
+                false => news[i - n - 1].take(),
+            };
+            self.entities.extend(entity);
+            i = chain.next[i];
+        }
+    }
+}

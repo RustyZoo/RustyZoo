@@ -5,11 +5,12 @@
 //!
 //! [`add`] is the one function that puts the addition behind the bytes of the zoo writer; every way
 //! of saving goes through [`Zoo::save`](super::Zoo::save). It holds the version of the game, the
-//! mods the zoo uses and the goals by name. The reader walks at most
+//! mods the zoo uses, the goals by name and, from the Enhanced version, what missing mods left
+//! ([`Keep`]). The reader walks at most
 //! [`MAX_SECTIONS`] sections and says at most one line for each, so its time and its notes do not
 //! grow with a hostile file.
 
-use super::MAX_SIZE;
+use super::{Keep, MAX_SIZE};
 use crate::profile::{Profile, SWITCHES};
 use crate::sim::hash::Fnv;
 
@@ -24,6 +25,7 @@ const MAX_SMALL: usize = 256 * 1024;
 const VERS: &[u8; 4] = b"VERS";
 const MODS: &[u8; 4] = b"MODS";
 const GOAL: &[u8; 4] = b"GOAL";
+const KEEP: &[u8; 4] = b"KEEP";
 /// The longest text of a section (the `str` of the zoo format).
 const MAX_TEXT: usize = 4096;
 /// The most sections the reader walks; the rest is left out with one note, so that a hostile file
@@ -158,6 +160,23 @@ fn decode_mods(mut data: &[u8]) -> Option<Vec<String>> {
 pub(crate) struct Carried {
     pub mods: Vec<String>,
     pub goals: Option<Goals>,
+    /// What missing mods left, as the file held it and as this load skipped more (mods 28).
+    pub keep: Keep,
+    /// The `KEEP` section was there and could not be used (mods 24.4).
+    pub lost: bool,
+    /// The addition has a later layout number than this game knows (mods 24.2 point 3).
+    pub later: bool,
+    /// What the last [`Zoo::bring_back`](super::Zoo::bring_back) did.
+    pub back: Back,
+}
+
+/// What a load did with the records missing mods left.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Back {
+    /// Records put back in the list.
+    pub back: u32,
+    /// Records that found their place taken, or a body that no longer fits their type.
+    pub no_room: u32,
 }
 
 impl PartialEq for Carried {
@@ -173,6 +192,8 @@ pub(crate) struct Extra {
     pub mods: Vec<String>,
     /// The goals by name, when the zoo has a scenario.
     pub goals: Option<Goals>,
+    /// What missing mods left, written by the Enhanced version only (mods 28, 29).
+    pub keep: Keep,
 }
 
 /// The sections of the layout that were read.
@@ -181,14 +202,19 @@ pub(crate) struct Addition {
     pub vers: Option<Vers>,
     pub mods: Option<Vec<String>>,
     pub goals: Option<Goals>,
+    pub keep: Option<Keep>,
+    /// The `KEEP` section was there and cannot be used (cut, failing its check, not records).
+    pub keep_lost: bool,
+    /// The layout number is a later game's: nothing of the addition is read (mods 24.2 point 3).
+    pub later: bool,
     /// What was left out and why, one line each, for the log.
     pub notes: Vec<String>,
 }
 
-/// Puts the section `tag` of `content` after `extra`. A section over its bound is not written,
+/// Puts the section `tag` of `content` after `extra`. A section over `bound` is not written,
 /// with one log line.
-fn put(extra: &mut Vec<u8>, tag: &[u8; 4], content: Vec<u8>) {
-    if content.len() > MAX_SMALL {
+fn put(extra: &mut Vec<u8>, tag: &[u8; 4], content: Vec<u8>, bound: usize) {
+    if content.len() > bound {
         crate::logln!(
             "rustyzoo: warning: save: the {} section is too long and is left out",
             tag.escape_ascii()
@@ -204,23 +230,33 @@ fn put(extra: &mut Vec<u8>, tag: &[u8; 4], content: Vec<u8>) {
 }
 
 /// The bytes of `file`, a zoo as the writer made it, followed by the addition of a game `vers`
-/// with what the zoo `more` says. A section with nothing to say is not written. A failure to
-/// build the addition is a log line and the file stays as it is; so it does when the file and the
-/// addition would pass the size the reader accepts.
-pub(crate) fn add(mut file: Vec<u8>, vers: &Vers, more: &Extra) -> Vec<u8> {
-    let mut extra = [&MARK[..], &LAYOUT.to_le_bytes()].concat();
-    put(&mut extra, VERS, vers.encode());
-    if !more.mods.is_empty() {
-        put(&mut extra, MODS, encode_mods(&more.mods));
+/// with what the zoo `more` says; `keeping` is whether the game writes `KEEP`. A section with
+/// nothing to say is not written. A failure to build the addition is a log line and the file stays
+/// as it is; when the file and the addition would pass the size the reader accepts, `KEEP` is left
+/// out first, then the whole addition.
+pub(crate) fn add(mut file: Vec<u8>, vers: &Vers, more: &Extra, keeping: bool) -> Vec<u8> {
+    let keeping = keeping && !more.keep.is_empty();
+    for with_keep in [keeping, false] {
+        let mut extra = [&MARK[..], &LAYOUT.to_le_bytes()].concat();
+        put(&mut extra, VERS, vers.encode(), MAX_SMALL);
+        if !more.mods.is_empty() {
+            put(&mut extra, MODS, encode_mods(&more.mods), MAX_SMALL);
+        }
+        if let Some(goals) = &more.goals {
+            put(&mut extra, GOAL, goals.encode(), MAX_SMALL);
+        }
+        if with_keep {
+            put(&mut extra, KEEP, more.keep.encode(), super::keep::BOUND);
+        }
+        if file.len() + extra.len() <= MAX_SIZE {
+            file.extend(extra);
+            return file;
+        }
+        if with_keep {
+            crate::logln!("rustyzoo: warning: save: the file is too big for what missing mods left");
+        }
     }
-    if let Some(goals) = &more.goals {
-        put(&mut extra, GOAL, goals.encode());
-    }
-    if file.len() + extra.len() > MAX_SIZE {
-        crate::logln!("rustyzoo: warning: save: the file is too big for its addition");
-        return file;
-    }
-    file.extend(extra);
+    crate::logln!("rustyzoo: warning: save: the file is too big for its addition");
     file
 }
 
@@ -242,6 +278,7 @@ pub(crate) fn read(rest: &[u8]) -> Addition {
             found
                 .notes
                 .push(format!("the addition has layout {other}, which is ignored"));
+            found.later = true;
             return found;
         }
         None => {
@@ -267,6 +304,8 @@ pub(crate) fn read(rest: &[u8]) -> Addition {
             found
                 .notes
                 .push("the addition is cut and the rest is left out".into());
+            // A cut inside the section that holds the kept records loses them.
+            found.keep_lost |= head.starts_with(KEEP);
             break;
         }
         let tag: [u8; 4] = head[..4].try_into().unwrap();
@@ -282,7 +321,7 @@ pub(crate) fn read(rest: &[u8]) -> Addition {
         let mut sum = Fnv::default();
         sum.put(content);
         let good = sum.finish() == check;
-        let known = [VERS, MODS, GOAL].contains(&&tag);
+        let known = [VERS, MODS, GOAL, KEEP].contains(&&tag);
         if !known {
             found.notes.push(format!(
                 "a section {} is not known and is skipped",
@@ -293,10 +332,19 @@ pub(crate) fn read(rest: &[u8]) -> Addition {
                 "a {} section fails its check and is left out",
                 tag.escape_ascii()
             ));
+            found.keep_lost |= &tag == KEEP;
         } else {
             let ok = match &tag {
                 VERS => Vers::decode(content).map(|v| found.vers = Some(v)),
                 MODS => decode_mods(content).map(|m| found.mods = Some(m)),
+                KEEP => Keep::decode(content).map(|(k, out)| {
+                    if out > 0 {
+                        found
+                            .notes
+                            .push(format!("{out} kept records cannot be used and are left out"));
+                    }
+                    found.keep = Some(k);
+                }),
                 _ => Goals::decode(content).map(|g| found.goals = Some(g)),
             };
             if ok.is_none() {
@@ -304,6 +352,7 @@ pub(crate) fn read(rest: &[u8]) -> Addition {
                     "a {} section does not decode and is left out",
                     tag.escape_ascii()
                 ));
+                found.keep_lost |= &tag == KEEP;
             }
         }
     }
