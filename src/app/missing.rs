@@ -23,16 +23,8 @@ const COPIES: u32 = 99;
 /// How much of the zoo's file name a copy keeps, so that its name still fits.
 const STEM: usize = 120;
 
-/// How many names the box shows, and how much room they may take together, in the unit of
-/// [`width`]: a box holds three lines and never scrolls, so a long name is cut at its end. The room
-/// is what three names of the widest letters leave in the French text with a six-digit count.
-const SHOWN: usize = 3;
-const ROOM: usize = 44;
-/// The room of the names in the box of kept things, whose text is longer: with three of the widest
-/// names and a six-digit count it fits in both languages at this room and not at [`ROOM`].
-const KEPT_ROOM: usize = 32;
-/// The room in the message of a missing scenario file, which says more before the names: one name,
-/// then how many more.
+/// The room of the name in the message of a missing scenario file, in the unit of [`width`]: one
+/// name, then how many more.
 const SCENARIO_ROOM: usize = 16;
 
 /// How wide `c` is in the font of the box: a thin letter 1, a capital 3, `W`, `M` and `m` 4, most 2.
@@ -46,131 +38,171 @@ fn width(c: char) -> usize {
     }
 }
 
-/// `name` for a box: no control character, and cut with `...` when wider than `room`.
+/// `name` with no control character and no space around it.
+fn plain(name: &str) -> String {
+    let plain = name.replace(char::is_control, " ");
+    plain.trim().to_string()
+}
+
+/// The first `n` characters of `name`, and `...`.
+fn start(name: &str, n: usize) -> String {
+    let start: String = name.chars().take(n).collect();
+    format!("{}...", start.trim_end())
+}
+
+/// `name` for a message, cut when wider than `room`.
 fn cut(name: &str, room: usize) -> String {
-    let plain: String = name
-        .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect();
-    let plain = plain.trim();
-    if plain.chars().map(width).sum::<usize>() <= room {
-        return plain.to_string();
+    let name = plain(name);
+    if name.chars().map(width).sum::<usize>() <= room {
+        return name;
     }
-    let (mut kept, mut used) = (String::new(), 0);
-    for c in plain.chars() {
-        used += width(c);
-        if used + 3 > room {
-            break;
-        }
-        kept.push(c);
-    }
-    format!("{}...", kept.trim_end())
-}
-
-/// The names of the mods that are missing, as a short list: three at most, then how many more.
-/// Whether the list is one name alone, for the verb.
-fn name_list(names: &[String], fr: bool, (most, room): (usize, usize)) -> (String, bool) {
-    let shown = names.len().min(most);
-    let cut: Vec<String> = (names.iter().take(shown))
-        .map(|n| cut(n, room / shown))
-        .collect();
-    let rest = names.len() - shown;
-    let (and, more) = match (fr, rest) {
-        (true, 1) => ("et", "1 autre".to_string()),
-        (true, n) => ("et", format!("{n} autres")),
-        (false, 1) => ("and", "1 more".to_string()),
-        (false, n) => ("and", format!("{n} more")),
+    let mut used = 3;
+    let fits = |c: &char| {
+        used += width(*c);
+        used <= room
     };
-    let list = match cut.split_last() {
-        _ if rest > 0 => format!("{} {and} {more}", cut.join(", ")),
-        Some((last, [])) => last.clone(),
-        Some((last, head)) => format!("{} {and} {last}", head.join(", ")),
-        None => String::new(),
+    let n = name.chars().take_while(fits).count();
+    start(&name, n)
+}
+
+/// `text` of `name`, with as much of the name as `fits` in the box, which holds three lines and
+/// never scrolls: a longer one is cut at its end. The text with
+/// the whole name as an error when not one letter of it fits.
+fn fitted(
+    name: &str,
+    text: impl Fn(&str) -> String,
+    fits: &mut dyn FnMut(&str) -> bool,
+) -> Result<String, String> {
+    let name = plain(name);
+    let whole = text(&name);
+    if fits(&whole) {
+        return Ok(whole);
+    }
+    let (mut most, mut over) = (0, name.chars().count());
+    while most + 1 < over {
+        let n = (most + over) / 2;
+        match fits(&text(&start(&name, n))) {
+            true => most = n,
+            false => over = n,
+        }
+    }
+    match most {
+        0 => Err(whole),
+        n => Ok(text(&start(&name, n))),
+    }
+}
+
+/// What the box says of a load that lacks content.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Told<'a> {
+    /// The count of things, and whether they are kept in the save and come back with their mods
+    /// (mods 28.7 point 1) or are lost by it.
+    pub n: u32,
+    pub kept: bool,
+    /// Exhibits opened at this load, so their animals can walk out.
+    pub opened: bool,
+    /// The missing mods, when the file names them.
+    pub names: &'a [String],
+    pub fr: bool,
+}
+
+/// The sentence for exhibits that opened.
+fn escape_text(fr: bool) -> &'static str {
+    match fr {
+        false => "Animals can escape.",
+        true => "Des animaux peuvent s'échapper.",
+    }
+}
+
+/// The text of the box: the missing mod by name when the file names it, or the first one and how
+/// many others, the count of things, what happens to them, and the sentence for exhibits that
+/// opened. The detail is in the log file. `fits` tells whether the box shows a text whole; when the
+/// sentence leaves no room for the name the box goes without it. Whether it still is to be said.
+pub(super) fn box_text(told: Told, fits: &mut dyn FnMut(&str) -> bool) -> (String, bool) {
+    let first = told.names.first().map_or("", String::as_str);
+    let plain = |name: &str| match told.names {
+        [] => nameless_text(told),
+        _ => named_text(told, name),
     };
-    (list, cut.len() == 1 && rest == 0)
+    let escape = |name: &str| format!("{} {}", plain(name), escape_text(told.fr));
+    if told.opened
+        && let Ok(text) = fitted(first, escape, fits)
+    {
+        return (text, false);
+    }
+    // A box too small for all that scrolls, so it has the whole name.
+    let text = fitted(first, plain, fits).unwrap_or_else(|whole| whole);
+    (text, told.opened)
 }
 
-/// The text of the box: the missing mods by name when the file names them, the count of things,
-/// and what happens when the zoo is saved. The detail is in the log file.
-pub(super) fn box_text(n: u32, names: &[String], fr: bool) -> String {
-    if names.is_empty() {
-        return match (fr, n == 1) {
-            (false, true) => "The mod for 1 thing in this zoo is missing. \
-                 If you save without it, that thing will be lost."
-                .to_string(),
-            (false, false) => format!(
-                "The mods for {n} things in this zoo are missing. \
-                 If you save without them, those things will be lost."
-            ),
-            (true, true) => "Il manque le mod d'un élément de ce zoo. \
-                 Si vous sauvegardez sans lui, cet élément sera perdu."
-                .to_string(),
-            (true, false) => format!(
-                "Il manque les mods de {n} éléments de ce zoo. \
-                 Si vous sauvegardez sans eux, ces éléments seront perdus."
-            ),
-        };
-    }
-    let (list, one) = name_list(names, fr, (SHOWN, ROOM));
-    match (fr, n == 1) {
-        (false, true) => format!(
-            "{list} {} missing: 1 thing in this zoo will be lost if you save.",
-            if one { "is" } else { "are" }
+/// The text of the box when the file names no mod.
+fn nameless_text(Told { n, kept, fr, .. }: Told) -> String {
+    let (text, what) = match (fr, n == 1) {
+        (false, true) => (
+            "The mod for 1 thing in this zoo is missing.".to_string(),
+            [
+                "It is kept and will come back with the mod.",
+                "If you save without it, that thing will be lost.",
+            ],
         ),
-        (false, false) => format!(
-            "{list} {} missing: {n} things in this zoo will be lost if you save.",
-            if one { "is" } else { "are" }
+        (false, false) => (
+            format!("The mods for {n} things in this zoo are missing."),
+            [
+                "They are kept and will come back with the mods.",
+                "If you save without them, those things will be lost.",
+            ],
         ),
-        (true, true) => {
-            format!("Il manque {list} : 1 élément de ce zoo sera perdu si vous sauvegardez.")
-        }
-        (true, false) => {
-            format!("Il manque {list} : {n} éléments de ce zoo seront perdus si vous sauvegardez.")
-        }
-    }
+        (true, true) => (
+            "Il manque le mod d'un élément de ce zoo.".to_string(),
+            [
+                "Il est gardé et reviendra avec le mod.",
+                "Si vous sauvegardez sans lui, cet élément sera perdu.",
+            ],
+        ),
+        (true, false) => (
+            format!("Il manque les mods de {n} éléments de ce zoo."),
+            [
+                "Ils sont gardés et reviendront avec les mods.",
+                "Si vous sauvegardez sans eux, ces éléments seront perdus.",
+            ],
+        ),
+    };
+    format!("{text} {}", what[usize::from(!kept)])
 }
 
-/// The text of the box when the records skipped are kept in the save and come back with their
-/// mods (mods 28.7 point 1): the missing mods by name when the file names them.
-pub(super) fn kept_box_text(n: u32, names: &[String], fr: bool) -> String {
-    if names.is_empty() {
-        return match (fr, n == 1) {
-            (false, true) => "The mod for 1 thing in this zoo is missing. \
-                 It is kept and will come back with the mod."
-                .to_string(),
-            (false, false) => format!(
-                "The mods for {n} things in this zoo are missing. \
-                 They are kept and will come back with the mods."
-            ),
-            (true, true) => "Il manque le mod d'un élément de ce zoo. \
-                 Il est gardé et reviendra avec le mod."
-                .to_string(),
-            (true, false) => format!(
-                "Il manque les mods de {n} éléments de ce zoo. \
-                 Ils sont gardés et reviendront avec les mods."
-            ),
-        };
-    }
-    let (list, one) = name_list(names, fr, (SHOWN, KEPT_ROOM));
-    let (is, mod_) = (
-        if one { "is" } else { "are" },
-        if one { "mod" } else { "mods" },
-    );
-    let with = if one { "le mod" } else { "les mods" };
-    match (fr, n == 1) {
-        (false, true) => format!(
-            "{list} {is} missing: 1 thing in this zoo is kept and will come back with the {mod_}."
-        ),
-        (false, false) => format!(
-            "{list} {is} missing: {n} things in this zoo are kept and will come back with the {mod_}."
-        ),
-        (true, true) => {
-            format!("Il manque {list} : 1 élément de ce zoo est gardé et reviendra avec {with}.")
-        }
-        (true, false) => format!(
-            "Il manque {list} : {n} éléments de ce zoo sont gardés et reviendront avec {with}."
-        ),
-    }
+/// The text of the box when the file names the missing mods, `name` being the first one.
+fn named_text(told: Told, name: &str) -> String {
+    let Told { n, kept, fr, .. } = told;
+    let others = told.names.len() - 1;
+    let missing = match (fr, others) {
+        (false, 0) => format!("{name} is missing"),
+        (false, 1) => format!("{name} and 1 other mod are missing"),
+        (false, _) => format!("{name} and {others} other mods are missing"),
+        (true, 0) => format!("Il manque {name} "),
+        (true, 1) => format!("Il manque {name} et 1 autre mod "),
+        (true, _) => format!("Il manque {name} et {others} autres mods "),
+    };
+    // Several mods take more words, so what is kept is said in fewer.
+    let what = match (fr, kept, others == 0, n == 1) {
+        (false, true, true, true) => "in this zoo is kept and will come back with the mod.",
+        (false, true, true, false) => "in this zoo are kept and will come back with the mod.",
+        (false, true, false, true) => "is kept and will come back with them.",
+        (false, true, false, false) => "are kept and will come back with them.",
+        (false, false, ..) => "in this zoo will be lost if you save.",
+        (true, true, true, true) => "de ce zoo est gardé et reviendra avec le mod.",
+        (true, true, true, false) => "de ce zoo sont gardés et reviendront avec le mod.",
+        (true, true, false, true) => "est gardé et reviendra avec eux.",
+        (true, true, false, false) => "sont gardés et reviendront avec eux.",
+        (true, false, _, true) => "de ce zoo sera perdu si vous sauvegardez.",
+        (true, false, _, false) => "de ce zoo seront perdus si vous sauvegardez.",
+    };
+    let things = match (fr, n) {
+        (false, 1) => "thing",
+        (false, _) => "things",
+        (true, 1) => "élément",
+        (true, _) => "éléments",
+    };
+    format!("{missing}: {n} {things} {what}")
 }
 
 /// The message line when nothing was skipped now and some kept records still wait for a mod
@@ -184,27 +216,40 @@ pub(super) fn waiting_text(n: u32, fr: bool) -> String {
     }
 }
 
-/// The message line when records came back, and some of them found no room (mods 28.7 point 4).
-pub(super) fn back_text(back: u32, no_room: u32, fr: bool) -> String {
-    let first = match (fr, back) {
-        (_, 0) => String::new(),
-        (false, 1) => "1 thing came back with its mod.".to_string(),
-        (false, n) => format!("{n} things came back with their mods."),
-        (true, 1) => "1 élément est revenu avec son mod.".to_string(),
-        (true, n) => format!("{n} éléments sont revenus avec leurs mods."),
+/// The message line when records came back, and some of them found no room or some still `wait` for
+/// another mod (mods 28.7 points 3 and 7.1).
+pub(super) fn back_text(back: u32, no_room: u32, wait: u32, fr: bool) -> String {
+    let first = match (fr, back, wait) {
+        (_, 0, _) => None,
+        (false, 1, 0) => Some("1 thing came back with its mod.".to_string()),
+        (false, n, 0) => Some(format!("{n} things came back with their mods.")),
+        (false, 1, _) => Some("1 thing came back.".to_string()),
+        (false, n, _) => Some(format!("{n} things came back.")),
+        (true, 1, 0) => Some("1 élément est revenu avec son mod.".to_string()),
+        (true, n, 0) => Some(format!("{n} éléments sont revenus avec leurs mods.")),
+        (true, 1, _) => Some("1 élément est revenu.".to_string()),
+        (true, n, _) => Some(format!("{n} éléments sont revenus.")),
     };
     let plain = back == 0;
     let second = match (fr, no_room) {
-        (_, 0) => String::new(),
-        (false, 1) if plain => "1 thing had no room left.".to_string(),
-        (false, n) if plain => format!("{n} things had no room left."),
-        (false, n) => format!(" {n} more had no room left."),
-        (true, 1) if plain => "1 élément n'avait plus de place.".to_string(),
-        (true, n) if plain => format!("{n} éléments n'avaient plus de place."),
-        (true, 1) => " 1 autre n'avait plus de place.".to_string(),
-        (true, n) => format!(" {n} autres n'avaient plus de place."),
+        (_, 0) => None,
+        (false, 1) if plain => Some("1 thing had no room left.".to_string()),
+        (false, n) if plain => Some(format!("{n} things had no room left.")),
+        (false, n) => Some(format!("{n} more had no room left.")),
+        (true, 1) if plain => Some("1 élément n'avait plus de place.".to_string()),
+        (true, n) if plain => Some(format!("{n} éléments n'avaient plus de place.")),
+        (true, 1) => Some("1 autre n'avait plus de place.".to_string()),
+        (true, n) => Some(format!("{n} autres n'avaient plus de place.")),
     };
-    first + &second
+    let third = match (fr, wait) {
+        (_, 0) => None,
+        (false, 1) => Some("1 is still waiting for a missing mod.".to_string()),
+        (false, n) => Some(format!("{n} are still waiting for a missing mod.")),
+        (true, 1) => Some("1 attend encore un mod manquant.".to_string()),
+        (true, n) => Some(format!("{n} attendent encore un mod manquant.")),
+    };
+    let all: Vec<String> = [first, second, third].into_iter().flatten().collect();
+    all.join(" ")
 }
 
 /// The message line when the kept records of the file cannot be read (mods 28.7 point 5).
@@ -244,7 +289,13 @@ pub(super) fn scenario_text(file: &str, names: &[String], fr: bool) -> String {
             ),
         };
     }
-    let (list, _) = name_list(names, fr, (1, SCENARIO_ROOM));
+    let first = cut(&names[0], SCENARIO_ROOM);
+    let list = match (fr, names.len() - 1) {
+        (_, 0) => first,
+        (true, 1) => format!("{first} et 1 autre"),
+        (true, more) => format!("{first} et {more} autres"),
+        (false, more) => format!("{first} and {more} more"),
+    };
     match fr {
         true => format!("Ce zoo a besoin du fichier {file}, qui n'est pas là. Il manque : {list}."),
         false => format!("This zoo needs the file {file}, which is not here. Missing: {list}."),
@@ -372,17 +423,34 @@ impl App<'_> {
         } else {
             lost.records()
         };
-        if saved && real > 0 {
-            self.say(&box_text(real, lost.mods(), fr));
-        } else if saved && lost.kept() > 0 {
-            self.say(&kept_box_text(lost.kept(), lost.mods(), fr));
+        let kept = real == 0;
+        let n = if kept { lost.kept() } else { real };
+        if saved && n > 0 {
+            let told = Told {
+                n,
+                kept,
+                opened: lost.opened() > 0,
+                names: lost.mods(),
+                fr,
+            };
+            let ui = &mut self.ui;
+            let mut fits = |text: &str| {
+                let ui = ui.as_mut();
+                ui.is_none_or(|ui| ui.question_fits(QUESTION, &to_cp1252(text)))
+            };
+            let (text, escape) = box_text(told, &mut fits);
+            self.say(&text);
+            if escape {
+                self.tell_line(escape_text(fr));
+            }
         }
         if !enhanced || shipped {
             return;
         }
         let (back, no_room) = lost.back();
         if back > 0 || no_room > 0 {
-            self.tell_line(&back_text(back, no_room, fr));
+            let wait = lost.waiting().saturating_sub(lost.kept());
+            self.tell_line(&back_text(back, no_room, wait, fr));
         } else if lost.waiting() > 0 && lost.kept() == 0 && real == 0 {
             self.tell_line(&waiting_text(lost.waiting(), fr));
         }

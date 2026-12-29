@@ -323,7 +323,10 @@ impl App<'_> {
         let lost = lost.map(|(zoo, _)| Missing::of(zoo, self.renderer.vfs()));
         match self.open_read(start, read) {
             Ok(()) => {
-                if let Some(lost) = lost {
+                if let Some(mut lost) = lost {
+                    if let Some(game) = &self.game {
+                        lost.built(&game.world.zoo);
+                    }
                     let file = self.menu.as_ref().and_then(|m| m.file(&start.path));
                     let file = file.unwrap_or_else(|| start.path.clone().into());
                     self.read_without(&file, lost, start.scenario.is_some());
@@ -410,16 +413,20 @@ impl App<'_> {
         self.bring_back(&mut zoo);
         // Nothing is looked at for a zoo that holds and did nothing with kept records.
         let c = &zoo.carried;
-        if !c.keep.is_empty() || c.lost || c.back != Default::default() {
-            let vfs = self.renderer.vfs();
-            if let Some(line) = Missing::of(&zoo, vfs).keep_line("zoo") {
-                crate::sayln!("{line}");
-            }
-        }
+        let lost = (!c.keep.is_empty() || c.lost || c.back != Default::default())
+            .then(|| Missing::of(&zoo, self.renderer.vfs()));
         // A process that has played nothing holds the AI clock at 0 (zoo format 6.4).
         let ticks = self.sim.forget_ticks();
         self.music = music;
         let opened = self.open_read(&Start::load(""), Ok((zoo, money.clone())));
+        if let Some(mut lost) = lost {
+            if let (Ok(()), Some(game)) = (&opened, &self.game) {
+                lost.built(&game.world.zoo);
+            }
+            if let Some(line) = lost.keep_line("zoo") {
+                crate::sayln!("{line}");
+            }
+        }
         if let Err(why) = &opened {
             crate::logln!("rustyzoo: warning: {why}; the file opens as a map");
             self.sim.set_ticks(ticks);

@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 
 use super::super::start_tests::with_game_mods;
+use super::tests::{kept_box, lost_box};
 use super::*;
 use crate::fixtures::TempDir;
 use crate::profile::Profile;
@@ -83,42 +84,77 @@ fn the_kept_box_says_what_is_kept_and_comes_back_in_both_languages() {
     let names = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     let two = names(&["Zebras", "Tanks"]);
     assert_eq!(
-        kept_box_text(118, &two, true),
-        "Il manque Zebras et Tanks : 118 éléments de ce zoo sont gardés et reviendront avec les mods."
+        kept_box(118, &two, true),
+        "Il manque Zebras et 1 autre mod : 118 éléments sont gardés et reviendront avec eux."
     );
     assert_eq!(
-        kept_box_text(118, &two, false),
-        "Zebras and Tanks are missing: 118 things in this zoo are kept and will come back with the mods."
+        kept_box(118, &two, false),
+        "Zebras and 1 other mod are missing: 118 things are kept and will come back with them."
+    );
+    let seven = names(&["Zebras", "b", "c", "d", "e", "f", "g"]);
+    assert_eq!(
+        kept_box(53, &seven, false),
+        "Zebras and 6 other mods are missing: 53 things are kept and will come back with them."
+    );
+    assert_eq!(
+        kept_box(53, &seven, true),
+        "Il manque Zebras et 6 autres mods : 53 éléments sont gardés et reviendront avec eux."
+    );
+    assert_eq!(
+        kept_box(1, &seven, false),
+        "Zebras and 6 other mods are missing: 1 thing is kept and will come back with them."
+    );
+    assert_eq!(
+        kept_box(1, &seven, true),
+        "Il manque Zebras et 6 autres mods : 1 élément est gardé et reviendra avec eux."
     );
     let one = names(&["Zebras"]);
+    // Exhibits that opened: the animals can walk out, whatever the box says before.
+    for (names, kept) in [(&seven, true), (&one, true), (&one, false), (&vec![], true)] {
+        for (fr, escape) in [
+            (false, " Animals can escape."),
+            (true, " Des animaux peuvent s'échapper."),
+        ] {
+            let mut told = Told {
+                n: 53,
+                kept,
+                opened: false,
+                names,
+                fr,
+            };
+            let plain = box_text(told, &mut |_| true).0;
+            told.opened = true;
+            assert_eq!(box_text(told, &mut |_| true), (plain + escape, false));
+        }
+    }
     assert_eq!(
-        kept_box_text(118, &one, true),
+        kept_box(118, &one, true),
         "Il manque Zebras : 118 éléments de ce zoo sont gardés et reviendront avec le mod."
     );
     assert_eq!(
-        kept_box_text(1, &one, false),
+        kept_box(1, &one, false),
         "Zebras is missing: 1 thing in this zoo is kept and will come back with the mod."
     );
     assert_eq!(
-        kept_box_text(1, &one, true),
+        kept_box(1, &one, true),
         "Il manque Zebras : 1 élément de ce zoo est gardé et reviendra avec le mod."
     );
     assert_eq!(
-        kept_box_text(118, &[], false),
+        kept_box(118, &[], false),
         "The mods for 118 things in this zoo are missing. \
          They are kept and will come back with the mods."
     );
     assert_eq!(
-        kept_box_text(118, &[], true),
+        kept_box(118, &[], true),
         "Il manque les mods de 118 éléments de ce zoo. \
          Ils sont gardés et reviendront avec les mods."
     );
     assert_eq!(
-        kept_box_text(1, &[], false),
+        kept_box(1, &[], false),
         "The mod for 1 thing in this zoo is missing. It is kept and will come back with the mod."
     );
     assert_eq!(
-        kept_box_text(1, &[], true),
+        kept_box(1, &[], true),
         "Il manque le mod d'un élément de ce zoo. Il est gardé et reviendra avec le mod."
     );
 }
@@ -139,36 +175,61 @@ fn the_message_lines_say_what_waits_what_came_back_and_what_is_lost() {
     );
     assert_eq!(waiting_text(1, true), "1 élément attend un mod manquant.");
     assert_eq!(
-        back_text(3, 0, false),
+        back_text(3, 0, 0, false),
         "3 things came back with their mods."
     );
-    assert_eq!(back_text(1, 0, false), "1 thing came back with its mod.");
+    assert_eq!(back_text(1, 0, 0, false), "1 thing came back with its mod.");
     assert_eq!(
-        back_text(3, 0, true),
+        back_text(3, 0, 0, true),
         "3 éléments sont revenus avec leurs mods."
     );
-    assert_eq!(back_text(1, 0, true), "1 élément est revenu avec son mod.");
+    assert_eq!(back_text(1, 0, 0, true), "1 élément est revenu avec son mod.");
     assert_eq!(
-        back_text(3, 2, false),
+        back_text(3, 2, 0, false),
         "3 things came back with their mods. 2 more had no room left."
     );
     assert_eq!(
-        back_text(3, 2, true),
+        back_text(3, 2, 0, true),
         "3 éléments sont revenus avec leurs mods. 2 autres n'avaient plus de place."
     );
     assert_eq!(
-        back_text(3, 1, false),
+        back_text(3, 1, 0, false),
         "3 things came back with their mods. 1 more had no room left."
     );
     assert_eq!(
-        back_text(3, 1, true),
+        back_text(3, 1, 0, true),
         "3 éléments sont revenus avec leurs mods. 1 autre n'avait plus de place."
     );
+    // Some still wait for another mod.
+    assert_eq!(
+        back_text(41, 0, 12, false),
+        "41 things came back. 12 are still waiting for a missing mod."
+    );
+    assert_eq!(
+        back_text(41, 0, 12, true),
+        "41 éléments sont revenus. 12 attendent encore un mod manquant."
+    );
+    assert_eq!(
+        back_text(1, 0, 1, false),
+        "1 thing came back. 1 is still waiting for a missing mod."
+    );
+    assert_eq!(
+        back_text(1, 0, 1, true),
+        "1 élément est revenu. 1 attend encore un mod manquant."
+    );
+    assert_eq!(
+        back_text(41, 2, 12, false),
+        "41 things came back. 2 more had no room left. 12 are still waiting for a missing mod."
+    );
+    assert_eq!(
+        back_text(0, 2, 1, true),
+        "2 éléments n'avaient plus de place. 1 attend encore un mod manquant."
+    );
     // None came back and some found no room: only that.
-    assert_eq!(back_text(0, 2, false), "2 things had no room left.");
-    assert_eq!(back_text(0, 1, false), "1 thing had no room left.");
-    assert_eq!(back_text(0, 2, true), "2 éléments n'avaient plus de place.");
-    assert_eq!(back_text(0, 1, true), "1 élément n'avait plus de place.");
+    assert_eq!(back_text(0, 2, 0, false), "2 things had no room left.");
+    assert_eq!(back_text(0, 1, 0, false), "1 thing had no room left.");
+    assert_eq!(back_text(0, 2, 0, true), "2 éléments n'avaient plus de place.");
+    assert_eq!(back_text(0, 1, 0, true), "1 élément n'avait plus de place.");
     assert_eq!(
         damaged_text(false),
         "The things kept from missing mods are damaged and lost."
@@ -198,7 +259,7 @@ fn a_zoo_opened_without_its_mod_keeps_it_and_the_mod_brings_it_back() {
     let zebras = ["Zebras".to_string()];
     assert_eq!(
         gone.told,
-        [format!("message {}", kept_box_text(3, &zebras, fr))]
+        [format!("message {}", kept_box(3, &zebras, fr))]
     );
     assert!(gone.ids.is_empty());
     assert_eq!(gone.files.len(), 1, "{:?}", gone.files);
@@ -206,7 +267,7 @@ fn a_zoo_opened_without_its_mod_keeps_it_and_the_mod_brings_it_back() {
     let again = run(&gone.saved, &[], Profile::Enhanced);
     assert_eq!(again.told, [format!("line {}", waiting_text(3, fr))]);
     let back = run(&gone.saved, &on, Profile::Enhanced);
-    assert_eq!(back.told, [format!("line {}", back_text(3, 0, fr))]);
+    assert_eq!(back.told, [format!("line {}", back_text(3, 0, 0, fr))]);
     assert_eq!(back.ids, [7, 8, 9]);
     // And that is saved as plain records: nothing is kept any more.
     assert!(Zoo::addition(&back.saved).unwrap().keep.is_none());
@@ -226,7 +287,7 @@ fn the_original_keeps_nothing_says_lost_and_brings_nothing_back() {
     let original = run(&first.saved, &[], Profile::Faithful);
     assert_eq!(
         original.told,
-        [format!("message {}", box_text(3, &zebras, fr))]
+        [format!("message {}", lost_box(3, &zebras, fr))]
     );
     assert_eq!(original.files.len(), 1);
     assert!(Zoo::addition(&original.saved).unwrap().keep.is_none());
@@ -234,7 +295,7 @@ fn the_original_keeps_nothing_says_lost_and_brings_nothing_back() {
     // the mod on or off, and nothing comes back.
     for (mods, names) in [(&on[..], &[][..]), (&[][..], &zebras[..])] {
         let seen = run(&gone.saved, mods, Profile::Faithful);
-        assert_eq!(seen.told, [format!("message {}", box_text(3, names, fr))]);
+        assert_eq!(seen.told, [format!("message {}", lost_box(3, names, fr))]);
         assert!(seen.ids.is_empty());
         assert_eq!(seen.files.len(), 1);
         assert!(Zoo::addition(&seen.saved).unwrap().keep.is_none());
@@ -286,7 +347,7 @@ fn what_would_really_be_lost_wins_the_box_over_what_is_kept() {
         let install = crate::fixtures::Install::new("keep-fr", &[]);
         crate::bugreport::french(&install.0)
     };
-    assert_eq!(seen.told, [format!("message {}", box_text(1, &[], fr))]);
+    assert_eq!(seen.told, [format!("message {}", lost_box(1, &[], fr))]);
     // The kept one is in the save all the same.
     assert_eq!(
         Zoo::addition(&seen.saved)
@@ -333,20 +394,20 @@ fn the_pictures_of_the_kept_box_and_the_line() {
     let cases: [(&str, String, bool, Crop); 4] = [
         (
             "box-fr",
-            kept_box_text(118, &names(&["Zebras", "Tanks"]), true),
+            kept_box(118, &names(&["Zebras", "Tanks"]), true),
             true,
             (200, 200, 400, 200, 3),
         ),
         (
             "box-en",
-            kept_box_text(118, &names(&["Zebras", "Tanks"]), false),
+            kept_box(118, &names(&["Zebras", "Tanks"]), false),
             true,
             (200, 200, 400, 200, 3),
         ),
-        ("line-fr", back_text(3, 0, true), false, (0, 0, 800, 40, 2)),
+        ("line-fr", back_text(3, 0, 0, true), false, (0, 0, 800, 40, 2)),
         (
             "line-fr-room",
-            back_text(3, 2, true),
+            back_text(3, 2, 0, true),
             false,
             (0, 0, 800, 40, 2),
         ),
@@ -473,7 +534,7 @@ fn a_missing_fence_is_kept_and_the_box_says_so_but_the_original_loses_it() {
     let seen = run(&bytes, &[], Profile::Enhanced);
     assert_eq!(
         seen.told,
-        [format!("message {}", kept_box_text(1, &[], fr))]
+        [format!("message {}", kept_box(1, &[], fr))]
     );
     assert_eq!(
         Zoo::addition(&seen.saved)
@@ -485,6 +546,6 @@ fn a_missing_fence_is_kept_and_the_box_says_so_but_the_original_loses_it() {
         1
     );
     let original = run(&bytes, &[], Profile::Faithful);
-    assert_eq!(original.told, [format!("message {}", box_text(1, &[], fr))]);
+    assert_eq!(original.told, [format!("message {}", lost_box(1, &[], fr))]);
     assert!(Zoo::addition(&original.saved).unwrap().keep.is_none());
 }
