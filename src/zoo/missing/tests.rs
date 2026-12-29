@@ -108,3 +108,17 @@ fn counts_stop_at_the_largest_number() {
     m.ground.insert(1, u32::MAX);
     assert_eq!((m.count(Kind::Animals), m.total()), (u32::MAX, u32::MAX));
 }
+
+#[test]
+fn every_missing_mod_is_one_log_line_up_to_a_hundred_and_control_characters_are_left_out() {
+    let names = |n: usize| (0..n).map(|i| format!("Mod {i}")).collect::<Vec<_>>();
+    assert!(Missing::mod_lines(&[]).is_empty());
+    assert_eq!(
+        Missing::mod_lines(&["A\u{7}\nB".to_string()]),
+        ["rustyzoo:  mod A??B"]
+    );
+    assert_eq!(Missing::mod_lines(&names(100)).len(), 100);
+    let many = Missing::mod_lines(&names(1_000_000));
+    assert_eq!(many.len(), 101);
+    assert_eq!(many[100], "rustyzoo:  and 999900 more mods");
+}

@@ -228,6 +228,8 @@ pub struct Vfs {
     /// The names of the mods in use, and the folders of those that are folders (they may hold
     /// language libraries).
     mods: Vec<String>,
+    /// For each of `mods`: its name on the Mods page and where its sources end (mods come first).
+    spans: Vec<(String, usize)>,
     library_dirs: Vec<PathBuf>,
     /// How many archives stay open (see [`KEPT_OPEN`]).
     keep: usize,
@@ -284,6 +286,7 @@ impl Vfs {
             sources: Vec::new(),
             warnings: Vec::new(),
             mods: Vec::new(),
+            spans: Vec::new(),
             library_dirs: Vec::new(),
             keep,
         };

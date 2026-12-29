@@ -11,7 +11,7 @@ fn zoo() -> (Zoo, Money) {
 
 fn saved(profile: Profile) -> Vec<u8> {
     let (zoo, money) = zoo();
-    zoo.save(&money, profile).unwrap()
+    zoo.save(&money, profile, &Extra::default()).unwrap()
 }
 
 /// The writer's bytes alone.
@@ -234,11 +234,14 @@ fn a_length_past_the_end_stops_the_walk() {
 fn a_file_over_the_size_the_reader_accepts_is_left_without_the_addition() {
     let vers = Vers::of(Profile::Enhanced);
     let big = vec![0; MAX_SIZE];
-    assert_eq!(add(big.clone(), &vers), big);
-    let room = MAX_SIZE - super::add(Vec::new(), &vers).len();
+    assert_eq!(add(big.clone(), &vers, &Extra::default()), big);
+    let room = MAX_SIZE - super::add(Vec::new(), &vers, &Extra::default()).len();
     let fits = vec![0; room];
-    assert_eq!(add(fits, &vers).len(), MAX_SIZE);
-    assert_eq!(add(vec![0; room + 1], &vers).len(), room + 1);
+    assert_eq!(add(fits, &vers, &Extra::default()).len(), MAX_SIZE);
+    assert_eq!(
+        add(vec![0; room + 1], &vers, &Extra::default()).len(),
+        room + 1
+    );
 }
 
 #[test]
@@ -247,8 +250,8 @@ fn a_version_section_over_its_bound_is_not_written() {
         profile: "enhanced".into(),
         switches: vec!["x".repeat(8); 40_000],
     };
-    assert!(long.encode().len() > MAX_VERS);
-    let file = add(vec![1, 2, 3], &long);
+    assert!(long.encode().len() > MAX_SMALL);
+    let file = add(vec![1, 2, 3], &long, &Extra::default());
     assert_eq!(file, [&[1, 2, 3][..], &frame(1, &[])].concat());
 }
 
@@ -278,4 +281,186 @@ fn a_vers_after_the_last_section_the_reader_walks_is_not_read() {
     assert_eq!(super::read(&frame(1, &sections)).vers, None);
     sections.remove(0);
     assert!(super::read(&frame(1, &sections)).vers.is_some());
+}
+
+fn goals() -> Goals {
+    Goals {
+        files: vec!["maps/a.scn".into(), "freeform/unlock.scn".into()],
+        words: vec![
+            (0, String::new()),
+            (0, "cash".into()),
+            (1, "unlock".into()),
+            (1, "unlock".into()),
+        ],
+    }
+}
+
+fn extra() -> Extra {
+    Extra {
+        mods: vec!["Zebras".into(), "Tanks".into()],
+        goals: Some(goals()),
+    }
+}
+
+fn saved_with(extra: &Extra) -> Vec<u8> {
+    let (zoo, money) = zoo();
+    zoo.save(&money, Profile::Enhanced, extra).unwrap()
+}
+
+#[test]
+fn the_mods_and_the_goals_come_back_and_the_same_zoo_saved_twice_gives_the_same_bytes() {
+    let file = saved_with(&extra());
+    let read = back(&file);
+    assert_eq!(read.mods, Some(vec!["Zebras".to_string(), "Tanks".into()]));
+    assert_eq!(read.goals, Some(goals()));
+    assert!(read.vers.is_some() && read.notes.is_empty());
+    assert_eq!(file, saved_with(&extra()));
+    // A zoo read from it carries both.
+    let zoo = Zoo::parse(&file).unwrap();
+    assert_eq!(zoo.carried.mods, ["Zebras", "Tanks"]);
+    assert_eq!(zoo.carried.goals, Some(goals()));
+    // The bytes before the mark are the writer's, with or without them.
+    assert_eq!(&file[..plain().len()], &plain()[..]);
+}
+
+#[test]
+fn a_section_with_nothing_to_say_is_not_written() {
+    let bare = saved_with(&Extra::default());
+    assert_eq!(bare, saved(Profile::Enhanced));
+    let read = back(&bare);
+    assert_eq!((read.mods, read.goals), (None, None));
+    let only_goals = saved_with(&Extra {
+        goals: Some(goals()),
+        ..Extra::default()
+    });
+    let read = back(&only_goals);
+    assert_eq!((read.mods, read.goals), (None, Some(goals())));
+}
+
+#[test]
+fn a_file_cut_or_changed_anywhere_in_the_new_sections_loads_the_same_zoo_and_loses_only_what_it_hits()
+ {
+    let file = saved_with(&extra());
+    let start = plain().len();
+    let (want_mods, want_goals) = (extra().mods, goals());
+    for cut in start..=file.len() {
+        loads_the_same(&file[..cut], &format!("cut at {cut}"));
+        let read = Zoo::addition(&file[..cut]).unwrap();
+        assert_eq!(read.goals.is_some(), cut == file.len(), "cut at {cut}");
+        assert!(read.mods.as_ref().is_none_or(|m| *m == want_mods));
+    }
+    for at in start..file.len() {
+        let mut bytes = file.clone();
+        bytes[at] ^= 0x01;
+        loads_the_same(&bytes, &format!("byte {at}"));
+        let read = Zoo::addition(&bytes).unwrap();
+        assert!(
+            read.mods.as_ref().is_none_or(|m| *m == want_mods),
+            "byte {at}"
+        );
+        assert!(
+            read.goals.as_ref().is_none_or(|g| *g == want_goals),
+            "byte {at}"
+        );
+    }
+    // A change inside one section leaves the sections after it.
+    let mods_at = file.windows(4).position(|w| w == b"MODS").unwrap();
+    let mut bytes = file.clone();
+    bytes[mods_at + HEAD + 4] ^= 0xff;
+    let read = Zoo::addition(&bytes).unwrap();
+    assert_eq!((read.mods, read.goals), (None, Some(goals())));
+    assert!(read.vers.is_some() && read.notes.len() == 1);
+}
+
+#[test]
+fn a_mods_or_goal_section_that_does_not_decode_is_dropped_whatever_its_counts_say() {
+    let names = encode_mods(&["A".into()]);
+    let mut too_many = names.clone();
+    too_many[..4].copy_from_slice(&u32::MAX.to_le_bytes());
+    let mut more = names.clone();
+    more.push(0);
+    let mut bad = goals().encode();
+    let all = goals().encode();
+    let mut cut_parked = all.clone();
+    cut_parked.truncate(all.len() - 1);
+    let mut huge_words = all.clone();
+    huge_words[4 + 4 + 10 + 4 + 19..][..4].copy_from_slice(&u32::MAX.to_le_bytes());
+    bad[..4].copy_from_slice(&u32::MAX.to_le_bytes());
+    let mut parked = all.clone();
+    let at = parked.len() - 4;
+    parked[at..].copy_from_slice(&1u32.to_le_bytes());
+    for (tag, what, content) in [
+        (b"MODS", "count", too_many),
+        (b"MODS", "trailing byte", more),
+        (b"MODS", "empty", Vec::new()),
+        (b"GOAL", "files count", bad),
+        (b"GOAL", "the parked list is cut", cut_parked),
+        (b"GOAL", "a parked goal that is not there", parked),
+        (b"GOAL", "empty", Vec::new()),
+    ] {
+        let read = super::read(&frame(
+            1,
+            &[good(tag, &content), good(b"VERS", &vers("x", &[]))],
+        ));
+        assert_eq!((read.mods, read.goals), (None, None), "{what}");
+        assert_eq!(read.notes.len(), 1, "{what}");
+        assert!(read.vers.is_some(), "{what}: the section after it is read");
+    }
+    // A count the words back no more than the bytes do ends at the first one missing.
+    let read = super::read(&frame(1, &[good(b"GOAL", &huge_words)]));
+    assert_eq!(read.goals, None);
+}
+
+#[test]
+fn parked_goals_are_read_and_left_out_until_something_parks_them() {
+    let mut content = goals().encode();
+    let at = content.len() - 4;
+    content[at..].copy_from_slice(&2u32.to_le_bytes());
+    for (file, name, state) in [(0u32, "cash", 1u32), (1, "unlock", 3)] {
+        content.extend(file.to_le_bytes());
+        content.extend((name.len() as u32).to_le_bytes());
+        content.extend(name.as_bytes());
+        content.extend(state.to_le_bytes());
+    }
+    let read = super::read(&frame(1, &[good(b"GOAL", &content)]));
+    assert_eq!(read.goals, Some(goals()));
+}
+
+#[test]
+fn a_list_of_names_over_its_bound_is_not_written_and_the_others_still_are() {
+    let many = Extra {
+        mods: vec!["x".repeat(40); 7000],
+        goals: Some(goals()),
+    };
+    assert!(encode_mods(&many.mods).len() > MAX_SMALL);
+    let read = back(&saved_with(&many));
+    assert_eq!((read.mods, read.goals), (None, Some(goals())));
+    assert!(read.vers.is_some());
+    // One more name than fits in a section of tiny names is the same.
+    let tiny = vec!["".to_string(); MAX_SMALL / 4];
+    assert!(encode_mods(&tiny).len() > MAX_SMALL);
+    // A file of the most names that fit reads back whole.
+    let most = vec!["".to_string(); MAX_SMALL / 4 - 1];
+    let read = super::read(&frame(1, &[good(b"MODS", &encode_mods(&most))]));
+    assert_eq!(read.mods.map(|m| m.len()), Some(most.len()));
+}
+
+#[test]
+fn hostile_counts_cost_no_memory_and_a_name_over_the_text_limit_is_refused() {
+    // Four billion names promised, none there.
+    let mut content = u32::MAX.to_le_bytes().to_vec();
+    content.extend(0u32.to_le_bytes());
+    let read = super::read(&frame(1, &[good(b"MODS", &content)]));
+    assert_eq!(read.mods, None);
+    let mut long = 1u32.to_le_bytes().to_vec();
+    long.extend((MAX_TEXT as u32).to_le_bytes());
+    long.extend(vec![b'a'; MAX_TEXT]);
+    assert_eq!(super::read(&frame(1, &[good(b"MODS", &long)])).mods, None);
+    // Twenty thousand goals with one key: read in one pass.
+    let many = Goals {
+        files: vec!["a.scn".into()],
+        words: vec![(0, "g".into()); 20_000],
+    };
+    let read = super::read(&frame(1, &[good(b"GOAL", &many.encode())]));
+    assert_eq!(read.goals.map(|g| g.words.len()), Some(20_000));
 }

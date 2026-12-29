@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use super::{Failure, Source, Vfs, index_directory, open_archive};
+use super::{Failure, Source, Vfs, index_directory, normalise, open_archive};
 
 /// The archives directly in a folder (`files` is its index), the greatest lower-cased name first.
 pub(super) fn archives_of(files: &HashMap<String, PathBuf>) -> Vec<PathBuf> {
@@ -49,11 +49,29 @@ impl Vfs {
             sources: Vec::new(),
             warnings: Vec::new(),
             mods: Vec::new(),
+            spans: Vec::new(),
             library_dirs: Vec::new(),
             keep: 0,
         };
         vfs.add_mods(&[path.to_path_buf()], &mut 0);
         vfs
+    }
+
+    /// The mods in use, as the Mods page shows their names, in the order of use.
+    pub fn mod_names(&self) -> impl Iterator<Item = &str> {
+        self.spans.iter().map(|(shown, _)| shown.as_str())
+    }
+
+    /// The place in [`mod_names`](Vfs::mod_names) of the mod that owns the file `name`: the one
+    /// whose copy the search serves, when no folder of the game holds a file of that name. A mod
+    /// that only replaces a file of the game owns nothing.
+    pub fn mod_owner(&self, name: &str) -> Option<usize> {
+        let name = normalise(name);
+        let first = self.sources.iter().position(|s| s.has(&name))?;
+        let owner = self.spans.iter().position(|(_, end)| first < *end)?;
+        let game = self.spans.last().map_or(0, |(_, end)| *end);
+        let replaced = self.sources[game..].iter().any(|s| s.has(&name));
+        (!replaced).then_some(owner)
     }
 
     /// Appends an archive. Only the first `keep` stay open (`kept` counts them).
@@ -83,6 +101,8 @@ impl Vfs {
                 self.add_archive(&name, path, kept)
             };
             if used {
+                let shown = crate::mods::display(&name, path.is_dir()).to_string();
+                self.spans.push((shown, self.sources.len()));
                 self.mods.push(name);
             }
         }

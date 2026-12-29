@@ -136,3 +136,36 @@ fn without_mods_the_files_the_warnings_and_the_names_are_the_same() {
     assert_eq!(plain.directory_count(), with.directory_count());
     assert!(with.mods().is_empty() && with.library_dirs().is_empty());
 }
+
+#[test]
+fn a_mod_owns_the_files_it_serves_that_no_folder_of_the_game_has() {
+    let (install, mods) = game("pm-owner");
+    mods.archive("a.ztd", &[(TEST_AI, "A"), ("animals/only_a.ai", "1")]);
+    mods.archive(
+        "b.zip",
+        &[("animals/only_b.ai", "2"), ("animals/only_a.ai", "3")],
+    );
+    mods.write("Folder/animals/f.ai", b"F");
+    install.archive("dlupdate/zzy.ztd", &[("animals/patched.ai", "P")]);
+    mods.archive("c.ztd", &[("animals/patched.ai", "C")]);
+    let vfs = open(&install, &mods, "+a.ztd|+b.zip|+Folder|+c.ztd");
+    // The Mods page shows an archive without its ending.
+    assert_eq!(
+        vfs.mod_names().collect::<Vec<_>>(),
+        ["a", "b", "Folder", "c"]
+    );
+    let owner = |name: &str| vfs.mod_owner(name);
+    assert_eq!(owner("animals/only_a.ai"), Some(0));
+    assert_eq!(owner("ANIMALS\\Only_B.ai"), Some(1));
+    assert_eq!(owner("animals/f.ai"), Some(2));
+    // A mod that replaces a file of the game, or of its update folder, owns nothing.
+    assert_eq!(owner(TEST_AI), None);
+    assert_eq!(owner("animals/patched.ai"), None);
+    assert_eq!(owner("animals/nobody.ai"), None);
+    assert_eq!(owner(""), None);
+    // No mod: nobody owns anything.
+    let vfs = open(&install, &mods, "-a.ztd|-b.zip|-Folder|-c.ztd");
+    assert_eq!(vfs.mod_names().count(), 0);
+    assert_eq!(vfs.mod_owner(TEST_AI), None);
+    assert_eq!(vfs.mod_owner("animals/f.ai"), None);
+}

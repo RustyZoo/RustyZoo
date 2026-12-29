@@ -228,7 +228,7 @@ fn behaviour(w: &mut W, children: usize) {
     }
 }
 
-fn scenery(v: u32, id: u32, name: &str) -> Vec<u8> {
+pub(crate) fn scenery(v: u32, id: u32, name: &str) -> Vec<u8> {
     let mut w = W::default();
     w.z(4);
     base(&mut w, v, 2, id, name);

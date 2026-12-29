@@ -168,6 +168,7 @@ fn land_into_water_is_refused_under_a_held_crate_unless_its_species_swims() {
             icon: String::new(),
             help: 0,
             listed: true,
+            file: String::new(),
         },
         Type {
             kind: 1,
@@ -176,6 +177,7 @@ fn land_into_water_is_refused_under_a_held_crate_unless_its_species_swims() {
             icon: String::new(),
             help: 0,
             listed: true,
+            file: String::new(),
         },
     ];
     // The otter lives in water alone, the zebra on land.

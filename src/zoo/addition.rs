@@ -4,7 +4,8 @@
 //! drops it. Reading never fails: a part that cannot be used is left out and said in [`Addition::notes`].
 //!
 //! [`add`] is the one function that puts the addition behind the bytes of the zoo writer; every way
-//! of saving goes through [`Zoo::save`](super::Zoo::save). The reader walks at most
+//! of saving goes through [`Zoo::save`](super::Zoo::save). It holds the version of the game, the
+//! mods the zoo uses and the goals by name. The reader walks at most
 //! [`MAX_SECTIONS`] sections and says at most one line for each, so its time and its notes do not
 //! grow with a hostile file.
 
@@ -18,9 +19,11 @@ const MARK: &[u8; 8] = b"RustyZoo";
 const LAYOUT: u32 = 1;
 /// The tag, the length and the check word that start a section.
 const HEAD: usize = 16;
-/// The most a `VERS` section holds.
-const MAX_VERS: usize = 256 * 1024;
+/// The most a `VERS`, `MODS` or `GOAL` section holds.
+const MAX_SMALL: usize = 256 * 1024;
 const VERS: &[u8; 4] = b"VERS";
+const MODS: &[u8; 4] = b"MODS";
+const GOAL: &[u8; 4] = b"GOAL";
 /// The longest text of a section (the `str` of the zoo format).
 const MAX_TEXT: usize = 4096;
 /// The most sections the reader walks; the rest is left out with one note, so that a hostile file
@@ -86,32 +89,135 @@ fn read_text(data: &mut &[u8]) -> Option<String> {
     String::from_utf8(bytes.to_vec()).ok()
 }
 
+/// The goals of a scenario by name (mods 27): the goal files, then one entry per state word of the
+/// scenario block, in the order of the words.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Goals {
+    /// The goal files, normalised, each once; the scenario file first.
+    pub files: Vec<String>,
+    /// For each state word: the index of its file in `files`, and the name of its section.
+    pub words: Vec<(u32, String)>,
+}
+
+impl Goals {
+    fn encode(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend((self.files.len() as u32).to_le_bytes());
+        self.files.iter().for_each(|f| text(&mut out, f));
+        out.extend((self.words.len() as u32).to_le_bytes());
+        for (file, name) in &self.words {
+            out.extend(file.to_le_bytes());
+            text(&mut out, name);
+        }
+        // The goals a missing mod parked: none are written yet (mods 27 point 6).
+        out.extend(0u32.to_le_bytes());
+        out
+    }
+
+    /// The section's content, or `None` when it is not exactly goals. The third list is checked
+    /// and left out: nothing parks a goal yet.
+    fn decode(mut data: &[u8]) -> Option<Goals> {
+        let data = &mut data;
+        let count = |data: &mut &[u8]| -> Option<usize> {
+            Some(u32::from_le_bytes(take(data, 4)?.try_into().ok()?) as usize)
+        };
+        // Each count is checked by the strings it promises: the first one missing ends the read,
+        // so nothing is reserved for a count the bytes do not back.
+        let files = (0..count(data)?)
+            .map(|_| read_text(data))
+            .collect::<Option<Vec<_>>>()?;
+        let words = (0..count(data)?)
+            .map(|_| Some((count(data)? as u32, read_text(data)?)))
+            .collect::<Option<Vec<_>>>()?;
+        for _ in 0..count(data)? {
+            let _ = (count(data)?, read_text(data)?, count(data)?);
+        }
+        data.is_empty().then_some(Goals { files, words })
+    }
+}
+
+/// The names of `MODS`.
+fn encode_mods(names: &[String]) -> Vec<u8> {
+    let mut out = (names.len() as u32).to_le_bytes().to_vec();
+    names.iter().for_each(|n| text(&mut out, n));
+    out
+}
+
+fn decode_mods(mut data: &[u8]) -> Option<Vec<String>> {
+    let data = &mut data;
+    let count = u32::from_le_bytes(take(data, 4)?.try_into().ok()?) as usize;
+    let names = (0..count)
+        .map(|_| read_text(data))
+        .collect::<Option<Vec<_>>>()?;
+    data.is_empty().then_some(names)
+}
+
+/// What the addition of the file a zoo was read from said of its mods and goals (mods 26, 27). It
+/// is not part of the zoo that is compared: two equal zoos can come from files that differ there.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Carried {
+    pub mods: Vec<String>,
+    pub goals: Option<Goals>,
+}
+
+impl PartialEq for Carried {
+    fn eq(&self, _: &Carried) -> bool {
+        true
+    }
+}
+
+/// What a zoo adds after its last section, besides the version.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Extra {
+    /// The mods the zoo uses (mods 26), in the order of the Mods page, then the carried names.
+    pub mods: Vec<String>,
+    /// The goals by name, when the zoo has a scenario.
+    pub goals: Option<Goals>,
+}
+
 /// The sections of the layout that were read.
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct Addition {
     pub vers: Option<Vers>,
+    pub mods: Option<Vec<String>>,
+    pub goals: Option<Goals>,
     /// What was left out and why, one line each, for the log.
     pub notes: Vec<String>,
 }
 
-/// The bytes of `file`, a zoo as the writer made it, followed by the addition of a game `vers`. A
-/// failure to build the addition is a log line and the file stays as it is; so it does when the
-/// file and the addition would pass the size the reader accepts.
-pub(crate) fn add(mut file: Vec<u8>, vers: &Vers) -> Vec<u8> {
-    let content = vers.encode();
+/// Puts the section `tag` of `content` after `extra`. A section over its bound is not written,
+/// with one log line.
+fn put(extra: &mut Vec<u8>, tag: &[u8; 4], content: Vec<u8>) {
+    if content.len() > MAX_SMALL {
+        crate::logln!(
+            "rustyzoo: warning: save: the {} section is too long and is left out",
+            tag.escape_ascii()
+        );
+        return;
+    }
+    let mut check = Fnv::default();
+    check.put(&content);
+    extra.extend(tag);
+    extra.extend((content.len() as u32).to_le_bytes());
+    extra.extend(check.finish().to_le_bytes());
+    extra.extend(content);
+}
+
+/// The bytes of `file`, a zoo as the writer made it, followed by the addition of a game `vers`
+/// with what the zoo `more` says. A section with nothing to say is not written. A failure to
+/// build the addition is a log line and the file stays as it is; so it does when the file and the
+/// addition would pass the size the reader accepts.
+pub(crate) fn add(mut file: Vec<u8>, vers: &Vers, more: &Extra) -> Vec<u8> {
     let mut extra = [&MARK[..], &LAYOUT.to_le_bytes()].concat();
-    if content.len() > MAX_VERS {
-        crate::logln!("rustyzoo: warning: save: the version section is too long and is left out");
-    } else {
-        let mut check = Fnv::default();
-        check.put(&content);
-        extra.extend(VERS);
-        extra.extend((content.len() as u32).to_le_bytes());
-        extra.extend(check.finish().to_le_bytes());
-        extra.extend(content);
+    put(&mut extra, VERS, vers.encode());
+    if !more.mods.is_empty() {
+        put(&mut extra, MODS, encode_mods(&more.mods));
+    }
+    if let Some(goals) = &more.goals {
+        put(&mut extra, GOAL, goals.encode());
     }
     if file.len() + extra.len() > MAX_SIZE {
-        crate::logln!("rustyzoo: warning: save: the file is too big for a version section");
+        crate::logln!("rustyzoo: warning: save: the file is too big for its addition");
         return file;
     }
     file.extend(extra);
@@ -176,20 +282,29 @@ pub(crate) fn read(rest: &[u8]) -> Addition {
         let mut sum = Fnv::default();
         sum.put(content);
         let good = sum.finish() == check;
-        match (&tag, good) {
-            (VERS, true) => match Vers::decode(content) {
-                Some(v) => found.vers = Some(v),
-                None => found
-                    .notes
-                    .push("a VERS section does not decode and is left out".into()),
-            },
-            (VERS, false) => found
-                .notes
-                .push("a VERS section fails its check and is left out".into()),
-            _ => found.notes.push(format!(
+        let known = [VERS, MODS, GOAL].contains(&&tag);
+        if !known {
+            found.notes.push(format!(
                 "a section {} is not known and is skipped",
                 tag.escape_ascii()
-            )),
+            ));
+        } else if !good {
+            found.notes.push(format!(
+                "a {} section fails its check and is left out",
+                tag.escape_ascii()
+            ));
+        } else {
+            let ok = match &tag {
+                VERS => Vers::decode(content).map(|v| found.vers = Some(v)),
+                MODS => decode_mods(content).map(|m| found.mods = Some(m)),
+                _ => Goals::decode(content).map(|g| found.goals = Some(g)),
+            };
+            if ok.is_none() {
+                found.notes.push(format!(
+                    "a {} section does not decode and is left out",
+                    tag.escape_ascii()
+                ));
+            }
         }
     }
     found

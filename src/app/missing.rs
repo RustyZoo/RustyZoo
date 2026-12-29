@@ -23,23 +23,107 @@ const COPIES: u32 = 99;
 /// How much of the zoo's file name a copy keeps, so that its name still fits.
 const STEM: usize = 120;
 
-/// The text of the box: the count of things, and what to do. The detail is in the log file.
-pub(super) fn box_text(n: u32, fr: bool) -> String {
+/// How many names the box shows, and how much room they may take together, in the unit of
+/// [`width`]: a box holds three lines and never scrolls, so a long name is cut at its end. The room
+/// is what three names of the widest letters leave in the French text with a six-digit count.
+const SHOWN: usize = 3;
+const ROOM: usize = 44;
+/// The room in the message of a missing scenario file, which says more before the names: one name,
+/// then how many more.
+const SCENARIO_ROOM: usize = 16;
+
+/// How wide `c` is in the font of the box: a thin letter 1, a capital 3, `W`, `M` and `m` 4, most 2.
+fn width(c: char) -> usize {
+    match c {
+        'W' | 'M' | 'm' | 'w' | '@' | '%' => 4,
+        'I' | 'i' | 'l' | 'j' | 't' | 'f' | 'r' | '.' | ',' | ':' | ';' | '\'' | '!' | '|'
+        | ' ' | '(' | ')' | '[' | ']' | '-' => 1,
+        c if c.is_uppercase() => 3,
+        _ => 2,
+    }
+}
+
+/// `name` for a box: no control character, and cut with `...` when wider than `room`.
+fn cut(name: &str, room: usize) -> String {
+    let plain: String = name
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let plain = plain.trim();
+    if plain.chars().map(width).sum::<usize>() <= room {
+        return plain.to_string();
+    }
+    let (mut kept, mut used) = (String::new(), 0);
+    for c in plain.chars() {
+        used += width(c);
+        if used + 3 > room {
+            break;
+        }
+        kept.push(c);
+    }
+    format!("{}...", kept.trim_end())
+}
+
+/// The names of the mods that are missing, as a short list: three at most, then how many more.
+/// Whether the list is one name alone, for the verb.
+fn name_list(names: &[String], fr: bool, (most, room): (usize, usize)) -> (String, bool) {
+    let shown = names.len().min(most);
+    let cut: Vec<String> = (names.iter().take(shown))
+        .map(|n| cut(n, room / shown))
+        .collect();
+    let rest = names.len() - shown;
+    let (and, more) = match (fr, rest) {
+        (true, 1) => ("et", "1 autre".to_string()),
+        (true, n) => ("et", format!("{n} autres")),
+        (false, 1) => ("and", "1 more".to_string()),
+        (false, n) => ("and", format!("{n} more")),
+    };
+    let list = match cut.split_last() {
+        _ if rest > 0 => format!("{} {and} {more}", cut.join(", ")),
+        Some((last, [])) => last.clone(),
+        Some((last, head)) => format!("{} {and} {last}", head.join(", ")),
+        None => String::new(),
+    };
+    (list, cut.len() == 1 && rest == 0)
+}
+
+/// The text of the box: the missing mods by name when the file names them, the count of things,
+/// and what happens when the zoo is saved. The detail is in the log file.
+pub(super) fn box_text(n: u32, names: &[String], fr: bool) -> String {
+    if names.is_empty() {
+        return match (fr, n == 1) {
+            (false, true) => "The mod for 1 thing in this zoo is missing. \
+                 If you save without it, that thing will be lost."
+                .to_string(),
+            (false, false) => format!(
+                "The mods for {n} things in this zoo are missing. \
+                 If you save without them, those things will be lost."
+            ),
+            (true, true) => "Il manque le mod d'un élément de ce zoo. \
+                 Si vous sauvegardez sans lui, cet élément sera perdu."
+                .to_string(),
+            (true, false) => format!(
+                "Il manque les mods de {n} éléments de ce zoo. \
+                 Si vous sauvegardez sans eux, ces éléments seront perdus."
+            ),
+        };
+    }
+    let (list, one) = name_list(names, fr, (SHOWN, ROOM));
     match (fr, n == 1) {
-        (false, true) => "The mod for 1 thing in this zoo is missing. \
-             If you save without it, that thing will be lost."
-            .to_string(),
+        (false, true) => format!(
+            "{list} {} missing: 1 thing in this zoo will be lost if you save.",
+            if one { "is" } else { "are" }
+        ),
         (false, false) => format!(
-            "The mods for {n} things in this zoo are missing. \
-             If you save without them, those things will be lost."
+            "{list} {} missing: {n} things in this zoo will be lost if you save.",
+            if one { "is" } else { "are" }
         ),
-        (true, true) => "Il manque le mod d'un élément de ce zoo. \
-             Si vous sauvegardez sans lui, cet élément sera perdu."
-            .to_string(),
-        (true, false) => format!(
-            "Il manque les mods de {n} éléments de ce zoo. \
-             Si vous sauvegardez sans eux, ces éléments seront perdus."
-        ),
+        (true, true) => {
+            format!("Il manque {list} : 1 élément de ce zoo sera perdu si vous sauvegardez.")
+        }
+        (true, false) => {
+            format!("Il manque {list} : {n} éléments de ce zoo seront perdus si vous sauvegardez.")
+        }
     }
 }
 
@@ -58,15 +142,24 @@ const NO_COPY: (&str, &str) = (
      Sauvegardez-le sous un autre nom.",
 );
 
-/// What the player reads when a scenario file the zoo needs is not there.
-pub(super) fn scenario_text(file: &str, fr: bool) -> String {
+/// What the player reads when a scenario file the zoo needs is not there, and the mods the zoo
+/// names that are not on, when there are any.
+pub(super) fn scenario_text(file: &str, names: &[String], fr: bool) -> String {
+    if names.is_empty() {
+        return match fr {
+            true => format!(
+                "Ce zoo a besoin du fichier {file}, qui n'est pas là. \
+                 Il manque probablement un mod."
+            ),
+            false => format!(
+                "This zoo needs the file {file}, which is not here. A mod is probably missing."
+            ),
+        };
+    }
+    let (list, _) = name_list(names, fr, (1, SCENARIO_ROOM));
     match fr {
-        true => format!(
-            "Ce zoo a besoin du fichier {file}, qui n'est pas là. Il manque probablement un mod."
-        ),
-        false => {
-            format!("This zoo needs the file {file}, which is not here. A mod is probably missing.")
-        }
+        true => format!("Ce zoo a besoin du fichier {file}, qui n'est pas là. Il manque : {list}."),
+        false => format!("This zoo needs the file {file}, which is not here. Missing: {list}."),
     }
 }
 
@@ -156,12 +249,16 @@ impl App<'_> {
             self.notes.old = Some(path.to_path_buf());
         }
         if self.notes.clock.is_none() {
-            return lost.line(&what).iter().for_each(|l| crate::sayln!("{l}"));
+            let lines = lost
+                .line(&what)
+                .into_iter()
+                .chain(Missing::mod_lines(lost.mods()));
+            return lines.for_each(|l| crate::sayln!("{l}"));
         }
         lost.say(&what);
         if saved {
             let fr = crate::bugreport::french(self.renderer.vfs().root());
-            self.say(&box_text(lost.records(), fr));
+            self.say(&box_text(lost.records(), lost.mods(), fr));
         }
     }
 
@@ -199,5 +296,7 @@ impl App<'_> {
     }
 }
 
+#[cfg(test)]
+mod names_tests;
 #[cfg(test)]
 mod tests;

@@ -356,6 +356,7 @@ pub(super) fn read(r: &mut Reader, section: &mut &'static str, money: &mut Money
         kept,
         awards,
         missing: std::mem::take(&mut r.missing),
+        carried: Default::default(),
     })
 }
 
