@@ -211,7 +211,7 @@ pub(super) fn record(
 }
 
 /// The file with the things and one record for each of the six exhibits.
-fn bytes() -> Vec<u8> {
+pub(crate) fn bytes() -> Vec<u8> {
     bytes_of(&things())
 }
 

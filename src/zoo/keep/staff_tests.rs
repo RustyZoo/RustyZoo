@@ -35,7 +35,8 @@ struct Make {
     north: [Piece; 2],
     /// The walls between One and Two and between Two and Three.
     walls: [Piece; 2],
-    /// Whether One has a gate.
+    /// Whether One can have a gate; if not, its outer sides are all of the fence of Yaks, which
+    /// has none.
     gate: bool,
 }
 
@@ -77,10 +78,10 @@ fn file(make: Make, people: &[Person]) -> Vec<u8> {
     for (n, x0) in [1, 4, 7].into_iter().enumerate() {
         all.extend(ring(&mut id, (x0, 1, x0 + 2, 3), |(x, _), d| {
             match (n, x - x0, d) {
+                (0, _, 0 | 4 | 6) if !make.gate => Some(YRAIL),
                 (0, 0..=1, 0) => Some(make.north[x as usize - 1]),
                 (0 | 1, _, 2) => Some(make.walls[n]),
                 (1 | 2, _, 6) => None,
-                (0, 1, 4) if !make.gate => Some(RAIL),
                 (_, 1, 4) => Some(GATE),
                 _ => Some(RAIL),
             }
@@ -527,13 +528,13 @@ fn people_in_a_land_exhibit_that_closes_are_not_moved_and_without_a_gate_they_go
     // nobody of another exhibit, and nobody at a load where no piece came back.
     let closed = Make {
         gate: false,
-        ..NORTH
+        ..PLAIN
     };
     let zoo = file(closed, &people);
-    assert_eq!(places(&play(&zoo, "Z")), was);
+    assert_eq!(places(&play(&zoo, "Y")), was);
     let off = play(&zoo, "");
     assert_eq!(places(&off), was);
-    let back = play(&saved(&off, ""), "Z");
+    let back = play(&saved(&off, ""), "Y");
     assert_eq!(places(&back), [(2, 0), (3, 4), was[2], was[3]]);
     // At the centre of the tile, at rest, and on the lists of the map.
     let place = back.find(50).unwrap();
@@ -553,18 +554,42 @@ fn people_in_a_land_exhibit_that_closes_are_not_moved_and_without_a_gate_they_go
 fn people_in_a_tank_that_closes_go_out_but_for_a_diver_and_a_user_of_a_building() {
     let people = [
         (50, MAN, (9, 6), vec![]),
+        (51, MAN, (9, 6), vec![]),
         (40, KEEPER, (8, 6), vec![]),
         (41, ("keeper", "diver"), (9, 5), vec![]),
         (42, ("helicopter", "heli"), (9, 7), vec![]),
     ];
-    let back = play(&saved(&play(&file(PLAIN, &people), ""), ""), "Z");
-    let tank = back.tile_index(9, 6).and_then(|t| back.tank_at(t));
-    assert!(tank.is_some());
-    // The tank of this zoo has no gate: the nearest tile of the grounds.
-    assert_eq!(
-        [50, 40, 41].map(|id| at(&back, id)),
-        [(9, 4), (7, 6), (9, 5)]
-    );
+    let bytes = saved(&play(&file(PLAIN, &people), ""), "");
+    let tank_of = |live: &World| live.tank_at(live.tile_index(9, 6).unwrap());
+    let places = |live: &World| [50, 51, 40, 41].map(|id| at(live, id));
+    // A tank whose wall has no gate: the nearest tile of the grounds.
+    let back = play(&bytes, "Z");
+    assert!(tank_of(&back).is_some());
+    assert_eq!(places(&back), [(9, 4), (9, 4), (7, 6), (9, 5)]);
+    // One that has a gate: the tile outside it. Man 51 is in a building, a helicopter flies.
+    let with = |cat: &mut Catalogue| {
+        let wall = "[TankFence]\n[Characteristics/Integers]\ncIsShowFence=1\n";
+        cat.push(kind("tankwall", "ztank", "g", wall));
+        cat.push(kind("building", "hut", "b", ""));
+        cat.push(kind("helicopter", "heli", "m", ""));
+    };
+    let mut cat = types("Z");
+    with(&mut cat);
+    let mut zoo = open(&bytes, &cat);
+    let mut hut = crate::unit::testing::entity("building", "hut", 60, (13 * 64, 64), 0);
+    hut.subtype = "b".into();
+    let mut record = fresh::building_new(1.0, 0);
+    record.users.push((51, 0));
+    hut.common.as_mut().unwrap().building = Some(record);
+    zoo.entities.push(hut);
+    let mut live = world(zoo, &cat);
+    let tank = tank_of(&live).unwrap();
+    let (_, outside) = crate::staff::service::gate_tiles(&live, tank).unwrap();
+    live.let_people_out(&cat);
+    let out = ((outside % 14) as i32, (outside / 14) as i32);
+    assert!(out != (9, 4) && live.exhibits().region(outside) != Some(tank));
+    assert_eq!(places(&live), [out, (9, 6), out, (9, 5)]);
+    assert_eq!(at(&live, 42), (9, 7));
 }
 
 /// The addition of a save with parked assignments, cut at every offset and with each byte changed:

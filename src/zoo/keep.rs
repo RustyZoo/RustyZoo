@@ -642,7 +642,7 @@ impl Zoo {
 
 pub(crate) mod exhibit;
 #[cfg(test)]
-mod fence_tests;
+pub(crate) mod fence_tests;
 #[cfg(test)]
 mod staff_tests;
 #[cfg(test)]

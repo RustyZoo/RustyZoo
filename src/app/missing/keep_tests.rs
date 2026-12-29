@@ -277,6 +277,50 @@ fn a_zoo_opened_without_its_mod_keeps_it_and_the_mod_brings_it_back() {
 }
 
 #[test]
+fn what_still_waits_is_said_when_a_part_is_back() {
+    let (_keep, on) = zebras();
+    let thing = |id: u32, name: &'static str| {
+        let mut body = crate::zoo::tests::scenery(106, id, "Z");
+        body[4..8].copy_from_slice(&(64 * (id as i32 - 6) + 32).to_le_bytes());
+        body[8..12].copy_from_slice(&96i32.to_le_bytes());
+        ("food", "food", name, body)
+    };
+    let things = [thing(7, "zeb"), thing(8, "oth"), thing(9, "zeb")];
+    let bytes = crate::zoo::tests::file(106, 8, 8, &[], &things);
+    let fr = {
+        let install = crate::fixtures::Install::new("keep-fr", &[]);
+        crate::bugreport::french(&install.0)
+    };
+    let gone = run(&bytes, &[], Profile::Enhanced);
+    let back = run(&gone.saved, &on, Profile::Enhanced);
+    assert_eq!(back.told, [format!("line {}", back_text(2, 0, 1, fr))]);
+    assert_eq!(back.ids, [7, 9]);
+    // What this load skips itself is in the box, not on the line.
+    let first = run(&bytes, &on, Profile::Enhanced);
+    assert_eq!(first.told, [format!("message {}", kept_box(1, &[], fr))]);
+}
+
+#[test]
+fn the_player_is_told_of_the_animals_once_when_exhibits_open() {
+    let bytes = crate::zoo::keep::fence_tests::bytes();
+    let first = run(&bytes, &[], Profile::Enhanced);
+    let fr = {
+        let install = crate::fixtures::Install::new("keep-fr", &[]);
+        crate::bugreport::french(&install.0)
+    };
+    // The small box of the test has no room for the sentence: it goes on the message line.
+    assert!(first.told[0].starts_with("message ") && first.told.len() == 2);
+    assert_eq!(first.told[1], format!("line {}", escape_text(fr)));
+    // They opened at that load: the next one says only what waits.
+    let again = run(&first.saved, &[], Profile::Enhanced);
+    assert_eq!(again.told.len(), 1, "{:?}", again.told);
+    assert!(!again.told[0].contains(escape_text(fr)));
+    // The Original keeps no exhibit, and says what is lost.
+    let original = run(&bytes, &[], Profile::Faithful);
+    assert_eq!(original.told.len(), 1);
+}
+
+#[test]
 fn the_original_keeps_nothing_says_lost_and_brings_nothing_back() {
     let (_keep, on) = zebras();
     let first = run(&zoo_of_zebras(3), &on, Profile::Enhanced);
