@@ -400,7 +400,7 @@ fn a_tank_closes_again_with_its_water_and_a_new_schedule() {
     let kept = &live.zoo.carried.keep.exhibits;
     let shows: Vec<_> = kept
         .iter()
-        .filter_map(|e| exhibit::read(e, 1033))
+        .filter_map(|e| exhibit::read(e))
         .map(|r| r.0.4.is_some())
         .collect();
     assert!(shows.len() == 6 && shows.iter().all(|s| !s));
@@ -546,11 +546,11 @@ fn the_first_form_of_the_section_has_no_exhibit_count_and_is_still_read() {
     let mut old = live.zoo.carried.keep.clone();
     old.exhibits.clear();
     let content = old.encode();
-    // The first form ends with the last record: no count of exhibit records follows.
-    let first = &content[..content.len() - 4];
-    let (keep, out) = Keep::decode(first).unwrap();
+    // The first form ends with the last record, and so does a section with no exhibit record.
+    let (keep, out) = Keep::decode(&content).unwrap();
     assert_eq!((keep.records.len(), keep.exhibits.len(), out), (22, 0, 0));
-    assert_eq!(Keep::decode(&content).unwrap().0.records, keep.records);
+    let counted = [&content[..], &0u32.to_le_bytes()].concat();
+    assert_eq!(Keep::decode(&counted).unwrap().0.records, keep.records);
     // And such a section is kept as it is until something comes back: the zoo has its records.
     assert_eq!(
         Keep::decode(&live.zoo.carried.keep.encode())
@@ -572,7 +572,6 @@ fn hostile_counts_and_records_of_exhibits_cost_nothing() {
         ..Keep::default()
     }
     .encode();
-    records.truncate(records.len() - 4);
     // Four billion records of no bytes, and a record with a show, which is not ours.
     let mut hostile = records.clone();
     hostile.extend(u32::MAX.to_le_bytes());
@@ -587,7 +586,7 @@ fn hostile_counts_and_records_of_exhibits_cost_nothing() {
     // A record of a name past 4096 bytes, and a count the bytes do not back.
     let mut long = records.clone();
     long.extend(1u32.to_le_bytes());
-    long.extend([0; 8]);
+    long.extend([0; 12]);
     long.extend(5000u32.to_le_bytes());
     assert!(Keep::decode(&long).is_none());
     // Records without a piece that waits for them are dropped.

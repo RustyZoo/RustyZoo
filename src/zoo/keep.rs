@@ -60,8 +60,8 @@ pub(crate) struct Left {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Keep {
     pub records: Vec<Left>,
-    /// The exhibit records the pieces that wait need (mods 28.2), each as a habitat record of
-    /// version 106 with no show info.
+    /// The exhibit records the pieces that wait need (mods 28.2), each as the locale of its file
+    /// and a habitat record of version 106 with no show info, written in that locale.
     pub exhibits: Vec<Vec<u8>>,
     /// The bytes the records and the exhibits take in the section, which are bounded by [`BOUND`].
     pub(super) bytes: usize,
@@ -141,7 +141,7 @@ impl Keep {
     }
 
     /// The content of the section: the records, each with its names, language, counter,
-    /// neighbour and body, then the exhibit records.
+    /// neighbour and body, then the count and the exhibit records when there are any.
     pub(super) fn encode(&self) -> Vec<u8> {
         let mut out = (self.records.len() as u32).to_le_bytes().to_vec();
         for l in &self.records {
@@ -154,11 +154,12 @@ impl Keep {
             }
             out.extend(&l.body);
         }
-        // The exhibit records stay as long as a piece waits for them (mods 28.2 point 3).
-        let exhibits = &self.exhibits[..];
-        let exhibits = if self.has_pieces() { exhibits } else { &[] };
-        out.extend((exhibits.len() as u32).to_le_bytes());
-        exhibits.iter().for_each(|e| out.extend(e));
+        // The exhibit records stay as long as a piece waits for them (mods 28.2 point 3); with
+        // none, the section ends with the records.
+        if self.has_pieces() && !self.exhibits.is_empty() {
+            out.extend((self.exhibits.len() as u32).to_le_bytes());
+            self.exhibits.iter().for_each(|e| out.extend(e));
+        }
         out
     }
 
@@ -199,7 +200,7 @@ impl Keep {
         }
         if !data.is_empty() {
             let count = u32_of(data)? as usize;
-            if count > data.len() / HABITAT_MIN {
+            if count > data.len() / (HABITAT_MIN + 4) {
                 return None;
             }
             for _ in 0..count {

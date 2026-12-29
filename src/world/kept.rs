@@ -4,6 +4,7 @@
 
 use super::World;
 use crate::exhibit::{EXTERIOR, GROUNDS};
+use crate::zoo::{HabitatInfo, Tank};
 use crate::zoo::keep::exhibit;
 use std::collections::{HashMap, HashSet};
 
@@ -18,10 +19,12 @@ impl World {
 
     /// Keeps and gives out the exhibit records of the load, once the exhibits are made from the
     /// fences and before their records are applied: each record the zoo held is given to the
-    /// exhibit that holds its first tile when a piece that came back bounds it, so it takes its
-    /// name, statistics, gate and water as stored; the ones left stay kept while a piece waits,
-    /// with the stray records of this file (28.2 point 1).
-    pub(super) fn load_kept_exhibits(&mut self) {
+    /// exhibit that holds its first tile when a piece that came back bounds it and no other held
+    /// record lands there (28.4 point 8), so it takes its name, statistics, gate and water as
+    /// stored; the ones left stay kept while a piece waits, with the stray records of this file
+    /// (28.2 point 1). Which records of the file take the name of the exhibit from their own
+    /// locale, by their place in the list.
+    pub(super) fn load_kept_exhibits(&mut self) -> HashMap<usize, bool> {
         let mut keep = std::mem::take(&mut self.zoo.carried.keep);
         let fresh = match keep.has_pieces() {
             true => self.stray_records(),
@@ -31,9 +34,26 @@ impl World {
         let mut left = Vec::new();
         let bounded = self.bounded_by_pieces();
         let mut at = self.record_places();
-        for bytes in held {
-            if !self.give_exhibit(&bytes, &bounded, &mut at) {
-                left.push(bytes);
+        let read: Vec<_> = held
+            .iter()
+            .map(|bytes| {
+                let ((tile, place, tank, info, _), locale, _) = exhibit::read(bytes)?;
+                Some((self.exhibit_at(tile)?, locale, (tile, place), tank, info))
+            })
+            .collect();
+        let mut count: HashMap<u32, u32> = HashMap::new();
+        read.iter()
+            .flatten()
+            .for_each(|r| *count.entry(r.0).or_default() += 1);
+        let mut named = HashMap::new();
+        for (bytes, record) in held.into_iter().zip(read) {
+            let given = record.filter(|r| bounded.contains(&r.0) && count[&r.0] == 1);
+            match given {
+                Some((r, locale, place, tank, info)) => {
+                    let n = self.give_exhibit(r, place, tank, info, &mut at);
+                    named.insert(n, locale == self.language.number);
+                }
+                None => left.push(bytes),
             }
         }
         if keep.has_pieces() {
@@ -42,6 +62,7 @@ impl World {
             }
         }
         self.zoo.carried.keep = keep;
+        named
     }
 
     /// The records of the file whose first tile lies in no exhibit, and all the records of an
@@ -112,30 +133,32 @@ impl World {
         }
     }
 
-    /// Gives the record `bytes` to the exhibit that holds its first tile, if a piece that came
-    /// back bounds that exhibit (28.4 point 8); it overwrites the record the exhibit has, and
-    /// carries no show. Whether it was given.
-    fn give_exhibit(&mut self, bytes: &[u8], bounded: &HashSet<u32>, at: &mut Places) -> bool {
-        let Some(((tile, (gate, side), tank, info, _), _)) = exhibit::read(bytes, self.zoo.locale)
-        else {
-            return false;
-        };
-        let Some(r) = self.exhibit_at(tile).filter(|r| bounded.contains(r)) else {
-            return false;
-        };
+    /// Gives a record to the exhibit `r` that holds its first tile; it overwrites the record the
+    /// exhibit has, and carries no show. Its place in the list.
+    fn give_exhibit(
+        &mut self,
+        r: u32,
+        (tile, (gate, side)): ((i32, i32), ((i32, i32), i32)),
+        tank: Option<Tank>,
+        info: HabitatInfo,
+        at: &mut Places,
+    ) -> usize {
         let z = &mut self.zoo;
-        match at.habitat.get(&r) {
+        let n = match at.habitat.get(&r) {
             Some(&n) => {
                 (z.habitat_tiles[n], z.habitat_gates[n], z.habitat_info[n]) =
                     (tile, (gate, side), info);
+                n
             }
             None => {
-                at.habitat.insert(r, z.habitat_tiles.len());
+                let n = z.habitat_tiles.len();
+                at.habitat.insert(r, n);
                 z.habitat_tiles.push(tile);
                 z.habitat_gates.push((gate, side));
                 z.habitat_info.push(info);
+                n
             }
-        }
+        };
         if let Some(tank) = tank {
             match at.tank.get(&r) {
                 Some(&n) => z.tanks[n] = tank,
@@ -145,7 +168,7 @@ impl World {
                 }
             }
         }
-        true
+        n
     }
 }
 

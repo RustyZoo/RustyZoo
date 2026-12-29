@@ -121,10 +121,12 @@ impl World {
     /// Takes the gate of each exhibit from its record in the file (exhibits and money 3.8, zoo
     /// format 4.1): the piece in the stored tile's edge slot of the stored side, if any. Its
     /// statistics, creation date, viewing time and time last serviced come with it, and its name
-    /// when the file was written in the language of the running game (zoo format 2 rule 5).
-    pub(super) fn load_gates(&mut self) {
+    /// when the file was written in the language of the running game (zoo format 2 rule 5); a
+    /// record in `named` by its place in the list says so itself.
+    pub(super) fn load_gates(&mut self, named: &HashMap<usize, bool>) {
         let records = self.zoo.habitat_tiles.iter().zip(&self.zoo.habitat_gates);
-        for ((&tile, &((x, y), side)), info) in records.zip(&self.zoo.habitat_info) {
+        let records = records.zip(&self.zoo.habitat_info).enumerate();
+        for (n, ((&tile, &((x, y), side)), info)) in records {
             let piece = usize::try_from(side)
                 .ok()
                 .filter(|d| d % 2 == 0 && *d < 8)
@@ -137,9 +139,10 @@ impl World {
                 .filter(|&r| r != GROUNDS && r != EXTERIOR);
             let stat = |k: usize| f32::from_bits(info.stats[k]);
             let (this, last, total) = (0, 1, 2);
+            let takes = self.takes_name(n, named);
             if let Some(e) = id.and_then(|id| self.exhibits.get_mut(id)) {
                 e.gate = piece;
-                if self.zoo.locale == self.language.number {
+                if takes {
                     e.name.clone_from(&info.name);
                 }
                 // Stored this month, last month, total; kept last month, this month, total.
@@ -152,6 +155,13 @@ impl World {
                 e.rating.serviced = u64::from(info.serviced);
             }
         }
+    }
+
+    /// Whether the record `n` of the list gives its name to its exhibit: the file was written in
+    /// the install language, or the record, given back by the kept ones, says so itself (`named`).
+    fn takes_name(&self, n: usize, named: &HashMap<usize, bool>) -> bool {
+        let own = self.zoo.locale == self.language.number;
+        named.get(&n).copied().unwrap_or(own)
     }
 
     /// While a zoo loads, the gate walk runs for an exhibit whose record stores no gate (3.8),
@@ -274,20 +284,24 @@ impl World {
         }
     }
 
-    /// A loaded zoo whose stored locale is not the install language keeps no exhibit name: each
-    /// exhibit that has a record gets the default name of its kind in the install language, the
-    /// word and the counter (exhibits and money 3.6). Made after the tanks and their shows are known.
-    pub(super) fn name_loaded(&mut self) {
-        if self.zoo.locale == self.language.number {
-            return;
+    /// An exhibit with records none of which gives its name (see [`World::takes_name`]; a zoo
+    /// whose stored locale is not the install language keeps no exhibit name) gets the default
+    /// name of its kind in the install language, the word and the counter (exhibits and money
+    /// 3.6). Made after the tanks and their shows are known.
+    pub(super) fn name_loaded(&mut self, named: &HashMap<usize, bool>) {
+        let mut taken: HashMap<u32, bool> = HashMap::new();
+        for (n, &(x, y)) in self.zoo.habitat_tiles.iter().enumerate() {
+            let region = self
+                .tile_index(x, y)
+                .and_then(|t| self.exhibits.region(t))
+                .filter(|&r| r != GROUNDS && r != EXTERIOR);
+            if let Some(r) = region {
+                *taken.entry(r).or_default() |= self.takes_name(n, named);
+            }
         }
-        let stored: HashSet<u32> = (self.zoo.habitat_tiles.iter())
-            .filter_map(|&(x, y)| self.tile_index(x, y))
-            .filter_map(|t| self.exhibits.region(t))
-            .filter(|&r| r != GROUNDS && r != EXTERIOR)
-            .collect();
-        let named = (self.exhibits.list_mut().iter_mut()).filter(|e| stored.contains(&e.id));
-        for (counter, e) in (1..).zip(named) {
+        let stored = |e: &&mut Exhibit| taken.get(&e.id) == Some(&false);
+        let default = (self.exhibits.list_mut().iter_mut()).filter(stored);
+        for (counter, e) in (1..).zip(default) {
             let kind = match &e.tank {
                 Some(t) => 1 + usize::from(t.show),
                 None => 0,
