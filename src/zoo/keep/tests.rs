@@ -650,7 +650,12 @@ fn a_long_chain_of_neighbours_that_wait_costs_once_for_all_the_records_that_end_
         let (tx, ty) = ((id % 150) as i32, (id / 150 % 150) as i32);
         let mut body = thing("food", sub, id, (tx, ty)).3;
         body[20..24].copy_from_slice(&id.to_le_bytes());
-        Left::of([b"food", b"food", sub.as_bytes()], (1033, 7777, neighbour), &body).unwrap()
+        Left::of(
+            [b"food", b"food", sub.as_bytes()],
+            (1033, 7777, neighbour),
+            &body,
+        )
+        .unwrap()
     };
     // 20,000 records of a mod that is off, each after the one before; then 20,000 of a mod that is
     // on, all after the last of the chain.
@@ -659,7 +664,13 @@ fn a_long_chain_of_neighbours_that_wait_costs_once_for_all_the_records_that_end_
     zoo.carried.keep.records = waiting.chain(back).collect();
     let start = std::time::Instant::now();
     zoo.bring_back(&cat, true);
-    assert_eq!(zoo.carried.back, Back { back: 20_000, no_room: 0 });
+    assert_eq!(
+        zoo.carried.back,
+        Back {
+            back: 20_000,
+            no_room: 0
+        }
+    );
     assert_eq!(zoo.carried.keep.records.len(), 20_000);
     assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
 }

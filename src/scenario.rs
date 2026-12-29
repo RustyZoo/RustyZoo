@@ -484,6 +484,8 @@ pub(crate) struct Scenario {
     goals: Vec<Goal>,
     /// The goal file of each goal of the list (mods 27).
     origin: keys::Origin,
+    /// The states that a missing mod's goals had, parked until the goal is back (mods 27 point 6).
+    parked: Vec<keys::Parked>,
     /// The state each goal of the list reports, kept in step with the goals for rule 9.
     reported: Vec<u8>,
     /// `[ambients] id`: the name ids of the ambient types the zoo gets (ambients 7 point 1).
@@ -594,6 +596,7 @@ impl Scenario {
             told: false,
             goals,
             origin,
+            parked: Vec::new(),
             ambients: (main
                 .section("ambients")
                 .map_or(&[][..], |s| s.get_all("id")))

@@ -208,12 +208,16 @@ impl App<'_> {
         // The scenario resumes first (its triggers, then the goal states), then the research
         // section completes the programs over their availability, then the ini rewards (7.3).
         let mut forced = false;
-        if let Some(scenario) = scenario {
+        if let Some(mut scenario) = scenario {
             // The states go to the goals by name when the file knows the names and they fit, else
             // by position, as the original does (mods 27 points 3 and 5); a save before the
             // groups (version 86) has no words for them.
             let words = names.filter(|_| goals.1);
-            let words = words.and_then(|names| scenario.words_by_name(&names, &goals.0));
+            let enhanced = self.options.profile == crate::profile::Profile::Enhanced;
+            let words = words.and_then(|names| match enhanced {
+                true => scenario.words_parking(&names, &goals.0),
+                false => scenario.words_by_name(&names, &goals.0),
+            });
             self.sim
                 .resume_scenario(scenario, words.as_deref().unwrap_or(&goals.0), goals.1);
             // The section replaces a forced research for the types (7.3), not for the animals.
@@ -395,9 +399,13 @@ impl App<'_> {
     /// as read stays, with its own money.
     pub fn continue_game(&mut self, mut zoo: Zoo, money: Money, music: Option<Music>) -> bool {
         self.bring_back(&mut zoo);
-        let vfs = self.renderer.vfs();
-        if let Some(line) = Missing::of(&zoo, vfs).keep_line("zoo") {
-            crate::sayln!("{line}");
+        // Nothing is looked at for a zoo that holds and did nothing with kept records.
+        let c = &zoo.carried;
+        if !c.keep.is_empty() || c.lost || c.back != Default::default() {
+            let vfs = self.renderer.vfs();
+            if let Some(line) = Missing::of(&zoo, vfs).keep_line("zoo") {
+                crate::sayln!("{line}");
+            }
         }
         // A process that has played nothing holds the AI clock at 0 (zoo format 6.4).
         let ticks = self.sim.forget_ticks();

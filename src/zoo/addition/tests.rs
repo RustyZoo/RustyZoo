@@ -292,6 +292,7 @@ fn goals() -> Goals {
             (1, "unlock".into()),
             (1, "unlock".into()),
         ],
+        parked: Vec::new(),
     }
 }
 
@@ -413,7 +414,7 @@ fn a_mods_or_goal_section_that_does_not_decode_is_dropped_whatever_its_counts_sa
 }
 
 #[test]
-fn parked_goals_are_read_and_left_out_until_something_parks_them() {
+fn parked_goals_are_written_and_read_back_in_their_own_list() {
     let mut content = goals().encode();
     let at = content.len() - 4;
     content[at..].copy_from_slice(&2u32.to_le_bytes());
@@ -424,7 +425,10 @@ fn parked_goals_are_read_and_left_out_until_something_parks_them() {
         content.extend(state.to_le_bytes());
     }
     let read = super::read(&frame(1, &[good(b"GOAL", &content)]));
-    assert_eq!(read.goals, Some(goals()));
+    let parked = vec![(0, "cash".to_string(), 1), (1, "unlock".to_string(), 3)];
+    let with = Goals { parked, ..goals() };
+    assert_eq!(read.goals, Some(with.clone()));
+    assert_eq!(with.encode(), content);
 }
 
 #[test]
@@ -462,6 +466,7 @@ fn hostile_counts_cost_no_memory_and_a_name_over_the_text_limit_is_refused() {
     let many = Goals {
         files: vec!["a.scn".into()],
         words: vec![(0, "g".into()); 20_000],
+        parked: Vec::new(),
     };
     let read = super::read(&frame(1, &[good(b"GOAL", &many.encode())]));
     assert_eq!(read.goals.map(|g| g.words.len()), Some(20_000));

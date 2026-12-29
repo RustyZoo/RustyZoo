@@ -39,6 +39,7 @@ fn saved(files: &[&str], words: &[(u32, &str)]) -> Goals {
     Goals {
         files: files.iter().map(|f| f.to_string()).collect(),
         words: words.iter().map(|(f, n)| (*f, n.to_string())).collect(),
+        parked: Vec::new(),
     }
 }
 
@@ -197,6 +198,7 @@ fn a_hostile_list_of_entries_with_one_key_is_matched_in_one_pass() {
     let big = Goals {
         files: vec!["s.scn".into()],
         words: list,
+        parked: Vec::new(),
     };
     assert_eq!(s.words_by_name(&big, &words), Some(vec![0, 1]));
 }
@@ -235,4 +237,70 @@ fn a_shipped_zoo_with_no_mod_resumes_with_exactly_the_words_of_its_block() {
     }
     assert!(checked > 0, "no shipped zoo holds a scenario");
     eprintln!("{checked} zoos with a scenario whose words match by name");
+}
+
+/// A scenario with the goals `a` and, when `with`, the file `mod.scn` of the goals `n1` and `n2`.
+fn with_mod(with: bool) -> Scenario {
+    let extras = [("freeform/mod.scn", goals(&["n1", "n2"]))];
+    let extras: Vec<(&str, &str)> = extras.iter().map(|(f, t)| (*f, t.as_str())).collect();
+    build(&goals(&["a"]), if with { &extras } else { &[] })
+}
+
+#[test]
+fn a_state_no_goal_takes_is_parked_until_the_goal_is_back() {
+    // Saved with the mod: timer 0, a 1, n1 5 (a cash goal that paid), n2 0.
+    let names = with_mod(true).goal_names();
+    let words = [0, 1, 5, 0];
+    // Without the mod: n1 is parked, n2 (state 0) is not, and the goals of today keep theirs.
+    let mut off = with_mod(false);
+    assert_eq!(off.words_parking(&names, &words), Some(vec![0, 1]));
+    let parked = off.goal_names();
+    assert_eq!(parked.files, ["s.scn", "freeform/mod.scn"]);
+    assert_eq!(parked.parked, [(1, "n1".to_string(), 5)]);
+    // A save and a load more with the mod still off: it stays, once.
+    let mut again = with_mod(false);
+    assert_eq!(again.words_parking(&parked, &[0, 1]), Some(vec![0, 1]));
+    assert_eq!(again.goal_names().parked, parked.parked);
+    // The mod is back: the goal takes its state again, and nothing is parked any more.
+    let mut on = with_mod(true);
+    assert_eq!(on.words_parking(&parked, &[0, 1]), Some(vec![0, 1, 5, 0]));
+    assert!(on.goal_names().parked.is_empty());
+    // The Original reads no parked list and parks nothing.
+    let original = with_mod(true);
+    assert_eq!(
+        original.words_by_name(&parked, &[0, 1]),
+        Some(vec![0, 1, 0, 0])
+    );
+    let original = with_mod(false);
+    assert_eq!(original.words_by_name(&names, &words), Some(vec![0, 1]));
+    assert!(original.goal_names().parked.is_empty());
+}
+
+#[test]
+fn parked_states_follow_the_goals_of_one_section_name_in_turn_and_never_grow_by_a_save() {
+    let names = Goals {
+        files: vec!["s.scn".into(), "freeform/mod.scn".into()],
+        words: vec![(0, String::new()), (0, "a".into())],
+        // Two entries of one section: the first goal that comes takes the first state.
+        parked: vec![(1, "n1".into(), 5), (1, "n1".into(), 6), (7, "x".into(), 9)],
+    };
+    let mut on = with_mod(true);
+    assert_eq!(on.words_parking(&names, &[0, 1]), Some(vec![0, 1, 5, 0]));
+    // The second entry and the one with a file that is not in the list wait on.
+    let rest = on.goal_names().parked;
+    assert_eq!(rest, [(1, "n1".to_string(), 6)]);
+    // Nine saves and loads without the mod give the same parked states.
+    let mut s = with_mod(false);
+    let mut saved = names.clone();
+    saved.parked = vec![(1, "n1".into(), 5), (1, "n1".into(), 6)];
+    for _ in 0..9 {
+        let mut next = with_mod(false);
+        assert_eq!(next.words_parking(&saved, &[0, 1]), Some(vec![0, 1]));
+        saved = next.goal_names();
+        s = next;
+    }
+    assert_eq!(
+        s.goal_names().parked,
+        [(1, "n1".to_string(), 5), (1, "n1".to_string(), 6)]
+    );
 }

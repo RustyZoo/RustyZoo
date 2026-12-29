@@ -99,6 +99,9 @@ pub(crate) struct Goals {
     pub files: Vec<String>,
     /// For each state word: the index of its file in `files`, and the name of its section.
     pub words: Vec<(u32, String)>,
+    /// The goals a missing mod parked: file, section and a state other than 0 (mods 27 point 6).
+    /// Written by the Enhanced version only.
+    pub parked: Vec<(u32, String, u32)>,
 }
 
 impl Goals {
@@ -111,13 +114,16 @@ impl Goals {
             out.extend(file.to_le_bytes());
             text(&mut out, name);
         }
-        // The goals a missing mod parked: none are written yet (mods 27 point 6).
-        out.extend(0u32.to_le_bytes());
+        out.extend((self.parked.len() as u32).to_le_bytes());
+        for (file, name, state) in &self.parked {
+            out.extend(file.to_le_bytes());
+            text(&mut out, name);
+            out.extend(state.to_le_bytes());
+        }
         out
     }
 
-    /// The section's content, or `None` when it is not exactly goals. The third list is checked
-    /// and left out: nothing parks a goal yet.
+    /// The section's content, or `None` when it is not exactly goals.
     fn decode(mut data: &[u8]) -> Option<Goals> {
         let data = &mut data;
         let count = |data: &mut &[u8]| -> Option<usize> {
@@ -131,10 +137,14 @@ impl Goals {
         let words = (0..count(data)?)
             .map(|_| Some((count(data)? as u32, read_text(data)?)))
             .collect::<Option<Vec<_>>>()?;
-        for _ in 0..count(data)? {
-            let _ = (count(data)?, read_text(data)?, count(data)?);
-        }
-        data.is_empty().then_some(Goals { files, words })
+        let parked = (0..count(data)?)
+            .map(|_| Some((count(data)? as u32, read_text(data)?, count(data)? as u32)))
+            .collect::<Option<Vec<_>>>()?;
+        data.is_empty().then_some(Goals {
+            files,
+            words,
+            parked,
+        })
     }
 }
 

@@ -112,6 +112,7 @@ fn a_goal_file_and_the_scenario_file_name_their_mod_when_it_is_the_one_served() 
         Some(Goals {
             files: files.iter().map(|f| f.to_string()).collect(),
             words: Vec::new(),
+            parked: Vec::new(),
         })
     };
     let small = Zoo::parse(&crate::zoo::tests::file(106, 2, 2, &[], &[])).unwrap();

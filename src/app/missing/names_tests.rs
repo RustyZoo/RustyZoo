@@ -196,6 +196,7 @@ fn the_goal_states_of_a_saved_zoo_follow_the_goals_by_name_when_a_goal_file_appe
         let saved = crate::zoo::Goals {
             files: vec!["s/g.scn".into(), "s/g_b.scn".into()],
             words: vec![(0, String::new()), (0, "a".into()), (1, "b1".into())],
+            parked: Vec::new(),
         };
         let states = |app: &App| app.sim.scenario().map(|s| s.states());
         app.open_zoo(zoo(Some(saved.clone())), Money::default(), true)

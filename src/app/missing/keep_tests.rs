@@ -386,3 +386,77 @@ fn the_pictures_of_the_kept_box_and_the_line() {
         }
     }
 }
+
+/// What the goal files `s/g.scn` (the goal `a`) and, when `with`, `s/g_mod.scn` (`n1` and `n2`) do
+/// with the saved zoo `bytes` (the first one is made when it is `None`, with the states of the
+/// timer, `a`, `n1` and `n2` as `[0, 1, 3, 0]`): the states of the scenario and the file saved.
+fn goals_run(with: bool, bytes: Option<&[u8]>, profile: Profile) -> (Vec<u32>, Vec<u8>) {
+    let goal = |name: &str| format!("[{name}]\nrulea=99\narga=0\nvalue=1\n");
+    let list = |names: &[&str]| {
+        let list: String = names.iter().map(|n| format!("goal={n}\n")).collect();
+        let secs: String = names.iter().map(|n| goal(n)).collect();
+        format!("[goals]\n{list}{secs}")
+    };
+    let mut more = vec![(
+        "s/g.scn",
+        format!("[start]\nextragoals=s/g_.scn\n{}", list(&["a"])).into_bytes(),
+    )];
+    if with {
+        more.push(("s/g_mod.scn", list(&["n1", "n2"]).into_bytes()));
+    }
+    let out = RefCell::new(None);
+    with_game_mods("keep-goals", "", 0, &more, (None, &[]), false, |app, _| {
+        app.pass(0, &[]);
+        app.profile(profile);
+        let zoo = match bytes {
+            Some(bytes) => Zoo::parse(bytes).unwrap(),
+            None => {
+                let file = crate::zoo::tests::file(106, 2, 2, &[], &[]);
+                let mut zoo =
+                    Zoo::parse(&crate::zoo::tests::naming(file, Some("s/g.scn"))).unwrap();
+                zoo.set_scenario("s/g.scn", &[0, 1, 3, 0]);
+                zoo
+            }
+        };
+        app.open_zoo(zoo, Money::default(), true).unwrap();
+        let states = app.sim.scenario().map(|s| s.states()).unwrap();
+        *out.borrow_mut() = Some((states, app.saved_bytes().unwrap()));
+    });
+    out.into_inner().unwrap()
+}
+
+#[test]
+fn the_goal_a_missing_mod_had_done_stays_done_when_the_mod_is_back() {
+    // With the mod: the saved states are the first run's (n1 has paid).
+    let (states, first) = goals_run(true, None, Profile::Enhanced);
+    assert_eq!(states, [0, 1, 3, 0]);
+    // Without it: the goals of the game keep theirs, and n1's state is parked in the save.
+    let (states, gone) = goals_run(false, Some(&first), Profile::Enhanced);
+    assert_eq!(states, [0, 1]);
+    let parked = Zoo::addition(&gone).unwrap().goals.unwrap().parked;
+    assert_eq!(parked.len(), 1);
+    assert_eq!(parked[0].1, "n1");
+    // The mod is back: n1 is done again, and the next save parks nothing.
+    let (states, back) = goals_run(true, Some(&gone), Profile::Enhanced);
+    assert_eq!(states, [0, 1, 3, 0]);
+    assert!(
+        Zoo::addition(&back)
+            .unwrap()
+            .goals
+            .unwrap()
+            .parked
+            .is_empty()
+    );
+    // The Original parks nothing and reads nothing: n1 starts again at 0.
+    let (_, gone) = goals_run(false, Some(&first), Profile::Faithful);
+    assert!(
+        Zoo::addition(&gone)
+            .unwrap()
+            .goals
+            .unwrap()
+            .parked
+            .is_empty()
+    );
+    let (states, _) = goals_run(true, Some(&gone), Profile::Faithful);
+    assert_eq!(states, [0, 1, 0, 0]);
+}
