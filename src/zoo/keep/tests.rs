@@ -100,7 +100,7 @@ fn file(things: Things) -> Vec<u8> {
 }
 
 /// What a list holds of its entities that the load decides: the names, the id and the place.
-pub(super) type Row = (String, String, u32, i32, i32);
+type Row = (String, String, u32, i32, i32);
 
 pub(super) fn list(zoo: &Zoo) -> Vec<Row> {
     let of = |e: &Entity| {

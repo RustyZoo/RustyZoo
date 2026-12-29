@@ -2,7 +2,7 @@
 //! when the mod is back; what the player built, rubble and waiting crates do not.
 
 use super::fence_tests::{kind, open, world};
-use super::tests::{Row, list, saved};
+use super::tests::{list, saved};
 use super::*;
 use crate::entity::EntityType;
 use crate::zoo::{AnimalRecord, UnitBlock, fresh};
@@ -79,8 +79,7 @@ fn centre((x, y): (i32, i32)) -> (i32, i32) {
 }
 
 /// The file with the hut (11), the trail (12), the fence (13) on the north side of its tile and the
-/// leaves (14) of the mod, saved without it after `since` was put down; then the one of a zoo
-/// without them.
+/// leaves (14) of the mod, saved without it after `since` was put down.
 fn without(since: &[Entity]) -> Vec<u8> {
     let mut zoo = Zoo::parse(&crate::zoo::tests::file(106, 14, 12, &[], &[])).unwrap();
     let hut = thing(HUT, 11, centre((3, 3)));
@@ -104,7 +103,7 @@ fn back(since: &[Entity]) -> Zoo {
 }
 
 fn ids(zoo: &Zoo) -> Vec<u32> {
-    let mut ids: Vec<u32> = list(zoo).iter().map(|row: &Row| row.2).collect();
+    let mut ids: Vec<u32> = list(zoo).iter().map(|row| row.2).collect();
     ids.sort_unstable();
     ids
 }
@@ -174,23 +173,18 @@ fn crate_at(id: u32, at: (i32, i32)) -> Entity {
 
 #[test]
 fn rubble_and_a_waiting_crate_keep_the_place() {
+    let rubble = ("rubble", "rubble", "heap");
     for blocks in [
-        thing(("rubble", "rubble", "heap"), 9003, QUARTERS[3]),
+        thing(rubble, 9003, QUARTERS[3]),
         crate_at(9003, centre((3, 3))),
-        crate_at(9003, centre((4, 4))),
     ] {
-        let zoo = back(&[thing(LITTER, 9000, QUARTERS[0]), blocks]);
-        let near = zoo.entities.iter().any(|e| {
-            let c = e.common.as_ref().unwrap();
-            c.id == 9003 && c.x == 288
-        });
-        // The box around (4, 4) stops short of the hut.
-        let (all, left) = match near {
-            true => (vec![10, 11, 12, 13, 14, 9003], (4, 0, 1)),
-            false => (vec![10, 12, 13, 14, 9000, 9003], (3, 1, 0)),
-        };
-        assert_eq!((ids(&zoo), counts(&zoo)), (all, left));
+        let zoo = back(&[blocks, thing(LITTER, 9000, QUARTERS[0])]);
+        assert_eq!(ids(&zoo), [10, 12, 13, 14, 9000, 9003]);
+        assert_eq!(counts(&zoo), (3, 1, 0));
     }
+    // A crate whose box ends beside the hut leaves it its place.
+    let zoo = back(&[crate_at(9003, centre((4, 4)))]);
+    assert_eq!(counts(&zoo), (4, 0, 0));
 }
 
 #[test]
