@@ -562,6 +562,8 @@ fn the_first_form_of_the_section_has_no_exhibit_count_and_is_still_read() {
     // The first form ends with the last record, and so does a section with no exhibit record.
     let (keep, out) = Keep::decode(&content).unwrap();
     assert_eq!((keep.records.len(), keep.exhibits.len(), out), (22, 0, 0));
+    assert_eq!(Keep::default().encode(), 0u32.to_le_bytes());
+    assert_eq!(keep.encode(), content);
     let counted = [&content[..], &0u32.to_le_bytes()].concat();
     assert_eq!(Keep::decode(&counted).unwrap().0.records, keep.records);
     // And such a section is kept as it is until something comes back: the zoo has its records.
@@ -702,7 +704,10 @@ fn a_record_of_another_language_gives_the_default_name_and_one_of_this_language_
     assert_eq!(names.len(), 6);
     assert!(names.iter().all(|n| n.is_ascii()), "{names:?}");
     assert!(names.iter().all(|n| !["Alpha", "Reef"].contains(&&n[..])));
-    assert!(names.iter().any(|n| n.starts_with("Show Tank")), "{names:?}");
+    assert!(
+        names.iter().any(|n| n.starts_with("Show Tank")),
+        "{names:?}"
+    );
     // A record of the running language keeps its name, though the file is in another one.
     let mut live = world(open(&bytes(), &without), &without);
     rewritten(&mut live, 1033, "Lion");
