@@ -315,24 +315,125 @@ fn question_box(dir: &std::ffi::OsStr) -> crate::ui::interface::Interface {
     crate::ui::interface::Interface::new(tree, Box::new(tables))
 }
 
-/// Each text of the box, in English and in French, with a count of up to six digits, shows whole
-/// in the question box of the game at 800 by 600: its scroll bar has nothing to scroll. Checked
-/// on the install of `ZT_DATA_DIR` and on the one of `ZT_DATA_DIR_FR` when it is set.
+/// Names that are the worst for the box: the widest letters and the thinnest, as many names as
+/// the text can show and more.
+fn worst_names() -> Vec<Vec<String>> {
+    let mut sets = vec![vec![], vec!["Zebras".to_string()]];
+    for letter in ["W", "M", "m", "A", "e", "i", "é", "0"] {
+        let name = letter.repeat(100);
+        for count in [1, 2, 3, 4, 12] {
+            sets.push(vec![name.clone(); count]);
+        }
+        // Six digits of names left over, after three of them.
+        sets.push([vec![name.clone(); 3], vec![String::new(); 99_997]].concat());
+    }
+    sets
+}
+
+/// Each text of the box, in English and in French, with a count of up to six digits and the most
+/// names it has, shows whole in the question box of the game at 800 by 600: its scroll bar has
+/// nothing to scroll. Checked on the install of `ZT_DATA_DIR` and on the one of `ZT_DATA_DIR_FR`
+/// when it is set.
 #[test]
 #[ignore = "needs the game: set ZT_DATA_DIR to the install folder"]
 fn the_texts_of_the_box_fit_it_without_scrolling() {
     let dirs = ["ZT_DATA_DIR", "ZT_DATA_DIR_FR"].map(std::env::var_os);
     assert!(dirs[0].is_some(), "ZT_DATA_DIR is not set");
     for dir in dirs.iter().flatten() {
-        for n in [1, 2, 118, 999_999] {
+        let mut texts = Vec::new();
+        for names in worst_names() {
+            for n in [1, 2, 118, 999_999] {
+                for fr in [false, true] {
+                    texts.push((box_text(n, &names, fr), format!("{n} things, {} names, French {fr}", names.len())));
+                }
+            }
             for fr in [false, true] {
-                let mut ui = question_box(dir);
-                assert!(ui.ask(QUESTION, &to_cp1252(&box_text(n, &[], fr)), Buttons::OK));
-                let scrolls = ui.text_scrolls(QUESTION + 6);
-                assert_eq!(scrolls, Some(false), "{n} things, French {fr}");
+                let file = "freeform/unlock15a.scn";
+                texts.push((scenario_text(file, &names, fr), format!("scenario, {} names, French {fr}", names.len())));
             }
         }
+        let mut ui = question_box(dir);
+        for (text, what) in texts {
+            assert!(ui.ask(QUESTION, &to_cp1252(&text), Buttons::OK), "{what}");
+            assert_eq!(ui.text_scrolls(QUESTION + 6), Some(false), "{what}: {text}");
+        }
     }
+}
+
+#[test]
+fn the_box_names_the_missing_mods_first_at_most_three_and_cuts_a_long_name() {
+    let names = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let text = |n, v: &[&str], fr| box_text(n, &names(v), fr);
+    assert_eq!(
+        text(118, &["Zebras", "Tanks"], true),
+        "Il manque Zebras et Tanks : 118 éléments de ce zoo seront perdus si vous sauvegardez."
+    );
+    assert_eq!(
+        text(118, &["Zebras", "Tanks"], false),
+        "Zebras and Tanks are missing: 118 things in this zoo will be lost if you save."
+    );
+    // One name, one thing: singular forms.
+    assert_eq!(
+        text(1, &["Zebras"], true),
+        "Il manque Zebras : 1 élément de ce zoo sera perdu si vous sauvegardez."
+    );
+    assert_eq!(
+        text(1, &["Zebras"], false),
+        "Zebras is missing: 1 thing in this zoo will be lost if you save."
+    );
+    // Three names, then the others counted.
+    assert_eq!(
+        text(5, &["A", "B", "C"], false),
+        "A, B and C are missing: 5 things in this zoo will be lost if you save."
+    );
+    assert_eq!(
+        text(5, &["A", "B", "C", "D"], false),
+        "A, B, C and 1 more are missing: 5 things in this zoo will be lost if you save."
+    );
+    assert_eq!(
+        text(5, &["A", "B", "C", "D", "E"], true),
+        "Il manque A, B, C et 2 autres : 5 éléments de ce zoo seront perdus si vous sauvegardez."
+    );
+    assert_eq!(
+        text(5, &["A", "B", "C", "D"], true),
+        "Il manque A, B, C et 1 autre : 5 éléments de ce zoo seront perdus si vous sauvegardez."
+    );
+    // No name: the text of before.
+    assert_eq!(text(2, &[], false), box_text(2, &[], false));
+    assert!(text(2, &[], false).starts_with("The mods for 2 things"));
+    // A long name is cut at its end, with the room shared between the names shown; a name with a
+    // control character or spaces around it is cleaned.
+    let long = "Z".repeat(80);
+    let one = box_text(3, &names(&[&long]), false);
+    assert!(one.starts_with(&format!("{}... is missing", "Z".repeat(13))), "{one}");
+    let two = box_text(3, &names(&[&long, "ok"]), false);
+    assert!(two.starts_with(&format!("{}... and ok are missing", "Z".repeat(6))), "{two}");
+    assert!(text(3, &["  A\u{7}B \n"], false).starts_with("A B is missing"));
+    // The names of a hostile file: only the first ones are looked at.
+    let many = vec!["x".to_string(); 1_000_000];
+    assert!(box_text(1, &many, false).contains("x, x, x and 999997 more are missing"));
+}
+
+#[test]
+fn the_scenario_message_names_the_mods_when_the_file_lists_them() {
+    let one = ["Zebras".to_string()];
+    assert_eq!(
+        scenario_text("s/x.scn", &one, false),
+        "This zoo needs the file s/x.scn, which is not here. Zebras is probably missing."
+    );
+    assert_eq!(
+        scenario_text("s/x.scn", &one, true),
+        "Ce zoo a besoin du fichier s/x.scn, qui n'est pas là. Il manque probablement Zebras."
+    );
+    let two = ["Zebras".to_string(), "Tanks".to_string()];
+    assert_eq!(
+        scenario_text("s/x.scn", &two, false),
+        "This zoo needs the file s/x.scn, which is not here. Zebras and Tanks are probably missing."
+    );
+    assert_eq!(
+        scenario_text("s/x.scn", &two, true),
+        "Ce zoo a besoin du fichier s/x.scn, qui n'est pas là. Il manque probablement Zebras et Tanks."
+    );
 }
 
 #[test]

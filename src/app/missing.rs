@@ -23,31 +23,53 @@ const COPIES: u32 = 99;
 /// How much of the zoo's file name a copy keeps, so that its name still fits.
 const STEM: usize = 120;
 
-/// How many names the box shows, and how many characters they may take together: a box holds
-/// three lines and never scrolls, so a long name is cut at its end.
+/// How many names the box shows, and how much room they may take together, in the unit of
+/// [`width`]: a box holds three lines and never scrolls, so a long name is cut at its end. The room
+/// is what three names of the widest letters leave in the French text with a six-digit count.
 const SHOWN: usize = 3;
-const ROOM: usize = 54;
+const ROOM: usize = 44;
+/// The room in the message of a missing scenario file, which says more before the names: one name,
+/// then how many more.
+const SCENARIO_ROOM: usize = 16;
 
-/// `name` for a box: no control character, and cut with `...` when over `room` characters.
+/// How wide `c` is in the font of the box: a thin letter 1, a capital 3, `W`, `M` and `m` 4, most 2.
+fn width(c: char) -> usize {
+    match c {
+        'W' | 'M' | 'm' | 'w' | '@' | '%' => 4,
+        'I' | 'i' | 'l' | 'j' | 't' | 'f' | 'r' | '.' | ',' | ':' | ';' | '\'' | '!' | '|' | ' '
+        | '(' | ')' | '[' | ']' | '-' => 1,
+        c if c.is_uppercase() => 3,
+        _ => 2,
+    }
+}
+
+/// `name` for a box: no control character, and cut with `...` when wider than `room`.
 fn cut(name: &str, room: usize) -> String {
     let plain: String = name
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect();
     let plain = plain.trim();
-    if plain.chars().count() <= room {
+    if plain.chars().map(width).sum::<usize>() <= room {
         return plain.to_string();
     }
-    let kept: String = plain.chars().take(room.saturating_sub(3)).collect();
+    let (mut kept, mut used) = (String::new(), 0);
+    for c in plain.chars() {
+        used += width(c);
+        if used + 3 > room {
+            break;
+        }
+        kept.push(c);
+    }
     format!("{}...", kept.trim_end())
 }
 
 /// The names of the mods that are missing, as a short list: three at most, then how many more.
 /// Whether the list is one name alone, for the verb.
-fn name_list(names: &[String], fr: bool) -> (String, bool) {
-    let shown = names.len().min(SHOWN);
+fn name_list(names: &[String], fr: bool, (most, room): (usize, usize)) -> (String, bool) {
+    let shown = names.len().min(most);
     let cut: Vec<String> = (names.iter().take(shown))
-        .map(|n| cut(n, ROOM / shown))
+        .map(|n| cut(n, room / shown))
         .collect();
     let rest = names.len() - shown;
     let (and, more) = match (fr, rest) {
@@ -86,7 +108,7 @@ pub(super) fn box_text(n: u32, names: &[String], fr: bool) -> String {
             ),
         };
     }
-    let (list, one) = name_list(names, fr);
+    let (list, one) = name_list(names, fr, (SHOWN, ROOM));
     match (fr, n == 1) {
         (false, true) => format!(
             "{list} {} missing: 1 thing in this zoo will be lost if you save.",
@@ -134,15 +156,12 @@ pub(super) fn scenario_text(file: &str, names: &[String], fr: bool) -> String {
             ),
         };
     }
-    let (list, one) = name_list(names, fr);
+    let (list, _) = name_list(names, fr, (1, SCENARIO_ROOM));
     match fr {
         true => format!(
-            "Ce zoo a besoin du fichier {file}, qui n'est pas là. Il manque probablement {list}."
+            "Ce zoo a besoin du fichier {file}, qui n'est pas là. Il manque : {list}."
         ),
-        false => format!(
-            "This zoo needs the file {file}, which is not here. {list} {} probably missing.",
-            if one { "is" } else { "are" }
-        ),
+        false => format!("This zoo needs the file {file}, which is not here. Missing: {list}."),
     }
 }
 
