@@ -381,3 +381,27 @@ fn the_same_bytes_in_two_mods_change_nothing_and_three_mods_are_all() {
         "{got:?}"
     );
 }
+
+#[test]
+fn a_name_the_system_gives_apart_is_shown_composed_and_the_mod_is_still_used() {
+    let (game, mods) = (game(), TempDir::new("mc-nfc"));
+    archive(&mods, "Ze\u{301}bras.ztd", &[("a.txt", "x".to_string())]);
+    mods.write("Tre\u{301}s.ztd", b"not a zip");
+    let report = run(&game, &mods, "-Ze\u{301}bras.ztd");
+    let names: Vec<_> = report.mods.iter().map(|m| m.name.as_str()).collect();
+    assert_eq!(names, ["Tr\u{e9}s"]);
+    assert!(
+        matches!(&report.findings[..], [Finding::Unusable { name, .. }] if name == "Tr\u{e9}s")
+    );
+    // The good one, on, is used whichever form the list holds.
+    for saved in ["+Ze\u{301}bras.ztd", "+Z\u{e9}bras.ztd"] {
+        let report = run(&game, &mods, saved);
+        assert_eq!(report.mods[0].name, "Z\u{e9}bras", "{saved}");
+        assert!(
+            !report
+                .findings
+                .iter()
+                .any(|f| matches!(f, Finding::Unusable { name, .. } if name == "Z\u{e9}bras"))
+        );
+    }
+}

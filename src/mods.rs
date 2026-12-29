@@ -14,12 +14,19 @@
 //! mods=+Zebras.ztd|-Old Lions|+Tanks.zip
 //! ```
 //!
+//! A name is kept and shown composed (NFC): macOS gives a name with an accent as the letter and
+//! the accent apart, which the game's font cannot draw. A mod is found by its composed name,
+//! whichever form is on disk and whichever form the list holds (a list written by an earlier
+//! version holds the form of the disk).
+//!
 //! A mod that is in the folder and not in the list is on, after the listed ones, in name order. A
 //! listed mod that is gone from the folder is ignored but keeps its place in the list, so that a
 //! mod that is put back finds its place and its state. A name that is listed twice counts once.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+
+use unicode_normalization::UnicodeNormalization;
 
 use crate::profile::SECTION;
 use crate::userdir;
@@ -37,10 +44,15 @@ pub struct Entry {
     pub on: bool,
 }
 
+/// The name `name` written composed (NFC), the form the page shows and the list keeps.
+pub fn composed(name: &str) -> String {
+    name.nfc().collect()
+}
+
 /// A mod found in the folder.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Mod {
-    /// The file or folder name.
+    /// The file or folder name, composed; the name on disk is the last part of `path`.
     pub name: String,
     pub path: PathBuf,
     /// Whether the mod is a folder (else an archive).
@@ -105,13 +117,14 @@ pub fn write(user_dir: &Path, shown: &[Mod]) -> Result<(), String> {
     let saved = read(user_dir);
     let names: HashSet<&str> = shown.iter().map(|m| m.name.as_str()).collect();
     // The gone entries by the mod that comes before them in the saved list (none: at the start).
-    let mut gone: HashMap<Option<&str>, Vec<&Entry>> = HashMap::new();
+    let mut gone: HashMap<Option<String>, Vec<&Entry>> = HashMap::new();
     let mut before = None;
     for entry in &saved {
-        if names.contains(entry.name.as_str()) {
-            before = Some(entry.name.as_str());
+        let key = composed(&entry.name);
+        if names.contains(key.as_str()) {
+            before = Some(key);
         } else {
-            gone.entry(before).or_default().push(entry);
+            gone.entry(before.clone()).or_default().push(entry);
         }
     }
     let mut out: Vec<Entry> = gone.remove(&None).into_iter().flatten().cloned().collect();
@@ -121,7 +134,7 @@ pub fn write(user_dir: &Path, shown: &[Mod]) -> Result<(), String> {
             on: m.on,
         });
         out.extend(
-            gone.remove(&Some(m.name.as_str()))
+            gone.remove(&Some(m.name.clone()))
                 .into_iter()
                 .flatten()
                 .cloned(),
@@ -143,7 +156,8 @@ pub fn listable(name: &str) -> bool {
 pub fn forget(user_dir: &Path, name: &str) -> Result<(), String> {
     let mut entries = read(user_dir);
     let before = entries.len();
-    entries.retain(|entry| entry.name != name);
+    let name = composed(name);
+    entries.retain(|entry| composed(&entry.name) != name);
     if entries.len() == before {
         return Ok(());
     }
@@ -167,10 +181,11 @@ pub fn list(dir: &Path, saved: &[Entry], warnings: &mut Vec<String>) -> Vec<Mod>
     let mut found: BTreeMap<String, Mod> = BTreeMap::new();
     for entry in entries.flatten() {
         let path = entry.path();
-        let Ok(name) = entry.file_name().into_string() else {
+        let Ok(disk) = entry.file_name().into_string() else {
             // A name that is not text cannot be kept in the settings file.
             continue;
         };
+        let name = composed(&disk);
         if name.starts_with('.') {
             continue;
         }
@@ -192,25 +207,38 @@ pub fn list(dir: &Path, saved: &[Entry], warnings: &mut Vec<String>) -> Vec<Mod>
             ));
             continue;
         }
-        found.insert(
-            name.clone(),
-            Mod {
+        // Two names that compose to the same one (a system that tells them apart): the first
+        // by name on disk is the mod, whatever order the system lists them in.
+        let taken = found
+            .get(&name)
+            .is_some_and(|m| file_name_of(&m.path) <= disk.as_str());
+        if !taken {
+            let key = name.clone();
+            let m = Mod {
                 name,
                 path,
                 folder,
                 on: true,
-            },
-        );
+            };
+            found.insert(key, m);
+        }
     }
     let mut mods = Vec::new();
     for entry in saved {
-        if let Some(mut m) = found.remove(&entry.name) {
+        if let Some(mut m) = found.remove(&composed(&entry.name)) {
             m.on = entry.on;
             mods.push(m);
         }
     }
     mods.extend(found.into_values());
     mods
+}
+
+/// The last part of `path` as text.
+fn file_name_of(path: &Path) -> &str {
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default()
 }
 
 /// The paths of the mods that are on, in order: what `Vfs::open_with` takes.
@@ -378,6 +406,63 @@ mod tests {
             names(&shown)
         );
         assert_eq!(read(&user.0).len(), 7);
+    }
+
+    // "tres" with its accent: apart (as macOS gives it) and composed.
+    const APART: &str = "tre\u{301}s.ztd";
+    const TOGETHER: &str = "tr\u{e9}s.ztd";
+
+    #[test]
+    fn a_name_is_composed_and_found_whichever_form_the_disk_and_the_list_hold() {
+        // Written as an earlier version did: the form of the disk. Composed on disk too.
+        for (on_disk, saved) in [
+            (APART, APART),
+            (APART, TOGETHER),
+            (TOGETHER, APART),
+            (TOGETHER, TOGETHER),
+        ] {
+            let (dir, user) = (TempDir::new("mods-nfc"), TempDir::new("mods-nfc-user"));
+            let saved = format!("-{saved}|+b.ztd");
+            userdir::save(&user.0, SECTION, KEY, &saved).unwrap();
+            dir.write(on_disk, b"x");
+            dir.write("b.ztd", b"x");
+            let mut warnings = Vec::new();
+            let mut got = list(&dir.0, &read(&user.0), &mut warnings);
+            assert_eq!(
+                names(&got),
+                [(TOGETHER, false), ("b.ztd", true)],
+                "{on_disk:?}"
+            );
+            assert_eq!(got[0].shown(), "tr\u{e9}s");
+            // The path is the file as it is on disk.
+            assert_eq!(got[0].path.file_name().unwrap(), on_disk);
+            assert!(warnings.is_empty());
+            // Written back, the list holds the composed name once and still matches.
+            got[0].on = true;
+            write(&user.0, &got).unwrap();
+            assert_eq!(
+                userdir::setting(&user.0, SECTION, KEY).unwrap(),
+                format!("+{TOGETHER}|+b.ztd")
+            );
+            assert_eq!(
+                names(&list(&dir.0, &read(&user.0), &mut warnings)),
+                names(&got)
+            );
+            // A gone entry in the form of the old version keeps its place; forgetting takes it
+            // out by either form.
+            userdir::save(&user.0, SECTION, KEY, &format!("+{APART}|-gone|+b.ztd")).unwrap();
+            std::fs::remove_file(dir.0.join(on_disk)).unwrap();
+            write(&user.0, &list(&dir.0, &read(&user.0), &mut warnings)).unwrap();
+            assert_eq!(
+                userdir::setting(&user.0, SECTION, KEY).unwrap(),
+                format!("+{APART}|-gone|+b.ztd")
+            );
+            forget(&user.0, TOGETHER).unwrap();
+            assert_eq!(
+                userdir::setting(&user.0, SECTION, KEY).unwrap(),
+                "-gone|+b.ztd"
+            );
+        }
     }
 
     #[test]
