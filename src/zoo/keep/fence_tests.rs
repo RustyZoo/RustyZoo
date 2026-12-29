@@ -14,10 +14,10 @@ use crate::zoo::{Back, Clocks, Entity, Extra, HabitatInfo, Tank, Zoo, knows};
 use crate::zoo::{Tile, tests as format};
 use std::sync::Arc;
 
-type Thing = (&'static str, &'static str, &'static str, Vec<u8>);
+pub(super) type Thing = (&'static str, &'static str, &'static str, Vec<u8>);
 
 /// A type of the game or of a mod; `ini` is its definition file.
-fn kind(class: &'static str, name: &str, sub: &str, ini: &str) -> EntityType {
+pub(super) fn kind(class: &'static str, name: &str, sub: &str, ini: &str) -> EntityType {
     EntityType {
         class,
         type_name: name.as_bytes().to_vec(),
@@ -32,7 +32,7 @@ fn kind(class: &'static str, name: &str, sub: &str, ini: &str) -> EntityType {
 
 /// The types of the game, and with `mods` (`Z`, `Y`) the types of those mods: Zebras has the fence
 /// `zrail` with its gate, the tank wall `ztank`, the keeper `zkeeper`; Yaks has the fence `yrail`.
-fn cat(mods: &str) -> Catalogue {
+pub(super) fn cat(mods: &str) -> Catalogue {
     let mut cat = Catalogue::default();
     let fence = "[HabitatFence]\n";
     let mut push = |t| cat.push(t);
@@ -86,7 +86,7 @@ fn piece(
 }
 
 /// A body of a unit moved to the centre of a tile.
-fn unit_at(mut body: Vec<u8>, (tx, ty): (i32, i32)) -> Vec<u8> {
+pub(super) fn unit_at(mut body: Vec<u8>, (tx, ty): (i32, i32)) -> Vec<u8> {
     let mark: Vec<u8> = [100i32, -5, 32]
         .iter()
         .flat_map(|n| n.to_le_bytes())
@@ -100,7 +100,7 @@ fn unit_at(mut body: Vec<u8>, (tx, ty): (i32, i32)) -> Vec<u8> {
 
 /// What the sides of the box of tiles `x0..=x1` and `y0..=y1` are made of: the pieces of a side
 /// are given by `make` with the tile and the side, none for a side left out.
-fn ring(
+pub(super) fn ring(
     ids: &mut u32,
     (x0, y0, x1, y1): (i32, i32, i32, i32),
     make: impl Fn((i32, i32), u32) -> Option<(&'static str, &'static str, &'static str)>,
@@ -118,12 +118,12 @@ fn ring(
     out
 }
 
-const RAIL: (&str, &str, &str) = ("fences", "rail", "f");
-const GATE: (&str, &str, &str) = ("fences", "rail", "g");
-const ZRAIL: (&str, &str, &str) = ("fences", "zrail", "f");
+pub(super) const RAIL: (&str, &str, &str) = ("fences", "rail", "f");
+pub(super) const GATE: (&str, &str, &str) = ("fences", "rail", "g");
+pub(super) const ZRAIL: (&str, &str, &str) = ("fences", "zrail", "f");
 const ZGATE: (&str, &str, &str) = ("fences", "zrail", "g");
-const YRAIL: (&str, &str, &str) = ("fences", "yrail", "f");
-const ZTANK: (&str, &str, &str) = ("tankwall", "ztank", "f");
+pub(super) const YRAIL: (&str, &str, &str) = ("fences", "yrail", "f");
+pub(super) const ZTANK: (&str, &str, &str) = ("tankwall", "ztank", "f");
 
 /// The things of the zoo: the pens A and B side by side, separated by a fence of Zebras, B with a
 /// gate of Zebras; C and D, separated by a fence of Zebras and closed by the game's own; the pen E
@@ -182,10 +182,10 @@ fn things_with(split: bool) -> Vec<Thing> {
 }
 
 /// The first tile of an exhibit, its gate tile and the side of the gate.
-type Place = ((i32, i32), ((i32, i32), i32));
+pub(super) type Place = ((i32, i32), ((i32, i32), i32));
 
 /// The record of the exhibit `n`: the first tile, the gate and the name, with nine figures.
-fn record(n: u32, tile: (i32, i32), gate: ((i32, i32), i32), name: &str) -> (HabitatInfo, Place) {
+pub(super) fn record(n: u32, tile: (i32, i32), gate: ((i32, i32), i32), name: &str) -> (HabitatInfo, Place) {
     let words = |k: u32| (n * 10 + k) as f32;
     let mut stats = [0; 9];
     for (k, w) in stats.iter_mut().enumerate() {
@@ -211,7 +211,7 @@ fn bytes() -> Vec<u8> {
 }
 
 /// [`bytes`] for these things.
-fn bytes_of(things: &[Thing]) -> Vec<u8> {
+pub(super) fn bytes_of(things: &[Thing]) -> Vec<u8> {
     let mut zoo = Zoo::parse(&format::file(106, 14, 12, &[], things)).unwrap();
     zoo.tiles.iter_mut().for_each(|t| {
         *t = Tile {
@@ -254,13 +254,13 @@ fn bytes_of(things: &[Thing]) -> Vec<u8> {
 }
 
 /// The zoo of `bytes` with the types `cat`, and what missing mods left put back.
-fn open(bytes: &[u8], cat: &Catalogue) -> Zoo {
+pub(super) fn open(bytes: &[u8], cat: &Catalogue) -> Zoo {
     let mut zoo = Zoo::parse_in(bytes, cat).unwrap();
     zoo.bring_back(cat, true);
     zoo
 }
 
-fn world(zoo: Zoo, cat: &Catalogue) -> World {
+pub(super) fn world(zoo: Zoo, cat: &Catalogue) -> World {
     World::with_language(
         zoo,
         |e| crate::render::shape_of(cat, e),
@@ -269,7 +269,7 @@ fn world(zoo: Zoo, cat: &Catalogue) -> World {
 }
 
 /// The file the world saves, as the Enhanced version writes it.
-fn save(world: &World, cat: &Catalogue) -> Vec<u8> {
+pub(super) fn save(world: &World, cat: &Catalogue) -> Vec<u8> {
     let mut zoo = world.saved(knows(cat));
     world.finish_save(&mut zoo, cat);
     let extra = Extra {
@@ -281,9 +281,9 @@ fn save(world: &World, cat: &Catalogue) -> Vec<u8> {
 }
 
 /// What an exhibit holds of what the file stores: name, gate piece, statistics, tank values.
-type Shown = (String, Option<u32>, Vec<u32>, Option<(u32, u32, bool, u32)>);
+pub(super) type Shown = (String, Option<u32>, Vec<u32>, Option<(u32, u32, bool, u32)>);
 
-fn exhibits(world: &World) -> Vec<Shown> {
+pub(super) fn exhibits(world: &World) -> Vec<Shown> {
     let mut all: Vec<Shown> = (world.exhibits().list().iter())
         .map(|e| {
             let s = &e.stats;
@@ -309,7 +309,7 @@ fn rows(zoo: &Zoo) -> Vec<(String, String, u32, i32, i32)> {
     zoo.entities.iter().map(row).collect()
 }
 
-fn name_of(world: &World, tile: (i32, i32)) -> Option<String> {
+pub(super) fn name_of(world: &World, tile: (i32, i32)) -> Option<String> {
     let region = world.exhibits().region(world.tile_index(tile.0, tile.1)?)?;
     Some(world.exhibits().get(region)?.name.clone())
 }
@@ -502,7 +502,7 @@ fn a_record_that_no_returned_piece_bounds_stays_kept() {
 }
 
 /// The size of the file without its addition.
-fn plain_len(world: &World, cat: &Catalogue) -> usize {
+pub(super) fn plain_len(world: &World, cat: &Catalogue) -> usize {
     let mut zoo = world.saved(knows(cat));
     world.finish_save(&mut zoo, cat);
     zoo.write(&Money::default()).unwrap().len()
@@ -553,18 +553,17 @@ fn a_cut_or_changed_section_with_exhibit_records_costs_nothing_and_never_panics(
 }
 
 #[test]
-fn the_first_form_of_the_section_has_no_exhibit_count_and_is_still_read() {
+fn a_section_with_no_exhibit_record_ends_with_the_records() {
     let without = cat("");
     let live = world(open(&bytes(), &without), &without);
     let mut old = live.zoo.carried.keep.clone();
     old.exhibits.clear();
     let content = old.encode();
-    // The first form ends with the last record, and so does a section with no exhibit record.
     let (keep, out) = Keep::decode(&content).unwrap();
     assert_eq!((keep.records.len(), keep.exhibits.len(), out), (22, 0, 0));
     assert_eq!(Keep::default().encode(), 0u32.to_le_bytes());
     assert_eq!(keep.encode(), content);
-    let counted = [&content[..], &0u32.to_le_bytes()].concat();
+    let counted = [&content[..], &[0; 8]].concat();
     assert_eq!(Keep::decode(&counted).unwrap().0.records, keep.records);
     // And such a section is kept as it is until something comes back: the zoo has its records.
     assert_eq!(

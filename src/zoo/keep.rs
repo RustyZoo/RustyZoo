@@ -644,4 +644,6 @@ pub(crate) mod exhibit;
 #[cfg(test)]
 mod fence_tests;
 #[cfg(test)]
+mod staff_tests;
+#[cfg(test)]
 mod tests;
