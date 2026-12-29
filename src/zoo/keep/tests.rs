@@ -440,3 +440,77 @@ fn counts_that_the_bytes_do_not_back_cost_nothing_and_neighbours_in_a_ring_end()
     assert_eq!(zoo.carried.back, Back { back: 3, no_room: 0 });
     assert_eq!(zoo.entities.len(), 3);
 }
+
+/// The animal `zebra` of the mod at `at`, with the unit block of a fresh body.
+fn zebra(id: u32, (tx, ty): (i32, i32)) -> (&'static str, &'static str, &'static str, Vec<u8>) {
+    let mut body = crate::zoo::tests::unit(106, 387, id);
+    let mark: Vec<u8> = [100i32, -5, 32].iter().flat_map(|n| n.to_le_bytes()).collect();
+    let at = body.windows(12).position(|w| w == mark).unwrap();
+    for (k, n) in [64 * tx + 32, 64 * ty + 32, 0].iter().enumerate() {
+        body[at + 4 * k..at + 4 * k + 4].copy_from_slice(&n.to_le_bytes());
+    }
+    ("animals", "zebra", "", body)
+}
+
+fn with_animals() -> Install {
+    let install = Install::new();
+    install.folder.write("Zebras/animal_zebra.cfg", b"[animals]\nzebra = animals/zebra.cfg\n");
+    install.folder.write(
+        "Zebras/animals/zebra.cfg",
+        b"[m]\n[Characteristics/Integers]\ncNameID = 5\ncFootprintX = 2\ncFootprintY = 2\n\
+          cBoxFootprintX = 3\ncBoxFootprintY = 3\n",
+    );
+    install
+}
+
+#[test]
+fn an_animal_comes_back_where_it_stood_with_its_goal_and_its_building_users_cleared() {
+    let install = with_animals();
+    let (with, without) = (install.cat("Zebras"), install.cat(""));
+    let bytes = file(&[
+        zebra(30, (2, 2)),
+        thing("building", "zshed", 13, (6, 2)),
+        thing("food", "old", 10, (1, 1)),
+    ]);
+    let original = open(&bytes, &with, true);
+    let shed = original.entities[1].common.as_ref().unwrap().building.clone().unwrap();
+    assert_eq!((shed.users.len(), shed.users_now), (1, 1));
+    let zoo = open(&bytes, &without, true);
+    assert_eq!(zoo.carried.keep.records.len(), 2);
+    let back = open(&saved(&zoo), &with, true);
+    assert_eq!(list(&back).iter().map(|e| (e.0.as_str(), e.2)).collect::<Vec<_>>(), [("animals", 30), ("building", 13), ("food", 10)]);
+    let (animal, shed) = (back.entities[0].common.as_ref().unwrap(), back.entities[1].common.as_ref().unwrap());
+    let before = original.entities[0].common.as_ref().unwrap();
+    assert_eq!((animal.x, animal.y, animal.z), (before.x, before.y, before.z));
+    let unit = animal.unit.as_ref().unwrap();
+    assert_eq!((unit.target.active, unit.target.active_sub, unit.pending_flag), (-1, -1, 1));
+    assert_eq!(animal.animal, before.animal);
+    let shed = shed.building.as_ref().unwrap();
+    assert_eq!((shed.users.len(), shed.users_now, shed.price), (0, 0, 7));
+    // Written again, the record is a record of the file: it reads back the same.
+    let third = open(&saved(&back), &with, false);
+    assert_eq!(list(&third), list(&back));
+}
+
+#[test]
+fn a_waiting_crate_is_tested_like_an_object() {
+    let install = with_animals();
+    let with = install.cat("Zebras");
+    let entity = |crated: bool| {
+        let mut e = built("animals", "", 40, (3, 3));
+        e.type_name = "zebra".into();
+        let c = e.common.as_mut().unwrap();
+        c.animal = Some(Box::new(crate::zoo::AnimalRecord { crated, ..Default::default() }));
+        c.unit = Some(Box::new(crate::zoo::UnitBlock { b11: u8::from(crated), ..Default::default() }));
+        e
+    };
+    let live = Zoo::parse_in(&file(&[thing("food", "old", 1, (3, 3))]), &with).unwrap();
+    let test = |e: &Entity| {
+        let shape = shape_of(&with, e).unwrap();
+        Standing::of(&live, &with).take(e, &shape, 7777)
+    };
+    // The unit stands on a tile that something holds: a unit shares it.
+    assert!(test(&entity(false)));
+    // The crate of 3 by 3 half tiles takes the quadrant the food holds: no room.
+    assert!(!test(&entity(true)));
+}

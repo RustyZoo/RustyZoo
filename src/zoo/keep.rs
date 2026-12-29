@@ -7,20 +7,19 @@ use std::collections::{HashMap, HashSet};
 
 use super::{Back, Behaviour, Common, Entity, Reader, Zoo};
 use crate::entity::Catalogue;
-use crate::render::order::{Kind, Scene};
+use crate::render::order::{Kind, Object, Scene};
 use crate::render::shape_of;
 use crate::world::Shape;
 
 /// The classes of the records that are kept (mods 28.1 point 4). Guests, ambient creatures and
-/// rubble are not: they come and go by themselves.
-const CLASSES: [&[u8]; 12] = [
+/// rubble are not: they come and go by themselves. Fences and tank walls wait for the exhibit
+/// records they need (28.2): a missing one is lost as before.
+const CLASSES: [&[u8]; 10] = [
     b"animals",
     b"building",
     b"objects",
     b"food",
     b"paths",
-    b"fences",
-    b"tankwall",
     b"filter",
     b"keeper",
     b"maint",
@@ -213,6 +212,21 @@ impl Standing {
         };
         let scene = &self.scene;
         let tile = scene.tile_at(obj.x, obj.y);
+        // A crate that waits holds the quadrants of its box, so it is tested like an object
+        // (mods 32, C-O3); the other units share tiles.
+        let boxed = (entity.class == "animals").then_some(()).and_then(|()| {
+            let c = entity.common.as_ref()?;
+            let crated = c.animal.as_ref()?.crated && c.unit.as_ref()?.b11 != 0;
+            crated.then_some(shape.forms?[1])
+        });
+        let obj = match boxed {
+            Some(footprint) => Object {
+                kind: Kind::Fixed,
+                footprint,
+                ..obj
+            },
+            None => obj,
+        };
         let free = match (obj.kind, tile) {
             (Kind::Path, Some(t)) => {
                 scene.path_of(t).is_none()

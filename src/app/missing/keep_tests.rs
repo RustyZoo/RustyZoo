@@ -1,0 +1,259 @@
+//! What the player is told when a missing mod left things in the zoo, and what comes back.
+
+use std::cell::RefCell;
+
+use super::super::start_tests::with_game_mods;
+use super::*;
+use crate::fixtures::TempDir;
+use crate::profile::Profile;
+
+fn zebras() -> (TempDir, Vec<PathBuf>) {
+    let dir = TempDir::new("keep-mods");
+    dir.write("Zebras/food_zeb.cfg", b"[food]\nzeb = food/zeb.cfg\n");
+    dir.write(
+        "Zebras/food/zeb.cfg",
+        b"[Characteristics/Integers]\ncNameID = 5000\n",
+    );
+    let path = dir.0.join("Zebras");
+    (dir, vec![path])
+}
+
+/// A map of four tiles with `n` zebra food records, each on a tile of its own.
+fn zoo_of_zebras(n: u32) -> Vec<u8> {
+    let at = |i: u32| {
+        let mut body = crate::zoo::tests::scenery(106, 7 + i, "Zebra");
+        body[4..8].copy_from_slice(&(64 * (i as i32 % 8) + 32).to_le_bytes());
+        body[8..12].copy_from_slice(&96i32.to_le_bytes());
+        ("food", "food", "zeb", body)
+    };
+    let ents: Vec<_> = (0..n).map(at).collect();
+    crate::zoo::tests::file(106, 8, 8, &[], &ents)
+}
+
+fn today() -> Option<String> {
+    Some("2026-12-29 10.30".to_string())
+}
+
+/// What one run of the game with the mods `mods` and the profile `profile` did with `bytes`: what
+/// it told (boxes and lines, as the log has them), the zoo it saved over the same file, the
+/// folder's files, and the list of ids it held.
+struct Run {
+    told: Vec<String>,
+    saved: Vec<u8>,
+    files: Vec<String>,
+    ids: Vec<u32>,
+}
+
+fn run(bytes: &[u8], mods: &[PathBuf], profile: Profile) -> Run {
+    let out = RefCell::new(None);
+    with_game_mods(
+        "keep",
+        "",
+        0,
+        &[],
+        (None, mods),
+        false,
+        |app, install| {
+            app.pass(0, &[]);
+            app.profile(profile);
+            app.tell_missing(today);
+            let path = install.0.join("My zoo.zoo");
+            std::fs::write(&path, bytes).unwrap();
+            assert!(app.load_saved(path.to_str().unwrap()));
+            let told: Vec<String> = (app.menu_events.iter())
+                .filter(|e| e.starts_with("message ") || e.starts_with("line "))
+                .cloned()
+                .collect();
+            let ids = (app.game.as_ref().unwrap().world.zoo.entities.iter())
+                .filter_map(|e| e.common.as_ref().map(|c| c.id))
+                .collect();
+            app.save_game(path.to_str().unwrap());
+            let mut files: Vec<String> = std::fs::read_dir(&install.0)
+                .unwrap()
+                .flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| n.contains('('))
+                .collect();
+            files.sort();
+            *out.borrow_mut() = Some(Run {
+                told,
+                saved: std::fs::read(&path).unwrap(),
+                files,
+                ids,
+            });
+        },
+    );
+    out.into_inner().unwrap()
+}
+
+#[test]
+fn the_kept_box_says_what_is_kept_and_comes_back_in_both_languages() {
+    let names = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let two = names(&["Zebras", "Tanks"]);
+    assert_eq!(
+        kept_box_text(118, &two, true),
+        "Il manque Zebras et Tanks : 118 éléments de ce zoo sont gardés et reviendront avec les mods."
+    );
+    assert_eq!(
+        kept_box_text(118, &two, false),
+        "Zebras and Tanks are missing: 118 things in this zoo are kept and will come back with the mods."
+    );
+    let one = names(&["Zebras"]);
+    assert_eq!(
+        kept_box_text(118, &one, true),
+        "Il manque Zebras : 118 éléments de ce zoo sont gardés et reviendront avec le mod."
+    );
+    assert_eq!(
+        kept_box_text(1, &one, false),
+        "Zebras is missing: 1 thing in this zoo is kept and will come back with the mod."
+    );
+    assert_eq!(
+        kept_box_text(1, &one, true),
+        "Il manque Zebras : 1 élément de ce zoo est gardé et reviendra avec le mod."
+    );
+    assert_eq!(
+        kept_box_text(118, &[], false),
+        "The mods for 118 things in this zoo are missing. \
+         They are kept and will come back with the mods."
+    );
+    assert_eq!(
+        kept_box_text(118, &[], true),
+        "Il manque les mods de 118 éléments de ce zoo. \
+         Ils sont gardés et reviendront avec les mods."
+    );
+    assert_eq!(
+        kept_box_text(1, &[], false),
+        "The mod for 1 thing in this zoo is missing. It is kept and will come back with the mod."
+    );
+    assert_eq!(
+        kept_box_text(1, &[], true),
+        "Il manque le mod d'un élément de ce zoo. Il est gardé et reviendra avec le mod."
+    );
+}
+
+#[test]
+fn the_message_lines_say_what_waits_what_came_back_and_what_is_lost() {
+    assert_eq!(waiting_text(3, false), "3 things are waiting for a missing mod.");
+    assert_eq!(waiting_text(1, false), "1 thing is waiting for a missing mod.");
+    assert_eq!(waiting_text(3, true), "3 éléments attendent un mod manquant.");
+    assert_eq!(waiting_text(1, true), "1 élément attend un mod manquant.");
+    assert_eq!(back_text(3, 0, false), "3 things came back with their mods.");
+    assert_eq!(back_text(1, 0, false), "1 thing came back with its mod.");
+    assert_eq!(back_text(3, 0, true), "3 éléments sont revenus avec leurs mods.");
+    assert_eq!(back_text(1, 0, true), "1 élément est revenu avec son mod.");
+    assert_eq!(
+        back_text(3, 2, false),
+        "3 things came back with their mods. 2 more had no room left."
+    );
+    assert_eq!(
+        back_text(3, 2, true),
+        "3 éléments sont revenus avec leurs mods. 2 autres n'avaient plus de place."
+    );
+    assert_eq!(back_text(3, 1, false), "3 things came back with their mods. 1 more had no room left.");
+    assert_eq!(back_text(3, 1, true), "3 éléments sont revenus avec leurs mods. 1 autre n'avait plus de place.");
+    // None came back and some found no room: only that.
+    assert_eq!(back_text(0, 2, false), "2 things had no room left.");
+    assert_eq!(back_text(0, 1, false), "1 thing had no room left.");
+    assert_eq!(back_text(0, 2, true), "2 éléments n'avaient plus de place.");
+    assert_eq!(back_text(0, 1, true), "1 élément n'avait plus de place.");
+    assert_eq!(
+        damaged_text(false),
+        "The things kept from missing mods are damaged and lost."
+    );
+    assert_eq!(
+        damaged_text(true),
+        "Les éléments gardés des mods manquants sont abîmés et perdus."
+    );
+}
+
+#[test]
+fn a_zoo_opened_without_its_mod_keeps_it_and_the_mod_brings_it_back() {
+    let (_keep, on) = zebras();
+    let fr = {
+        let install = crate::fixtures::Install::new("keep-fr", &[]);
+        crate::bugreport::french(&install.0)
+    };
+    // With the mod: nothing is told, three records are in the list.
+    let first = run(&zoo_of_zebras(3), &on, Profile::Enhanced);
+    assert!(first.told.is_empty() && first.ids == [7, 8, 9], "{:?}", first.told);
+    // Without it: the box says they are kept, with the name, and the old file is copied.
+    let gone = run(&first.saved, &[], Profile::Enhanced);
+    let zebras = ["Zebras".to_string()];
+    assert_eq!(gone.told, [format!("message {}", kept_box_text(3, &zebras, fr))]);
+    assert!(gone.ids.is_empty());
+    assert_eq!(gone.files.len(), 1, "{:?}", gone.files);
+    // The save keeps them. Opened with the mod again, they are back where they were.
+    let again = run(&gone.saved, &[], Profile::Enhanced);
+    assert_eq!(again.told, [format!("line {}", waiting_text(3, fr))]);
+    let back = run(&gone.saved, &on, Profile::Enhanced);
+    assert_eq!(back.told, [format!("line {}", back_text(3, 0, fr))]);
+    assert_eq!(back.ids, [7, 8, 9]);
+    // And that is saved as plain records: nothing is kept any more.
+    assert!(Zoo::addition(&back.saved).unwrap().keep.is_none());
+}
+
+#[test]
+fn the_original_keeps_nothing_says_lost_and_brings_nothing_back() {
+    let (_keep, on) = zebras();
+    let first = run(&zoo_of_zebras(3), &on, Profile::Enhanced);
+    let gone = run(&first.saved, &[], Profile::Enhanced);
+    let fr = {
+        let install = crate::fixtures::Install::new("keep-fr", &[]);
+        crate::bugreport::french(&install.0)
+    };
+    // The same file with the mod off, in Original: today's box, and the old file is copied.
+    let zebras = ["Zebras".to_string()];
+    let original = run(&first.saved, &[], Profile::Faithful);
+    assert_eq!(original.told, [format!("message {}", box_text(3, &zebras, fr))]);
+    assert_eq!(original.files.len(), 1);
+    assert!(Zoo::addition(&original.saved).unwrap().keep.is_none());
+    // A file that holds kept records, opened by Original, counts as a zoo that lacks them: with
+    // the mod on or off, and nothing comes back.
+    for (mods, names) in [(&on[..], &[][..]), (&[][..], &zebras[..])] {
+        let seen = run(&gone.saved, mods, Profile::Faithful);
+        assert_eq!(seen.told, [format!("message {}", box_text(3, names, fr))]);
+        assert!(seen.ids.is_empty());
+        assert_eq!(seen.files.len(), 1);
+        assert!(Zoo::addition(&seen.saved).unwrap().keep.is_none());
+    }
+}
+
+#[test]
+fn a_damaged_section_is_told_on_the_message_line_and_the_old_file_is_copied() {
+    let (_keep, on) = zebras();
+    let first = run(&zoo_of_zebras(2), &on, Profile::Enhanced);
+    let gone = run(&first.saved, &[], Profile::Enhanced);
+    let mut cut = gone.saved.clone();
+    cut.truncate(cut.len() - 5);
+    let fr = {
+        let install = crate::fixtures::Install::new("keep-fr", &[]);
+        crate::bugreport::french(&install.0)
+    };
+    let seen = run(&cut, &on, Profile::Enhanced);
+    assert_eq!(seen.told, [format!("line {}", damaged_text(fr))]);
+    assert_eq!(seen.files.len(), 1);
+    assert!(seen.ids.is_empty());
+}
+
+#[test]
+fn what_would_really_be_lost_wins_the_box_over_what_is_kept() {
+    // A record of a class that is not kept (a fence) next to one that is.
+    let bytes = crate::zoo::tests::file(
+        106,
+        8,
+        8,
+        &[],
+        &[
+            ("food", "food", "zeb", crate::zoo::tests::scenery(106, 7, "Z")),
+            ("fences", "fences", "lost", crate::zoo::tests::scenery(106, 8, "F")),
+        ],
+    );
+    let seen = run(&bytes, &[], Profile::Enhanced);
+    let fr = {
+        let install = crate::fixtures::Install::new("keep-fr", &[]);
+        crate::bugreport::french(&install.0)
+    };
+    assert_eq!(seen.told, [format!("message {}", box_text(1, &[], fr))]);
+    // The kept one is in the save all the same.
+    assert_eq!(Zoo::addition(&seen.saved).unwrap().keep.unwrap().records.len(), 1);
+}

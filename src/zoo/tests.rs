@@ -236,7 +236,7 @@ pub(crate) fn scenery(v: u32, id: u32, name: &str) -> Vec<u8> {
 }
 
 /// An animal-like body: `before` zero bytes up to the movement block, then the rest.
-fn unit(v: u32, before: usize, id: u32) -> Vec<u8> {
+pub(crate) fn unit(v: u32, before: usize, id: u32) -> Vec<u8> {
     let mut w = W::default();
     w.z(before);
     if v >= 84 {

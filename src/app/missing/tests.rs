@@ -348,6 +348,10 @@ fn the_texts_of_the_box_fit_it_without_scrolling() {
                         box_text(n, &names, fr),
                         format!("{n} things, {} names, French {fr}", names.len()),
                     ));
+                    texts.push((
+                        kept_box_text(n, &names, fr),
+                        format!("{n} kept, {} names, French {fr}", names.len()),
+                    ));
                 }
             }
             for fr in [false, true] {

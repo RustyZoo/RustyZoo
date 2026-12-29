@@ -28,6 +28,9 @@ const STEM: usize = 120;
 /// is what three names of the widest letters leave in the French text with a six-digit count.
 const SHOWN: usize = 3;
 const ROOM: usize = 44;
+/// The room of the names in the box of kept things, whose text is longer: with three of the widest
+/// names and a six-digit count it fits in both languages at this room and not at [`ROOM`].
+const KEPT_ROOM: usize = 32;
 /// The room in the message of a missing scenario file, which says more before the names: one name,
 /// then how many more.
 const SCENARIO_ROOM: usize = 16;
@@ -148,8 +151,9 @@ pub(super) fn kept_box_text(n: u32, names: &[String], fr: bool) -> String {
             ),
         };
     }
-    let (list, one) = name_list(names, fr, (SHOWN, ROOM));
+    let (list, one) = name_list(names, fr, (SHOWN, KEPT_ROOM));
     let (is, mod_) = (if one { "is" } else { "are" }, if one { "mod" } else { "mods" });
+    let with = if one { "le mod" } else { "les mods" };
     match (fr, n == 1) {
         (false, true) => format!(
             "{list} {is} missing: 1 thing in this zoo is kept and will come back with the {mod_}."
@@ -157,11 +161,11 @@ pub(super) fn kept_box_text(n: u32, names: &[String], fr: bool) -> String {
         (false, false) => format!(
             "{list} {is} missing: {n} things in this zoo are kept and will come back with the {mod_}."
         ),
-        (true, true) => format!(
-            "Il manque {list} : 1 élément de ce zoo est gardé et reviendra avec le {mod_}."
-        ),
+        (true, true) => {
+            format!("Il manque {list} : 1 élément de ce zoo est gardé et reviendra avec {with}.")
+        }
         (true, false) => format!(
-            "Il manque {list} : {n} éléments de ce zoo sont gardés et reviendront avec les mods."
+            "Il manque {list} : {n} éléments de ce zoo sont gardés et reviendront avec {with}."
         ),
     }
 }
@@ -414,6 +418,8 @@ impl App<'_> {
     }
 }
 
+#[cfg(test)]
+mod keep_tests;
 #[cfg(test)]
 mod names_tests;
 #[cfg(test)]
