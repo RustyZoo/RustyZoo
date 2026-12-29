@@ -90,6 +90,7 @@ impl App<'_> {
         let language = crate::strings::Language::in_game(self.renderer.vfs());
         let mut world = World::with_language(zoo, |e| self.renderer.shape(e), language);
         world.fixes = self.options.fixes;
+        world.profile = self.options.profile;
         let staged = self.renderer.stage(&world.zoo, camera.rotation, false)?;
         self.drawn_at = Some(Look::of(&camera, false));
         self.painted = None;

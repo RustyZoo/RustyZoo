@@ -1598,7 +1598,8 @@ check expansion-trial same "sim_twice maps/sm_aqua.zoo"
 
 # A saved game: `save` writes the zoo (the size of the file, as the map's), `load` opens it as Continue
 # does, and neither warns. Prints the size, the warnings and the state hash after the load (Sentinel for
-# the two maps below that pin it; scn19, a big map whose units draw from the stream, pins the size only).
+# the two maps below that pin it; scn19, a big map whose units draw from the stream, pins the size only;
+# the size counts the 44 bytes of the addition a save ends with).
 save_load() { # save_load <map>
   abs_bin=$(cd "$(dirname "$bin")" && pwd)/$(basename "$bin")
   abs_dir=$(cd "$dir" && pwd)
@@ -1609,10 +1610,10 @@ save_load() { # save_load <map>
   echo "$(wc -c <"$d/a.zoo" | tr -d ' '),$(grep -c warning "$d/err"),$h"
   rm -rf "$d"
 }
-check base-trial "102822,0,7dc7eb7bf9feb464" "save_load maps/default.zoo"
-check expansion-trial "109491,0,52bf97abaf28d022" "save_load maps/sm_aqua.zoo"
+check base-trial "102866,0,7dc7eb7bf9feb464" "save_load maps/default.zoo"
+check expansion-trial "109535,0,52bf97abaf28d022" "save_load maps/sm_aqua.zoo"
 # scn19 holds entities of types the trial lacks: the file is shorter than the map.
-check expansion-trial 227408,0 "save_load maps/scn19.zoo | cut -d, -f1,2"
+check expansion-trial 227452,0 "save_load maps/scn19.zoo | cut -d, -f1,2"
 
 [ -e "$tmp/unseeded" ] && failed=1
 shard_done checks "$taken" "$checks" || failed=1

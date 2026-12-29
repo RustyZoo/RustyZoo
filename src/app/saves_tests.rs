@@ -684,3 +684,20 @@ fn an_enhanced_game_autosaves_at_month_ends_with_a_marker_and_the_faithful_one_n
         });
     }
 }
+
+#[test]
+fn every_save_of_a_game_says_the_profile_it_was_played_in() {
+    use crate::profile::Profile;
+    with_game("vers", |app, files| {
+        let said = |bytes: &[u8]| Zoo::addition(bytes).unwrap().vers.unwrap().profile;
+        assert_eq!(said(&app.saved_bytes().unwrap()), "faithful");
+        app.profile(Profile::Enhanced);
+        assert_eq!(said(&app.saved_bytes().unwrap()), "enhanced");
+        let file = files.0.join("said.zoo");
+        app.save_game(file.to_str().unwrap());
+        assert_eq!(said(&std::fs::read(&file).unwrap()), "enhanced");
+        // A game opened after the profile was set has it too.
+        app.profile(Profile::Faithful);
+        assert_eq!(said(&app.report_save().unwrap()), "faithful");
+    });
+}

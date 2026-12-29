@@ -27,7 +27,7 @@ impl Fnv {
         self.0
     }
 
-    pub(super) fn put(&mut self, bytes: &[u8]) {
+    pub(crate) fn put(&mut self, bytes: &[u8]) {
         for &b in bytes {
             self.0 = (self.0 ^ u64::from(b)).wrapping_mul(PRIME);
         }
@@ -357,9 +357,17 @@ impl Fnv {
 }
 
 /// The hash of the whole deterministic state of a game: the tiles, the entities, the units, the
-/// exhibits, the money, the calendar, the clocks and the generator.
+/// exhibits, the money, the calendar, the clocks and the generator. The enhanced profile also
+/// feeds its name and the switches that are on; the faithful one feeds nothing, so its hash is
+/// the original game's.
 pub(crate) fn state(sim: &Sim, world: &World, money: &Money) -> u64 {
     let mut h = Fnv::default();
+    if world.profile == crate::profile::Profile::Enhanced {
+        let vers = crate::zoo::Vers::of(world.profile);
+        h.text(&vers.profile);
+        h.len(vers.switches.len());
+        vers.switches.iter().for_each(|s| h.text(s));
+    }
     h.zoo(&world.zoo);
     h.u64(world.units.hash());
     h.rating(&world.exhibits().grounds);

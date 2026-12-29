@@ -114,6 +114,8 @@ pub(crate) struct Options {
     pub(super) in_map: bool,
     /// The original's bugs are fixed (the enhanced profile's `fix_original_bugs`).
     pub(super) fixes: bool,
+    /// The rules profile (see [`World::profile`]).
+    pub(super) profile: crate::profile::Profile,
     /// Outside events are applied (the enhanced profile's `external_commands`).
     pub(super) external: bool,
     /// The speed button and its key are there (the enhanced profile's `game_speed`).
@@ -146,6 +148,7 @@ impl Options {
             follows: false,
             in_map: false,
             fixes: false,
+            profile: crate::profile::Profile::Faithful,
             external: false,
             speeds: false,
             data: None,
@@ -489,6 +492,15 @@ impl App<'_> {
     pub fn follow_window(&mut self, scale: &str) {
         self.options.follows = true;
         self.options.scale = scale.to_string();
+    }
+
+    /// The rules profile of the game, in the open game and in the next ones; its switches are
+    /// set one by one.
+    pub fn profile(&mut self, profile: crate::profile::Profile) {
+        self.options.profile = profile;
+        if let Some(game) = &mut self.game {
+            game.world.profile = profile;
+        }
     }
 
     /// The `view_in_map` switch: the camera keeps the view inside the map's box on the screen, in
