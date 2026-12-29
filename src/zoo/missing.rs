@@ -88,6 +88,8 @@ pub struct Missing {
     /// open, known once the world is built.
     opened: u32,
     parked: u32,
+    /// The piles that gave way to the records put back.
+    gave_way: u32,
 }
 
 impl Missing {
@@ -107,14 +109,20 @@ impl Missing {
         let types = crate::terrain::types(vfs);
         let mut lost = zoo.missing.clone();
         lost.mods = Missing::mods_of(zoo, vfs);
-        let carried = &zoo.carried;
-        lost.waiting = carried.keep.records.len() as u32;
-        (lost.back, lost.damaged, lost.later) = (carried.back, carried.lost, carried.later);
+        lost.carry(zoo);
         // An install with no terrain types at all has nothing to compare the tiles with.
         if !types.is_empty() {
             lost.add_ground(&zoo.tiles, |t| types.iter().any(|ty| ty.kind == t));
         }
         lost
+    }
+
+    /// Notes what the load did with the records the file of `zoo` kept.
+    pub(super) fn carry(&mut self, zoo: &Zoo) {
+        let carried = &zoo.carried;
+        self.waiting = carried.keep.records.len() as u32;
+        (self.back, self.damaged, self.later) = (carried.back, carried.lost, carried.later);
+        self.gave_way = carried.gave_way;
     }
 
     /// Notes what the world made of `zoo` kept: the exhibits that opened and the assignments.
@@ -275,6 +283,7 @@ impl Missing {
             (self.waiting, "waiting"),
             (back, "back"),
             (no_room, "without room"),
+            (self.gave_way, "piles gave way"),
             (self.opened, "exhibits opened"),
             (self.parked, "assignments"),
             (u32::from(self.damaged), "damaged"),
