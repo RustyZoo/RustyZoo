@@ -2,7 +2,9 @@
 
 use std::cell::RefCell;
 
-use super::super::start_tests::with_game_mods;
+use super::tests::question_box;
+
+use super::super::start_tests::{click, with_game_mods};
 use super::*;
 use crate::fixtures::TempDir;
 
@@ -214,4 +216,86 @@ fn the_goal_states_of_a_saved_zoo_follow_the_goals_by_name_when_a_goal_file_appe
         let names: Vec<_> = read.words.iter().map(|(f, n)| (*f, n.as_str())).collect();
         assert_eq!(names, [(0, ""), (0, "a"), (1, "n1"), (1, "n2"), (2, "b1")]);
     });
+}
+
+/// The pictures of the box on the game screen of the install `ZT_DATA_DIR_FR` at 800 by 600 and,
+/// for each, a sharp crop of the box enlarged by a whole factor, written into `BOX_PICTURES_OUT`.
+#[test]
+#[ignore = "pictures: set ZT_DATA_DIR_FR and BOX_PICTURES_OUT"]
+fn the_pictures_of_the_box() {
+    use crate::render::MapRenderer;
+    let data = std::env::var_os("ZT_DATA_DIR_FR").expect("ZT_DATA_DIR_FR is not set");
+    let out = std::path::PathBuf::from(std::env::var_os("BOX_PICTURES_OUT").expect("no folder"));
+    fs::create_dir_all(&out).unwrap();
+    let vfs = crate::vfs::Vfs::open(Path::new(&data)).unwrap();
+    let cat = crate::entity::Catalogue::load(&vfs).unwrap();
+    let (zoo, money) = Zoo::parse_money_in(&vfs.read("maps/lg_lake.zoo").unwrap(), &cat).unwrap();
+    let mut app = App::new(
+        MapRenderer::new(&vfs, &cat),
+        zoo.clone(),
+        crate::camera::Settings::default(),
+        crate::timing::Timers::new(66, 16, 200),
+        (800, 600),
+    )
+    .unwrap();
+    app.set_interface(question_box(data.as_os_str()));
+    app.start_run(zoo, money, None, false);
+    let names = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let long = "Pack d'extension des animaux de la savane africaine, édition complète";
+    let cases = [
+        (
+            "two-names",
+            box_text(118, &names(&["Zebras", "Tanks"]), true),
+        ),
+        ("long-name", box_text(118, &names(&[long]), true)),
+        (
+            "three-and-more",
+            box_text(
+                118,
+                &names(&["Zebras", "Tanks", "Lions", "Pens", "Rocks"]),
+                true,
+            ),
+        ),
+        ("one-thing", box_text(1, &names(&["Zebras"]), true)),
+        (
+            "english",
+            box_text(118, &names(&["Zebras", "Tanks"]), false),
+        ),
+        (
+            "scenario",
+            scenario_text("freeform/unlock15a.scn", &names(&["Zebras", "Tanks"]), true),
+        ),
+    ];
+    let mut now = 0;
+    for (name, text) in cases {
+        app.say(&text);
+        let mut frame = None;
+        for _ in 0..4 {
+            now += 66;
+            if let Some(f) = app.pass(now, &[]) {
+                frame = Some(crate::Framebuffer {
+                    width: f.width,
+                    height: f.height,
+                    pixels: f.pixels.clone(),
+                });
+            }
+        }
+        let frame = frame.expect("a picture");
+        let file = fs::File::create(out.join(format!("box-{name}.png"))).unwrap();
+        crate::sprite::write_png(&frame, std::io::BufWriter::new(file)).unwrap();
+        // The box is in the middle of the screen: a crop of 400 by 200 enlarged three times.
+        let (x0, y0, w, h, k) = (200usize, 200usize, 400usize, 200usize, 3usize);
+        let mut crop = crate::Framebuffer::new((w * k) as u32, (h * k) as u32);
+        for y in 0..h * k {
+            for x in 0..w * k {
+                let from = ((y0 + y / k) * 800 + x0 + x / k) * 4;
+                let to = (y * w * k + x) * 4;
+                crop.pixels[to..to + 4].copy_from_slice(&frame.pixels[from..from + 4]);
+            }
+        }
+        let file = fs::File::create(out.join(format!("box-{name}-x3.png"))).unwrap();
+        crate::sprite::write_png(&crop, std::io::BufWriter::new(file)).unwrap();
+        // Close the box before the next one.
+        app.pass(now + 66, &click(400, 380));
+    }
 }
