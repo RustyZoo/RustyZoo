@@ -109,24 +109,6 @@ fn the_kept_box_says_what_is_kept_and_comes_back_in_both_languages() {
         "Il manque Zebras et 6 autres mods : 1 élément est gardé et reviendra avec eux."
     );
     let one = names(&["Zebras"]);
-    // Exhibits that opened: the animals can walk out, whatever the box says before.
-    for (names, kept) in [(&seven, true), (&one, true), (&one, false), (&vec![], true)] {
-        for (fr, escape) in [
-            (false, " Animals can escape."),
-            (true, " Des animaux peuvent s'échapper."),
-        ] {
-            let mut told = Told {
-                n: 53,
-                kept,
-                opened: false,
-                names,
-                fr,
-            };
-            let plain = box_text(told, &mut |_| true).0;
-            told.opened = true;
-            assert_eq!(box_text(told, &mut |_| true), (plain + escape, false));
-        }
-    }
     assert_eq!(
         kept_box(118, &one, true),
         "Il manque Zebras : 118 éléments de ce zoo sont gardés et reviendront avec le mod."
@@ -308,9 +290,24 @@ fn the_player_is_told_of_the_animals_once_when_exhibits_open() {
         let install = crate::fixtures::Install::new("keep-fr", &[]);
         crate::bugreport::french(&install.0)
     };
-    // The small box of the test has no room for the sentence: it goes on the message line.
-    assert!(first.told[0].starts_with("message ") && first.told.len() == 2);
-    assert_eq!(first.told[1], format!("line {}", escape_text(fr)));
+    let line = format!("line {}", escape_text(fr));
+    let n = Zoo::addition(&first.saved)
+        .unwrap()
+        .keep
+        .unwrap()
+        .records
+        .len();
+    let kept = format!("message {}", kept_box(n as u32, &[], fr));
+    assert_eq!(first.told, [kept, line.clone()]);
+    // The same after the box of what is lost.
+    let mut other = bytes.clone();
+    let at = other.windows(6).position(|w| w == b"fences").unwrap();
+    other[at] = b'x';
+    let seen = run(&other, &[], Profile::Enhanced);
+    assert_eq!(
+        seen.told,
+        [format!("message {}", lost_box(1, &[], fr)), line]
+    );
     // They opened at that load: the next one says only what waits.
     let again = run(&first.saved, &[], Profile::Enhanced);
     assert_eq!(again.told.len(), 1, "{:?}", again.told);

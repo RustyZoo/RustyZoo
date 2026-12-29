@@ -69,17 +69,13 @@ fn cut(name: &str, room: usize) -> String {
 }
 
 /// `text` of `name`, with as much of the name as `fits` in the box, which holds three lines and
-/// never scrolls: a longer one is cut at its end. The text with
-/// the whole name as an error when not one letter of it fits.
-fn fitted(
-    name: &str,
-    text: impl Fn(&str) -> String,
-    fits: &mut dyn FnMut(&str) -> bool,
-) -> Result<String, String> {
+/// never scrolls: a longer one is cut at its end. A box too small for one letter of it scrolls, so
+/// it has the whole name.
+fn fitted(name: &str, text: impl Fn(&str) -> String, fits: &mut dyn FnMut(&str) -> bool) -> String {
     let name = plain(name);
     let whole = text(&name);
     if fits(&whole) {
-        return Ok(whole);
+        return whole;
     }
     let (mut most, mut over) = (0, name.chars().count());
     while most + 1 < over {
@@ -90,8 +86,8 @@ fn fitted(
         }
     }
     match most {
-        0 => Err(whole),
-        n => Ok(text(&start(&name, n))),
+        0 => whole,
+        n => text(&start(&name, n)),
     }
 }
 
@@ -102,14 +98,12 @@ pub(super) struct Told<'a> {
     /// (mods 28.7 point 1) or are lost by it.
     pub n: u32,
     pub kept: bool,
-    /// Exhibits opened at this load, so their animals can walk out.
-    pub opened: bool,
     /// The missing mods, when the file names them.
     pub names: &'a [String],
     pub fr: bool,
 }
 
-/// The sentence for exhibits that opened.
+/// The message line when exhibits opened at this load, so their animals can walk out.
 fn escape_text(fr: bool) -> &'static str {
     match fr {
         false => "Animals can escape.",
@@ -118,24 +112,13 @@ fn escape_text(fr: bool) -> &'static str {
 }
 
 /// The text of the box: the missing mod by name when the file names it, or the first one and how
-/// many others, the count of things, what happens to them, and the sentence for exhibits that
-/// opened. The detail is in the log file. `fits` tells whether the box shows a text whole; when the
-/// sentence leaves no room for the name the box goes without it. Whether it still is to be said.
-pub(super) fn box_text(told: Told, fits: &mut dyn FnMut(&str) -> bool) -> (String, bool) {
-    let first = told.names.first().map_or("", String::as_str);
-    let plain = |name: &str| match told.names {
-        [] => nameless_text(told),
-        _ => named_text(told, name),
-    };
-    let escape = |name: &str| format!("{} {}", plain(name), escape_text(told.fr));
-    if told.opened
-        && let Ok(text) = fitted(first, escape, fits)
-    {
-        return (text, false);
+/// many others, the count of things, and what happens to them. The detail is in the log file.
+/// `fits` tells whether the box shows a text whole.
+pub(super) fn box_text(told: Told, fits: &mut dyn FnMut(&str) -> bool) -> String {
+    match told.names.first() {
+        None => nameless_text(told),
+        Some(first) => fitted(first, |name| named_text(told, name), fits),
     }
-    // A box too small for all that scrolls, so it has the whole name.
-    let text = fitted(first, plain, fits).unwrap_or_else(|whole| whole);
-    (text, told.opened)
 }
 
 /// The text of the box when the file names no mod.
@@ -444,7 +427,6 @@ impl App<'_> {
             let told = Told {
                 n,
                 kept,
-                opened: lost.opened() > 0,
                 names: lost.mods(),
                 fr,
             };
@@ -453,9 +435,9 @@ impl App<'_> {
                 let ui = ui.as_mut();
                 ui.is_none_or(|ui| ui.text_fits(QUESTION + 6, &to_cp1252(text)))
             };
-            let (text, escape) = box_text(told, &mut fits);
+            let text = box_text(told, &mut fits);
             self.say(&text);
-            if escape {
+            if lost.opened() > 0 {
                 self.tell_line(escape_text(fr));
             }
         }

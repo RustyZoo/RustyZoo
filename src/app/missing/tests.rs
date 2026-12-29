@@ -18,11 +18,10 @@ pub(super) fn lost_box(n: u32, names: &[String], fr: bool) -> String {
     let told = Told {
         n,
         kept: false,
-        opened: false,
         names,
         fr,
     };
-    box_text(told, &mut |_| true).0
+    box_text(told, &mut |_| true)
 }
 
 /// [`lost_box`] for `n` things that are kept.
@@ -30,11 +29,10 @@ pub(super) fn kept_box(n: u32, names: &[String], fr: bool) -> String {
     let told = Told {
         n,
         kept: true,
-        opened: false,
         names,
         fr,
     };
-    box_text(told, &mut |_| true).0
+    box_text(told, &mut |_| true)
 }
 
 #[test]
@@ -350,9 +348,9 @@ fn worst_names() -> Vec<String> {
 }
 
 /// Each text of the box, in English and in French, with a count of up to six digits, of up to 99
-/// other mods and with the sentence of the escape, shows whole in the question box of the game at
-/// 800 by 600: its scroll bar has nothing to scroll. Checked on the install of `ZT_DATA_DIR` and on the one of `ZT_DATA_DIR_FR`
-/// when it is set.
+/// other mods, shows whole in the question box of the game at 800 by 600: its scroll bar has nothing
+/// to scroll, and there is room for the widest name. Checked on the install of `ZT_DATA_DIR` and on
+/// the one of `ZT_DATA_DIR_FR` when it is set.
 #[test]
 #[ignore = "needs the game: set ZT_DATA_DIR to the install folder"]
 fn the_texts_of_the_box_fit_it_without_scrolling() {
@@ -365,25 +363,21 @@ fn the_texts_of_the_box_fit_it_without_scrolling() {
                 .into_iter()
                 .flat_map(|m| [1, 2, 118, 999_999].map(|n| (m, n)))
             {
-                for bits in 0..8 {
+                for bits in 0..4 {
                     let names = vec![name.clone(); mods];
                     let told = Told {
                         n,
                         kept: bits & 1 == 0,
-                        opened: bits & 2 == 0,
                         names: &names,
-                        fr: bits & 4 == 0,
+                        fr: bits & 2 == 0,
                     };
                     let mut fits = |t: &str| ui.text_fits(QUESTION + 6, &to_cp1252(t));
-                    let (text, left) = box_text(told, &mut fits);
+                    let text = box_text(told, &mut fits);
                     let what = format!("{told:?}: {text}");
                     assert!(ui.ask(QUESTION, &to_cp1252(&text), Buttons::OK), "{what}");
                     assert_eq!(ui.text_scrolls(QUESTION + 6), Some(false), "{what}");
-                    // Without the sentence there is always room for the widest name.
                     let shown = text.matches(name.chars().next().unwrap()).count();
-                    let least = if told.opened && !left { 1 } else { 6 };
-                    assert!(mods == 0 || name == "Zebras" || shown >= least, "{what}");
-                    assert!(told.opened || !left);
+                    assert!(mods == 0 || name == "Zebras" || shown >= 10, "{what}");
                 }
             }
             for fr in [false, true] {
@@ -402,6 +396,8 @@ fn the_texts_of_the_box_fit_it_without_scrolling() {
                 let text = back_text(back, no_room, wait, fr);
                 assert!(ui.text_fits(7001, &to_cp1252(&text)), "{text}");
             }
+            let text = format!("{} {}", escape_text(fr), back_text(999, 0, 999, fr));
+            assert!(ui.text_fits(7001, &to_cp1252(&text)), "{text}");
         }
     }
 }
@@ -447,11 +443,10 @@ fn a_long_name_is_cut_where_the_box_is_full() {
         let told = Told {
             n: 3,
             kept: true,
-            opened: false,
             names: name,
             fr: false,
         };
-        box_text(told, &mut |t| t.chars().count() <= room).0
+        box_text(told, &mut |t| t.chars().count() <= room)
     };
     let long = [format!("{}é{}", "Z".repeat(20), "Z".repeat(4000))];
     let whole = "Zebras is missing: 3 things in this zoo are kept and will come back with the mod.";
@@ -467,26 +462,6 @@ fn a_long_name_is_cut_where_the_box_is_full() {
         assert_eq!(text.chars().count(), room, "{text}");
         assert!(text.contains("... is missing"));
     }
-    // The sentence of the escape goes on the message line when it leaves no room for the name.
-    let room = whole.len() + 1 + escape_text(false).len();
-    let mut opened = Told {
-        n: 3,
-        kept: true,
-        opened: true,
-        names: &zebras,
-        fr: false,
-    };
-    for (room, name, left) in [
-        (room, "Zebras", false),
-        (room - 2, "Z...", false),
-        (room - 3, "Zebras", true),
-    ] {
-        let (text, still) = box_text(opened, &mut |t| t.chars().count() <= room);
-        assert!(text.starts_with(&format!("{name} is missing")), "{text}");
-        assert_eq!((text.ends_with(escape_text(false)), still), (!left, left));
-    }
-    opened.opened = false;
-    assert!(!box_text(opened, &mut |_| true).1);
     // No room at all: the box scrolls, with the whole name.
     assert_eq!(told(&zebras, 0), whole);
     assert_eq!(told(&[String::new()], 0), whole.replace("Zebras", ""));
