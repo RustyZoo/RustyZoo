@@ -89,9 +89,10 @@ pub(crate) fn extra(
         }
     }
     // A name the file lists that is not on stays while something of a missing mod is still in the
-    // zoo: a kept record, or a ground no type has.
+    // zoo: a kept record, a parked goal or a ground no type has.
     let gone = absent(&zoo.carried.mods, mods.names);
-    if !gone.is_empty() && (!zoo.carried.keep.is_empty() || ground_left(zoo, types)) {
+    let parked = goals.as_ref().is_some_and(|g| !g.parked.is_empty());
+    if !gone.is_empty() && (!zoo.carried.keep.is_empty() || parked || ground_left(zoo, types)) {
         names.extend(gone);
     }
     Extra {

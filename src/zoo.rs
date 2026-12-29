@@ -42,6 +42,8 @@ mod animal;
 mod body;
 mod habitat;
 mod keep;
+#[cfg(test)]
+pub(crate) use keep::put_right;
 pub(crate) use keep::{Keep, Left};
 mod missing;
 mod owned;

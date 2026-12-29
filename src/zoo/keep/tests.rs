@@ -418,6 +418,194 @@ fn a_body_that_no_longer_fits_its_type_is_lost_with_a_log_line_and_nothing_else(
     assert!(zoo.carried.keep.is_empty());
 }
 
+/// A zebra that was in the middle of everything: a claim, a prey, a predator, a show, a seat, a
+/// walk, a bite, a path, a call, and the values that are its own.
+fn busy() -> Entity {
+    let body = crate::zoo::tests::unit(106, 387, 40);
+    let mut common = decode(b"animals", &body, 1033).unwrap();
+    let a = common.animal.as_mut().unwrap();
+    **a = crate::zoo::AnimalRecord {
+        claim: 77,
+        prey: 78,
+        playing: true,
+        caught_prey: true,
+        tranq: true,
+        rampage_target: true,
+        drinking: true,
+        thirsty: true,
+        eating: true,
+        sleeping: true,
+        escape: Some(crate::zoo::Escape {
+            a: [1, 2],
+            b: [3, 4],
+            kind: 1,
+            reached: 1,
+            across: 1,
+            broken: 1,
+        }),
+        escaped: true,
+        crated: true,
+        rampaging: true,
+        rampage: 9,
+        hunger: 33,
+        health: 44,
+        female: true,
+        ..(**a).clone()
+    };
+    common.staff = Some(Box::new(crate::zoo::StaffRecord {
+        work: 5,
+        chase: 6,
+        tiles: vec![[1, 1]],
+        members: vec![7, 8],
+        leg: true,
+        captured: 79,
+        ..Default::default()
+    }));
+    let mut u = crate::zoo::UnitBlock {
+        b1: 1,
+        w1: 80,
+        b2: 1,
+        p1: [64, 64, 0],
+        building: [3, 3],
+        w2: 5,
+        w3: 6,
+        p2: [1, 2, 3],
+        slot: 2,
+        need: 3,
+        w4: 9,
+        flags: [(1, 12), (1, 13)],
+        b5: 1,
+        b6: 1,
+        b7: 1,
+        b8: 1,
+        w5: 120,
+        b9: 1,
+        w9: 1,
+        w6: 11,
+        w7: 12,
+        w8: 13,
+        b10: 1,
+        limited: 3,
+        b11: 1,
+        short: 55,
+        pending: "bWalk".into(),
+        records: vec![[1, 2, 0]],
+        move_kind: 3,
+        move_data: vec![1; 33],
+        text: "t".into(),
+        ..Default::default()
+    };
+    u.target.goal = 5;
+    u.target.target = [64, 64, 0];
+    u.target.active = 5;
+    common.unit = Some(Box::new(u));
+    Entity {
+        class: "animals".into(),
+        type_name: "zebra".into(),
+        subtype: String::new(),
+        body_size: None,
+        common: Some(common),
+    }
+}
+
+#[test]
+fn a_unit_that_comes_back_is_at_rest_and_keeps_only_what_is_its_own() {
+    let mut entity = busy();
+    let before = entity.common.clone().unwrap();
+    put_right(&mut entity);
+    let c = entity.common.unwrap();
+    // The animal: nothing that names another thing, nothing under way.
+    let mut rest = (*before.animal.clone().unwrap()).clone();
+    (rest.claim, rest.prey, rest.escape) = (0, 0, None);
+    for flag in [
+        &mut rest.playing,
+        &mut rest.caught_prey,
+        &mut rest.tranq,
+        &mut rest.rampage_target,
+        &mut rest.drinking,
+        &mut rest.thirsty,
+        &mut rest.eating,
+        &mut rest.sleeping,
+    ] {
+        *flag = false;
+    }
+    assert_eq!(**c.animal.as_ref().unwrap(), rest);
+    // What it is itself stays.
+    let a = c.animal.as_ref().unwrap();
+    assert_eq!(
+        (a.hunger, a.health, a.female, a.escaped),
+        (33, 44, true, true)
+    );
+    assert_eq!((a.crated, a.rampaging, a.rampage), (true, true, 9));
+    // The staff member: no capture, no group.
+    let s = c.staff.as_ref().unwrap();
+    assert_eq!((s.captured, s.members.len(), s.leg), (0, 0, false));
+    assert_eq!((s.work, s.chase, s.tiles.clone()), (5, 6, vec![[1, 1]]));
+    // The unit block: the values of a unit at rest, and its own cost, crate flag and speed.
+    let new = crate::zoo::fresh::unit_new(None);
+    let u = c.unit.as_ref().unwrap();
+    let rest = crate::zoo::UnitBlock {
+        w4: 9,
+        b10: 1,
+        w6: 11,
+        w7: 12,
+        w8: 13,
+        limited: 3,
+        b11: 1,
+        short: 55,
+        ..new
+    };
+    assert_eq!(**u, rest);
+}
+
+#[test]
+fn a_hostile_file_costs_a_few_log_lines_and_a_count() {
+    let install = Install::new();
+    let with = install.cat("Zebras");
+    let mut zoo = open(&zeb_zoo(), &install.cat(""), true);
+    let bad = |id: u32| Left {
+        names: ["food", "food", "zeb"].map(|n| n.as_bytes().to_vec()),
+        locale: 1033,
+        counter: 7777,
+        neighbour: 0,
+        id,
+        body: vec![1, 2, 3],
+    };
+    zoo.carried.keep.records.extend((100..5100).map(bad));
+    let mut lines = Vec::new();
+    zoo.bring_back_say(&with, true, &mut |l| lines.push(l));
+    assert_eq!(zoo.carried.back.no_room, 5000);
+    assert_eq!(lines.len(), 4, "{lines:?}");
+    assert!(lines[3].contains("5000"), "{lines:?}");
+    // A few lost records say only their own lines.
+    let mut zoo = open(&zeb_zoo(), &install.cat(""), true);
+    zoo.carried.keep.records.extend((100..102).map(bad));
+    let mut lines = Vec::new();
+    zoo.bring_back_say(&with, true, &mut |l| lines.push(l));
+    assert_eq!(lines.len(), 2, "{lines:?}");
+}
+
+#[test]
+fn the_records_over_the_bound_are_not_held_while_the_file_is_read() {
+    let install = Install::new();
+    let without = install.cat("");
+    // About 6 MiB of food of a mod that is off.
+    let food: Vec<_> = (0..60_000u32)
+        .map(|i| thing("food", "zeb", 1000 + i, ((i % 8) as i32, 0)))
+        .collect();
+    let bytes = file(&food);
+    assert!(bytes.len() > BOUND);
+    let bytes_of = |s: &str| s.chars().map(|c| c as u8).collect::<Vec<u8>>();
+    let find = |class: &str, name: &str, sub: &str| {
+        let ty = without.find(class, &bytes_of(name), &bytes_of(sub));
+        ty.map(|ty| ty.class)
+    };
+    let (zoo, ..) = Zoo::parse_to_end(&bytes, false, Some(&find)).unwrap();
+    let held = &zoo.carried.keep;
+    assert!(held.records.len() < 60_000 && !held.records.is_empty());
+    assert!(held.encode().len() <= BOUND);
+}
+
 #[test]
 fn a_kept_record_is_not_taken_from_a_file_of_another_version() {
     let install = Install::new();

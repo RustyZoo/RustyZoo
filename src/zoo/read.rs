@@ -59,8 +59,9 @@ pub(super) struct Reader<'a> {
     /// could have made (`KEEP` stores it as the neighbour of a record).
     pub(super) counter: u32,
     pub(super) last: u32,
-    /// The records of a file of version 106 that a load skips and that can be kept (mods 28.1).
-    pub(super) left: Vec<Left>,
+    /// The records of a file of version 106 that a load skips and that can be kept (mods 28.1),
+    /// as many as the bound of the section lets in, so a large file does not hold them all.
+    pub(super) left: Keep,
 }
 
 /// Finds the class of the type of a record from its class, type and subtype names.
@@ -127,7 +128,7 @@ impl<'a> Reader<'a> {
             missing: Missing::default(),
             counter: 0,
             last: 0,
-            left: Vec::new(),
+            left: Keep::default(),
         }
     }
 
@@ -367,10 +368,7 @@ pub(super) fn read(r: &mut Reader, section: &mut &'static str, money: &mut Money
         awards,
         missing: std::mem::take(&mut r.missing),
         carried: Carried {
-            keep: Keep {
-                records: std::mem::take(&mut r.left),
-                ..Keep::default()
-            },
+            keep: std::mem::take(&mut r.left),
             ..Carried::default()
         },
     })
@@ -409,8 +407,10 @@ pub(super) fn entity(r: &mut Reader) -> R<Entity> {
                 if r.v == MAX_VERSION
                     && let Some(left) = Left::of(names, (r.lang, r.counter, r.last), data)
                 {
-                    r.last = left.id;
-                    r.left.push(left);
+                    let id = left.id;
+                    if r.left.push(left) {
+                        r.last = id;
+                    }
                 }
                 None
             }

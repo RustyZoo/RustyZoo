@@ -285,9 +285,13 @@ enum Anchor {
     Before(usize),
 }
 
-/// Makes the record `left` ready to stand in the zoo again: what the rest of the zoo went on
-/// without (mods 28.4 point 7).
-fn put_right(entity: &mut Entity) {
+/// Makes the record ready to stand in the zoo again: what the rest of the zoo went on without
+/// (mods 28.4 point 7). A unit comes back as after a goal reset: whatever names another thing (a
+/// claim, a prey, a predator, a show, a trick, a seat in a building) or a step under way (a goal,
+/// a path, a walk, a bite) takes the value of a unit at rest; what belongs to the unit itself
+/// (needs, age, health, name, pregnancy, statistics, the escaped flag the escape check decides
+/// again) stays.
+pub(crate) fn put_right(entity: &mut Entity) {
     let Some(c) = entity.common.as_mut() else {
         return;
     };
@@ -295,10 +299,22 @@ fn put_right(entity: &mut Entity) {
         b.users.clear();
         b.users_now = 0;
     }
-    // A unit stands where it was and chooses again: its goal, path, pending call and behaviour
-    // set are empty, as when the building it was using is gone.
+    if let Some(a) = c.animal.as_mut() {
+        (a.claim, a.prey, a.escape) = (0, 0, None);
+        (a.playing, a.caught_prey, a.tranq, a.rampage_target) = (false, false, false, false);
+        (a.drinking, a.thirsty, a.eating, a.sleeping) = (false, false, false, false);
+    }
+    if let Some(s) = c.staff.as_mut() {
+        (s.captured, s.leg) = (0, false);
+        s.members.clear();
+    }
+    // A unit stands where it was and chooses again.
     if let Some(u) = c.unit.as_mut() {
         let new = super::fresh::unit_new(None);
+        (u.b1, u.w1, u.b2) = (0, 0, 0);
+        (u.p1, u.w2, u.w3, u.p2) = (new.p1, 0, 0, [0; 3]);
+        (u.slot, u.need, u.flags, u.b5, u.b6) = (new.slot, new.need, new.flags, 0, 0);
+        (u.b7, u.b8, u.w5, u.b9, u.w9) = (0, 0, 0, 0, 0);
         u.target = new.target;
         u.records.clear();
         u.p3 = new.p3;
@@ -311,11 +327,43 @@ fn put_right(entity: &mut Entity) {
     }
 }
 
+/// The lines a load says of what it lost, so that a hostile file cannot write a line for each
+/// record: the first few, then one count at the end.
+struct Said<'a> {
+    sink: &'a mut dyn FnMut(String),
+    lost: u32,
+}
+
+impl Said<'_> {
+    const LINES: u32 = 3;
+
+    fn lose(&mut self, line: &str) {
+        self.lost += 1;
+        if self.lost <= Self::LINES {
+            (self.sink)(format!("rustyzoo: {line}"));
+        }
+    }
+
+    fn end(self) {
+        if self.lost > Self::LINES {
+            (self.sink)(format!(
+                "rustyzoo: warning: {} kept records are lost in all",
+                self.lost
+            ));
+        }
+    }
+}
+
 impl Zoo {
     /// What the load does with the records missing mods left (mods 28.4). Enhanced puts back the
     /// records whose type is there again and keeps the others; Original brings nothing back and
     /// counts the records of the file as missing things (28.6).
     pub(crate) fn bring_back(&mut self, cat: &Catalogue, enhanced: bool) {
+        self.bring_back_say(cat, enhanced, &mut |line| crate::logln!("{line}"));
+    }
+
+    /// [`Zoo::bring_back`], with the log lines going to `sink`.
+    fn bring_back_say(&mut self, cat: &Catalogue, enhanced: bool, sink: &mut dyn FnMut(String)) {
         let keep = std::mem::take(&mut self.carried.keep);
         let fresh = std::mem::take(&mut self.missing.kept) as usize;
         self.carried.back = Back::default();
@@ -331,7 +379,7 @@ impl Zoo {
         }
         self.missing.kept = fresh as u32;
         let (mut waiting, mut back) = (Vec::new(), Vec::new());
-        let mut lost = 0;
+        let mut said = Said { sink, lost: 0 };
         let mut standing: Option<Standing> = None;
         for left in keep.records {
             let Some(ty) = cat.find(&left.class(), &left.names[1], &left.names[2]) else {
@@ -340,8 +388,7 @@ impl Zoo {
             };
             let name = |n: &[u8]| crate::strings::decode(self.locale, n);
             let Some(common) = decode(ty.class.as_bytes(), &left.body, left.locale) else {
-                crate::logln!("rustyzoo: warning: a kept record no longer fits its type");
-                lost += 1;
+                said.lose("warning: a kept record no longer fits its type");
                 continue;
             };
             let entity = Entity {
@@ -357,14 +404,14 @@ impl Zoo {
             if fits {
                 back.push((left, entity));
             } else {
-                crate::logln!("rustyzoo: a kept record found its place taken and is lost");
-                lost += 1;
+                said.lose("a kept record found its place taken and is lost");
             }
         }
         self.carried.back = Back {
             back: back.len() as u32,
-            no_room: lost,
+            no_room: said.lost,
         };
+        said.end();
         self.place(back, &waiting);
         self.carried.keep = Keep::default();
         for left in waiting {
