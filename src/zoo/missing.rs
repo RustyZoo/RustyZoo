@@ -84,6 +84,10 @@ pub struct Missing {
     back: super::Back,
     damaged: bool,
     later: bool,
+    /// The exhibits that opened at this load, and the staff assignments kept for the ones that are
+    /// open, known once the world is built.
+    opened: u32,
+    parked: u32,
 }
 
 impl Missing {
@@ -111,6 +115,12 @@ impl Missing {
             lost.add_ground(&zoo.tiles, |t| types.iter().any(|ty| ty.kind == t));
         }
         lost
+    }
+
+    /// Notes what the world made of `zoo` kept: the exhibits that opened and the assignments.
+    pub(crate) fn built(&mut self, zoo: &Zoo) {
+        self.opened = zoo.carried.opened;
+        self.parked = zoo.carried.keep.parked.len() as u32;
     }
 
     /// The mods `zoo` names that `vfs` does not have on, each once, in the order of the file.
@@ -221,6 +231,11 @@ impl Missing {
         (self.back.back, self.back.no_room)
     }
 
+    /// The exhibits that opened at this load for want of a fence or a tank wall (mods 28.7 point 7).
+    pub fn opened(&self) -> u32 {
+        self.opened
+    }
+
     /// The kept records of the file could not be read.
     pub fn damaged(&self) -> bool {
         self.damaged
@@ -260,6 +275,8 @@ impl Missing {
             (self.waiting, "waiting"),
             (back, "back"),
             (no_room, "without room"),
+            (self.opened, "exhibits opened"),
+            (self.parked, "assignments"),
             (u32::from(self.damaged), "damaged"),
         ];
         let parts: Vec<String> = (parts.iter().filter(|(n, _)| *n > 0))

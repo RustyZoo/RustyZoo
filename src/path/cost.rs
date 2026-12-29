@@ -33,6 +33,11 @@ fn quarters(w: &World, m: &Mover, t: usize, level: Option<i32>) -> [(bool, bool)
     })
 }
 
+/// Whether each quarter of tile `t` holds an entity that stops the unit.
+pub(crate) fn blocked(w: &World, m: &Mover, t: usize) -> bool {
+    quarters(w, m, t, None).iter().all(|q| q.1)
+}
+
 /// 4.3 after the common answer: an object of a scenery kind lets a rampaging animal through when its
 /// type has `cRubbleable` 1; rubble answers only by the species' `cRampageChance` above 0 (animals
 /// 11.9 points 2 and 3), whatever its own `cRubbleable`.
@@ -124,7 +129,7 @@ pub(crate) fn terrain(w: &World, m: &Mover, t: usize, goal: Option<usize>) -> u3
         return MAX;
     }
     let (path, steep, tank) = (on_path(w, t), steep(w, t), w.tank_at(t).is_some());
-    let blocked = quarters(w, m, t, None).iter().all(|q| q.1);
+    let blocked = blocked(w, m, t);
     // The food a keeper put down: scenery in quarter 0 with food units left.
     let food = w.quadrant(t, SLOT[0]).is_some_and(|e| {
         w.zoo.entities[e]

@@ -109,20 +109,25 @@ pub(crate) fn assign(world: &mut World, cat: &Catalogue, id: u32, exhibit: u32) 
         && !s.assigned.contains(&exhibit)
     {
         s.assigned.push(exhibit);
+        world.park_under(id, exhibit);
     }
     Outcome::Assigned
 }
 
 /// Removes the exhibit of position `row` of the staff member's list, or all of them (info panels
-/// 9.3).
+/// 9.3). When something goes, so do the exhibits he waits for while a mod is missing.
 pub(crate) fn unassign(world: &mut World, id: u32, row: Option<usize>) {
     if let Some(Part::Staff(s)) = world.units.get_mut(id).map(|u| &mut u.part) {
+        let before = s.assigned.len();
         match row {
             Some(r) if r < s.assigned.len() => {
                 s.assigned.remove(r);
             }
             Some(_) => {}
             None => s.assigned.clear(),
+        }
+        if s.assigned.len() < before {
+            world.zoo.carried.keep.drop_parked(id);
         }
     }
 }

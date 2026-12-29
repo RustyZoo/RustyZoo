@@ -42,9 +42,7 @@ mod animal;
 mod body;
 mod habitat;
 pub(crate) mod keep;
-#[cfg(test)]
-pub(crate) use keep::put_right;
-pub(crate) use keep::{Keep, Left};
+pub(crate) use keep::{Keep, Left, put_right};
 mod missing;
 mod owned;
 pub(crate) use owned::{Installed, Owned, absent, extra as save_extra};
@@ -691,7 +689,8 @@ impl Zoo {
             lost: added.keep_lost || wrong,
             later: added.later,
             back: Back::default(),
-            pieces: Vec::new(),
+            came: Vec::new(),
+            opened: 0,
         };
         Ok((zoo, money, marks))
     }

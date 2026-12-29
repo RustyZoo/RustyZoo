@@ -13,28 +13,50 @@ fn missing(parts: &[(&str, u32)]) -> Missing {
     m
 }
 
+/// The box of `n` things with room for every name, lost by a save.
+pub(super) fn lost_box(n: u32, names: &[String], fr: bool) -> String {
+    let told = Told {
+        n,
+        kept: false,
+        names,
+        fr,
+    };
+    box_text(told, &mut |_| true)
+}
+
+/// [`lost_box`] for `n` things that are kept.
+pub(super) fn kept_box(n: u32, names: &[String], fr: bool) -> String {
+    let told = Told {
+        n,
+        kept: true,
+        names,
+        fr,
+    };
+    box_text(told, &mut |_| true)
+}
+
 #[test]
 fn the_box_gives_the_count_and_what_to_do_and_nothing_else() {
     let m = missing(&[("animals", 7), ("building", 5), ("fences", 106)]);
     assert_eq!(
-        box_text(m.records(), &[], false),
+        lost_box(m.records(), &[], false),
         "The mods for 118 things in this zoo are missing. \
          If you save without them, those things will be lost."
     );
     assert_eq!(
-        box_text(m.records(), &[], true),
+        lost_box(m.records(), &[], true),
         "Il manque les mods de 118 éléments de ce zoo. \
          Si vous sauvegardez sans eux, ces éléments seront perdus."
     );
     // One thing is singular; ground tiles count as things.
     let one = missing(&[("animals", 1)]);
     assert_eq!(
-        box_text(one.records(), &[], false),
+        lost_box(one.records(), &[], false),
         "The mod for 1 thing in this zoo is missing. \
          If you save without it, that thing will be lost."
     );
     assert_eq!(
-        box_text(one.records(), &[], true),
+        lost_box(one.records(), &[], true),
         "Il manque le mod d'un élément de ce zoo. \
          Si vous sauvegardez sans lui, cet élément sera perdu."
     );
@@ -212,7 +234,7 @@ fn a_player_is_told_in_a_box_and_a_copy_that_fails_stops_the_save() {
         let fr = crate::bugreport::french(app.renderer.vfs().root());
         let mut lost = Missing::default();
         lost.add("animals", "zqlion", "male");
-        let told = format!("message {}", box_text(lost.records(), &[], fr));
+        let told = format!("message {}", lost_box(lost.records(), &[], fr));
         assert!(app.menu_events.contains(&told), "{:?}", app.menu_events);
         // Every copy of the day taken by another file: nothing is written over the old one.
         let word = if fr { "avant" } else { "before" };
@@ -315,73 +337,75 @@ pub(super) fn question_box(dir: &std::ffi::OsStr) -> crate::ui::interface::Inter
     crate::ui::interface::Interface::new(tree, Box::new(tables))
 }
 
-/// Names that are the worst for the box: the widest letters and the thinnest, as many names as
-/// the text can show and more.
-fn worst_names() -> Vec<Vec<String>> {
-    let mut sets = vec![vec![], vec!["Zebras".to_string()]];
-    for letter in ["W", "M", "m", "A", "e", "i", "é", "0"] {
-        let name = letter.repeat(100);
-        for count in [1, 2, 3, 4, 12] {
-            sets.push(vec![name.clone(); count]);
-        }
-        // Six digits of names left over, after three of them.
-        sets.push([vec![name.clone(); 3], vec![String::new(); 99_997]].concat());
-    }
-    sets
+/// Names that are the worst for the box: the widest letters and the thinnest.
+fn worst_names() -> Vec<String> {
+    let mut names: Vec<String> = ["W", "M", "m", "A", "e", "i", "é", "0", "W ", "i "]
+        .iter()
+        .map(|letter| letter.repeat(100))
+        .collect();
+    names.push("Zebras".to_string());
+    names
 }
 
-/// Each text of the box, in English and in French, with a count of up to six digits and the most
-/// names it has, shows whole in the question box of the game at 800 by 600: its scroll bar has
-/// nothing to scroll. Checked on the install of `ZT_DATA_DIR` and on the one of `ZT_DATA_DIR_FR`
-/// when it is set.
+/// Each text of the box, in English and in French, with a count of up to six digits, of up to 99
+/// other mods, shows whole in the question box of the game at 800 by 600: its scroll bar has nothing
+/// to scroll, and there is room for the widest name. Checked on the install of `ZT_DATA_DIR` and on
+/// the one of `ZT_DATA_DIR_FR` when it is set.
 #[test]
 #[ignore = "needs the game: set ZT_DATA_DIR to the install folder"]
 fn the_texts_of_the_box_fit_it_without_scrolling() {
     let dirs = ["ZT_DATA_DIR", "ZT_DATA_DIR_FR"].map(std::env::var_os);
     assert!(dirs[0].is_some(), "ZT_DATA_DIR is not set");
     for dir in dirs.iter().flatten() {
-        let mut texts = Vec::new();
-        for names in worst_names() {
-            for n in [1, 2, 118, 999_999] {
-                for fr in [false, true] {
-                    texts.push((
-                        box_text(n, &names, fr),
-                        format!("{n} things, {} names, French {fr}", names.len()),
-                    ));
-                    texts.push((
-                        kept_box_text(n, &names, fr),
-                        format!("{n} kept, {} names, French {fr}", names.len()),
-                    ));
+        let mut ui = question_box(dir);
+        for name in worst_names() {
+            for (mods, n) in [0, 1, 2, 10, 11, 100]
+                .into_iter()
+                .flat_map(|m| [1, 2, 118, 999_999].map(|n| (m, n)))
+            {
+                for bits in 0..4 {
+                    let names = vec![name.clone(); mods];
+                    let told = Told {
+                        n,
+                        kept: bits & 1 == 0,
+                        names: &names,
+                        fr: bits & 2 == 0,
+                    };
+                    let mut fits = |t: &str| ui.text_fits(QUESTION + 6, &to_cp1252(t));
+                    let text = box_text(told, &mut fits);
+                    let what = format!("{told:?}: {text}");
+                    assert!(ui.ask(QUESTION, &to_cp1252(&text), Buttons::OK), "{what}");
+                    assert_eq!(ui.text_scrolls(QUESTION + 6), Some(false), "{what}");
+                    let shown = text.matches(name.chars().next().unwrap()).count();
+                    assert!(mods == 0 || name == "Zebras" || shown >= 10, "{what}");
                 }
             }
             for fr in [false, true] {
-                let file = "freeform/unlock15a.scn";
-                texts.push((
-                    scenario_text(file, &names, fr),
-                    format!("scenario, {} names, French {fr}", names.len()),
-                ));
+                for mods in [0, 1, 2, 12, 100_000] {
+                    let names = vec![name.clone(); mods];
+                    let text = scenario_text("freeform/unlock15a.scn", &names, fr);
+                    assert!(ui.ask(QUESTION, &to_cp1252(&text), Buttons::OK));
+                    assert_eq!(ui.text_scrolls(QUESTION + 6), Some(false), "{text}");
+                }
             }
         }
-        let mut ui = question_box(dir);
-        for (text, what) in texts {
-            assert!(ui.ask(QUESTION, &to_cp1252(&text), Buttons::OK), "{what}");
-            assert_eq!(ui.text_scrolls(QUESTION + 6), Some(false), "{what}: {text}");
+        // The message line shows two lines: what came back, what found no room and what waits.
+        assert!(ui.tree.find(7001).is_some());
+        for fr in [false, true] {
+            for (back, no_room, wait) in [(999, 99, 999), (0, 999, 999), (999_999, 0, 999_999)] {
+                let text = back_text(back, no_room, wait, fr);
+                assert!(ui.text_fits(7001, &to_cp1252(&text)), "{text}");
+            }
+            let text = format!("{} {}", escape_text(fr), back_text(999, 0, 999, fr));
+            assert!(ui.text_fits(7001, &to_cp1252(&text)), "{text}");
         }
     }
 }
 
 #[test]
-fn the_box_names_the_missing_mods_first_at_most_three_and_cuts_a_long_name() {
+fn the_box_names_the_first_missing_mod_and_counts_the_others() {
     let names = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-    let text = |n, v: &[&str], fr| box_text(n, &names(v), fr);
-    assert_eq!(
-        text(118, &["Zebras", "Tanks"], true),
-        "Il manque Zebras et Tanks : 118 éléments de ce zoo seront perdus si vous sauvegardez."
-    );
-    assert_eq!(
-        text(118, &["Zebras", "Tanks"], false),
-        "Zebras and Tanks are missing: 118 things in this zoo will be lost if you save."
-    );
+    let text = |n, v: &[&str], fr| lost_box(n, &names(v), fr);
     // One name, one thing: singular forms.
     assert_eq!(
         text(1, &["Zebras"], true),
@@ -391,43 +415,56 @@ fn the_box_names_the_missing_mods_first_at_most_three_and_cuts_a_long_name() {
         text(1, &["Zebras"], false),
         "Zebras is missing: 1 thing in this zoo will be lost if you save."
     );
-    // Three names, then the others counted.
+    assert_eq!(
+        text(118, &["Zebras", "Tanks"], true),
+        "Il manque Zebras et 1 autre mod : 118 éléments de ce zoo seront perdus si vous sauvegardez."
+    );
+    assert_eq!(
+        text(118, &["Zebras", "Tanks"], false),
+        "Zebras and 1 other mod are missing: 118 things in this zoo will be lost if you save."
+    );
     assert_eq!(
         text(5, &["A", "B", "C"], false),
-        "A, B and C are missing: 5 things in this zoo will be lost if you save."
+        "A and 2 other mods are missing: 5 things in this zoo will be lost if you save."
     );
     assert_eq!(
-        text(5, &["A", "B", "C", "D"], false),
-        "A, B, C and 1 more are missing: 5 things in this zoo will be lost if you save."
-    );
-    assert_eq!(
-        text(5, &["A", "B", "C", "D", "E"], true),
-        "Il manque A, B, C et 2 autres : 5 éléments de ce zoo seront perdus si vous sauvegardez."
-    );
-    assert_eq!(
-        text(5, &["A", "B", "C", "D"], true),
-        "Il manque A, B, C et 1 autre : 5 éléments de ce zoo seront perdus si vous sauvegardez."
+        text(5, &["A", "B", "C"], true),
+        "Il manque A et 2 autres mods : 5 éléments de ce zoo seront perdus si vous sauvegardez."
     );
     // No name: the text of before.
-    assert_eq!(text(2, &[], false), box_text(2, &[], false));
     assert!(text(2, &[], false).starts_with("The mods for 2 things"));
-    // A long name is cut at its end, with the room shared between the names shown; a name with a
-    // control character or spaces around it is cleaned.
-    let long = "Z".repeat(80);
-    let one = box_text(3, &names(&[&long]), false);
-    assert!(
-        one.starts_with(&format!("{}... is missing", "Z".repeat(13))),
-        "{one}"
-    );
-    let two = box_text(3, &names(&[&long, "ok"]), false);
-    assert!(
-        two.starts_with(&format!("{}... and ok are missing", "Z".repeat(6))),
-        "{two}"
-    );
+    // A name with a control character or spaces around it is cleaned.
     assert!(text(3, &["  A\u{7}B \n"], false).starts_with("A B is missing"));
-    // The names of a hostile file: only the first ones are looked at.
-    let many = vec!["x".to_string(); 1_000_000];
-    assert!(box_text(1, &many, false).contains("x, x, x and 999997 more are missing"));
+}
+
+#[test]
+fn a_long_name_is_cut_where_the_box_is_full() {
+    let told = |name: &[String], room: usize| {
+        let told = Told {
+            n: 3,
+            kept: true,
+            names: name,
+            fr: false,
+        };
+        box_text(told, &mut |t| t.chars().count() <= room)
+    };
+    let long = [format!("{}é{}", "Z".repeat(20), "Z".repeat(4000))];
+    let whole = "Zebras is missing: 3 things in this zoo are kept and will come back with the mod.";
+    let zebras = ["Zebras".to_string()];
+    assert_eq!(told(&zebras, whole.len()), whole);
+    // One place less: the end of the name goes, and as little of it as does.
+    assert_eq!(
+        told(&zebras, whole.len() - 1),
+        whole.replace("Zebras", "Ze...")
+    );
+    for room in 100..200 {
+        let text = told(&long, room);
+        assert_eq!(text.chars().count(), room, "{text}");
+        assert!(text.contains("... is missing"));
+    }
+    // No room at all: the box scrolls, with the whole name.
+    assert_eq!(told(&zebras, 0), whole);
+    assert_eq!(told(&[String::new()], 0), whole.replace("Zebras", ""));
 }
 
 #[test]

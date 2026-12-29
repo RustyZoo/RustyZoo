@@ -97,6 +97,16 @@ impl Interface {
         self.open_dialog(layout, message, buttons, true)
     }
 
+    /// Whether the text element `id` shows `text` whole, with nothing to scroll or left out.
+    pub(crate) fn text_fits(&mut self, id: i32, text: &[u8]) -> bool {
+        let Some(i) = self.tree.find(id) else {
+            return true;
+        };
+        let e = &self.tree.elements[i];
+        let (total, visible) = self.painter.text_lines(e, &self.strings, text);
+        total <= visible
+    }
+
     /// Opens the same layout without the question: the game runs on, the pointer is not
     /// restricted to it, and an answer closes it with no [`Action::Answer`]. It closes by itself
     /// after `[UI] NonmodalDialogDelay` ms of interface updates (0 or less: never), and at once

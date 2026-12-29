@@ -2,7 +2,7 @@
 
 use std::cell::RefCell;
 
-use super::tests::question_box;
+use super::tests::{lost_box, question_box};
 
 use super::super::start_tests::{click, with_game_mods};
 use super::*;
@@ -91,7 +91,7 @@ fn a_save_names_the_mod_that_owns_a_type_of_the_zoo_and_the_box_names_it_when_it
         crate::bugreport::french(&install.0)
     };
     let zebras = ["Zebras".to_string()];
-    assert_eq!(boxes, [format!("message {}", box_text(1, &zebras, fr))]);
+    assert_eq!(boxes, [format!("message {}", lost_box(1, &zebras, fr))]);
     assert!(boxes[0].contains("Zebras"));
     // Saved without it: the record is gone and so is the name; the zoo needs no mod now.
     assert_eq!(mods_of(&again), None);
@@ -251,21 +251,21 @@ fn the_pictures_of_the_box() {
     let cases = [
         (
             "two-names",
-            box_text(118, &names(&["Zebras", "Tanks"]), true),
+            lost_box(118, &names(&["Zebras", "Tanks"]), true),
         ),
-        ("long-name", box_text(118, &names(&[long]), true)),
+        ("long-name", lost_box(118, &names(&[long]), true)),
         (
             "three-and-more",
-            box_text(
+            lost_box(
                 118,
                 &names(&["Zebras", "Tanks", "Lions", "Pens", "Rocks"]),
                 true,
             ),
         ),
-        ("one-thing", box_text(1, &names(&["Zebras"]), true)),
+        ("one-thing", lost_box(1, &names(&["Zebras"]), true)),
         (
             "english",
-            box_text(118, &names(&["Zebras", "Tanks"]), false),
+            lost_box(118, &names(&["Zebras", "Tanks"]), false),
         ),
         (
             "scenario",
