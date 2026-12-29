@@ -444,6 +444,13 @@ fn the_records_over_the_bound_are_lost_and_counted_as_lost() {
     let fits: Vec<bool> = (0..6).map(|n| keep.push(record(n))).collect();
     assert_eq!(fits, [true, true, true, false, false, false]);
     assert!(keep.encode().len() <= BOUND);
+    // Small ones fill it to the last byte it has, and the section is never over its bound.
+    let small = |n: u32| Left {
+        body: vec![0; 3],
+        ..record(n)
+    };
+    while keep.push(small(9)) {}
+    assert!(keep.encode().len() <= BOUND && keep.encode().len() + 64 > BOUND);
 }
 
 /// The addition of a save that keeps four records, its zoo and where the addition starts.

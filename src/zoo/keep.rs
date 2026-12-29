@@ -76,7 +76,7 @@ impl Left {
     /// The bytes the record takes in the section.
     fn size(&self) -> usize {
         let names: usize = self.names.iter().map(|n| 4 + n.len()).sum();
-        names + 16 + 4 + self.body.len()
+        names + 16 + self.body.len()
     }
 
     /// The record `body` of the class, type and subtype `names`, if it can be kept: of a class
@@ -115,8 +115,9 @@ impl Keep {
 
     /// Adds `left` after the others, if the section has room for it. Whether it was added.
     pub(super) fn push(&mut self, left: Left) -> bool {
+        // The count at the start of the section counts too.
         let bytes = self.bytes.saturating_add(left.size());
-        if bytes > BOUND {
+        if bytes.saturating_add(4) > BOUND {
             return false;
         }
         self.bytes = bytes;
