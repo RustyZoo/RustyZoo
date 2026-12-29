@@ -175,13 +175,11 @@ fn things() -> Vec<Thing> {
     all
 }
 
+/// The first tile of an exhibit, its gate tile and the side of the gate.
+type Place = ((i32, i32), ((i32, i32), i32));
+
 /// The record of the exhibit `n`: the first tile, the gate and the name, with nine figures.
-fn record(
-    n: u32,
-    tile: (i32, i32),
-    gate: ((i32, i32), i32),
-    name: &str,
-) -> (HabitatInfo, ((i32, i32), ((i32, i32), i32))) {
+fn record(n: u32, tile: (i32, i32), gate: ((i32, i32), i32), name: &str) -> (HabitatInfo, Place) {
     let words = |k: u32| (n * 10 + k) as f32;
     let mut stats = [0; 9];
     for (k, w) in stats.iter_mut().enumerate() {
@@ -469,7 +467,7 @@ fn a_fence_built_on_the_slot_since_wins_and_the_piece_is_lost() {
 }
 
 #[test]
-fn an_exhibit_is_not_given_to_a_pen_no_returned_piece_bounds() {
+fn a_record_that_no_returned_piece_bounds_stays_kept() {
     // Opened with the mods, the pieces of the file are the file's own: nothing is kept or given.
     let with = cat("ZY");
     let back = world(open(&bytes(), &with), &with);
@@ -487,7 +485,7 @@ fn an_exhibit_is_not_given_to_a_pen_no_returned_piece_bounds() {
     keep.push_exhibit(&stray.unwrap());
     live.zoo.carried.keep = keep;
     let again = save(&live, &without);
-    // Another mod (none of the pieces) is on: Gamma and Delta stay one exhibit with the old record.
+    // No piece came back: the record of Gamma's pen waits with the others, one more than before.
     let other = world(open(&again, &without), &without);
     assert_eq!(other.zoo.carried.keep.exhibits.len(), 7);
 }

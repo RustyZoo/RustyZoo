@@ -1,7 +1,8 @@
 //! What a missing mod left in a zoo (mods 28), Enhanced only: a record the load skips for want of
 //! its type is kept, byte for byte, in the `KEEP` section behind the zoo, and put back in the list
 //! at a load that finds its type again ([`Zoo::bring_back`]). Nothing here fails: a record that
-//! cannot be used is left out and counted.
+//! cannot be used is left out and counted. The fences and tank walls that wait also keep the exhibit
+//! records they need (`exhibit`), which the world gives out when the pieces are back.
 
 use std::collections::{HashMap, HashSet};
 
