@@ -251,7 +251,7 @@ fn without_a_server_address_nothing_is_asked_or_sent() {
     assert_eq!(run_offer(None, Some(&dir.0), Some(true)), (false, false));
     assert!(!dir.0.join("zoo.ini").exists());
     // The panic hook is not armed either: no address in the build, or one that is no address.
-    let ask: fn(&str) -> Option<bool> = |_| Some(true);
+    let ask: fn(&str, bool) -> Option<bool> = |_, _| Some(true);
     assert!(!install(None, None, Path::new("/x"), ask));
     assert!(!install(Some("nonsense"), None, Path::new("/x"), ask));
     assert!(!install(Some(""), None, Path::new("/x"), ask));
@@ -313,9 +313,43 @@ fn the_setting_is_read_like_a_flag() {
 }
 
 #[test]
-fn the_question_names_the_setting_and_the_policy() {
-    let q = question(&Err("none".into()));
-    assert!(q.contains("crashReports") && q.contains("https://rustyzoo.com/privacy/"));
+fn every_question_is_in_both_languages_with_the_policy_and_no_file_name() {
+    let (path, why) = (
+        Path::new("a.zoo"),
+        Err::<(PathBuf, u64), _>("none".to_string()),
+    );
+    for (french, policy) in [(false, POLICY), (true, POLICY_FR)] {
+        let first = question(&why, french);
+        let second = save::question(path, 2048, french);
+        for q in [&first, &second] {
+            assert!(q.contains(policy) && !q.contains("zoo.ini"), "{q}");
+        }
+        assert_eq!(
+            first.contains("RustyZoo Settings"),
+            !french && !cfg!(target_os = "emscripten")
+        );
+        assert_eq!(
+            first.contains("Réglages RustyZoo"),
+            french && !cfg!(target_os = "emscripten")
+        );
+        assert!(first.contains("none") && second.contains("a.zoo"));
+        assert!(second.contains(if french { "2 Ko" } else { "2 KB" }));
+    }
+    assert!(question(&Ok((PathBuf::new(), 1)), false).ends_with(&footer(false)));
+    assert!(!question(&Ok((PathBuf::new(), 1)), true).contains("cannot"));
+    assert!(question(&why, true).contains(" Votre sauvegarde ne peut pas être envoyée : none."));
+    assert!(question(&why, false).contains(" Your save file cannot be sent: none."));
+}
+
+#[test]
+fn the_reasons_for_no_save_are_in_both_languages() {
+    let (user, install) = (TempDir::new("crash-why-u"), TempDir::new("crash-why-i"));
+    let why = |french| save::candidate(Some(&user.0), &install.0, french).unwrap_err();
+    assert!(why(false).contains("no saved game") && why(true).contains("aucune partie"));
+    user.write("zoo.ini", b"[user]\nlastfile=gone.zoo\n");
+    assert!(why(false).contains("not there") && why(true).contains("introuvable"));
+    install.write("gone.zoo", &vec![0; crate::bugreport::SAVE_MAX + 1]);
+    assert!(why(false).contains("MB") && why(true).contains("Mo"));
 }
 
 #[test]
@@ -403,8 +437,13 @@ thread_local! {
     static ASKED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-fn scripted(question: &str) -> Option<bool> {
-    ASKED.with(|a| a.borrow_mut().push(question.to_string()));
+thread_local! {
+    static FRENCH: Cell<bool> = const { Cell::new(false) };
+}
+
+fn scripted(question: &str, french: bool) -> Option<bool> {
+    let tag = if french { "fr" } else { "en" };
+    ASKED.with(|a| a.borrow_mut().push(format!("{tag}|{question}")));
     ANSWERS.with(|a| a.borrow_mut().remove(0))
 }
 
@@ -422,6 +461,7 @@ fn crash_with(
         dir: Some(user.0.clone()),
         install: install.0.clone(),
         roots: vec![],
+        french: FRENCH.with(Cell::get),
         ask: scripted,
     };
     let report = Report {
@@ -435,6 +475,18 @@ fn crash_with(
         Ok(())
     });
     (ASKED.with(|a| a.borrow().clone()), sent.take())
+}
+
+#[test]
+fn the_language_of_the_game_goes_to_both_questions() {
+    let (user, install) = with_last("a.zoo", 10);
+    for french in [false, true] {
+        FRENCH.with(|f| f.set(french));
+        let (asked, _) = crash_with(&[Some(true), Some(false)], &user, &install);
+        let tag = if french { "fr|" } else { "en|" };
+        assert!(asked.iter().all(|q| q.starts_with(tag)), "{asked:?}");
+    }
+    FRENCH.with(|f| f.set(false));
 }
 
 fn has_save(body: &[u8]) -> bool {
@@ -459,7 +511,7 @@ fn an_unticked_save_is_not_sent() {
     keep(&user.0, KEY, true).unwrap();
     let (asked, body) = crash_with(&[Some(false)], &user, &install);
     assert_eq!(asked.len(), 1);
-    assert!(asked[0].contains("save file") && asked[0].contains("a.zoo"));
+    assert!(asked[0].contains("your save, a.zoo"));
     assert!(!has_save(&body.unwrap()));
     // A kept 0 asks nothing and sends nothing.
     keep(&user.0, KEY, false).unwrap();
