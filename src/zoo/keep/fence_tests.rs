@@ -130,6 +130,11 @@ const ZTANK: (&str, &str, &str) = ("tankwall", "ztank", "f");
 /// with one piece of Zebras and one of Yaks; the tank T of Zebras; a lion in A and one in C; a
 /// keeper of Zebras. Nineteen pieces of Zebras and one of Yaks wait when the mods are off.
 fn things() -> Vec<Thing> {
+    things_with(false)
+}
+
+/// [`things`], with `split` the wall between C and D has its last piece from Yaks.
+fn things_with(split: bool) -> Vec<Thing> {
     let mut id = 100;
     let mut all = Vec::new();
     // A (1..3, 1..3) and B (4..6, 1..3): the line between them is A's east side.
@@ -145,6 +150,7 @@ fn things() -> Vec<Thing> {
     }));
     // C (1..3, 5..7) and D (4..6, 5..7), closed by the game's fences all round.
     all.extend(ring(&mut id, (1, 5, 3, 7), |t, d| match (t, d) {
+        ((3, 7), 2) if split => Some(YRAIL),
         (_, 2) => Some(ZRAIL),
         ((2, 7), 4) => Some(GATE),
         _ => Some(RAIL),
@@ -201,7 +207,12 @@ fn record(n: u32, tile: (i32, i32), gate: ((i32, i32), i32), name: &str) -> (Hab
 
 /// The file with the things and one record for each of the six exhibits.
 fn bytes() -> Vec<u8> {
-    let mut zoo = Zoo::parse(&format::file(106, 14, 12, &[], &things())).unwrap();
+    bytes_of(&things())
+}
+
+/// [`bytes`] for these things.
+fn bytes_of(things: &[Thing]) -> Vec<u8> {
+    let mut zoo = Zoo::parse(&format::file(106, 14, 12, &[], things)).unwrap();
     zoo.tiles.iter_mut().for_each(|t| {
         *t = Tile {
             elevation: 0,
@@ -535,7 +546,9 @@ fn a_cut_or_changed_section_with_exhibit_records_costs_nothing_and_never_panics(
     for at in 0..content.len() {
         let mut changed = content.clone();
         changed[at] ^= 0xa5;
-        let _ = Keep::decode(&changed);
+        // The locale of a record is changed in the flips too; whatever is read stays bounded.
+        let read = Keep::decode(&changed);
+        assert!(read.is_none_or(|(k, _)| k.exhibits.len() <= 6), "flip {at}");
     }
 }
 
@@ -567,7 +580,7 @@ fn hostile_counts_and_records_of_exhibits_cost_nothing() {
     let without = cat("");
     let live = world(open(&bytes(), &without), &without);
     let keep = &live.zoo.carried.keep;
-    let mut records = Keep {
+    let records = Keep {
         records: keep.records.clone(),
         ..Keep::default()
     }
@@ -618,4 +631,83 @@ fn a_keeper_of_the_mod_is_assigned_again_by_the_gate_tile() {
         .map(|e| e.name.clone())
         .collect();
     assert_eq!(named, ["Gamma"]);
+}
+
+#[test]
+fn a_wall_of_two_mods_keeps_both_records_while_a_piece_waits() {
+    let (with, without, part) = (cat("ZY"), cat(""), cat("Z"));
+    let file = bytes_of(&things_with(true));
+    let full = exhibits(&world(open(&file, &with), &with));
+    let live = world(open(&file, &without), &without);
+    // Gamma and Delta run together; with only Zebras back the last piece of their wall waits, they
+    // still do, and the two records stay kept.
+    let middle = world(open(&save(&live, &without), &part), &part);
+    assert_eq!(name_of(&middle, (2, 6)), name_of(&middle, (5, 6)));
+    // Gamma, Delta and Epsilon (the fence of Yaks) are kept, the others are given.
+    assert_eq!(middle.zoo.carried.keep.exhibits.len(), 3);
+    let last = world(open(&save(&middle, &part), &with), &with);
+    assert_eq!(exhibits(&last), full);
+    assert!(last.zoo.carried.keep.exhibits.is_empty());
+}
+
+/// The kept exhibit records of `live`, written again in the code page of `locale` with this name.
+fn rewritten(live: &mut World, locale: u32, name: &str) {
+    let mut keep = std::mem::take(&mut live.zoo.carried.keep);
+    for e in keep.take_exhibits() {
+        let ((tile, place, tank, mut info, _), _, _) = exhibit::read(&e).unwrap();
+        info.name = name.into();
+        let record = exhibit::make((tile, place), &info, tank.as_ref(), locale).unwrap();
+        assert!(keep.push_exhibit(&record));
+    }
+    live.zoo.carried.keep = keep;
+}
+
+#[test]
+fn an_exhibit_record_has_the_locale_of_its_file() {
+    let info = record(9, (1, 5), ((2, 7), 4), "ライオン").0;
+    let one = exhibit::make(((1, 5), ((2, 7), 4)), &info, None, 1041).unwrap();
+    assert_eq!(one[..4], 1041u32.to_le_bytes());
+    let (read, locale, len) = exhibit::read(&one).unwrap();
+    assert_eq!(
+        (read.3.name.as_str(), locale, len),
+        ("ライオン", 1041, one.len())
+    );
+    // Read in another code page the name would not be the same.
+    let mut other = one.clone();
+    other[..4].copy_from_slice(&1033u32.to_le_bytes());
+    assert_ne!(exhibit::read(&other).unwrap().0.3.name, "ライオン");
+    assert!(exhibit::read(&one[..3]).is_none());
+    // The locale is part of the record, so of the bytes the section holds.
+    let mut keep = Keep::default();
+    assert!(keep.push_exhibit(&one) && keep.bytes == one.len());
+}
+
+#[test]
+fn a_record_of_another_language_gives_the_default_name_and_one_of_this_language_its_own() {
+    let (with, without) = (cat("ZY"), cat(""));
+    let mut live = world(open(&bytes(), &without), &without);
+    rewritten(&mut live, 1041, "ライオン");
+    let saved = save(&live, &without);
+    let kept = Zoo::addition(&saved).unwrap().keep.unwrap();
+    assert_eq!(kept.exhibits.len(), 6);
+    assert!(
+        kept.exhibits
+            .iter()
+            .all(|e| e[..4] == 1041u32.to_le_bytes())
+    );
+    // The file is in the running language and its records are not: the exhibits are named as for
+    // a file of another language, and no name is garbled.
+    let back = world(open(&saved, &with), &with);
+    let names: Vec<_> = exhibits(&back).iter().map(|e| e.0.clone()).collect();
+    assert_eq!(names.len(), 6);
+    assert!(names.iter().all(|n| n.is_ascii()), "{names:?}");
+    assert!(names.iter().all(|n| !["Alpha", "Reef"].contains(&&n[..])));
+    assert!(names.iter().any(|n| n.starts_with("Show Tank")), "{names:?}");
+    // A record of the running language keeps its name, though the file is in another one.
+    let mut live = world(open(&bytes(), &without), &without);
+    rewritten(&mut live, 1033, "Lion");
+    let mut zoo = open(&save(&live, &without), &with);
+    zoo.locale = 1041;
+    let back = world(zoo, &with);
+    assert!(exhibits(&back).iter().all(|e| e.0 == "Lion"));
 }

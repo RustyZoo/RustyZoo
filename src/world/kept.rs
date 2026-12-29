@@ -4,8 +4,8 @@
 
 use super::World;
 use crate::exhibit::{EXTERIOR, GROUNDS};
-use crate::zoo::{HabitatInfo, Tank};
 use crate::zoo::keep::exhibit;
+use crate::zoo::{HabitatInfo, Tank};
 use std::collections::{HashMap, HashSet};
 
 impl World {
