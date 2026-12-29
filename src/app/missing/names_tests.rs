@@ -221,11 +221,16 @@ fn the_goal_states_of_a_saved_zoo_follow_the_goals_by_name_when_a_goal_file_appe
 /// The pictures of the box on the game screen of the install `ZT_DATA_DIR_FR` at 800 by 600 and,
 /// for each, a sharp crop of the box enlarged by a whole factor, written into `BOX_PICTURES_OUT`.
 #[test]
-#[ignore = "pictures: set ZT_DATA_DIR_FR and BOX_PICTURES_OUT"]
+#[ignore = "needs the game and writes pictures: set ZT_DATA_DIR_FR and BOX_PICTURES_OUT"]
 fn the_pictures_of_the_box() {
     use crate::render::MapRenderer;
-    let data = std::env::var_os("ZT_DATA_DIR_FR").expect("ZT_DATA_DIR_FR is not set");
-    let out = std::path::PathBuf::from(std::env::var_os("BOX_PICTURES_OUT").expect("no folder"));
+    let (Some(data), Some(out)) = (
+        std::env::var_os("ZT_DATA_DIR_FR"),
+        std::env::var_os("BOX_PICTURES_OUT"),
+    ) else {
+        return eprintln!("skipped: no BOX_PICTURES_OUT folder to write into");
+    };
+    let out = std::path::PathBuf::from(out);
     fs::create_dir_all(&out).unwrap();
     let vfs = crate::vfs::Vfs::open(Path::new(&data)).unwrap();
     let cat = crate::entity::Catalogue::load(&vfs).unwrap();
