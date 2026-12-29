@@ -255,7 +255,7 @@ fn two_exhibits_that_ran_together_go_back_each_to_its_keepers() {
     assert_eq!(parked(&off), [(40, ONE), (41, TWO), (42, ONE), (42, TWO)]);
     // Once more without the mod: the list is the open area, which is not parked again.
     let off = play(&saved(&off, ""), "");
-    assert_eq!(parked(&off).len(), 4);
+    assert_eq!((parked(&off).len(), off.zoo.carried.opened), (4, 0));
     let back = play(&saved(&off, ""), "Z");
     let lists = [40, 41, 42, 43].map(|id| list(&back, id).join(" "));
     assert_eq!(lists, ["1", "2", "1 2", "4"]);
@@ -404,27 +404,27 @@ fn the_assignment_of_a_member_who_is_dismissed_goes_with_him() {
 
 #[test]
 fn a_keeper_and_a_fence_of_missing_mods_find_each_other_whatever_comes_back_first() {
-    // The keeper is of Zebras; the fence of Yaks, once open to the grounds and once shared.
-    for make in [
-        Make {
-            north: [YRAIL; 2],
-            ..PLAIN
-        },
-        Make {
-            walls: [YRAIL, RAIL],
-            ..PLAIN
-        },
-    ] {
-        let zoo = file(make, &[(40, ("keeper", "zkeeper"), (12, 9), vec![ONE])]);
+    // The keeper is of Zebras; the fence of Yaks, once open to the grounds and once shared. His gate
+    // is then the one of the open area or not.
+    let open = Make {
+        north: [YRAIL; 2],
+        ..PLAIN
+    };
+    let shared = Make {
+        walls: [YRAIL, RAIL],
+        ..PLAIN
+    };
+    for (make, own, pen) in [(open, ONE, "1"), (shared, ONE, "1"), (shared, TWO, "2")] {
+        let zoo = file(make, &[(40, ("keeper", "zkeeper"), (12, 9), vec![own])]);
         let off = play(&zoo, "");
         assert!(off.find(40).is_none() && parked(&off).is_empty());
         let off = saved(&off, "");
         for way in [["ZY", "ZY"], ["Z", "ZY"], ["Y", "ZY"]] {
             let first = play(&off, way[0]);
             let waits = way[0] == "Z";
-            assert_eq!(parked(&first), &[(40, ONE)][usize::from(!waits)..]);
+            assert_eq!(parked(&first), &[(40, own)][usize::from(!waits)..]);
             let back = play(&saved(&first, way[0]), way[1]);
-            assert_eq!(list(&back, 40), ["1"], "{way:?}");
+            assert_eq!(list(&back, 40), [pen], "{way:?}");
             assert!(parked(&back).is_empty());
         }
     }
@@ -449,14 +449,22 @@ fn an_assignment_waits_with_a_member_who_is_kept_himself() {
         walls: [YRAIL, RAIL],
         ..PLAIN
     };
-    let zoo = file(make, &[(40, ("keeper", "zkeeper"), (12, 9), vec![TWO])]);
+    let zoo = file(make, &[(40, ("keeper", "zkeeper"), (12, 9), vec![ONE])]);
     let mut live = play(&zoo, "Z");
     for mods in ["", "Z"] {
         live = play(&saved(&live, if mods.is_empty() { "Z" } else { "" }), mods);
-        assert_eq!(parked(&live), [(40, TWO)]);
+        assert_eq!(parked(&live), [(40, ONE)]);
     }
     assert_eq!(list(&live, 40), ["12"]);
-    assert_eq!(list(&play(&saved(&live, "Z"), "ZY"), 40), ["2"]);
+    assert_eq!(list(&play(&saved(&live, "Z"), "ZY"), 40), ["1"]);
+    // Nor when the gate of the open area is moved while he is away.
+    let first = saved(&play(&zoo, "Z"), "Z");
+    for nth in 0..12 {
+        let mut off = play(&first, "");
+        let x = on(&off, ONE);
+        move_gate(&mut off, x, nth);
+        assert_eq!(list(&play(&saved(&off, ""), "ZY"), 40), ["1"], "{nth}");
+    }
 }
 
 #[test]
@@ -977,8 +985,12 @@ fn an_exhibit_the_player_closed_meanwhile_is_an_open_area() {
         (40, KEEPER, (12, 9), vec![ONE]),
         (41, KEEPER, (12, 8), vec![]),
     ];
-    let zoo = file(NORTH, &people);
-    let full = exhibits(&play(&zoo, "Z"));
+    let make = Make {
+        walls: [RAIL, YRAIL],
+        ..NORTH
+    };
+    let zoo = file(make, &people);
+    let full = exhibits(&play(&zoo, "ZY"));
     let off = saved(&play(&zoo, ""), "");
     // The player builds on the other side of the line: One closes, and it is given to a keeper.
     let mut zoo = open(&off, &types(""));
@@ -998,14 +1010,17 @@ fn an_exhibit_the_player_closed_meanwhile_is_an_open_area() {
     for _ in 0..2 {
         off = play(&saved(&off, ""), "");
         assert_eq!(off.zoo.carried.opened, 0);
-        assert_eq!(off.zoo.carried.keep.exhibits.len(), 2, "One and the tank");
+        assert_eq!(off.zoo.carried.keep.exhibits.len(), 4);
         assert_eq!(parked(&off), [(40, ONE), (41, [1, 1])]);
         assert_eq!(
             (list(&off, 40).len(), list(&off, 41)),
             (0, vec!["1".into()])
         );
     }
-    let back = play(&saved(&off, ""), "Z");
+    // A fence elsewhere that comes back changes nothing for them.
+    let part = play(&saved(&off, ""), "Y");
+    assert_eq!([40, 41].map(|id| list(&part, id).join(" ")), ["", "1"]);
+    let back = play(&saved(&part, "Y"), "ZY");
     assert_eq!([40, 41].map(|id| list(&back, id).join(" ")), ["1", "1"]);
     assert_eq!(exhibits(&back), full);
 }

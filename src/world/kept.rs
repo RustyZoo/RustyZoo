@@ -43,10 +43,10 @@ impl World {
         let read: Vec<_> = held.iter().map(|bytes| exhibit::read(bytes)).collect();
         let (areas, gates): (HashSet<_>, HashSet<_>) =
             std::mem::take(&mut keep.open).into_iter().unzip();
-        // The records on each exhibit: the held ones, and while a piece waits the file's own.
+        // The records on each exhibit: the held ones and the file's own.
         let mut kept: HashMap<u32, u32> = HashMap::new();
         let own = (self.zoo.habitat_tiles.iter().enumerate())
-            .filter(|(n, _)| keep.has_pieces() && !areas.contains(&(*n as u32)));
+            .filter(|(n, _)| !areas.contains(&(*n as u32)));
         for r in (read.iter().flatten().map(|r| r.0.0))
             .chain(own.map(|o| *o.1))
             .filter_map(|t| self.exhibit_at(t))
@@ -371,7 +371,7 @@ struct Now {
     gates: HashSet<[i32; 2]>,
     /// The exhibits of which a record of the file is kept at this load.
     joined: HashSet<u32>,
-    /// How many kept records lie on each exhibit.
+    /// How many records lie on each exhibit, those of open areas left out.
     kept: HashMap<u32, u32>,
     /// The exhibits that closed again and got their record back.
     closed: HashSet<u32>,
