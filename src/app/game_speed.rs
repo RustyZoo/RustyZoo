@@ -42,7 +42,7 @@ const GOLD: [u8; 3] = [240, 200, 90];
 const LIT: [u8; 3] = [255, 255, 190];
 const PRESSED: [u8; 3] = [255, 160, 40];
 
-const TIP: (&str, &str) = (
+pub(super) const TIP: (&str, &str) = (
     "Game speed: x1, x4, x8 or x16 (key X)",
     "Vitesse du jeu : x1, x4, x8 ou x16 (touche X)",
 );
@@ -255,6 +255,12 @@ impl App<'_> {
             && ui.slide_plate(SPEED_BUTTON, plate_y(px), px > 0)
         {
             ui.resize(size.0, size.1);
+        }
+        // The tooltip goes above the plate as it is once out, so that the label can be read.
+        if let Some(ui) = &mut self.ui
+            && let Some((_, y, ..)) = ui.rect_of(SPEED_BUTTON)
+        {
+            ui.set_tip_top(SPEED_BUTTON, y + px - PLATE.1 as i32);
         }
     }
 

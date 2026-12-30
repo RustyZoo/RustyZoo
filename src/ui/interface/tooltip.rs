@@ -94,6 +94,8 @@ pub(super) struct Tip {
     text: Vec<u8>,
     /// Why a button stays disabled, by id (see [`Interface::set_why`]).
     why: Vec<(i32, Vec<u8>)>,
+    /// See [`Interface::set_tip_top`].
+    top: Option<(i32, i32)>,
 }
 
 impl Interface {
@@ -124,6 +126,11 @@ impl Interface {
         self.strings.replaced.insert(key, text.clone());
         self.tree.elements[i].help_id = if text.is_empty() { vec![] } else { vec![key] };
         true
+    }
+
+    /// Puts the tooltip of the element `id` above the line `y` of the window, not at the pointer.
+    pub(crate) fn set_tip_top(&mut self, id: i32, y: i32) {
+        self.tip.top = Some((id, y));
     }
 
     /// Says why the button `id` is disabled for good (a free trial leaves it out): while it is
@@ -324,7 +331,11 @@ impl Interface {
         let window = self.tree.elements[0]
             .placed
             .map_or((0, 0), |p| (p.dx, p.dy));
-        let at = place(self.input.pointer, (w, h), window);
+        let own = (self.tip.key).and_then(|(t, _)| self.tip.top.filter(|top| top.0 == self.id(t)));
+        let mut at = place(self.input.pointer, (w, h), window);
+        if let Some((_, top)) = own {
+            at = (at.0.max(0), top.saturating_sub(h));
+        }
         self.tree.set_screen_position(i, at);
         self.tree.bring_to_front(i);
         self.tree.elements[i].state &= !HIDDEN;

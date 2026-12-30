@@ -330,12 +330,20 @@ fn a_message_line_told_with_a_box_waits_for_it_to_close() {
         app.tell_line("two");
         app.pass(100, &[]);
         app.pass(200, &[]);
-        assert_ne!(shown(app), Some(b"one two".to_vec()));
+        assert_ne!(shown(app), Some(b"one".to_vec()));
         app.ui.as_mut().unwrap().answer(1);
-        for now in 3..6 {
+        // Each is held for 8 s, in turn, while the zoo's own messages come.
+        for now in 3..175 {
             app.pass(100 * now, &[]);
+            let ui = app.ui.as_mut().unwrap();
+            ui.message(format!("unhappy {now}").as_bytes(), 2);
+            match now {
+                5..80 => assert_eq!(shown(app), Some(b"one".to_vec()), "{now}"),
+                85..160 => assert_eq!(shown(app), Some(b"two".to_vec()), "{now}"),
+                _ => {}
+            }
         }
-        assert_eq!(shown(app), Some(b"one two".to_vec()));
+        assert!(shown(app).unwrap().starts_with(b"unhappy"));
         assert!(app.notes.lines.is_empty());
         // With no box it is said at once.
         app.tell_line("three");

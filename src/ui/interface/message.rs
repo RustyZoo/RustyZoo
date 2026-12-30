@@ -13,6 +13,8 @@ use crate::ui::widgets::Row;
 pub(crate) const LIST: i32 = 7201;
 const LAYOUT: i32 = 29;
 const BUTTON: i32 = 1006;
+/// How long (ms) a held message has the line ([`Message::holding`]).
+pub(super) const HOLD: i32 = 8000;
 
 /// A message to post.
 pub(crate) struct Message<'a> {
@@ -27,6 +29,8 @@ pub(crate) struct Message<'a> {
     /// A listed-only text that leaves the message on the line its full time (the enhanced
     /// build, `World::fixes`; the original cuts it short, 4.15 point 6).
     keeps_line: bool,
+    /// See [`Message::holding`].
+    hold: bool,
 }
 
 impl<'a> Message<'a> {
@@ -38,6 +42,7 @@ impl<'a> Message<'a> {
             show: true,
             replace: false,
             keeps_line: false,
+            hold: false,
         }
     }
 
@@ -54,6 +59,13 @@ impl<'a> Message<'a> {
     /// With `keep`, the message shown on the line is not cut short by this one.
     pub fn keeping_line(mut self, keep: bool) -> Self {
         self.keeps_line = keep && !self.show;
+        self
+    }
+
+    /// The message has the line for [`HOLD`] ms, whatever is posted meanwhile; then the next held
+    /// one that waits is shown, else the newest message (not in the original).
+    pub fn holding(mut self) -> Self {
+        self.hold = true;
         self
     }
 
@@ -77,6 +89,8 @@ pub(super) struct Entry {
     pub(super) replace: bool,
     /// See [`Message::keeping_line`].
     pub(super) keeps_line: bool,
+    /// See [`Message::holding`].
+    pub(super) hold: bool,
 }
 
 impl Interface {
@@ -113,12 +127,18 @@ impl Interface {
             n => usize::try_from(n).unwrap_or(0),
         };
         if self.messages.len() >= size {
-            self.messages.pop_back();
+            // Never a held one that still waits for the line.
+            let free = |&n: &usize| n >= self.waiting || !self.messages[n].hold;
+            if let Some(n) = (0..self.messages.len()).rev().find(free) {
+                self.messages.remove(n);
+            }
         }
         // On a shown line a pause string at the front then goes before the new entry comes in
         // (4.14 point 5).
         if shown && self.messages.front().is_some_and(|e| e.replace) {
             self.messages.pop_front();
+            // Under a held message the pause string still waited.
+            self.waiting -= usize::from(self.line_held && self.waiting > 0);
         }
         let (entity, icon) = m.entity.map_or((None, None), |(e, icon)| (Some(e), icon));
         self.messages.push_front(Entry {
@@ -131,18 +151,20 @@ impl Interface {
             show: m.show,
             replace: m.replace,
             keeps_line: m.keeps_line,
+            hold: m.hold,
         });
         if shown {
             // One place less than the list (after all three steps) wait, for the shown message;
             // the removed pause string does not count (4.14 point 5).
-            let places = self.messages.len().saturating_sub(1);
+            // A held one that waits keeps its place even then.
+            let held = self.messages.iter().take(self.waiting + 1).any(|e| e.hold);
+            let places = self.messages.len() - usize::from(!held);
             self.waiting = (self.waiting + 1).min(places);
-            if !m.keeps_line {
+            if !m.keeps_line && !self.line_held {
                 self.tree.elements[i].countdown = Some(0);
             }
         } else if m.show && !m.text.is_empty() {
             self.put_message(i, 0);
-            self.tree.elements[i].countdown = None;
             self.flag(i, HIDDEN, false);
         }
         self.sync_history(i);
@@ -164,7 +186,8 @@ impl Interface {
         (self.tree.elements.iter()).position(|e| matches!(e.kind, Kind::MessageQueue))
     }
 
-    /// Puts the entry `n` on the message line `i` in the colour of its kind modulo 3, with its icon.
+    /// Puts the entry `n` on the message line `i` in the colour of its kind modulo 3, with its icon
+    /// and a fresh count.
     fn put_message(&mut self, i: usize, n: usize) {
         let Some(entry) = self.messages.get(n) else {
             return;
@@ -172,7 +195,9 @@ impl Interface {
         // The icon is tested again now: an entity gone from the world gives none (4.14 point 8).
         let icon = entry.icon.filter(|_| entry.entity.is_none() || entry.found);
         let text = entry.text.clone();
+        self.line_held = entry.hold;
         let e = &mut self.tree.elements[i];
+        e.countdown = None;
         // The C remainder: a negative kind is the general colour (4.13 point 11).
         e.look.fore_color = e.queue.colors[(entry.kind % 3).max(0) as usize];
         e.look.icon = icon;
@@ -210,9 +235,17 @@ impl Interface {
     }
 
     /// Message id 0 (the unpause): empties the message line's count, so that its shown message
-    /// gives way at the next update.
+    /// gives way at the next update. A held one stays, and the pause string that waits under it goes.
     pub(crate) fn end_message(&mut self) {
         if !self.settings.message_display {
+            return;
+        }
+        if let Some(i) = self.line().filter(|_| self.line_held) {
+            if self.messages.front().is_some_and(|e| e.replace) {
+                self.messages.pop_front();
+                self.waiting = self.waiting.saturating_sub(1);
+                self.sync_history(i);
+            }
             return;
         }
         for e in &mut self.tree.elements {
@@ -225,8 +258,16 @@ impl Interface {
     /// The count of the message line `i` is up (ui layout 4.13 points 4 and 5, 4.15 point 5): with
     /// nothing waiting and the game paused the count starts again and the text stays; otherwise
     /// the oldest waiting message to show is shown with a fresh count (the others stop waiting);
-    /// with none, a pause string goes and the line empties and hides.
+    /// with none, a pause string goes and the line empties and hides. After a held message only the
+    /// next held one or the newest message is shown.
     pub(super) fn message_due(&mut self, i: usize) {
+        if std::mem::take(&mut self.line_held) {
+            let waits = || self.messages.iter().take(self.waiting);
+            let next = waits().rposition(|e| e.hold);
+            if let Some(n) = next.or_else(|| waits().position(|e| e.show)) {
+                self.waiting = n + 1;
+            }
+        }
         // Texts that keep the line only wait to be skipped: they do not end a pause's hold.
         if self.message_paused && (self.messages.iter().take(self.waiting)).all(|e| e.keeps_line) {
             self.waiting = 0;
@@ -237,7 +278,6 @@ impl Interface {
             self.waiting -= 1;
             if self.messages.get(self.waiting).is_some_and(|e| e.show) {
                 self.put_message(i, self.waiting);
-                self.tree.elements[i].countdown = None;
                 return;
             }
         }
@@ -259,7 +299,7 @@ impl Interface {
     /// list's layout closes.
     pub(crate) fn clear_messages(&mut self) {
         self.messages.clear();
-        self.waiting = 0;
+        (self.waiting, self.line_held) = (0, false);
         if let Some(i) = self.line() {
             let e = &mut self.tree.elements[i];
             (e.text, e.countdown, e.look.icon) = (None, None, None);
@@ -292,6 +332,12 @@ impl Interface {
         let list = self.line().map(|i| self.tree.elements[i].queue.list);
         if let Some(l) = list.and_then(|id| self.tree.find(id)) {
             self.scroll_owner(l, self.waiting as i64);
+        }
+        // The list shows a held message too, so the line is free again.
+        if self.waiting == 0 {
+            self.line_held = false;
+        } else if self.line_held {
+            self.message_click(0);
         }
     }
 

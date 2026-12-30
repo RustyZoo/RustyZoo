@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use super::game_speed::{RIM, SPEED_BUTTON, SPEED_KEY, plates};
+use super::game_speed::{RIM, SPEED_BUTTON, SPEED_KEY, TIP, plates};
 use super::*;
 use crate::entity::Catalogue;
 use crate::menu::Start;
@@ -20,7 +20,9 @@ const ROOT: &str = "[LayoutInfo]\nid=1\nx=0\ny=0\ndx=whole\ndy=whole\n\
     forecolor=255\nforecolor=218\nforecolor=90\n\
     [b]\ntype=UIButton\nid=1071\nx=40\ny=70\ndx=8\ndy=8\ncolorasicon=1\nlayer=5\n\
     [c]\ntype=UIButton\nid=1072\nx=40\ny=70\ndx=8\ndy=8\ncolorasicon=1\nlayer=5\nstate=1\n\
-    [d]\ntype=UIText\nid=1030\nx=50\ny=70\ndx=20\ndy=8\nlayer=5\n";
+    [d]\ntype=UIText\nid=1030\nx=50\ny=70\ndx=20\ndy=8\nlayer=5\n\
+    [e]\ntype=UIText\nid=7003\nlayer=10\nx=0\ny=0\ndx=1\ndy=1\nborder=1\ntimed=1\n\
+    showborder=1\ntransparent=0\nstate=1025\n";
 
 /// Runs `body` on a game of the scenario `s/a.scn` that never ends, with the interface above it,
 /// of the enhanced profile or not.
@@ -445,6 +447,39 @@ fn the_plate_is_under_the_bar_and_at_least_a_finger() {
         let (_, _, w, h) = ui.tree.rect(plate);
         assert!(w >= 40 && h >= 20, "{w}x{h}");
     });
+}
+
+/// Wherever the pointer is on the plate, while it slides too, and whatever the width of the text:
+/// one line, two lines, wider than the window (128).
+#[test]
+fn the_tooltip_of_the_plate_leaves_its_label_free() {
+    for text in ["Speed", "Game speed: x1 or x4 (key X)", TIP.0, TIP.1] {
+        for (slides, x) in [(false, 75), (false, 113), (true, 80)] {
+            with_game("speed-tip", true, |app| {
+                if slides {
+                    app.slide_speed_plate();
+                }
+                at(app, 1000, PAUSE_AT);
+                app.interface()
+                    .unwrap()
+                    .set_tip(SPEED_BUTTON, text.to_string());
+                for now in [1075, 1115, 1150, 1185, 1250, 1400] {
+                    at(app, now, (x, 44));
+                }
+                let ui = app.interface().unwrap();
+                assert!(ui.shown(7003), "{text} at {x}");
+                let (tip, plate) = (ui.rect_of(7003).unwrap(), ui.rect_of(SPEED_BUTTON).unwrap());
+                assert_eq!(tip.1 + tip.3, plate.1, "{text} at {x}: just above");
+                assert!(tip.0 >= 0 && tip.0 <= x, "{text} at {x}");
+                // The one of another button is where it was: 30 under the pointer, or above it.
+                ui.set_tip(1071, "Pause".into());
+                at(app, 1500, PAUSE_AT);
+                at(app, 1600, PAUSE_AT);
+                let tip = app.interface().unwrap().rect_of(7003).unwrap();
+                assert_eq!((tip.0, tip.1 + tip.3), PAUSE_AT);
+            });
+        }
+    }
 }
 
 /// The sides run down into the bar's own top edge: its colour, on the sides and the top, and no
