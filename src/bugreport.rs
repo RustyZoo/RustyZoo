@@ -7,7 +7,9 @@
 //! Sending is an explicit act of the player, so there is no consent question beyond the form; a
 //! build without a server address, or `RUSTYZOO_NO_CRASH_REPORTS`, turns it off.
 
-use std::path::Path;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use crate::crash::{self, Dsn, strip_paths, strip_paths_in_text};
 use crate::mcp::json::Json;
@@ -41,9 +43,21 @@ pub const BUTTON_TIP: (&str, &str) = (
     "Envoyer un rapport de bug à l'équipe RustyZoo",
 );
 
-/// Whether the game's language, else the system's, is French, as the launcher says.
+/// Whether the game's language, else the system's, is French, as the launcher says. The language
+/// is read from the folder's libraries (plain files: no archive is opened, so it works with the
+/// game open under a low limit of open files) and kept for the run.
 pub fn french(install_dir: &Path) -> bool {
-    let language = install::usable(install_dir).then(|| strings::Language::of(install_dir).number);
+    static FOUND: Mutex<BTreeMap<PathBuf, u32>> = Mutex::new(BTreeMap::new());
+    let mut found = FOUND.lock().unwrap_or_else(|e| e.into_inner());
+    let language = match found.get(install_dir) {
+        Some(&number) => Some(number),
+        None => strings::StringTables::open(install_dir)
+            .ok()
+            .map(|tables| tables.language().number)
+            .inspect(|&number| {
+                found.insert(install_dir.to_path_buf(), number);
+            }),
+    };
     changelog::french(language, changelog::system_locale().as_deref())
 }
 
