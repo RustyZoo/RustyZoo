@@ -501,9 +501,9 @@ fn the_question_before_a_file_is_replaced_is_in_the_language_of_the_game() {
     let french = "Ce fichier existe déjà. Le remplacer ?";
     let english = "The file already exists. Replace it?";
     for (number, text) in [("1036", french), ("1033", english), ("1031", english)] {
-        with_menu(&format!("replace-{number}"), INI, |app, files| {
+        with_menu(&format!("replace-{number}"), INI, |app, _| {
             let library = crate::pe::tests::library(&[(22015, number)], &[]);
-            std::fs::write(files.0.join("lang0.dll"), library).unwrap();
+            std::fs::write(app.renderer.vfs().root().join("lang0.dll"), library).unwrap();
             let now = started(app);
             let now = press_save(app, now);
             type_name(app, now, "saved");
