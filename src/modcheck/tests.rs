@@ -60,7 +60,7 @@ fn run(game: &TempDir, mods: &TempDir, saved: &str) -> Report {
     let on: Vec<mods::Mod> = list.into_iter().filter(|m| m.on).collect();
     let base = Vfs::open(&game.0).unwrap();
     let with = Vfs::open_with(&game.0, &mods::enabled(&on)).unwrap();
-    check(&base, &with, &on).unwrap()
+    check(&base, &with, &on, Mod::shown).unwrap()
 }
 
 fn lines(report: &Report) -> Vec<String> {

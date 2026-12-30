@@ -17,7 +17,7 @@ use crate::config::Config;
 use crate::entity::{Catalogue, EntityType, is_of_class, is_registry, who};
 use crate::mods::Mod;
 use crate::strings::{StringTables, is_user_id};
-use crate::vfs::{Vfs, check_archive, normalise};
+use crate::vfs::{Vfs, check_archive, is_archive, normalise};
 
 /// The longest path of a picture the original takes (entity-types 9.2, `mods` 18).
 const MAX_PICTURE_PATH: usize = 63;
@@ -58,32 +58,21 @@ pub enum Clash {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Problem {
     /// No animation section: the original crashes when the object is made.
-    NoAnimation {
-        who: String,
-    },
+    NoAnimation { who: String },
     /// No icon, for a type a panel lists: the original crashes when the tab opens.
-    NoIcon {
-        who: String,
-    },
+    NoIcon { who: String },
     MissingPictures {
         count: usize,
         first: String,
+        /// Whether these are all the pictures of the type: nothing of it is ever drawn.
+        all: bool,
     },
     /// Behaviour calls of an operation nobody knows: they fail when they run.
-    UnknownOperations {
-        count: usize,
-        first: String,
-    },
+    UnknownOperations { count: usize, first: String },
     /// Rows of an ambient table that name a behaviour set that is not there.
-    MissingSets {
-        count: usize,
-        first: String,
-    },
+    MissingSets { count: usize, first: String },
     /// Picture paths over [`MAX_PICTURE_PATH`] characters, which break the 2001 game only.
-    LongPaths {
-        count: usize,
-        first: String,
-    },
+    LongPaths { count: usize, first: String },
 }
 
 impl Problem {
@@ -100,11 +89,19 @@ impl Problem {
     }
 }
 
-/// One thing the check found. Mods are named as the Mods page shows them.
+/// One thing the check found. Mods are named by the `name` given to [`check`].
 #[derive(Debug, PartialEq, Eq)]
 pub enum Finding {
     /// The mod cannot be used and is left out.
     Unusable { name: String, why: String },
+    /// Archives or definition files of the mod that cannot be read, and why the first cannot.
+    Damaged {
+        name: String,
+        files: Vec<String>,
+        why: String,
+    },
+    /// The mod holds no file that the game reads.
+    Empty { name: String },
     /// Files in two or more mods, the first mod's version winning.
     SameFile {
         mods: Vec<String>,
@@ -142,7 +139,7 @@ impl Finding {
     /// fails), not only in conflict or odd.
     pub fn is_error(&self) -> bool {
         match self {
-            Finding::Unusable { .. } => true,
+            Finding::Unusable { .. } | Finding::Damaged { .. } => true,
             Finding::Broken { problem, .. } => matches!(
                 problem,
                 Problem::NoAnimation { .. }
@@ -162,16 +159,22 @@ pub struct Report {
 }
 
 /// What the check does to `mods` (the ones that are on, in order, as `mods::list` gives them):
-/// `base` is the game alone, `with` the game with those mods.
-pub fn check(base: &Vfs, with: &Vfs, mods: &[Mod]) -> Result<Report, String> {
+/// `base` is the game alone, `with` the game with those mods, `name` how the report names a mod.
+pub fn check(
+    base: &Vfs,
+    with: &Vfs,
+    mods: &[Mod],
+    name: fn(&Mod) -> &str,
+) -> Result<Report, String> {
     let mods: Vec<&Mod> = mods.iter().filter(|m| m.on).collect();
-    let shown: Vec<String> = mods.iter().map(|m| m.shown().to_string()).collect();
+    let shown: Vec<String> = mods.iter().map(|m| name(m).to_string()).collect();
     let names = |ixs: &[usize]| ixs.iter().map(|&i| shown[i].clone()).collect::<Vec<_>>();
     let base_names: BTreeSet<String> = base.list(None).into_iter().collect();
     let mut report = Report::default();
 
     // What each mod holds alone.
     let (mut alone, mut files) = (Vec::new(), Vec::new());
+    let mut unread: BTreeSet<(usize, String)> = BTreeSet::new();
     for (m, name) in mods.iter().zip(&shown) {
         let used = m.folder || with.mods().contains(&m.name);
         if !used {
@@ -192,6 +195,23 @@ pub fn check(base: &Vfs, with: &Vfs, mods: &[Mod]) -> Result<Report, String> {
             files: all.len(),
             replaces: held.iter().filter(|n| base_names.contains(*n)).count(),
         });
+        if used {
+            let bad = damaged(m, &vfs, &held);
+            // A language library is of use alone; an archive inside an archive is never opened.
+            let of_use = |n: &String| n.ends_with(".dll") || (held.contains(n) && !is_archive(n));
+            let (empty, name) = (!all.iter().any(of_use), name.clone());
+            if let Some((_, why)) = bad.first() {
+                let why = why.clone();
+                let files: Vec<String> = bad.into_iter().map(|b| b.0).collect();
+                unread.extend(files.iter().map(|f| (alone.len(), f.clone())));
+                report.findings.push(match empty {
+                    true => Finding::Unusable { name, why },
+                    false => Finding::Damaged { name, files, why },
+                });
+            } else if empty {
+                report.findings.push(Finding::Empty { name });
+            }
+        }
         alone.push(vfs);
         files.push(held);
     }
@@ -263,6 +283,10 @@ pub fn check(base: &Vfs, with: &Vfs, mods: &[Mod]) -> Result<Report, String> {
         let Some((file, i)) = (ty.file.as_deref()).and_then(|f| Some((f, file_owner(f)?))) else {
             continue;
         };
+        // A file that cannot be read is said to be so, not what it seems to lack.
+        if unread.contains(&(i, file.to_string())) {
+            continue;
+        }
         for p in problems(with, &cat, ty, &mut seen) {
             let kind = p.kind();
             if !old.contains(&(key(ty), kind)) {
@@ -287,6 +311,29 @@ pub fn check(base: &Vfs, with: &Vfs, mods: &[Mod]) -> Result<Report, String> {
 
     goal_order(base, &base_names, &files, &shown, &mut report);
     Ok(report)
+}
+
+/// What the mod `m` holds that cannot be read, each with why: the archives of a folder that the
+/// game leaves out, then the definition files of `held` that the copy of the mod (`vfs`) gives no
+/// text for.
+fn damaged(m: &Mod, vfs: &Vfs, held: &BTreeSet<String>) -> Vec<(String, String)> {
+    let mut bad = Vec::new();
+    if m.folder {
+        let entries = std::fs::read_dir(&m.path).into_iter().flatten().flatten();
+        let paths = entries.map(|e| (e.file_name().to_string_lossy().into_owned(), e.path()));
+        let archives = paths.filter(|(name, path)| is_archive(name) && path.is_file());
+        bad.extend(
+            archives.filter_map(|(name, path)| Some((name, check_archive(&path).err()?.why))),
+        );
+        bad.sort();
+    }
+    let definitions = (held.iter()).filter(|n| DEFINITIONS.iter().any(|e| n.ends_with(e)));
+    bad.extend(definitions.filter_map(|n| {
+        let read = vfs.read(n).map_err(|e| e.to_string());
+        let why = read.and_then(|b| Config::parse(&b).map_err(|e| e.to_string()));
+        Some((n.clone(), why.err()?))
+    }));
+    bad
 }
 
 /// Files that two or more mods hold, grouped by the mods and the kind of file. Gives the groups of
@@ -436,12 +483,13 @@ fn problems(
             missing.push(member);
         }
     }
-    long.extend(own.filter(|m| m.chars().count() > MAX_PICTURE_PATH));
+    long.extend(own.clone().filter(|m| m.chars().count() > MAX_PICTURE_PATH));
     let first = |v: &[String]| v.first().cloned().unwrap_or_default();
     if !missing.is_empty() {
         out.push(Problem::MissingPictures {
             count: missing.len(),
             first: first(&missing),
+            all: missing.len() == own.count(),
         });
     }
     if !long.is_empty() {
@@ -580,6 +628,13 @@ impl fmt::Display for Finding {
             Finding::Unusable { name, why } => {
                 write!(f, "{name}: left out, it cannot be used: {why}")
             }
+            Finding::Damaged { name, files, why } => write!(
+                f,
+                "{name}: {} cannot be read ({}): {why}",
+                plural(files.len(), "file"),
+                some(files)
+            ),
+            Finding::Empty { name } => write!(f, "{name}: it holds no file that the game reads"),
             Finding::SameFile { mods, clash, files } => {
                 let (first, all) = (&mods[0], join(mods));
                 let both = if mods.len() == 2 { "both" } else { "all" };
@@ -651,7 +706,7 @@ impl fmt::Display for Problem {
                 f,
                 "{who} has no icon but a panel lists it: the original game crashes when the tab opens"
             ),
-            Problem::MissingPictures { count, first } => {
+            Problem::MissingPictures { count, first, .. } => {
                 write!(
                     f,
                     "{} missing or unusable, first {first}: the object is not drawn",

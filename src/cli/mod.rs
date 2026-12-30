@@ -2,7 +2,7 @@
 //! its own module.
 
 mod checks;
-mod files;
+pub(crate) mod files;
 mod ground;
 mod maps;
 mod pick;

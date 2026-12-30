@@ -49,6 +49,7 @@ use flate2::read::DeflateDecoder;
 
 use crate::config::{Config, MAX_INPUT_LEN, TooLarge};
 use mods::archives_of;
+pub(crate) use mods::is_archive;
 pub use mods::{Unusable, check_archive};
 #[cfg(test)]
 use path::MAX_INI_SIZE;

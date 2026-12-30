@@ -1,7 +1,7 @@
 //! The commands that list, read and check the files of the game.
 
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::{CliError, Report, ignore_closed_pipe, mods_found, open_keeping};
 use rustyzoo::behaviour::{self, Survey};
@@ -261,6 +261,20 @@ pub fn types(vfs: &Vfs) -> Result<(), CliError> {
 /// How many archives stay open in each of the two copies of the game that `check-mods` holds.
 const HALF_OPEN: usize = 64;
 
+/// What the check finds in the mods `on` with the game in `install`, each mod named by `name`.
+/// The game is open twice, with the first `keep` archives open in each (see `KEPT_OPEN`), so that
+/// the check fits under the 256 open files macOS allows.
+pub fn mods_report(
+    install: &Path,
+    on: &[mods::Mod],
+    name: fn(&mods::Mod) -> &str,
+    keep: usize,
+) -> Result<modcheck::Report, CliError> {
+    let base = open_keeping(install, &[], false, Some(keep))?;
+    let with = open_keeping(install, &mods::enabled(on), false, Some(keep))?;
+    Ok(modcheck::check(&base, &with, on, name)?)
+}
+
 /// What is wrong in the mods that are on, and what clashes between them: one line per finding
 /// and a summary. A conflict is a warning; a mod that cannot be used or is broken makes the
 /// command fail.
@@ -271,11 +285,7 @@ pub fn check_mods(install: PathBuf) -> Result<(), CliError> {
     for warning in warnings {
         report.line(format_args!("rustyzoo: warning: {warning}"));
     }
-    // The game is open twice: half of the archives stay open in each (see `KEPT_OPEN`), so that
-    // the check fits under the 256 open files macOS allows.
-    let base = open_keeping(&install, &[], false, Some(HALF_OPEN))?;
-    let with = open_keeping(&install, &mods::enabled(&on), false, Some(HALF_OPEN))?;
-    let found = modcheck::check(&base, &with, &on)?;
+    let found = mods_report(&install, &on, mods::Mod::shown, HALF_OPEN)?;
     for m in &found.mods {
         let (name, files, replaces) = (escape(&m.name), m.files, m.replaces);
         let (files, replaces) = (

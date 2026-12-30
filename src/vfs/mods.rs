@@ -14,12 +14,16 @@ use super::{Failure, Source, Vfs, index_directory, normalise, open_archive};
 pub(super) fn archives_of(files: &HashMap<String, PathBuf>) -> Vec<PathBuf> {
     let mut archives: Vec<(&String, &PathBuf)> = files
         .iter()
-        .filter(|(name, _)| {
-            !name.contains('/') && (name.ends_with(".ztd") || name.ends_with(".zip"))
-        })
+        .filter(|(name, _)| !name.contains('/') && is_archive(name))
         .collect();
     archives.sort_by(|a, b| b.0.cmp(a.0));
     archives.into_iter().map(|(_, p)| p.clone()).collect()
+}
+
+/// Whether the file name `name`, in any letter case, is that of an archive.
+pub(crate) fn is_archive(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    name.ends_with(".ztd") || name.ends_with(".zip")
 }
 
 /// Why an archive cannot be used as a mod: its content is wrong, or the system could not read it.
