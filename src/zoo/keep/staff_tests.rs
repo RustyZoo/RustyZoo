@@ -758,18 +758,18 @@ fn the_crates_a_building_covers_when_it_comes_back_go_beside_it() {
         let c = all.find(|c| c.id == id).unwrap();
         (c.x, c.y) = (x * 64 + 32, 9 * 64 + 32);
         let a = c.animal.as_mut().unwrap();
-        (a.crated, a.health, a.energy) = (true, 100, 100);
+        (a.crated, a.life) = (true, Some(9999));
         c.unit.as_mut().unwrap().b11 = 1;
     }
-    let mut bytes = save(&world(zoo, &off), &off);
-    let play = |bytes: &[u8]| {
-        let mut live = world(open(bytes, &on), &on);
+    let play = |zoo: Zoo, cat: &Catalogue| {
+        let mut live = world(zoo, cat);
         let mut sim = Sim::new(b"");
         sim.set_seed(1);
         sim.start_game(live.zoo.tiles.len(), Clocks::default());
-        sim.load(&mut live, &on);
+        sim.load(&mut live, cat);
         (live, sim)
     };
+    let mut bytes = save(&play(zoo, &off).0, &off);
     let holder = |live: &World, (x, y): (i32, i32)| {
         let t = live.tile_index(x, y).unwrap();
         [0, 1, 2, 3].map(|q| {
@@ -780,7 +780,7 @@ fn the_crates_a_building_covers_when_it_comes_back_go_beside_it() {
     // Loaded, saved and loaded again: nothing moves any more.
     let mut last = None;
     for _ in 0..2 {
-        let (live, sim) = play(&bytes);
+        let (live, sim) = play(open(&bytes, &on), &on);
         assert_eq!(
             [300, 301, 302].map(|id| at(&live, id)),
             [(6, 8), (5, 9), (7, 9)]
