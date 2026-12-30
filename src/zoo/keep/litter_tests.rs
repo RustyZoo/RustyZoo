@@ -186,6 +186,27 @@ fn rubble_keeps_the_place_and_a_waiting_crate_does_not() {
 }
 
 #[test]
+fn a_crate_of_the_mod_has_no_room_where_the_player_built() {
+    let (mut on, off) = (types(true), types(false));
+    let lion = ("animals", "white", "m");
+    on.push(kind(lion.0, lion.1, lion.2, ""));
+    let mut zoo = Zoo::parse(&crate::zoo::tests::file(106, 14, 12, &[], &[])).unwrap();
+    let mut mine = crate_at(11, centre((3, 3)));
+    mine.type_name = lion.1.into();
+    zoo.entities = vec![mine];
+    let kept = saved(&open(&saved(&zoo), &off));
+    let with = |since: Option<Entity>| {
+        let mut zoo = open(&kept, &off);
+        zoo.entities.extend(since);
+        let zoo = open(&saved(&zoo), &on);
+        (ids(&zoo), counts(&zoo))
+    };
+    assert_eq!(with(None), (vec![11], (1, 0, 0)));
+    let bench = thing(BENCH, 9000, QUARTERS[1]);
+    assert_eq!(with(Some(bench)), (vec![9000], (0, 1, 0)));
+}
+
+#[test]
 fn a_path_comes_back_under_the_piles_and_a_fence_beside_them() {
     let since = [
         thing(LITTER, 9000, centre((5, 5))),

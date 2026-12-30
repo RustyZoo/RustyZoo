@@ -331,7 +331,7 @@ impl Scene {
     /// the map; `None` for a footprint no object has.
     fn quadrants_of(
         &self,
-        obj: &Object,
+        obj: Object,
         fp: (i32, i32),
     ) -> Option<impl Iterator<Item = Option<(usize, usize)>>> {
         let (x, y) = (i64::from(obj.x), i64::from(obj.y));
@@ -361,7 +361,7 @@ impl Scene {
     }
 
     /// The quadrants (tile, slot) on the map under `obj`, a fixed object, taken or not.
-    pub(crate) fn quadrants_under(&self, obj: &Object) -> impl Iterator<Item = (usize, usize)> {
+    pub(crate) fn quadrants_under(&self, obj: Object) -> impl Iterator<Item = (usize, usize)> {
         let all = self.quadrants_of(obj, obj.footprint);
         all.into_iter().flatten().flatten()
     }
@@ -369,7 +369,7 @@ impl Scene {
     /// The quadrants (tile, slot) that `obj` takes with the footprint `fp`, along its own axes,
     /// when every one is on the map and free.
     fn wanted(&self, obj: &Object, fp: (i32, i32)) -> Option<Vec<(usize, usize)>> {
-        self.quadrants_of(obj, fp)?
+        self.quadrants_of(*obj, fp)?
             .map(|at| at.filter(|&(tile, slot)| self.quad[tile][slot].is_none()))
             .collect()
     }

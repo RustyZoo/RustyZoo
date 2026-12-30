@@ -387,7 +387,7 @@ impl Standing {
             _ => true,
         };
         if free && obj.kind == Kind::Fixed {
-            for (t, q) in scene.quadrants_under(&obj) {
+            for (t, q) in scene.quadrants_under(obj) {
                 self.taken[t][q] = Some(n);
             }
         }
@@ -405,7 +405,7 @@ impl Standing {
         let object = || object(entity, &shape_of(cat, entity)?);
         pile(entity)
             && object().is_some_and(|obj| {
-                let mut under = self.scene.quadrants_under(&obj);
+                let mut under = self.scene.quadrants_under(obj);
                 under.any(|(t, q)| self.taken[t][q] > after)
             })
     }

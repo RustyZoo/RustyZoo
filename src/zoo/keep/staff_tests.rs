@@ -731,90 +731,204 @@ fn people_are_put_out_where_they_can_stand() {
     assert_eq!(places(built, &[]), [(1, 0); 4]);
 }
 
-/// Two crates wait where a building of the mod stood, a third beside it. The building comes back
-/// and would hide them: they go to the nearest free tiles, and everything can be used as before.
-#[test]
-fn the_crates_a_building_covers_when_it_comes_back_go_beside_it() {
-    let with = |on: bool| {
-        let mut cat = types("ZY");
+/// The types with a building `hut`, a path `trail` and a tree when `on`, and with a big lion whose
+/// box is of 4 by 4 quadrants.
+fn yard(on: bool) -> Catalogue {
+    let mut cat = types("ZY");
+    cat.push(kind("objects", "tree", "t", ""));
+    let ini = "[Characteristics/Integers]\ncBoxFootprintX=4\ncBoxFootprintY=4\n";
+    cat.push(kind("animals", "big", "m", ini));
+    if on {
         let mut hut = kind("building", "hut", "b", "");
         hut.footprint = [2, 2, 1];
-        if on {
-            cat.push(hut);
-        }
-        cat
-    };
-    let (on, off) = (with(true), with(false));
+        cat.push(hut);
+        cat.push(kind("paths", "trail", "p", ""));
+    }
+    cat
+}
+
+/// A thing at a point of the map.
+fn put(class: &str, name: &str, sub: &str, id: u32, (x, y): (i32, i32)) -> Entity {
+    let mut e = crate::unit::testing::entity(class, name, id, (x, y), 0);
+    e.subtype = sub.into();
+    if class == "building" {
+        e.common.as_mut().unwrap().building = Some(fresh::building_new(1.0, 0));
+    }
+    e
+}
+
+/// The middle of a tile.
+fn centre((x, y): (i32, i32)) -> (i32, i32) {
+    (64 * x + 32, 64 * y + 32)
+}
+
+/// The game with the zoo, loaded with its generator seeded.
+fn started(zoo: Zoo, cat: &Catalogue) -> (World, Sim) {
+    let mut live = world(zoo, cat);
+    let mut sim = Sim::new(b"");
+    sim.set_seed(1);
+    sim.start_game(live.zoo.tiles.len(), Clocks::default());
+    sim.load(&mut live, cat);
+    (live, sim)
+}
+
+/// The file saved without the mod after its thing `of_mod` (60) was gone, `edit` was done to the zoo
+/// and the lions `crates` (300 to 303; the species and the point) were put in crates.
+fn crates_on(
+    of_mod: Entity,
+    crates: &[(u32, &str, (i32, i32))],
+    edit: impl FnOnce(&mut Zoo),
+) -> Vec<u8> {
+    let (on, off) = (yard(true), yard(false));
     let mut zoo = open(&file(PLAIN, &[]), &on);
-    let mut hut =
-        crate::unit::testing::entity("building", "hut", 60, (6 * 64 + 32, 9 * 64 + 32), 0);
-    hut.subtype = "b".into();
-    hut.common.as_mut().unwrap().building = Some(fresh::building_new(1.0, 0));
-    zoo.entities.push(hut);
+    zoo.entities.push(of_mod);
     let mut zoo = open(&save(&world(zoo, &on), &on), &off);
     assert_eq!(zoo.carried.keep.records.len(), 1);
-    for (id, x) in [(300, 6), (301, 6), (302, 7)] {
-        let mut all = zoo.entities.iter_mut().filter_map(|e| e.common.as_mut());
-        let c = all.find(|c| c.id == id).unwrap();
-        (c.x, c.y) = (x * 64 + 32, 9 * 64 + 32);
+    for &(id, species, point) in crates {
+        let ours = |e: &&mut Entity| e.common.as_ref().is_some_and(|c| c.id == id);
+        let e = zoo.entities.iter_mut().find(ours).unwrap();
+        e.type_name = species.into();
+        let c = e.common.as_mut().unwrap();
+        (c.x, c.y) = point;
         let a = c.animal.as_mut().unwrap();
         (a.crated, a.life) = (true, Some(9999));
         c.unit.as_mut().unwrap().b11 = 1;
     }
-    let play = |zoo: Zoo, cat: &Catalogue| {
-        let mut live = world(zoo, cat);
-        let mut sim = Sim::new(b"");
-        sim.set_seed(1);
-        sim.start_game(live.zoo.tiles.len(), Clocks::default());
-        sim.load(&mut live, cat);
-        (live, sim)
-    };
-    let mut bytes = save(&play(zoo, &off).0, &off);
-    let holder = |live: &World, (x, y): (i32, i32)| {
-        let t = live.tile_index(x, y).unwrap();
-        [0, 1, 2, 3].map(|q| {
-            let e = &live.zoo.entities[live.quadrant(t, q)?];
-            e.common.as_ref().map(|c| c.id)
-        })
-    };
+    edit(&mut zoo);
+    save(&started(zoo, &off).0, &off)
+}
+
+/// The things that hold the four quarters of a tile.
+fn holders(live: &World, (x, y): (i32, i32)) -> [Option<u32>; 4] {
+    let t = live.tile_index(x, y).unwrap();
+    [0, 1, 2, 3].map(|q| {
+        let e = &live.zoo.entities[live.quadrant(t, q)?];
+        e.common.as_ref().map(|c| c.id)
+    })
+}
+
+fn hut_at(tile: (i32, i32)) -> Entity {
+    put("building", "hut", "b", 60, centre(tile))
+}
+
+fn run_steps(live: &mut World, sim: &mut Sim, steps: usize) {
+    let (cat, data) = (yard(true), &crate::behaviour::NoData);
+    for _ in 0..steps {
+        sim.step_game(data, &cat, live, &mut Money::default(), 67, |_, _, _| {});
+    }
+}
+
+/// Two crates wait where a building of the mod stood, a third beside it. The building comes back
+/// and would hide them: they go to the nearest free tiles, and everything can be used as before.
+#[test]
+fn the_crates_a_building_covers_when_it_comes_back_go_beside_it() {
+    let on = yard(true);
+    let crates = [(300, 6), (301, 6), (302, 7)].map(|(id, x)| (id, "lion", centre((x, 9))));
+    let mut bytes = crates_on(hut_at((6, 9)), &crates, |_| ());
     // Loaded, saved and loaded again: nothing moves any more.
     let mut last = None;
     for _ in 0..2 {
-        let (live, sim) = play(open(&bytes, &on), &on);
+        let (live, sim) = started(open(&bytes, &on), &on);
         assert_eq!(
             [300, 301, 302].map(|id| at(&live, id)),
             [(6, 8), (5, 9), (7, 9)]
         );
-        assert_eq!(holder(&live, (6, 9)), [Some(60); 4]);
+        assert_eq!(holders(&live, (6, 9)), [Some(60); 4]);
         bytes = save(&live, &on);
         last = Some((live, sim));
     }
     let (mut live, mut sim) = last.unwrap();
-    let mut run = |live: &mut World| {
-        for _ in 0..100 {
-            let data = &crate::behaviour::NoData;
-            sim.step_game(data, &on, live, &mut Money::default(), 67, |_, _, _| {});
-        }
-    };
-    run(&mut live);
-    assert_eq!(holder(&live, (6, 8)), [Some(300); 4]);
-    assert_eq!(holder(&live, (5, 9)), [Some(301); 4]);
+    run_steps(&mut live, &mut sim, 100);
+    assert_eq!(holders(&live, (6, 8)), [Some(300); 4]);
+    assert_eq!(holders(&live, (5, 9)), [Some(301); 4]);
     // Its crate opens in a pen, and the tile it waited on is free.
     let data = &crate::behaviour::NoData;
     crate::place::unit::pick_up(&mut live, &on, 300, 0).unwrap();
     let point = (2 * 64 + 32, 6 * 64 + 32, 0);
     assert!(crate::place::unit::put_down(&mut live, 300, point, 0, data));
-    run(&mut live);
+    run_steps(&mut live, &mut sim, 100);
     let crated = |live: &World, id| match &live.units.get(id).unwrap().part {
         Part::Animal(a) => a.crated,
         _ => panic!("no animal"),
     };
     assert_eq!([300, 301].map(|id| crated(&live, id)), [false, true]);
-    assert_eq!(holder(&live, (6, 8)), [None; 4]);
+    assert_eq!(holders(&live, (6, 8)), [None; 4]);
     // The building is sold: its place is free, the other crate keeps its own.
     assert!(live.remove(60));
-    assert_eq!(holder(&live, (6, 9)), [None; 4]);
-    assert_eq!(holder(&live, (5, 9)), [Some(301); 4]);
+    assert_eq!(holders(&live, (6, 9)), [None; 4]);
+    assert_eq!(holders(&live, (5, 9)), [Some(301); 4]);
+}
+
+/// The things on the map after the mod is back on that file.
+fn mod_back(bytes: &[u8]) -> World {
+    let zoo = open(bytes, &yard(true));
+    assert_eq!((zoo.carried.back.back, zoo.carried.back.no_room), (1, 0));
+    started(zoo, &yard(true)).0
+}
+
+#[test]
+fn a_crate_stays_on_a_path_that_comes_back_and_where_no_tile_is_free() {
+    let crates = [300, 301].map(|id| (id, "lion", centre((6, 9))));
+    let trail = put("paths", "trail", "p", 60, centre((6, 9)));
+    let live = mod_back(&crates_on(trail, &crates, |_| ()));
+    assert_eq!([300, 301].map(|id| at(&live, id)), [(6, 9); 2]);
+    assert!(live.path(live.tile_index(6, 9).unwrap()).is_some());
+    // Every tile is on a slope.
+    let live = mod_back(&crates_on(hut_at((6, 9)), &crates, |zoo| {
+        zoo.tiles.iter_mut().for_each(|t| t.shape = 1);
+    }));
+    assert_eq!([300, 301].map(|id| at(&live, id)), [(6, 9); 2]);
+    assert_eq!(holders(&live, (6, 9)), [Some(60); 4]);
+}
+
+#[test]
+fn a_big_crate_goes_where_all_the_tiles_of_its_box_are_free() {
+    // The boxes around the corner (7, 9) lie on the hut at (6, 9).
+    let corner = |x: i32, y: i32| (64 * x, 64 * y);
+    let crates = [(300, "big", corner(7, 9)), (301, "big", corner(7, 9))];
+    let place = |live: &World, id| {
+        let at = live.find(id).unwrap();
+        let c = live.zoo.entities[at].common.as_ref().unwrap();
+        (c.x, c.y)
+    };
+    let look = |edit: &dyn Fn(&mut Zoo)| {
+        let live = mod_back(&crates_on(hut_at((6, 9)), &crates, edit));
+        // The two boxes, of four tiles each, share nothing with each other nor with the hut.
+        let mut seen = BTreeSet::new();
+        for id in [300, 301] {
+            let (x, y) = place(&live, id);
+            assert_eq!((x % 64, y % 64), (0, 0), "a corner of four tiles");
+            for (i, j) in [(1, 1), (0, 1), (1, 0), (0, 0)] {
+                let tile = (x / 64 - i, y / 64 - j);
+                let t = live.tile_index(tile.0, tile.1).unwrap();
+                assert!(seen.insert(tile) && tile != (6, 9), "{tile:?}");
+                assert!(live.zoo.tiles[t].shape == 0, "{tile:?}");
+                assert!(!holders(&live, tile).contains(&Some(61)), "{tile:?}");
+            }
+        }
+        live
+    };
+    // The distance is that of the first tile of the box, here (8, 9) and (6, 10).
+    let live = look(&|_| ());
+    let first = [place(&live, 300), place(&live, 301)];
+    assert_eq!(first, [corner(9, 10), corner(7, 11)]);
+    // A tree on one tile of the first place, a slope or a step on one of it: another place.
+    let tree = put("objects", "tree", "t", 61, centre((9, 10)));
+    let trees = look(&|zoo| zoo.entities.push(tree.clone()));
+    assert_ne!(place(&trees, 300), first[0]);
+    let slope = look(&|zoo| zoo.tiles[10 * 14 + 9].shape = 1);
+    assert_ne!(place(&slope, 300), first[0]);
+    let step = look(&|zoo| zoo.tiles[10 * 14 + 9].elevation = 1);
+    assert_ne!(place(&step, 300), first[0]);
+    // The box holds its sixteen quarters once the crate checks its place.
+    let bytes = crates_on(hut_at((6, 9)), &crates, |_| ());
+    let (mut live, mut sim) = started(open(&bytes, &yard(true)), &yard(true));
+    run_steps(&mut live, &mut sim, 100);
+    assert_eq!(
+        [300, 301].map(|id| live.held(live.find(id).unwrap())),
+        [16; 2]
+    );
+    assert_eq!(live.held(live.find(60).unwrap()), 4);
 }
 
 /// The addition of a save with parked assignments, cut at every offset and with each byte changed:
