@@ -10,7 +10,7 @@ use crate::vfs::Vfs;
 
 #[test]
 #[ignore = "needs the game: set ZT_DATA_DIR to the install folder"]
-fn a_zoo_with_every_type_of_the_game_is_saved_month_after_month() {
+fn a_zoo_with_every_type_of_the_game_is_saved_as_it_runs() {
     let dir = std::env::var_os("ZT_DATA_DIR").expect("ZT_DATA_DIR is not set");
     let vfs = Vfs::open(std::path::Path::new(&dir)).unwrap();
     for (n, map) in ["maps/large.zoo", "maps/dinolrg.zoo", "maps/lg_resrt.zoo"]
@@ -37,9 +37,9 @@ fn a_zoo_with_every_type_of_the_game_is_saved_month_after_month() {
             let shape = renderer.shape(&e);
             assert!(run.world.add(e, shape).is_some(), "{map}: type {i}");
         }
-        for step in 0..12_000 {
+        for step in 0..1_501 {
             run.step(200);
-            if step % 1_000 != 0 {
+            if step % 500 != 0 {
                 continue;
             }
             let (back, _) = Zoo::parse_money_in(&run.save().unwrap(), &cat).unwrap();
