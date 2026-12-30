@@ -171,14 +171,38 @@ fn a_failed_write_shows_a_message_and_keeps_the_old_file_and_the_last_file() {
         assert!(files.0.join("d.zoo").is_dir() && !files.0.join("d.zoo.tmp").exists());
         assert!(last(files).is_empty(), "lastfile is not touched");
         assert!(shown(app, 5), "the panel stays");
-        // So does a folder that is not there.
-        now = pass(app, now, &[enter()]);
-        now = press_save(app, now);
-        now = type_name(app, now, "no/such");
-        assert_eq!(said(app), ["message text-11645"]);
-        assert!(!files.0.join("no").exists() && last(files).is_empty());
         let _ = now;
         assert!(app.camera().is_some(), "the run goes on");
+    });
+}
+
+#[test]
+fn a_name_with_a_slash_is_saved_beside_the_others_unless_it_leads_to_a_folder() {
+    with_menu("slash", INI, |app, files| {
+        let mut now = started(app);
+        std::fs::create_dir(files.0.join("sub")).unwrap();
+        for (typed, file) in [
+            ("zoo 30/12", "zoo 30_12.zoo"),
+            ("no/such", "no_such.zoo"),
+            ("/", "_.zoo"),
+            ("30.12.", "30.12..zoo"),
+        ] {
+            now = press_save(app, now);
+            now = type_name(app, now, typed);
+            let path = files.0.join(file);
+            assert!(path.is_file(), "{typed}: {:?}", said(app));
+            assert_eq!(said(app), [format!("game saved {}", path.display())]);
+        }
+        // The question about a file that is there is asked for the name it is saved as.
+        now = press_save(app, now);
+        now = type_name(app, now, "zoo 30/12");
+        assert!(app.interface().unwrap().modal_open());
+        assert!(!said(app).iter().any(|l| l.starts_with("game saved")));
+        now = pass(app, now, &key(Key::Y));
+        assert!(said(app)[0].ends_with("zoo 30_12.zoo"), "{:?}", said(app));
+        now = press_save(app, now);
+        type_name(app, now, "sub/one");
+        assert!(files.0.join("sub/one.zoo").is_file(), "{:?}", said(app));
     });
 }
 

@@ -61,6 +61,20 @@ fn zoo_name(typed: &str) -> String {
     }
 }
 
+/// The name `typed` as the saves of `dir` take it. A name may lead to another folder; one whose
+/// folder is not there (a date with slashes) or that Windows refuses keeps to `dir`, with `_` for
+/// the characters that are in the way.
+fn usable(dir: &Path, typed: String) -> String {
+    let path = dir.join(zoo_name(&typed));
+    let there = |p: &Path| p == dir || p.is_dir() && p.parent().is_some();
+    let file = path.file_name().map(|n| n.to_string_lossy());
+    let odd = cfg!(windows) && file.is_none_or(|n| autosave::plain(&n) != n);
+    match path.parent().is_some_and(there) && !odd {
+        true => typed,
+        false => autosave::plain(&typed),
+    }
+}
+
 /// The list of saved games being shown: the folder, the file names and the row selected.
 pub(super) struct Listing {
     dir: PathBuf,
@@ -276,6 +290,7 @@ impl App<'_> {
         if !typed.ends_with(EXTENSION) && name.len() > LONGEST {
             return self.say(&ui.string(NAME_TOO_LONG));
         }
+        let typed = usable(&saving.dir, typed);
         let asked = if Path::new(&typed).extension().is_some() {
             typed.clone()
         } else {

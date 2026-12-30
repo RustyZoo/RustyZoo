@@ -2,7 +2,7 @@
 //! order of the format, from the model where the engine has one and from the bytes kept as read
 //! elsewhere. The version written is 106, whatever the version read.
 
-use super::{Behaviour, Common, Entity, Event, MAX_VERSION, MIN_VERSION, Zoo};
+use super::{Behaviour, Common, Entity, Event, Fence, MAX_VERSION, MIN_VERSION, Zoo};
 use super::{fresh, unit, upgrade};
 use crate::money::{CATEGORIES, Money, YEARS};
 use crate::profile::Profile;
@@ -10,6 +10,18 @@ use crate::timing::Calendar;
 
 /// The bytes written, and the language of the file, which gives the code page of its strings.
 pub(super) struct Out(pub(super) Vec<u8>, pub(super) u32);
+
+/// The figures of a fence piece that has none.
+const HEALTHY: Fence = Fence {
+    strength: crate::place::STRENGTH as u32,
+    life: crate::place::LIFE as i32,
+    timers: [0; 2],
+    portal: false,
+    open: false,
+};
+
+/// The most bytes of a string the game reads.
+const LONGEST: usize = 4095;
 
 impl Out {
     pub(super) fn u8(&mut self, n: u8) {
@@ -38,25 +50,28 @@ impl Out {
         self.u8(e.sender_channel);
         self.u8(e.channel);
     }
-    /// A string in the code page of the language (zoo format 1), below 4096 bytes; a
-    /// character the code page lacks fails the write, naming it.
-    pub(super) fn string(&mut self, s: &str) -> Result<(), String> {
-        let mut bytes = Vec::new();
-        for c in s.chars() {
-            let Some(b) = crate::strings::encode_char(self.1, c) else {
-                return Err(format!(
-                    "{s:?}: {c:?} is not in the code page of language {}",
-                    self.1
-                ));
-            };
-            bytes.extend(b);
+    /// A string in the code page of the language (zoo format 1), below 4096 bytes. A string never
+    /// stops a save: a character the page lacks is written as a close one and a longer string is
+    /// cut, with a log line.
+    pub(super) fn string(&mut self, s: &str) {
+        let exact = s.chars().map(|c| crate::strings::encode_char(self.1, c));
+        let mut chars = exact.collect::<Option<Vec<_>>>().unwrap_or_else(|| {
+            // Not for the crash reports: it can be a name somebody typed.
+            crate::sayln!(
+                "rustyzoo: warning: save: {s:?} is not in the code page of language {}",
+                self.1
+            );
+            crate::strings::encode_close(self.1, s)
+        });
+        let mut size = chars.iter().map(Vec::len).sum::<usize>();
+        if size > LONGEST {
+            crate::logln!("rustyzoo: warning: save: a string of {size} bytes is cut");
+            while size > LONGEST {
+                size -= chars.pop().map_or(size, |b| b.len());
+            }
         }
-        if bytes.len() >= 4096 {
-            return Err(format!("a string of {} bytes", bytes.len()));
-        }
-        self.u32(bytes.len() as u32);
-        self.0.extend(bytes);
-        Ok(())
+        self.u32(size as u32);
+        self.0.extend(chars.concat());
     }
 }
 
@@ -80,16 +95,12 @@ impl Zoo {
 
     /// The file of this zoo, with the cash and accounts of `money`, as version 106 (save games 6
     /// and 11.2): what the file read lacks of that version takes the values of the original. Fails
-    /// for an entity the writer has no body for, for a zoo that was not read from a file, and for
-    /// the files this writer cannot upgrade yet (a version below 70, shows below 103 that hold
-    /// scripts, a habitat with a show below 97).
+    /// only for a zoo that was not read from a file: an entity the writer has no body for is
+    /// written without one (the next load leaves it out), with a log line.
     pub(crate) fn write(&self, money: &Money) -> Result<Vec<u8>, String> {
         let v = self.version;
         if !(MIN_VERSION..=MAX_VERSION).contains(&v) {
             return Err(format!("version {v} cannot be written"));
-        }
-        if v < 70 {
-            return Err(format!("version {v} cannot be upgraded yet (70 and later)"));
         }
         let kept = &self.kept;
         if kept.finances.is_empty() {
@@ -103,8 +114,8 @@ impl Zoo {
         o.u32(self.height);
         o.u32(self.entrance.0);
         o.u32(self.entrance.1);
-        o.bytes(&habitats(self)?);
-        o.bytes(&upgrade::shows(v, self.locale, &self.shows)?);
+        o.bytes(&habitats(self));
+        self.shows.write_section(&mut o);
         o.u32(self.id_counter);
         if self.tiles.len() as u64 != u64::from(self.width) * u64::from(self.height) {
             return Err("the tiles do not fill the map".into());
@@ -119,7 +130,7 @@ impl Zoo {
         o.u32(self.entities.len() as u32);
         let now = crate::timing::file_time(self.clocks.calendar);
         for (i, e) in self.entities.iter().enumerate() {
-            entity(&mut o, v, now, e).map_err(|why| format!("entity {i}: {why}"))?;
+            entity(&mut o, v, now, (i, e));
         }
 
         let view = &self.view;
@@ -127,12 +138,12 @@ impl Zoo {
             o.i32(n);
         }
         o.u32(view.brush);
-        o.bytes(&kept.scenario);
+        o.bytes(&upgrade::scenario(&kept.scenario));
         // Only the counters above 0, as the original does.
         let named = || self.names.iter().filter(|&(_, &n)| n > 0);
         o.u32(named().count() as u32);
         for (name, &n) in named() {
-            o.string(name)?;
+            o.string(name);
             o.u32(n);
         }
         o.bytes(&finances(self, money)?);
@@ -148,12 +159,18 @@ impl Zoo {
             list.iter().for_each(|e| o.event(e));
         }
         o.u8(q.next_is_first.into());
-        o.bytes(&kept.research);
+        o.bytes(match kept.research.is_empty() {
+            true => &upgrade::NO_RESEARCH,
+            false => &kept.research,
+        });
         o.u32(self.awards.len() as u32);
         for &id in &self.awards {
             o.u32(id as u32);
         }
-        o.bytes(&kept.marketing);
+        match kept.marketing.is_empty() {
+            true => o.u32(0),
+            false => o.bytes(&kept.marketing),
+        }
         // No cheat was used in a file of a version before 104.
         match v >= 104 {
             true => o.bytes(&kept.cheats),
@@ -167,22 +184,18 @@ impl Zoo {
 
 /// The habitat section in the form of version 106 (zoo format 4.1): the count, one record per entry
 /// of the habitat list in its order (the tank records follow the same order), then the name counter.
-/// A show info is written from the model; below 97 a file that holds one cannot be written.
-fn habitats(zoo: &Zoo) -> Result<Vec<u8>, String> {
-    let shows = zoo.shows.infos.iter().flatten().count();
-    if (90..97).contains(&zoo.version) && shows > 0 {
-        return Err("habitats: a show cannot be written yet".into());
-    }
+/// A show info is written from the model.
+fn habitats(zoo: &Zoo) -> Vec<u8> {
     let (tiles, gates, infos) = (&zoo.habitat_tiles, &zoo.habitat_gates, &zoo.habitat_info);
     let mut o = Out(Vec::new(), zoo.locale);
     o.u32(tiles.len() as u32);
     let mut tanks = zoo.tanks.iter().peekable();
     for (n, ((tile, gate), info)) in tiles.iter().zip(gates).zip(infos).enumerate() {
         let tank = tanks.next_if(|t| t.tile == *tile);
-        super::habitat::write(&mut o, (*tile, *gate), info, tank, zoo.shows.info(n))?;
+        super::habitat::write(&mut o, (*tile, *gate), info, tank, zoo.shows.info(n));
     }
     o.u32(zoo.kept.name_counter);
-    Ok(o.0)
+    o.0
 }
 
 /// The game block as read, with the modelled values written over it (the play time, the word after
@@ -244,19 +257,19 @@ fn has_food(class: &str) -> bool {
     )
 }
 
-fn entity(o: &mut Out, v: u32, now: u64, e: &Entity) -> Result<(), String> {
-    o.string(&e.class)?;
-    o.string(&e.type_name)?;
-    o.string(&e.subtype)?;
-    // A body the reader skipped (a transient entity, or one it could not decode) is written empty.
-    let Some(c) = &e.common else {
-        o.u32(0);
-        return Ok(());
-    };
-    let body = body(v, o.1, now, e, c)?;
+fn entity(o: &mut Out, v: u32, now: u64, (at, e): (usize, &Entity)) {
+    o.string(&e.class);
+    o.string(&e.type_name);
+    o.string(&e.subtype);
+    // A body the reader skipped (a transient entity, or one it could not decode) is written empty,
+    // and so is one that cannot be made: one entity never costs the player the zoo.
+    let body = e.common.as_ref().map(|c| body(v, o.1, now, e, c));
+    let body = body.unwrap_or(Ok(Vec::new())).unwrap_or_else(|why| {
+        crate::logln!("rustyzoo: warning: save: entity {at} is left out: {why}");
+        Vec::new()
+    });
     o.u32(body.len() as u32);
     o.bytes(&body);
-    Ok(())
 }
 
 /// Whether the class has a unit block (zoo format 6.14).
@@ -271,7 +284,8 @@ fn is_unit(class: &str) -> bool {
 /// fields converted; one made in play has them built from the model (`fresh`), as is an animal's.
 fn body(v: u32, lang: u32, now: u64, e: &Entity, c: &Common) -> Result<Vec<u8>, String> {
     let (b, s) = (&c.raw.body, &c.raw.spans);
-    let read = !b.is_empty() && s.end <= b.len();
+    // Below 70 the bytes are not those of 106 with fields missing: the model builds the body.
+    let read = v >= 70 && !b.is_empty() && s.end <= b.len();
     // An animal and a staff member are written from their records, whether they were read or made
     // in play.
     let staff = matches!(&e.class[..], "keeper" | "maint" | "tour" | "helicopter");
@@ -302,8 +316,8 @@ fn body(v: u32, lang: u32, now: u64, e: &Entity, c: &Common) -> Result<Vec<u8>, 
     o.bytes(&pre);
     // The fields the game changes while it runs are written from the model.
     match (&e.class[..], &c.fence, &c.filter) {
-        ("fences" | "tankwall", Some(f), _) => post = fresh::fence(&e.class, f),
-        ("fences" | "tankwall", None, _) => return Err("no fence figures".into()),
+        // A piece of a file before version 55 has no figures and is a healthy one.
+        ("fences" | "tankwall", f, _) => post = fresh::fence(&e.class, &f.unwrap_or(HEALTHY)),
         ("filter", _, Some(f)) => post = fresh::filter(f),
         _ => {}
     }
@@ -317,14 +331,14 @@ fn body(v: u32, lang: u32, now: u64, e: &Entity, c: &Common) -> Result<Vec<u8>, 
             false if e.class == "helicopter" => 1,
             false => c.movement_mode.max(2),
         };
-        unit::write(&mut o, MAX_VERSION, e.class == "guests", mode, &unit)?;
+        unit::write(&mut o, MAX_VERSION, e.class == "guests", mode, &unit);
     }
     for n in [c.x, c.y, c.z] {
         o.i32(n);
     }
     o.u32(c.rotation);
     o.u32(c.id);
-    o.string(&c.name)?;
+    o.string(&c.name);
     // The visible flag, the stamp, the flag after it and the behaviour set; a unit has its own set.
     o.u8(if read { b[s.stamp - 1] } else { 1 });
     o.u32(c.stamp.unwrap_or(0));
@@ -334,7 +348,7 @@ fn body(v: u32, lang: u32, now: u64, e: &Entity, c: &Common) -> Result<Vec<u8>, 
         (_, unit_set) => {
             let fixed = Behaviour::default();
             let set = if unit_set { &unit.behaviour } else { &fixed };
-            unit::write_behaviour(&mut o, set)?;
+            unit::write_behaviour(&mut o, set);
         }
     }
     o.u32(c.colors.len() as u32);

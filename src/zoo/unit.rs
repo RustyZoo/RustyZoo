@@ -367,41 +367,34 @@ fn put_pos(o: &mut Out, p: [i32; 3]) {
     p.iter().for_each(|&n| o.i32(n));
 }
 
-fn put_strings(o: &mut Out, list: &[String]) -> Result<(), String> {
+fn put_strings(o: &mut Out, list: &[String]) {
     o.u32(list.len() as u32);
-    list.iter().try_for_each(|s| o.string(s))
+    list.iter().for_each(|s| o.string(s));
 }
 
 /// A behaviour set, the mirror of `behaviour_set`.
-pub(super) fn write_behaviour(o: &mut Out, b: &Behaviour) -> Result<(), String> {
+pub(super) fn write_behaviour(o: &mut Out, b: &Behaviour) {
     let last = b.levels.len().saturating_sub(1);
     for (i, l) in b.levels.iter().enumerate() {
-        o.string(&l.name)?;
+        o.string(&l.name);
         o.u8(l.flag);
-        put_strings(o, &l.list_a)?;
-        o.string(&l.text)?;
-        o.string(&l.call)?;
-        put_strings(o, &l.args)?;
+        put_strings(o, &l.list_a);
+        o.string(&l.text);
+        o.string(&l.call);
+        put_strings(o, &l.args);
         o.bytes(&l.flags);
         // The last level has no child, whatever it holds.
         o.u8(if i == last { 0 } else { l.child.max(1) });
     }
     for l in b.levels.iter().rev() {
-        put_strings(o, &l.list_b)?;
+        put_strings(o, &l.list_b);
         o.bytes(&l.tail);
     }
-    Ok(())
 }
 
 /// The mirror of `read`, in version `v`: the fields the version lacks are not written, and the
 /// positions go back to the tiles of the versions that stored tiles.
-pub(super) fn write(
-    o: &mut Out,
-    v: u32,
-    guest: bool,
-    mode: u32,
-    u: &UnitBlock,
-) -> Result<(), String> {
+pub(super) fn write(o: &mut Out, v: u32, guest: bool, mode: u32, u: &UnitBlock) {
     if v <= 57 {
         o.u8(u.old_flag);
     }
@@ -476,7 +469,7 @@ pub(super) fn write(
         put_pos(o, u.p3);
     }
     o.u32(u.w8);
-    o.string(&u.pending)?;
+    o.string(&u.pending);
     o.u8(u.pending_flag);
     o.u32(u.records.len() as u32);
     for rec in &u.records {
@@ -505,10 +498,9 @@ pub(super) fn write(
         }
     }
     if v >= 85 {
-        o.string(&u.text)?;
+        o.string(&u.text);
     }
     if v >= 98 {
         o.u16(u.short);
     }
-    Ok(())
 }
