@@ -345,7 +345,8 @@ fn a_message_line_told_with_a_box_waits_for_it_to_close() {
         }
         assert!(shown(app).unwrap().starts_with(b"unhappy"));
         assert!(app.notes.lines.is_empty());
-        // With no box it is said at once.
+        // With no box (the scenario of the test ended with one) it is said at once.
+        app.ui.as_mut().unwrap().answer(1);
         app.tell_line("three");
         assert!(app.notes.lines.is_empty());
         // And a load forgets the lines of the zoo before.
