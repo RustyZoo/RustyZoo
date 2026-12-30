@@ -550,6 +550,7 @@ impl Cx<'_, '_> {
         }
         let price = live.price;
         self.world.units.building_note(format!("use {id} {unit}"));
+        building::use_sound::entered(self.world, self.ctx.cat, id);
         // The slot's seating comes first, whatever the type does with its user (shows 4.3).
         let s = &kind.slots[slot];
         let seat = (s.places.as_ref()).and_then(|p| {

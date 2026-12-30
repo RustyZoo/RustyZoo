@@ -29,7 +29,7 @@ pub(crate) struct Hearing {
 
 impl Hearing {
     /// The distance term `X` and the pan of a sound at the world point `at`.
-    fn of(&self, at: (i32, i32, i32)) -> (i32, i32) {
+    pub(crate) fn of(&self, at: (i32, i32, i32)) -> (i32, i32) {
         positional(
             scaled_view(self.rotation, self.zoom, self.scale, at),
             self.listener,

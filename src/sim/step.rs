@@ -144,6 +144,7 @@ impl Sim {
         unit::gate::forget(world);
         self.idles.advance(step);
         self.use_sounds(world);
+        crate::building::use_sound::update(world, step);
         for event in std::mem::take(&mut world.units.posts) {
             self.events.post(event);
         }
