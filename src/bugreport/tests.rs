@@ -210,3 +210,19 @@ fn a_build_without_a_server_sends_nothing() {
     let sent = send(&report(), Path::new("game"));
     assert_eq!(sent, Err("Reports are off in this build.".into()));
 }
+
+#[test]
+fn the_language_comes_from_the_libraries_and_is_kept_without_opening_the_game() {
+    use crate::fixtures::TempDir;
+    use crate::pe::tests::library;
+    // A folder with libraries and no zoo.ini cannot be opened as a game: the language must still
+    // come from its libraries, as when the game is open and no more files may be opened.
+    for (language, french) in [("1036", true), ("1033", false)] {
+        let dir = TempDir::new("french-kept");
+        dir.write("lang0.dll", &library(&[(22015, language)], &[]));
+        assert_eq!(super::french(&dir.0), french, "{language}");
+        // Found once: the files are not read again.
+        std::fs::remove_file(dir.0.join("lang0.dll")).unwrap();
+        assert_eq!(super::french(&dir.0), french, "{language} kept");
+    }
+}
