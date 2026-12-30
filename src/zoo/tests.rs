@@ -1303,7 +1303,7 @@ fn rich(v: u32) -> Vec<u8> {
     rich_with(v, true)
 }
 
-/// [`rich`] without a show, which the writer cannot upgrade below 106.
+/// [`rich`] without a show.
 pub(super) fn lean(v: u32) -> Vec<u8> {
     rich_with(v, false)
 }
@@ -1815,22 +1815,8 @@ fn two_entities_differing_only_in_the_kept_body_are_not_equal() {
 }
 
 #[test]
-fn an_entity_without_a_body_is_not_written_unless_the_model_builds_it() {
-    // A class the writer has no fields for.
+fn a_zoo_that_was_not_read_from_a_file_is_not_written() {
     let (mut zoo, money) = Zoo::parse_money(&lean(106)).unwrap();
-    let mut mystery = zoo.entities[0].clone();
-    mystery.class = "mystery".into();
-    mystery.common.as_mut().unwrap().raw = Raw::default();
-    zoo.entities.push(mystery);
-    let at = zoo.entities.len() - 1;
-    let why = zoo.write(&money).unwrap_err();
-    assert!(
-        why.starts_with(&format!("entity {at}: mystery/zoowall")),
-        "{why}"
-    );
-    let (mut zoo, money) = Zoo::parse_money(&lean(106)).unwrap();
-    zoo.entities[0].common.as_mut().unwrap().name = "x".repeat(4096);
-    assert!(zoo.write(&money).is_err());
     zoo.version = 107;
     assert!(zoo.write(&money).is_err());
     let blank = Zoo {
@@ -2209,7 +2195,7 @@ fn body_with_mode(v: u32, class: &str, own: usize, mode: u32) -> Vec<u8> {
     if unit {
         w.z(own);
         let mut o = Out(Vec::new(), 1033);
-        unit::write(&mut o, v, class == "guests", mode, &UnitBlock::default()).unwrap();
+        unit::write(&mut o, v, class == "guests", mode, &UnitBlock::default());
         w.bytes(&o.0);
     }
     base(&mut w, v, 6, 1, "x");
@@ -2256,7 +2242,7 @@ fn animal_through(v: u32, own: usize) -> Vec<u8> {
     let a = animal::read(&mut r).unwrap_or_else(|e| panic!("{}", e.0));
     assert!(r.data.is_empty(), "version {v}");
     let mut o = Out(Vec::new(), 1033);
-    animal::write(&mut o, &a).unwrap();
+    animal::write(&mut o, &a);
     o.0
 }
 
@@ -2377,21 +2363,23 @@ fn habitats_and_shows_of_an_old_file_are_written_as_106() {
             );
         }
     }
-    // A show is written from 97 (open point: the id of an older one), scripts from 103.
-    let (zoo, money) = Zoo::parse_money(&rich(90)).unwrap();
-    assert!(zoo.write(&money).unwrap_err().contains("show"));
-    let (zoo, money) = Zoo::parse_money(&rich(105)).unwrap();
-    let back = parse_to_the_end(&zoo.write(&money).unwrap());
-    assert_eq!(back.shows.infos, zoo.shows.infos);
-    for v in [89, 96, 97, 102] {
-        let (zoo, money) = Zoo::parse_money(&file_with(v, 3, 3, &[], &[], 1)).unwrap();
-        let why = zoo.write(&money).unwrap_err();
-        assert!(why.starts_with("shows with scripts"), "version {v}: {why}");
-    }
-    for (v, file) in [(103, file_with(103, 3, 3, &[], &[], 1)), (106, rich(106))] {
-        let (zoo, money) = Zoo::parse_money(&file).unwrap();
+    // The shows and the scripts of every version that has some.
+    for v in [89, 90, 96, 97, 102, 103, 105, 106] {
+        let (zoo, money) = Zoo::parse_money(&rich(v)).unwrap();
+        assert_eq!(zoo.shows.scripts.len(), 1, "version {v}");
         let out = zoo.write(&money).unwrap();
         assert_eq!(parse_to_the_end(&out).shows, zoo.shows, "version {v}");
+    }
+}
+
+#[test]
+fn a_show_made_in_play_never_stops_the_saves_of_a_zoo_started_on_an_older_map() {
+    let (made, _) = Zoo::parse_money(&rich(106)).unwrap();
+    for v in [45, 70, 71, 83, 90, 96, 102, 105, 106] {
+        let (mut zoo, money) = Zoo::parse_money(&lean(v)).unwrap();
+        zoo.shows = made.shows.clone();
+        let back = parse_to_the_end(&zoo.write(&money).unwrap());
+        assert_eq!(back.shows, made.shows, "version {v}");
     }
 }
 
@@ -2421,9 +2409,49 @@ fn a_show_info_of_a_105_file_is_written_as_106_with_the_sums() {
 }
 
 #[test]
-fn a_file_before_version_70_is_not_written_yet() {
-    let (zoo, money) = Zoo::parse_money(&lean(60)).unwrap();
-    assert!(zoo.write(&money).unwrap_err().contains("70"));
+fn a_file_before_version_70_is_written_as_106_too() {
+    for v in [38, 39, 45, 50, 51, 54, 55, 58, 60, 63, 66, 67, 69] {
+        // The accounts of version 38 are read when they have the later layout.
+        let Ok((zoo, money)) = Zoo::parse_money(&lean(v)) else {
+            assert_eq!(v, 38);
+            continue;
+        };
+        let out = zoo.write(&money).unwrap();
+        let back = parse_to_the_end(&out);
+        assert_eq!(back.version, 106, "version {v}");
+        assert_eq!(back.scenario_file(), zoo.scenario_file(), "version {v}");
+        assert_eq!(back.scenario_states(), zoo.scenario_states(), "version {v}");
+        assert_eq!((&back.names, &back.tiles), (&zoo.names, &zoo.tiles));
+        assert_eq!((&back.awards, &back.clocks), (&zoo.awards, &zoo.clocks));
+        assert_eq!(Zoo::parse_money(&out).unwrap().1, money, "version {v}");
+        let piece = |z: &Zoo| z.entities[0].common.clone().unwrap();
+        let (a, b) = (piece(&zoo), piece(&back));
+        assert_eq!((a.id, a.name, a.x, a.y), (b.id, b.name, b.x, b.y));
+        // A piece with no figures is a healthy one.
+        let healthy = Fence {
+            strength: 500,
+            life: 10,
+            ..Fence::default()
+        };
+        assert_eq!(b.fence, Some(a.fence.unwrap_or(healthy)), "version {v}");
+        assert_eq!(a.fence.is_none(), v < 55, "version {v}");
+    }
+}
+
+#[test]
+fn an_entity_that_cannot_be_written_never_stops_a_save() {
+    let (mut zoo, money) = Zoo::parse_money(&lean(106)).unwrap();
+    // A class with no body for an entity made in play, and a body that does not read again.
+    zoo.entities[2].class = "mystery".into();
+    zoo.entities[2].common = Some(Common::default());
+    let c = zoo.entities[1].common.clone();
+    zoo.entities[3].class = "rubble".into();
+    zoo.entities[3].common = c;
+    let back = parse_to_the_end(&zoo.write(&money).unwrap());
+    assert_eq!(back.entities.len(), 4);
+    assert!(back.entities[0].common.is_some() && back.entities[1].common.is_some());
+    assert!(back.entities[2].common.is_none() && back.entities[3].common.is_none());
+    assert_eq!(back.clocks, zoo.clocks, "what follows is read");
 }
 
 /// A unit block of the model, with every kind of field set.
@@ -2477,7 +2505,7 @@ fn block() -> UnitBlock {
 /// The unit block as written in version `v`, read back in version `v`.
 fn through(v: u32, guest: bool, u: &UnitBlock) -> UnitBlock {
     let mut o = Out(Vec::new(), 1033);
-    unit::write(&mut o, v, guest, 2, u).unwrap();
+    unit::write(&mut o, v, guest, 2, u);
     let mut r = Reader::new(&o.0, v);
     let (back, mode) = unit::read(&mut r, guest).unwrap_or_else(|e| panic!("{}", e.0));
     assert_eq!((mode, r.data.len()), (2, 0), "version {v}");
@@ -2543,7 +2571,7 @@ fn a_field_a_version_lacks_takes_the_value_the_original_writes() {
     assert_eq!(through(83, false, &u).records, [[1, 2, 0]]);
     // Reading version 84 gives the mode and the type 2 only when the file lacks them.
     let mut o = Out(Vec::new(), 1033);
-    unit::write(&mut o, 83, false, 3, &u).unwrap();
+    unit::write(&mut o, 83, false, 3, &u);
     let (back, mode) = read_unit(&o.0, 83);
     assert_eq!((mode, back.move_kind), (2, 2));
 }
@@ -2562,7 +2590,7 @@ fn old_tiles_become_world_positions() {
         ..UnitBlock::default()
     };
     let mut o = Out(Vec::new(), 1033);
-    unit::write(&mut o, 70, false, 2, &u).unwrap();
+    unit::write(&mut o, 70, false, 2, &u);
     let int = |o: &Out, at: usize| i32::from_le_bytes(o.0[at..at + 4].try_into().unwrap());
     // 6 bytes, then the first tile; a tile and two words; then the pair of tiles.
     assert_eq!((int(&o, 6), int(&o, 10)), (3, 5));
@@ -2589,7 +2617,7 @@ fn old_tiles_become_world_positions() {
         ..UnitBlock::default()
     };
     let mut o = Out(Vec::new(), 1033);
-    unit::write(&mut o, 70, false, 2, &none).unwrap();
+    unit::write(&mut o, 70, false, 2, &none);
     assert_eq!([int(&o, 6), int(&o, 10)], [-1, -1]);
     assert_eq!(
         [int(&o, 30), int(&o, 34), int(&o, 38), int(&o, 42)],
@@ -2653,7 +2681,7 @@ fn old_tiles_carry_the_ground_height() {
         ..UnitBlock::default()
     };
     let mut o = Out(Vec::new(), 1033);
-    unit::write(&mut o, 70, false, 2, &u).unwrap();
+    unit::write(&mut o, 70, false, 2, &u);
     let mut r = Reader::new(&o.0, 70);
     r.ground = Some(ground);
     let (back, _) = unit::read(&mut r, false).unwrap_or_else(|e| panic!("{}", e.0));
@@ -2673,7 +2701,7 @@ fn a_unit_block_value_above_10_is_reset() {
         limited: 11,
         ..UnitBlock::default()
     };
-    unit::write(&mut o, 106, false, 2, &u).unwrap();
+    unit::write(&mut o, 106, false, 2, &u);
     let (back, _) = read_unit(&o.0, 106);
     assert_eq!(back.limited, 0);
     for n in [0, 10] {
@@ -2713,7 +2741,7 @@ fn a_movement_of_type_3_keeps_its_data_and_the_mode_is_the_type_before_93() {
     assert_eq!(back.move_data.len(), 13);
     // Before 93 the type written is the mode, so a mode of 3 gets data and another mode drops it.
     let mut o = Out(Vec::new(), 1033);
-    unit::write(&mut o, 92, false, 1, &u).unwrap();
+    unit::write(&mut o, 92, false, 1, &u);
     let (back, mode) = read_unit(&o.0, 92);
     assert_eq!((mode, back.move_kind, back.move_data.len()), (1, 1, 0));
     for kind in [-1, i32::MIN, 1, 2] {
@@ -2726,17 +2754,21 @@ fn a_movement_of_type_3_keeps_its_data_and_the_mode_is_the_type_before_93() {
 }
 
 #[test]
-fn a_string_of_4096_characters_in_a_unit_block_is_not_written() {
-    let mut o = Out(Vec::new(), 1033);
-    let u = UnitBlock {
-        pending: "x".repeat(4096),
-        ..UnitBlock::default()
-    };
-    assert!(unit::write(&mut o, 106, false, 2, &u).is_err());
-    let mut b = block().behaviour;
-    assert!(unit::write_behaviour(&mut Out(Vec::new(), 1033), &b).is_ok());
-    b.levels[1].args.push("y".repeat(4096));
-    assert!(unit::write_behaviour(&mut Out(Vec::new(), 1033), &b).is_err());
+fn a_string_of_4096_bytes_or_more_is_cut_to_what_the_game_reads() {
+    for (lang, text, want) in [
+        (1033, "x".repeat(4095), "x".repeat(4095)),
+        (1033, "x".repeat(4096), "x".repeat(4095)),
+        (1033, "x".repeat(100_000), "x".repeat(4095)),
+        // No half of a double-byte character is left.
+        (1041, "\u{3042}".repeat(3000), "\u{3042}".repeat(2047)),
+    ] {
+        let mut o = Out(Vec::new(), lang);
+        o.string(&text);
+        let mut r = Reader::new(&o.0, 106);
+        r.lang = lang;
+        assert!(r.text().ok() == Some(want), "{} in {lang}", text.len());
+        assert!(r.data.is_empty());
+    }
 }
 
 #[test]
@@ -2966,7 +2998,7 @@ fn a_short_or_wild_guest_record_is_refused_and_never_panics() {
 /// An animal record written as 106 and read back.
 fn animal_back(a: &AnimalRecord) -> AnimalRecord {
     let mut o = Out(Vec::new(), 1033);
-    animal::write(&mut o, a).unwrap();
+    animal::write(&mut o, a);
     let mut r = Reader::new(&o.0, 106);
     let back = animal::read(&mut r).unwrap_or_else(|e| panic!("{}", e.0));
     assert!(r.data.is_empty());
@@ -3696,7 +3728,7 @@ fn the_scripts_and_the_two_counters_are_fields() {
         ([8, 9], ["icon".to_string(), "grey".to_string()])
     );
     let mut o = Out(Vec::new(), 1033);
-    shows.write_section(&mut o).unwrap();
+    shows.write_section(&mut o);
     assert_eq!(o.0, w.0);
     // Before 97 the counters are not stored: a fresh map's stay.
     let mut shows = Shows::default();
@@ -3980,15 +4012,34 @@ fn a_name_with_a_cp1252_character_round_trips() {
 }
 
 #[test]
-fn a_name_outside_the_code_page_is_not_written() {
+fn a_name_outside_the_code_page_is_written_with_close_characters() {
     let (mut zoo, money) = Zoo::parse_money(&lean(106)).unwrap();
-    zoo.entities[0].common.as_mut().unwrap().name = "Zebra \u{4e2d}".into();
-    let why = zoo.write(&money).unwrap_err();
-    assert!(why.contains("Zebra") && why.contains("1033"), "{why}");
-    let mut o = Out(Vec::new(), 1033);
-    assert!(o.string("caf\u{e9}").is_ok());
-    assert!(o.string("\u{100}").is_err());
-    assert!(o.string("\u{0152}").is_ok(), "OE ligature is 0x8C");
+    let name = "Zebra \u{4e2d}";
+    zoo.entities[0].common.as_mut().unwrap().name = name.into();
+    zoo.habitat_info[1].name = name.into();
+    zoo.names.insert(name.into(), 3);
+    let back = parse_to_the_end(&zoo.write(&money).unwrap());
+    assert_eq!(back.entities[0].common.as_ref().unwrap().name, "Zebra ?");
+    assert_eq!(back.habitat_info[1].name, "Zebra ?");
+    assert_eq!(back.names.get("Zebra ?"), Some(&3));
+    for (lang, text, bytes) in [
+        (1036, "", &b""[..]),
+        (1036, "caf\u{e9}", b"caf\xe9"),
+        // A decomposed accent, as macOS writes file names.
+        (1036, "Zoe\u{301} c\u{327}a", b"Zo\xe9 \xe7a"),
+        (1036, "\u{100}b\u{159}", b"Abr"),
+        (1036, "\u{fb01}n\u{202f}!", b"fin !"),
+        (1036, "\u{1f981}", b"?"),
+        (1036, "\u{fffd}\u{e000}", b"??"),
+        // The raw byte of a type's name.
+        (1036, "x\u{92}\u{4e2d}", b"x\x92?"),
+        (1041, "\u{e9}\u{3042}", &[b'e', 0x82, 0xa0]),
+    ] {
+        let mut o = Out(Vec::new(), lang);
+        o.string(text);
+        assert_eq!(o.0[4..], *bytes, "{text:?}");
+        assert_eq!(o.0[..4], (bytes.len() as u32).to_le_bytes());
+    }
 }
 
 #[test]
@@ -4003,11 +4054,10 @@ fn a_name_is_in_the_code_page_of_the_language() {
         (1033, "\u{e9}", &[0xe9]),
     ] {
         let mut o = Out(Vec::new(), lang);
-        o.string(name).unwrap();
+        o.string(name);
         assert_eq!(o.0[4..], *bytes, "{lang}");
         let mut r = Reader::new(&o.0, 106);
         r.lang = lang;
         assert_eq!(r.text().ok().as_deref(), Some(name), "{lang}");
     }
-    assert!(Out(Vec::new(), 1028).string("\u{e9}\u{1f600}").is_err());
 }

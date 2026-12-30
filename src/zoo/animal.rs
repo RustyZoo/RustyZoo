@@ -213,7 +213,7 @@ impl Spare<'_> {
 }
 
 /// Writes the record in the form of version 106.
-pub(super) fn write(o: &mut Out, a: &AnimalRecord) -> Result<(), String> {
+pub(super) fn write(o: &mut Out, a: &AnimalRecord) {
     let mut s = Spare(&a.spare, 0);
     let c = |i: usize| a.counters[i].unwrap_or(0);
     for n in [a.happiness, a.hunger, a.health, a.energy] {
@@ -233,8 +233,8 @@ pub(super) fn write(o: &mut Out, a: &AnimalRecord) -> Result<(), String> {
         new[at] = 1;
     }
     s.put(o, &new);
-    o.string(if a.female { "Female" } else { "Male" })?;
-    o.string(&a.second)?;
+    o.string(if a.female { "Female" } else { "Male" });
+    o.string(&a.second);
     for i in [0, 2, 3, 5, 6, 7, 8, 9, 10, 11] {
         o.i32(c(i));
     }
@@ -288,5 +288,4 @@ pub(super) fn write(o: &mut Out, a: &AnimalRecord) -> Result<(), String> {
     o.i32(a.breath.unwrap_or(0));
     o.i32(c(1));
     a.home.iter().for_each(|&n| o.i32(n));
-    Ok(())
 }

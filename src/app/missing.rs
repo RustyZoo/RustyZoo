@@ -316,7 +316,9 @@ fn keep_copy(old: &Path, word: &str, date: &str) -> Result<Option<PathBuf>, Stri
             .open(&to)
         {
             Ok(mut file) => {
-                let done = file.write_all(&bytes).and_then(|()| file.sync_all());
+                let done = file
+                    .write_all(&bytes)
+                    .and_then(|()| crate::userdir::sync(&file));
                 drop(file);
                 if let Err(e) = done {
                     let _ = fs::remove_file(&to);

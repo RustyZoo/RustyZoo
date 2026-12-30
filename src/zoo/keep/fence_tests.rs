@@ -498,7 +498,7 @@ fn a_record_that_no_returned_piece_bounds_stays_kept() {
         1033,
     );
     let mut keep = std::mem::take(&mut live.zoo.carried.keep);
-    keep.push_exhibit(&stray.unwrap());
+    keep.push_exhibit(&stray);
     live.zoo.carried.keep = keep;
     let again = save(&live, &without);
     // No piece came back: the record of Gamma's pen waits with the others, one more than before.
@@ -596,7 +596,7 @@ fn hostile_counts_and_records_of_exhibits_cost_nothing() {
     hostile.extend(u32::MAX.to_le_bytes());
     assert!(Keep::decode(&hostile).is_none());
     let info = record(9, (1, 5), ((2, 7), 4), "Stray").0;
-    let mut one = exhibit::make(((1, 5), ((2, 7), 4)), &info, None, 1033).unwrap();
+    let mut one = exhibit::make(((1, 5), ((2, 7), 4)), &info, None, 1033);
     let mut shown = records.clone();
     shown.extend(1u32.to_le_bytes());
     *one.last_mut().unwrap() = 1;
@@ -662,7 +662,7 @@ fn rewritten(live: &mut World, locale: u32, name: &str) {
     for e in keep.take_exhibits() {
         let ((tile, place, tank, mut info, _), _, _) = exhibit::read(&e).unwrap();
         info.name = name.into();
-        let record = exhibit::make((tile, place), &info, tank.as_ref(), locale).unwrap();
+        let record = exhibit::make((tile, place), &info, tank.as_ref(), locale);
         assert!(keep.push_exhibit(&record));
     }
     live.zoo.carried.keep = keep;
@@ -671,7 +671,7 @@ fn rewritten(live: &mut World, locale: u32, name: &str) {
 #[test]
 fn an_exhibit_record_has_the_locale_of_its_file() {
     let info = record(9, (1, 5), ((2, 7), 4), "ライオン").0;
-    let one = exhibit::make(((1, 5), ((2, 7), 4)), &info, None, 1041).unwrap();
+    let one = exhibit::make(((1, 5), ((2, 7), 4)), &info, None, 1041);
     assert_eq!(one[..4], 1041u32.to_le_bytes());
     let (read, locale, len) = exhibit::read(&one).unwrap();
     assert_eq!(
