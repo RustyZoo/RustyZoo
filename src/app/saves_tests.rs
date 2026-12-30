@@ -521,6 +521,24 @@ fn a_file_that_exists_is_confirmed_before_it_is_replaced() {
 }
 
 #[test]
+fn the_question_before_a_file_is_replaced_is_in_the_language_of_the_game() {
+    let french = "Ce fichier existe déjà. Le remplacer ?";
+    let english = "The file already exists. Replace it?";
+    for (number, text) in [("1036", french), ("1033", english), ("1031", english)] {
+        with_menu(&format!("replace-{number}"), INI, |app, _| {
+            let library = crate::pe::tests::library(&[(22015, number)], &[]);
+            std::fs::write(app.renderer.vfs().root().join("lang0.dll"), library).unwrap();
+            let now = started(app);
+            let now = press_save(app, now);
+            type_name(app, now, "saved");
+            let ui = app.interface().unwrap();
+            assert!(ui.modal_open());
+            assert_eq!(ui.text(QUESTION + 6), Some(to_cp1252(text)), "{number}");
+        });
+    }
+}
+
+#[test]
 fn the_question_checks_the_name_as_typed_and_not_the_name_with_zoo_added() {
     with_menu("asked", INI, |app, files| {
         let now = started(app);

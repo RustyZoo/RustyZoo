@@ -36,7 +36,7 @@ SDL3 is used only there, built from source and linked statically.
 - `anim`: animation sets and the choice of a picture.
 - `text`: embedded font with Arial's metrics (the system's Arial in a plain window); wrapping, drawing, number, money and date formats.
 - `cursor`: the mouse cursors read from the resource DLLs.
-- `audio`, `music`, `soundscape`: sound playback on SDL3; menu music; the ambient one-shots of a game.
+- `audio`, `music`, `soundscape`: sound playback on SDL3; menu music, and when a building's sounds may start (`music/play_list`); the ambient one-shots of a game.
 - `movie`, `intro`, `startup`: AVI and Indeo 5 decoding; which intro movies play; the start-up picture.
 - `zoom`, `camera`: the zoom levels; the camera and its scroll range.
 - `minimap`: the minimap of the main bar: the tiles as a diamond in the view's rotation, the view frame and the click that centres the view.

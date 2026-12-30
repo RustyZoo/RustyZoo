@@ -422,6 +422,7 @@ fn sound_and_log(
 ) -> Result<(), CliError> {
     sound.pause(app.paused());
     sound.global(app.user_term());
+    sound.sweep(app, now);
     for line in sound.units(vfs, app) {
         println!("pass {pass} t={now} {line}");
     }

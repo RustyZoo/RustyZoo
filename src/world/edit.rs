@@ -126,6 +126,8 @@ impl World {
         let Some(at) = self.find(id) else {
             return false;
         };
+        // A building's looped use sound stops at once (guest buildings 10.2 point 11).
+        self.units.use_loops.remove(id);
         let slot = self.slot_of(at);
         let fence = self.shapes[at].is_some_and(|s| s.fence);
         let piece = self.is_fence(at);
