@@ -465,7 +465,7 @@ fn the_tooltip_of_the_plate_leaves_its_label_free() {
                 app.interface()
                     .unwrap()
                     .set_tip(SPEED_BUTTON, text.to_string());
-                for now in [1090, 1125, 1160, 1195, 1250, 1400] {
+                for now in [1080, 1140, 1170, 1210, 1280, 1400] {
                     at(app, now, (x, 44));
                 }
                 let ui = app.interface().unwrap();
