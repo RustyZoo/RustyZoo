@@ -459,11 +459,13 @@ fn the_tooltip_of_the_plate_leaves_its_label_free() {
                 if slides {
                     app.slide_speed_plate();
                 }
-                at(app, 1000, PAUSE_AT);
+                at(app, 1000, NOWHERE);
+                at(app, 1040, PAUSE_AT);
+                at(app, 1070, PAUSE_AT);
                 app.interface()
                     .unwrap()
                     .set_tip(SPEED_BUTTON, text.to_string());
-                for now in [1075, 1115, 1150, 1185, 1250, 1400] {
+                for now in [1090, 1125, 1160, 1195, 1250, 1400] {
                     at(app, now, (x, 44));
                 }
                 let ui = app.interface().unwrap();
