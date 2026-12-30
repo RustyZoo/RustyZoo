@@ -117,6 +117,8 @@ pub fn read(dir: &Path) -> Result<Config, String> {
 /// power cut leaves the old file or the new one, never half of it. A failure removes the
 /// temporary file and keeps the old one. A symlink is followed, so the link stays a link, and a
 /// target that is not a regular file (a special file such as the null device) is written through.
+/// When `path.tmp` cannot be made (something else has that name, or it is too long for the
+/// system), another name is used.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     use std::io::Write;
     let real = std::fs::canonicalize(path);
@@ -127,12 +129,16 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     }
     let mut aside = path.as_os_str().to_owned();
     aside.push(".tmp");
-    let aside = PathBuf::from(aside);
+    let mut aside = PathBuf::from(aside);
+    let file = std::fs::File::create(&aside).or_else(|_| {
+        aside = path.with_file_name(format!("saving-{}.tmp", std::process::id()));
+        std::fs::File::create(&aside)
+    });
+    let mut file = file?;
     let done = (|| {
-        let mut file = std::fs::File::create(&aside)?;
         file.write_all(bytes)?;
         file.flush()?;
-        file.sync_all()?;
+        sync(&file)?;
         drop(file);
         std::fs::rename(&aside, path)
     })();
@@ -140,6 +146,26 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
         let _ = std::fs::remove_file(&aside);
     }
     done
+}
+
+/// Waits until `file` is on its disk. Some volumes (network and external ones on macOS) have no such
+/// call: the bytes are written all the same, so only a disk that is full or fails is an error.
+pub(crate) fn sync(file: &std::fs::File) -> io::Result<()> {
+    file.sync_all().or_else(|e| match lost(&e) {
+        true => Err(e),
+        false => {
+            crate::logln!("rustyzoo: warning: a file is written but not synced: {e}");
+            Ok(())
+        }
+    })
+}
+
+/// Whether the error of a sync says that bytes were lost.
+fn lost(e: &io::Error) -> bool {
+    use io::ErrorKind::{FileTooLarge, QuotaExceeded, StorageFull};
+    const EIO: i32 = 5;
+    matches!(e.kind(), StorageFull | QuotaExceeded | FileTooLarge)
+        || cfg!(unix) && e.raw_os_error() == Some(EIO)
 }
 
 /// Writes `key = value` of `section` into the settings file of the folder `dir`, keeping the
@@ -211,6 +237,33 @@ mod tests {
         assert!(!dir.0.join("d.zoo.tmp").exists());
         // No folder to write in: the error is reported, nothing is left.
         assert!(write_atomic(&dir.0.join("none/x.zoo"), b"new").is_err());
+    }
+
+    #[test]
+    fn atomic_write_takes_another_name_when_the_one_beside_cannot_be_made() {
+        let dir = TempDir::new("atomic-aside");
+        std::fs::create_dir(dir.0.join("a.zoo.tmp")).unwrap();
+        // 251 characters and `.tmp` is over the 255 a system takes in a name.
+        for name in ["a.zoo".to_string(), "n".repeat(251)] {
+            for bytes in [b"old", b"new"] {
+                write_atomic(&dir.0.join(&name), bytes).unwrap();
+            }
+            assert_eq!(std::fs::read(dir.0.join(&name)).unwrap(), b"new");
+        }
+        assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 3, "no leftover");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_volume_that_cannot_sync_is_no_failure_but_a_full_or_broken_one_is() {
+        // The null device refuses the call, as some network volumes do.
+        let null = std::fs::File::open("/dev/null").unwrap();
+        assert!(null.sync_all().is_err());
+        sync(&null).unwrap();
+        // ENOTSUP of macOS, EINVAL, ENOTTY; then EIO and ENOSPC.
+        for (code, bad) in [(45, false), (22, false), (25, false), (5, true), (28, true)] {
+            assert_eq!(lost(&io::Error::from_raw_os_error(code)), bad, "{code}");
+        }
     }
 
     #[test]

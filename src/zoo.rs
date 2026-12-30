@@ -37,6 +37,8 @@
 //! the size of the input, which is limited to [`MAX_SIZE`].
 
 mod addition;
+#[cfg(test)]
+mod all_types_tests;
 pub(crate) use addition::{Back, Carried, Extra, Goals, Vers};
 mod animal;
 mod body;

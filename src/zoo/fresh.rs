@@ -54,7 +54,7 @@ pub(super) fn parts(
         "animals" => {
             let new = || super::animal::animal_new(60, 500, now);
             let a = c.animal.as_deref().cloned().unwrap_or_else(new);
-            super::animal::write(&mut pre, &a)?;
+            super::animal::write(&mut pre, &a);
         }
         "guests" => {
             let record = c.guest.as_deref().copied();

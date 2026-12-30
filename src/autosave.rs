@@ -158,15 +158,16 @@ pub fn months(ini: &Config) -> u32 {
     ini_whole(ini, crate::profile::SECTION, KEY).map_or(1, |n| n.max(0) as u32)
 }
 
+/// `name` as a file name every system takes: the other characters are `_`.
+pub(crate) fn plain(name: &str) -> String {
+    let bad = |c: char| c.is_control() || r#"/\:*?"<>|"#.contains(c);
+    name.replace(bad, "_")
+}
+
 /// The zoo name as part of a file name: the characters no system takes are `_`, spaces and dots
 /// at the ends go, an empty name is `Zoo`, and the name is at most 64 characters.
 fn clean(zoo: &str) -> String {
-    let bad = |c: char| c.is_control() || r#"/\:*?"<>|"#.contains(c);
-    let name: String = zoo
-        .chars()
-        .take(64)
-        .map(|c| if bad(c) { '_' } else { c })
-        .collect();
+    let name = plain(&zoo.chars().take(64).collect::<String>());
     let name = name.trim_matches([' ', '.']);
     if name.is_empty() { "Zoo" } else { name }.to_string()
 }

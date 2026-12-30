@@ -121,6 +121,24 @@ pub(crate) fn encode_char(language: u32, c: char) -> Option<Vec<u8>> {
     }
 }
 
+/// The characters of `text` in the code page of `language`, each as close as the page allows: the
+/// letter with its accents in one character, else what it is made of (the letter without its accent,
+/// `fi` for a ligature), else `?`.
+pub(crate) fn encode_close(language: u32, text: &str) -> Vec<Vec<u8>> {
+    use unicode_normalization::UnicodeNormalization;
+    let close = |c: char| {
+        encode_char(language, c).unwrap_or_else(|| {
+            // A Windows-1252 byte taken for a character of its own number (the name of a type).
+            let raw = (encoding(language).is_none() && ('\u{80}'..='\u{9f}').contains(&c))
+                .then(|| vec![c as u8]);
+            let parts = || std::iter::once(c).nfkd().filter_map(|c| encode_char(language, c));
+            raw.or_else(|| Some(parts().collect::<Vec<_>>().concat()).filter(|b| !b.is_empty()))
+                .unwrap_or_else(|| b"?".to_vec())
+        })
+    };
+    text.nfc().map(close).collect()
+}
+
 /// The double-byte code page of `language`, `None` for the Windows-1252 ones.
 fn encoding(language: u32) -> Option<&'static encoding_rs::Encoding> {
     match language {

@@ -6,16 +6,16 @@ use crate::zoo::habitat::{Habitat, habitat, write};
 use crate::zoo::{HabitatInfo, MAX_VERSION, Reader, Tank};
 
 /// The bytes of a record from the first habitat values: `locale`, then the record written in its
-/// code page. `None` when a character of the name is not in it.
+/// code page.
 pub(crate) fn make(
     place: ((i32, i32), ((i32, i32), i32)),
     info: &HabitatInfo,
     tank: Option<&Tank>,
     locale: u32,
-) -> Option<Vec<u8>> {
+) -> Vec<u8> {
     let mut out = crate::zoo::write::Out(locale.to_le_bytes().to_vec(), locale);
-    write(&mut out, place, info, tank, None).ok()?;
-    Some(out.0)
+    write(&mut out, place, info, tank, None);
+    out.0
 }
 
 /// The record at the start of `data`, read in the code page of its own locale, with that locale

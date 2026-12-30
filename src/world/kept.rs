@@ -392,8 +392,7 @@ impl World {
             }
             opened += 1;
             if !area {
-                let record = exhibit::make((*tile, *gate), info, tank, z.locale);
-                out.extend(record.map(|record| (on, record)));
+                out.push((on, exhibit::make((*tile, *gate), info, tank, z.locale)));
             }
         }
         self.zoo.carried.opened = opened;
