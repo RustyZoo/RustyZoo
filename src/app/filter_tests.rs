@@ -95,3 +95,38 @@ fn the_rotor_of_a_helicopter_is_asked_for_as_its_sound_object_holds_it() {
         assert_eq!(sounds[0].distance, 0);
     });
 }
+
+#[test]
+fn the_use_sound_a_building_loops_is_asked_for_and_follows_the_view() {
+    use super::bulldozer_tests::{ROOT, catalogue, with_game_of};
+    let mut cat = catalogue();
+    let text = "[UseSound]\nname=ride.wav\nloops=1\nattenuation=700\n";
+    let ride = || crate::fixtures::ty("building", "ride", "", text);
+    cat.push(ride());
+    let kind = cat.types.len() - 1;
+    with_game_of("use-loops", "", (cat, ROOT, &[]), |s| {
+        let id = s.add(kind, 1280, 1280, 0);
+        s.pass(&[]);
+        assert!(looped(s).is_empty(), "nobody is in it");
+        let mut one = crate::entity::Catalogue::default();
+        one.push(ride());
+        let world = &mut s.app.game.as_mut().unwrap().world;
+        let live = crate::building::Live {
+            extra: 1,
+            ..Default::default()
+        };
+        world.units.buildings.insert(id, live);
+        crate::building::use_sound::entered(world, &one, id);
+        for _ in 0..10 {
+            s.pass(&[]);
+        }
+        assert_eq!(looped(s), [(id, "ride.wav".to_string(), 700)]);
+        let near = s.app.loop_sounds()[0].distance;
+        assert_eq!(s.app.loop_sounds()[0].voice, format!("use {id}"));
+        s.app.game.as_mut().unwrap().camera.scroll.0 += 300;
+        for _ in 0..10 {
+            s.pass(&[]);
+        }
+        assert!(s.app.loop_sounds()[0].distance > near);
+    });
+}
