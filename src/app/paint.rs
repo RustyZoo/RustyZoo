@@ -501,6 +501,19 @@ impl Game {
         rotors.collect()
     }
 
+    /// The use sounds the buildings loop, as their last update heard them (guest buildings 10.2).
+    pub(super) fn use_loops(&self) -> impl Iterator<Item = UnitSound> {
+        (self.world.units.use_loops.iter()).map(|(&id, l)| UnitSound {
+            id,
+            file: l.file.clone(),
+            voice: format!("use {id}"),
+            base: l.terms(),
+            at: (0, 0),
+            distance: l.heard.0,
+            pan: l.heard.1,
+        })
+    }
+
     /// Where the sounds are heard from, for the units' sound rules.
     pub(super) fn hearing(&self) -> crate::staff::rotor::Hearing {
         crate::staff::rotor::Hearing {

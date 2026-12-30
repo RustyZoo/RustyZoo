@@ -81,8 +81,8 @@ impl App<'_> {
             .collect()
     }
 
-    /// The loops the tank filters play now, each placed in the view like a unit's sound; the voice
-    /// of a loop is its filter's.
+    /// The loops the tank filters, the vehicles, the helicopters and the buildings in use play now,
+    /// each placed in the view like a unit's sound; the voice of a loop is its owner's.
     pub(super) fn loop_sounds_placed(&self) -> Vec<UnitSound> {
         let Some(game) = &self.game else {
             return Vec::new();
@@ -97,6 +97,7 @@ impl App<'_> {
             .map(|&(id, file, base)| (id, file.to_string(), format!("vehicle {id}"), base));
         let mut placed = game.placed(loops.chain(vehicles));
         placed.extend(game.rotor_sounds());
+        placed.extend(game.use_loops());
         placed
     }
 

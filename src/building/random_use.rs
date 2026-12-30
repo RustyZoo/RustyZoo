@@ -73,7 +73,8 @@ pub(crate) fn loaded(world: &mut World, cat: &Catalogue, at: usize, now: u32, rn
 }
 
 /// The use sound of a building type, `[UseSound]` `name` with its `attenuation` as the base term;
-/// none for a type without a name. Its voice is the building's, so one that still plays goes on.
+/// none for a type without a name. Its voice is the building's, so one that still plays goes on. An
+/// entering starts it too ([`super::use_sound`]).
 pub(crate) fn sound(ty: &EntityType, id: u32) -> Option<Heard> {
     let section = ty.config.as_deref()?.section("UseSound")?;
     let name = section.get("name").filter(|v| !v.is_empty())?;

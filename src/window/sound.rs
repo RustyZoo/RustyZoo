@@ -255,7 +255,7 @@ impl Sound {
         lines
     }
 
-    /// Keeps the loops the tank filters and the vehicles play (sound 4.2, 8.2, ambients 6): a loop
+    /// Keeps the loops of [`App::loop_sounds`] (sound 4.2, 8.2, ambients 6): a loop
     /// that is no longer asked for, or that has another file, is stopped; one that is not playing
     /// starts when its sum is not over 6,000; one that is playing gets its volume and pan, and stops
     /// over 9,000. A vehicle's loop is tried at its first update only, never started later. A file
@@ -297,6 +297,8 @@ impl Sound {
                         }
                     }
                 }
+                // A paused game updates no owner, and a set volume would end the muting (sound 10.2).
+                LoopTurn::Refresh if self.paused => {}
                 LoopTurn::Refresh => {
                     if let Some((_, voice)) = self.loops.get(&s.voice) {
                         let moved =

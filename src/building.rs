@@ -12,7 +12,8 @@
 //! spills it).
 //! The panels that set the price and show the figures are [`crate::panel::building`]'s.
 //! A building that is deleted or picked up pushes its users out ([`leave::push_out`]).
-//! The random use animation is [`random_use`]'s. Left for later issues: the sounds, `cUseRandomSlot`.
+//! The random use animation is [`random_use`]'s, the use sound of an entering [`use_sound`]'s. Left
+//! for later issues: the ambient sounds, `cUseRandomSlot`.
 //!
 //! The log family `building`: `building use <id> <guest>` when a guest becomes a user and
 //! `building buy <id> <item> <price>` when it buys an item, and `building price <id> <price>` when
@@ -36,6 +37,7 @@ pub mod random_use;
 pub mod ret;
 pub mod top;
 pub mod upgrade;
+pub(crate) mod use_sound;
 pub mod users;
 
 mod lifecycle;

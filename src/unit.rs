@@ -453,6 +453,8 @@ pub struct Units {
     pub(crate) hearing: crate::staff::rotor::Hearing,
     /// The live state of the guest buildings and the prices of the economy file (guest buildings).
     pub(crate) buildings: crate::building::Table,
+    /// The use sounds the buildings loop now, by building id (guest buildings 10.2); not saved.
+    pub(crate) use_loops: std::collections::BTreeMap<u32, crate::building::use_sound::Loop>,
     pub(crate) prices: crate::building::Prices,
     /// The numbers of `shows.cfg` (shows 3.1).
     pub show: crate::show::Params,
@@ -516,6 +518,7 @@ impl Default for Units {
             attraction_score: false,
             eggs_hatch_fast: false,
             hearing: Default::default(),
+            use_loops: Default::default(),
             spent: Vec::new(),
             lines: Vec::new(),
             animal_lines: Vec::new(),
