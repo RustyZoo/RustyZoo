@@ -6,6 +6,7 @@
 use rustyzoo::app::App;
 use rustyzoo::config::Config;
 use rustyzoo::intro::{Intro, attenuation};
+use rustyzoo::music::play_list::PlayList;
 use rustyzoo::music::{
     LoopTurn, Music, START_LIMIT, base, exhibit_term, global_term, loop_turn, scene_turn,
     vehicle_turn,
@@ -35,6 +36,9 @@ pub struct Sound {
     /// tried (sound 8.1): a loop is tried at its start only.
     scape: HashMap<String, (Voice, i32)>,
     scape_tried: HashSet<String>,
+    /// When the sounds of the buildings may start, and the zoo they are of.
+    list: PlayList,
+    zoo: Option<u32>,
     /// The files of loops that could not be played, which are not tried again.
     failed: HashSet<String>,
     /// The vehicle loops an update looked at (ambients 6.2).
@@ -93,6 +97,8 @@ impl Sound {
             loops: HashMap::new(),
             scape: HashMap::new(),
             scape_tried: HashSet::new(),
+            list: PlayList::default(),
+            zoo: None,
             failed: HashSet::new(),
             tried: HashSet::new(),
             click_sum: global_term(ini),
@@ -127,6 +133,22 @@ impl Sound {
                 rustyzoo::logln!("rustyzoo: a sound cannot be muted: {e}");
             }
         }
+    }
+
+    /// The pass is at `now`, in milliseconds: the voices of the buildings of a zoo that was left
+    /// stop, and the play list is swept (sound 9.2).
+    pub fn sweep(&mut self, app: &App, now: u64) {
+        if self.zoo != app.zoo_number() {
+            self.zoo = app.zoo_number();
+            self.list.clear();
+            self.units.retain(|k, _| !k.starts_with("entered/"));
+            self.loops
+                .retain(|k, _| !(k.starts_with("use ") || k.starts_with("ambient ")));
+        }
+        let (units, loops) = (&self.units, &self.loops);
+        self.list.advance(now, app.paused(), |voice| {
+            units.get(voice).is_some_and(Voice::playing) || loops.contains_key(voice)
+        });
     }
 
     /// Starts the menu music; the model of it is returned, which the game takes over.
@@ -207,21 +229,25 @@ impl Sound {
 
     /// Plays the sounds the units' animations began in the last pass as positional one-shots:
     /// `S = G + B + X` with the base term of the key, the distance term of the unit's place, the pan of it, and not started over
-    /// 6,000 (sound 4.2, 5). A file that is playing continues with the new volume and pan (9.1). Returns
+    /// 6,000 (sound 4.2, 5). A file that is playing continues with the new volume and pan (9.1); the
+    /// sound of an entered building does nothing until its voice is free (guest buildings 10.2
+    /// point 3). Returns
     /// a line for each, `sound unit ID FILE at X,Y sum S pan P` and what became of it:
-    /// `started`, `continued`, `too far` or `failed` (a file that cannot be read or decoded is
+    /// `started`, `continued`, `busy`, `too far` or `failed` (a file that cannot be read or decoded is
     /// silence and a warning).
     pub fn units(&mut self, vfs: &Vfs, app: &App) -> Vec<String> {
         let Some(audio) = &self.audio else {
             return Vec::new();
         };
         let mut lines = Vec::new();
-        // A rubble voice is its piece's: it goes when it has played out.
+        // A rubble voice is its piece's, an entered one its building's: it goes when it has played out.
         self.units
-            .retain(|k, v| !k.starts_with("rubble/") || v.playing());
+            .retain(|k, v| !(k.starts_with("rubble/") || k.starts_with("entered/")) || v.playing());
         for s in app.unit_sounds() {
             let sum = (self.click_sum.saturating_add(s.base)).saturating_add(s.distance);
-            let what = if let Some(voice) = self.units.get(&s.voice)
+            let what = if s.voice.starts_with("entered/") && !self.list.takes(&s.voice) {
+                "busy"
+            } else if let Some(voice) = self.units.get(&s.voice)
                 && voice.playing()
             {
                 // Too far: the playing voice stays as it is (sound 4.2).
@@ -255,32 +281,41 @@ impl Sound {
         lines
     }
 
-    /// Keeps the loops the tank filters and the vehicles play (sound 4.2, 8.2, ambients 6): a loop
+    /// Keeps the loops of [`App::loop_sounds`] (sound 4.2, 8.2, ambients 6): a loop
     /// that is no longer asked for, or that has another file, is stopped; one that is not playing
     /// starts when its sum is not over 6,000; one that is playing gets its volume and pan, and stops
-    /// over 9,000. A vehicle's loop is tried at its first update only, never started later. A file
-    /// that cannot be read or decoded is silence and a warning.
+    /// over 9,000. A vehicle's loop is tried at its first update only, never started later, and a
+    /// building's ambient sound has rules of its own ([`PlayList::ambient`]). While the game is
+    /// paused no owner is updated: nothing starts, moves or stops but a loop whose owner is gone,
+    /// and a set volume would end the muting (sound 10.2). A file that cannot be read or decoded is
+    /// silence and a warning.
     pub fn loops(&mut self, vfs: &Vfs, app: &App) {
         let wanted = app.loop_sounds();
         self.loops
             .retain(|key, (file, _)| (wanted.iter()).any(|s| s.voice == *key && s.file == *file));
         self.tried
             .retain(|key| wanted.iter().any(|s| s.voice == *key));
-        let Some(audio) = &self.audio else { return };
+        let Some(audio) = self.audio.as_ref().filter(|_| !self.paused) else {
+            return;
+        };
         for s in wanted {
             let sum = (self.click_sum.saturating_add(s.base)).saturating_add(s.distance);
             let playing = self.loops.contains_key(&s.voice);
             if self.failed.contains(&s.file) {
                 continue;
             }
-            let turn = match s.voice.starts_with("vehicle ") {
-                true => vehicle_turn(
+            let turn = match s.voice.split_once(' ') {
+                Some(("vehicle", _)) => vehicle_turn(
                     !self.tried.insert(s.voice.clone()),
                     playing,
                     sum,
                     app.fixes(),
                 ),
-                false => loop_turn(playing, sum),
+                Some(("ambient", _)) => {
+                    let near = s.base.saturating_add(s.distance);
+                    self.list.ambient(&s.voice, playing, near, self.click_sum)
+                }
+                _ => loop_turn(playing, sum),
             };
             match turn {
                 LoopTurn::Start => {

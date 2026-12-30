@@ -19,6 +19,7 @@ mod ladder;
 mod placed;
 mod ride;
 mod shortcut;
+mod use_sound;
 
 const STAND: &str = "[Characteristics/Integers]\ncCommerce=1\ncCapacity=2\ncTimeInside=3\n\
     [Characteristics/Floats]\ncDefaultCost=2\ncPriceFactor=3\n[Sells]\nhotdog\n\
