@@ -1,6 +1,8 @@
 //! The menu music's loudness and its fade when a game starts (sound specification 4 and 6),
 //! without a sound device: the program plays the music and follows what this says.
 
+pub mod play_list;
+
 use crate::config::Config;
 use crate::single;
 use crate::timing::{ini_value, ini_whole};

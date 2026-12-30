@@ -4,7 +4,6 @@
 //! A random use also starts the type's use sound at the building (guest buildings 10.2).
 
 use crate::behaviour::Heard;
-use crate::config::to_int;
 use crate::entity::type_of;
 use crate::entity::{Catalogue, EntityType};
 use crate::sim::Rng;
@@ -72,17 +71,10 @@ pub(crate) fn loaded(world: &mut World, cat: &Catalogue, at: usize, now: u32, rn
     }
 }
 
-/// The use sound of a building type, `[UseSound]` `name` with its `attenuation` as the base term;
-/// none for a type without a name. Its voice is the building's, so one that still plays goes on. An
-/// entering starts it too ([`super::use_sound`]).
+/// The use sound of a building of type `ty`. Its voice is the building's, so one that still plays
+/// goes on.
 pub(crate) fn sound(ty: &EntityType, id: u32) -> Option<Heard> {
-    let section = ty.config.as_deref()?.section("UseSound")?;
-    let name = section.get("name").filter(|v| !v.is_empty())?;
-    Some(Heard {
-        file: ty.sound_member(name),
-        base: section.get("attenuation").and_then(to_int).unwrap_or(0),
-        voice: format!("building/{id}/UseSound"),
-    })
+    super::use_sound::heard(ty, "UseSound", format!("building/{id}/UseSound"))
 }
 
 /// The check of the building's update: when the AI clock `now` is past its time (strict, both

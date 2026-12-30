@@ -503,7 +503,7 @@ impl Game {
 
     /// The use sounds the buildings loop, as their last update heard them (guest buildings 10.2).
     pub(super) fn use_loops(&self) -> impl Iterator<Item = UnitSound> {
-        (self.world.units.use_loops.iter()).map(|(&id, l)| UnitSound {
+        (self.world.units.use_loops.playing()).map(|(id, l)| UnitSound {
             id,
             file: l.file.clone(),
             voice: format!("use {id}"),

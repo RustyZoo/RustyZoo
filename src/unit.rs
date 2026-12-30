@@ -454,7 +454,7 @@ pub struct Units {
     /// The live state of the guest buildings and the prices of the economy file (guest buildings).
     pub(crate) buildings: crate::building::Table,
     /// The use sounds the buildings loop now, by building id (guest buildings 10.2); not saved.
-    pub(crate) use_loops: std::collections::BTreeMap<u32, crate::building::use_sound::Loop>,
+    pub(crate) use_loops: crate::building::use_sound::Loops,
     pub(crate) prices: crate::building::Prices,
     /// The numbers of `shows.cfg` (shows 3.1).
     pub show: crate::show::Params,

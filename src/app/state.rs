@@ -175,8 +175,9 @@ impl<'a> App<'a> {
         &self.unit_sounds
     }
 
-    /// The loops playing now (tank filters, vehicles, helicopters, buildings in use): the shell keeps one voice for
-    /// each, starts it, moves it and stops it (sound 4.2, 8.2).
+    /// The loops playing now (tank filters, vehicles, helicopters, buildings in use) and the
+    /// ambient sounds of the buildings: the shell keeps one voice for each, starts it, moves it and
+    /// stops it (sound 4.2, 8.2).
     pub fn loop_sounds(&self) -> &[UnitSound] {
         &self.loop_sounds
     }

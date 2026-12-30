@@ -204,6 +204,11 @@ impl App<'_> {
         self.pause_to(false);
         self.zoom_check();
         self.view_sync();
+        // The buildings with users are heard from the stored camera, before the first step.
+        if let Some(game) = &mut self.game {
+            game.world.units.hearing = game.hearing();
+            crate::building::use_sound::loaded(&mut game.world, self.renderer.catalogue());
+        }
         let scenario = file.and_then(|f| Scenario::prepare(self.renderer.vfs(), &f));
         // The scenario resumes first (its triggers, then the goal states), then the research
         // section completes the programs over their availability, then the ini rewards (7.3).
