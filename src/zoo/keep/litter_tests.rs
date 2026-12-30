@@ -172,19 +172,17 @@ fn crate_at(id: u32, at: (i32, i32)) -> Entity {
 }
 
 #[test]
-fn rubble_and_a_waiting_crate_keep_the_place() {
+fn rubble_keeps_the_place_and_a_waiting_crate_does_not() {
     let rubble = ("rubble", "rubble", "heap");
-    for blocks in [
-        thing(rubble, 9003, QUARTERS[3]),
-        crate_at(9003, centre((3, 3))),
-    ] {
-        let zoo = back(&[blocks, thing(LITTER, 9000, QUARTERS[0])]);
-        assert_eq!(ids(&zoo), [10, 12, 13, 14, 9000, 9003]);
-        assert_eq!(counts(&zoo), (3, 1, 0));
-    }
-    // A crate whose box ends beside the hut leaves it its place.
-    let zoo = back(&[crate_at(9003, centre((4, 4)))]);
-    assert_eq!(counts(&zoo), (4, 0, 0));
+    let litter = thing(LITTER, 9000, QUARTERS[0]);
+    let zoo = back(&[thing(rubble, 9003, QUARTERS[3]), litter.clone()]);
+    assert_eq!(ids(&zoo), [10, 12, 13, 14, 9000, 9003]);
+    assert_eq!(counts(&zoo), (3, 1, 0));
+    // A crate on the hut's place and one on the trail's.
+    let crates = [(9003, (3, 3)), (9004, (5, 5))].map(|(id, t)| crate_at(id, centre(t)));
+    let zoo = back(&[&crates[..], &[litter]].concat());
+    assert_eq!(ids(&zoo), [10, 11, 12, 13, 14, 9003, 9004]);
+    assert_eq!(counts(&zoo), (4, 0, 1));
 }
 
 #[test]

@@ -1,12 +1,14 @@
 //! The exhibit records a zoo holds for the fences and tank walls that wait for their mod
 //! (mods 28.2), and their coming back with the pieces (28.4 points 8 and 9), with the assignments of
-//! the staff to these exhibits (28.4 point 11) and the people who stand in one that closes (point
-//! 12). Everything here is bounded by the file: a record is read once and a piece looked at once.
+//! the staff to these exhibits (28.4 point 11), the people who stand in one that closes (point 12) and
+//! the crates a thing covers (point 3). Everything here is bounded by the file: a record is read
+//! once and a piece looked at once.
 
 use super::World;
 use crate::entity::{Catalogue, type_of};
 use crate::exhibit::{EXTERIOR, GROUNDS};
 use crate::path;
+use crate::render::order::Object;
 use crate::unit::Kind;
 use crate::zoo::keep::{Keep, Parked, exhibit};
 use crate::zoo::{HabitatInfo, Tank};
@@ -256,6 +258,57 @@ impl World {
         crate::zoo::keep::unclaim(&mut self.zoo.entities, &moved);
     }
 
+    /// The crates a load covers: a crate that waits keeps no place from a thing that comes back
+    /// (28.4 point 3), which would hide it, so it goes to the middle of the nearest free tile of the
+    /// grounds. With no such tile it stays. It runs before the units take their saved state.
+    pub(crate) fn let_crates_out(&mut self) {
+        let back: HashSet<u32> = self.zoo.carried.came.iter().copied().collect();
+        if back.is_empty() {
+            return;
+        }
+        let id = |e: usize| self.zoo.entities[e].common.as_ref().map(|c| c.id);
+        let covered = |at: usize| {
+            let object = self.owner.binary_search(&at).ok()?;
+            let boxed = Object {
+                footprint: self.box_footprint(at)?,
+                ..self.scene.objects[object]
+            };
+            let mut under = self.scene.quadrants_under(&boxed);
+            let by = |e: usize| e != at && id(e).is_some_and(|id| back.contains(&id));
+            Some(under.any(|(t, q)| self.quadrant(t, q).is_some_and(by)))
+        };
+        let crates: Vec<usize> = (0..self.zoo.entities.len())
+            .filter(|&at| {
+                let c = self.zoo.entities[at].common.as_ref();
+                c.is_some_and(|c| c.animal.as_ref().is_some_and(|a| a.crated))
+            })
+            .filter(|&at| covered(at) == Some(true))
+            .collect();
+        if crates.is_empty() {
+            return;
+        }
+        let free = |t: usize| {
+            let empty = (0..4).all(|q| self.quadrant(t, q).is_none())
+                && self.scene.units_on(t).is_empty()
+                && self.path(t).is_none();
+            let dry = !self.is_water(t) && self.tank_at(t).is_none();
+            empty && dry && self.in_zoo(t) && self.zoo.tiles[t].shape == 0
+        };
+        let mut open = Open::new(self, (0..self.zoo.tiles.len()).map(free).collect());
+        for at in crates {
+            let Some(c) = self.zoo.entities[at].common.as_ref() else {
+                continue;
+            };
+            let (here, rotation) = ((c.x.div_euclid(64), c.y.div_euclid(64)), c.rotation);
+            let Some(out) = open.nearest(here) else {
+                return;
+            };
+            let (x, y) = open.take(out);
+            let z = crate::render::order::ground_height(&self.zoo.tiles[out], 32, 32);
+            self.place_unit(at, (64 * x + 32, 64 * y + 32, z), rotation);
+        }
+    }
+
     /// The records of the file to keep, each with its exhibit (28.2 point 1): the ones whose first
     /// tile lies in no exhibit, and the ones that share their exhibit with another record, by the
     /// counts `kept`: the walls between them are missing. The ones at the places `areas` are of open
@@ -379,7 +432,7 @@ struct Now {
     back: bool,
 }
 
-/// The tiles of the grounds where people of one kind may stand, to find the nearest one of many
+/// The tiles of the grounds where people of one kind, or a crate, may stand, to find the nearest one of many
 /// starts at a small cost each.
 struct Open {
     /// The tiles they may stand on, those outside the grounds too.
@@ -398,6 +451,10 @@ impl Open {
                     && !path::blocked(world, &mover, t)
             })
             .collect();
+        Open::new(world, free)
+    }
+
+    fn new(world: &World, free: Vec<bool>) -> Open {
         let width = world.zoo.width.max(1) as usize;
         let grounds = |t: usize| free[t] && world.exhibits.region(t) == Some(GROUNDS);
         let rows = (0..free.len().div_ceil(width))
@@ -407,6 +464,14 @@ impl Open {
             })
             .collect();
         Open { free, rows }
+    }
+
+    /// The column and the row of the tile `t`, which is free no more.
+    fn take(&mut self, t: usize) -> (i32, i32) {
+        let width = self.free.len() / self.rows.len().max(1);
+        let (x, y) = (t % width, t / width);
+        self.rows[y].retain(|&n| n != x as i64);
+        (x as i32, y as i32)
     }
 
     /// The nearest free tile of the grounds, the lowest row and then column first.

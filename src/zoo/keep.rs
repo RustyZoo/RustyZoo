@@ -310,8 +310,8 @@ fn pile(entity: &Entity) -> bool {
     )
 }
 
-/// The object of `entity` on the map. A crate that waits holds the quadrants of its box, so it is
-/// one like any other here (mods 32, C-O3); the other units share tiles.
+/// What a record that comes back takes on the map. A crate that waits holds the quadrants of its
+/// box, so it is an object like any other here (mods 32, C-O3); the other units share tiles.
 fn object(entity: &Entity, shape: &Shape) -> Option<Object> {
     let obj = crate::world::scene_object(entity, &Some(*shape))?;
     let boxed = (entity.class == "animals").then_some(()).and_then(|()| {
@@ -330,7 +330,8 @@ fn object(entity: &Entity, shape: &Shape) -> Option<Object> {
 }
 
 /// What the records that come back are tested against: the map of the zoo as it stands without its
-/// piles, and the id of each object on it, 0 for one that came back (mods 28.4 point 3).
+/// piles, and the id of each object on it, 0 for one that came back (mods 28.4 point 3). A crate of
+/// the zoo holds nothing here, as any unit: the world puts it beside what comes back.
 struct Standing {
     scene: Scene,
     ids: Vec<u32>,
@@ -342,7 +343,7 @@ impl Standing {
     fn of(zoo: &Zoo, cat: &Catalogue) -> Standing {
         let built = zoo.entities.iter().filter(|e| !pile(e)).filter_map(|e| {
             let id = e.common.as_ref().map_or(0, |c| c.id);
-            Some((object(e, &shape_of(cat, e)?)?, id))
+            Some((crate::world::scene_object(e, &shape_of(cat, e))?, id))
         });
         let (objects, ids) = built.unzip();
         let (width, height) = (zoo.width as usize, zoo.height as usize);

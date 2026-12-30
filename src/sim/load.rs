@@ -81,6 +81,7 @@ impl Sim {
     /// every draw of the first step.
     pub(crate) fn load(&mut self, world: &mut World, cat: &Catalogue) {
         world.let_people_out(cat);
+        world.let_crates_out();
         let (date, reset) = (self.calendar.date(), self.ai.guest_reset_interval);
         let old = world.zoo.version < 55;
         // Every entity base word stored as 0 is the AI clock held before the file's own was read
