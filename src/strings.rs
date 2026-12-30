@@ -131,7 +131,11 @@ pub(crate) fn encode_close(language: u32, text: &str) -> Vec<Vec<u8>> {
             // A Windows-1252 byte taken for a character of its own number (the name of a type).
             let raw = (encoding(language).is_none() && ('\u{80}'..='\u{9f}').contains(&c))
                 .then(|| vec![c as u8]);
-            let parts = || std::iter::once(c).nfkd().filter_map(|c| encode_char(language, c));
+            let parts = || {
+                std::iter::once(c)
+                    .nfkd()
+                    .filter_map(|c| encode_char(language, c))
+            };
             raw.or_else(|| Some(parts().collect::<Vec<_>>().concat()).filter(|b| !b.is_empty()))
                 .unwrap_or_else(|| b"?".to_vec())
         })

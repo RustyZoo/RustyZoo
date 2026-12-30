@@ -56,7 +56,8 @@ impl Out {
     pub(super) fn string(&mut self, s: &str) {
         let exact = s.chars().map(|c| crate::strings::encode_char(self.1, c));
         let mut chars = exact.collect::<Option<Vec<_>>>().unwrap_or_else(|| {
-            crate::logln!(
+            // Not for the crash reports: it can be a name somebody typed.
+            crate::sayln!(
                 "rustyzoo: warning: save: {s:?} is not in the code page of language {}",
                 self.1
             );

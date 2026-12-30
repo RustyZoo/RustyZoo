@@ -27,7 +27,7 @@
 //! a parent class name: `objects`, `fences`, `unit`, `staff`), skips an entity with no type from
 //! version 70 and drops it ([`Zoo::drop_unknown`]) after the load, and refuses the file below 70.
 //!
-//! [`Zoo::write`] mirrors the reader and always writes version 106 (from 70 on). What the engine
+//! [`Zoo::write`] mirrors the reader and always writes version 106. What the engine
 //! does not model is kept as read ([`Kept`], and the body of each entity in [`Common`]), converted to
 //! that version and written back; what it models is written from the model. An entity made in play
 //! has no body: its class fields are built from the model.
