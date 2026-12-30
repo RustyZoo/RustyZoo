@@ -62,14 +62,13 @@ impl Shows {
     }
 
     /// The section as version 106 stores it.
-    pub(super) fn write_section(&self, o: &mut Out) -> Result<(), String> {
+    pub(super) fn write_section(&self, o: &mut Out) {
         o.u32(self.scripts.len() as u32);
         for s in &self.scripts {
-            s.write(o)?;
+            s.write(o);
         }
         o.u16(self.next_script);
         o.u16(self.next_show);
-        Ok(())
     }
 }
 
@@ -79,7 +78,7 @@ impl Shows {
     /// do (the unit lists are not stored).
     pub(crate) fn saved_and_read(&self) -> Shows {
         let mut o = Out(Vec::new(), 1033);
-        self.write_section(&mut o).unwrap();
+        self.write_section(&mut o);
         let infos: Vec<_> = self.infos.iter().flatten().collect();
         infos.iter().for_each(|i| i.write(&mut o));
         let mut r = Reader::new(&o.0, 106);
@@ -143,12 +142,12 @@ impl Script {
         })
     }
 
-    fn write(&self, o: &mut Out) -> Result<(), String> {
+    fn write(&self, o: &mut Out) {
         o.u16(self.id);
         o.u32(self.marker);
         o.u32(self.kind);
         o.u32(self.items.len() as u32);
-        self.items.iter().try_for_each(|i| i.write(o))
+        self.items.iter().for_each(|i| i.write(o));
     }
 }
 
@@ -183,14 +182,14 @@ impl Item {
         })
     }
 
-    fn write(&self, o: &mut Out) -> Result<(), String> {
+    fn write(&self, o: &mut Out) {
         o.u8(self.available);
         o.u8(self.visible);
         o.u16(self.id);
         o.u32(self.kind);
         o.u32(self.marker);
         for s in &self.names {
-            o.string(s)?;
+            o.string(s);
         }
         o.u32(self.building);
         o.u32(self.complexity);
@@ -200,8 +199,8 @@ impl Item {
         }
         o.u32(self.help[0]);
         o.u32(self.help[1]);
-        o.string(&self.icons[0])?;
-        o.string(&self.icons[1])
+        o.string(&self.icons[0]);
+        o.string(&self.icons[1]);
     }
 }
 

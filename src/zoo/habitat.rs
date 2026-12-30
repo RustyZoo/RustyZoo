@@ -71,10 +71,10 @@ pub(super) fn write(
     info: &HabitatInfo,
     tank: Option<&Tank>,
     show: Option<&ShowInfo>,
-) -> Result<(), String> {
+) {
     o.i32(tile.0);
     o.i32(tile.1);
-    o.string(&info.name)?;
+    o.string(&info.name);
     o.i32((gate.0).0);
     o.i32((gate.0).1);
     o.i32(gate.1);
@@ -101,5 +101,4 @@ pub(super) fn write(
         o.u32(if t.target { 100 } else { 0 });
         o.u32(t.purity);
     }
-    Ok(())
 }
