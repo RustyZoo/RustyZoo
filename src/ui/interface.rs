@@ -114,6 +114,8 @@ pub struct Interface {
     messages: VecDeque<message::Entry>,
     /// How many of the newest messages wait for the line.
     waiting: usize,
+    /// The message on the line is held ([`message::Message::holding`]).
+    line_held: bool,
     /// The original's bugs are fixed (`repeating=0` is off).
     pub fixes: bool,
 }
@@ -153,6 +155,7 @@ impl Interface {
             message_paused: false,
             messages: VecDeque::new(),
             waiting: 0,
+            line_held: false,
             fixes: false,
         };
         ui.bind_history();
@@ -449,9 +452,13 @@ impl Interface {
                 continue;
             }
             let e = &mut self.tree.elements[i];
+            let full = match self.line_held && matches!(e.kind, Kind::MessageQueue) {
+                true => message::HOLD,
+                false => e.timer_duration,
+            };
             let left = match e.countdown {
                 // The update that starts the count has used up 1 ms of it.
-                None => i64::from(e.timer_duration) - 1,
+                None => i64::from(full) - 1,
                 Some(left) => left.saturating_sub(period),
             };
             if left <= 0 && matches!(e.kind, Kind::MessageQueue) {

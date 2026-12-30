@@ -421,3 +421,155 @@ fn a_text_after_a_pause_string_is_shown_even_in_an_empty_list() {
     ui.message_after_pause(b"B", 3);
     assert_eq!((line(&ui), ui.waiting), ((b"B".to_vec(), true), 0));
 }
+
+fn held(ui: &mut Interface, text: &[u8]) {
+    ui.post(Message::new(text, 3).holding());
+}
+
+/// Updates 33 ms apart from `from` up to `to`; the texts that were on the line, in order.
+fn texts(ui: &mut Interface, from: u64, to: u64) -> Vec<String> {
+    let mut seen: Vec<String> = Vec::new();
+    for now in (from..to).step_by(33) {
+        ui.update(now);
+        let text = String::from_utf8(line(ui).0).unwrap();
+        if seen.last() != Some(&text) {
+            seen.push(text);
+        }
+    }
+    seen
+}
+
+#[test]
+fn a_held_message_has_the_line_for_8_s_then_the_newest_one_shows() {
+    // On a hidden line, and in the place of a message that is shown.
+    for before in [false, true] {
+        let (mut ui, _) = history("held", "");
+        if before {
+            ui.message(b"old", 3);
+            count_from(&mut ui, 0);
+        }
+        held(&mut ui, b"mods");
+        ui.update(100);
+        for n in 0..4 {
+            ui.message(format!("m{n}").as_bytes(), 3);
+            ui.post(Message::new(b"dialog", 3).listed_only());
+            assert_eq!(texts(&mut ui, 1000 * n + 200, 1000 * n + 1100), ["mods"]);
+        }
+        assert_eq!(texts(&mut ui, 4200, 8050), ["mods"]);
+        // The others are in the list only, and the newest has its own time, not the held one's.
+        assert_eq!(texts(&mut ui, 8067, 8500), ["mods", "m3", ""]);
+        assert!(!line(&ui).1);
+        assert_eq!(ui.history().len(), 9 + usize::from(before));
+        // The next messages follow the usual rule.
+        ui.message(b"a", 3);
+        ui.update(9000);
+        ui.message(b"b", 3);
+        ui.update(9033);
+        assert_eq!(line(&ui).0, b"b");
+    }
+}
+
+#[test]
+fn two_held_messages_come_in_turn_whatever_else_waits() {
+    // On a hidden line, a shown one, and one that shows the pause string alone.
+    for before in ["", "old", "paused"] {
+        let (mut ui, _) = history("held-two", "");
+        match before {
+            "" => {}
+            "old" => _ = ui.message(b"old", 3),
+            _ => _ = ui.post(Message::new(b"paused", 3).replacing()),
+        }
+        count_from(&mut ui, 0);
+        held(&mut ui, b"one");
+        ui.message(b"x", 3);
+        held(&mut ui, b"two");
+        ui.message(b"y", 3);
+        assert_eq!(texts(&mut ui, 100, 8000), ["one"], "after {before:?}");
+        assert_eq!(texts(&mut ui, 8200, 16_000), ["two"], "after {before:?}");
+        assert_eq!(texts(&mut ui, 16_300, 16_500), ["y", ""]);
+    }
+    // More messages than the list holds do not push the second one out.
+    for size in [-1, 0, 1, 2, 3, 25] {
+        let (mut ui, _) = history(&format!("held-full{size}"), &format!("queueSize={size}\n"));
+        held(&mut ui, b"one");
+        held(&mut ui, b"two");
+        for n in 0..70 {
+            ui.update(100 * n);
+            ui.message(format!("m{n}").as_bytes(), 3);
+        }
+        assert_eq!(texts(&mut ui, 7000, 7900), ["one"], "queueSize {size}");
+        assert_eq!(texts(&mut ui, 8200, 15_900), ["two"], "queueSize {size}");
+    }
+}
+
+#[test]
+fn a_pause_under_a_held_message_shows_after_it_and_goes_with_the_unpause() {
+    let pause = |ui: &mut Interface| {
+        ui.hold_message(true);
+        ui.post(Message::new(b"paused", 3).replacing());
+    };
+    let (mut ui, _) = history("held-pause", "");
+    held(&mut ui, b"mods");
+    ui.update(0);
+    pause(&mut ui);
+    assert_eq!(texts(&mut ui, 100, 8000), ["mods"]);
+    assert_eq!(texts(&mut ui, 8100, 20_000), ["paused"]);
+    // Unpaused before the end: the held one stays, and no pause string comes after it.
+    let (mut ui, _) = history("held-unpause", "");
+    held(&mut ui, b"mods");
+    ui.update(0);
+    pause(&mut ui);
+    ui.update(100);
+    ui.hold_message(false);
+    ui.end_message();
+    assert_eq!((ui.history(), ui.waiting), (vec![b"mods".to_vec()], 0));
+    assert_eq!(texts(&mut ui, 200, 8000), ["mods"]);
+    assert_eq!(texts(&mut ui, 8100, 8200), [""]);
+    // A message that takes the place of the waiting pause string does not bring the held one back.
+    let (mut ui, _) = history("held-pause-post", "");
+    held(&mut ui, b"mods");
+    ui.update(0);
+    pause(&mut ui);
+    ui.message(b"a", 3);
+    assert_eq!(ui.waiting, 1);
+    assert_eq!(texts(&mut ui, 100, 8000), ["mods"]);
+    assert_eq!(texts(&mut ui, 8100, 20_000), ["a"]);
+}
+
+#[test]
+fn a_click_the_open_list_and_a_new_zoo_free_the_line_of_a_held_message() {
+    let start = |name: &str, posts: &[&[u8]]| {
+        let (mut ui, _) = history(name, "");
+        held(&mut ui, b"mods");
+        ui.update(0);
+        for text in posts {
+            ui.message(text, 3);
+        }
+        ui.update(33);
+        assert_eq!(line(&ui).0, b"mods");
+        ui
+    };
+    let mut ui = start("held-click", &[b"a", b"b"]);
+    ui.message_click(2);
+    ui.update(66);
+    assert_eq!(line(&ui).0, b"b");
+    let mut ui = start("held-open", &[b"a", b"b"]);
+    ui.press_button(1006);
+    ui.update(66);
+    assert_eq!(line(&ui).0, b"b");
+    // With nothing waiting it stays, and the next message ends it.
+    let mut ui = start("held-open-alone", &[]);
+    ui.press_button(1006);
+    ui.update(66);
+    assert_eq!(line(&ui).0, b"mods");
+    ui.message(b"a", 3);
+    ui.update(99);
+    assert_eq!(line(&ui).0, b"a");
+    let mut ui = start("held-clear", &[b"a"]);
+    ui.clear_messages();
+    ui.message(b"new", 3);
+    ui.update(100);
+    ui.message(b"newer", 3);
+    ui.update(133);
+    assert_eq!(line(&ui).0, b"newer");
+}

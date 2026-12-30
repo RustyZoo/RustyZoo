@@ -32,8 +32,12 @@ const NAME_TOO_LONG: i32 = 11646;
 const NAME_BUFFER: i32 = 260;
 const LONGEST: usize = 256;
 const EXTENSION: &str = ".zoo";
-/// The question asked before a file is replaced (the original asks with the system's dialog).
-const REPLACE_TEXT: &str = "The file already exists. Replace it?";
+/// The question asked before a file is replaced, in English and French (the original asks with the
+/// system's dialog).
+const REPLACE_TEXT: (&str, &str) = (
+    "The file already exists. Replace it?",
+    "Ce fichier existe déjà. Le remplacer ?",
+);
 /// The label of the recovery button, in English and French, and how far below Exit it sits (the
 /// distance between Credits and Exit).
 pub(super) const RESUME_TEXT: (&str, &str) = ("Resume last autosave", "Reprendre l'autosauvegarde");
@@ -293,8 +297,10 @@ impl App<'_> {
             zoo_name(&typed)
         };
         if saving.dir.join(asked).is_file() {
+            let fr = crate::bugreport::french(self.renderer.vfs().root());
+            let text = if fr { REPLACE_TEXT.1 } else { REPLACE_TEXT.0 };
             let Some(ui) = &mut self.ui else { return };
-            if !ui.ask(QUESTION, &to_cp1252(REPLACE_TEXT), Buttons::YES_NO) {
+            if !ui.ask(QUESTION, &to_cp1252(text), Buttons::YES_NO) {
                 return crate::logln!("rustyzoo: warning: this interface has no replace question");
             }
             self.saving = Some(Saving {

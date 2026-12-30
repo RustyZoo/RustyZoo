@@ -6,6 +6,7 @@ use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 use super::*;
+use crate::ui::interface::Message;
 use crate::zoo::Missing;
 
 /// What a run keeps about a zoo that was read without all its content.
@@ -376,15 +377,16 @@ impl App<'_> {
         self.held_lines();
     }
 
-    /// The texts for the message line that waited for the box, once it is closed.
+    /// The texts for the message line that waited for the box, once it is closed: each has the line
+    /// for some seconds, in turn, so that the zoo's own messages do not hide it at once.
     pub(super) fn held_lines(&mut self) {
         if self.notes.lines.is_empty() {
             return;
         }
         if let Some(ui) = self.ui.as_mut().filter(|ui| !ui.modal_open()) {
-            // In one message: a second one would take the place of the first at once.
-            let text = std::mem::take(&mut self.notes.lines).join(" ");
-            ui.message_after_pause(&to_cp1252(&text), kinds::PLAIN);
+            for text in std::mem::take(&mut self.notes.lines) {
+                ui.post(Message::new(&to_cp1252(&text), kinds::PLAIN).holding());
+            }
         }
     }
 
