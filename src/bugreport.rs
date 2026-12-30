@@ -45,20 +45,27 @@ pub const BUTTON_TIP: (&str, &str) = (
 
 /// Whether the game's language, else the system's, is French, as the launcher says. The language
 /// is read from the folder's libraries (plain files: no archive is opened, so it works with the
-/// game open under a low limit of open files) and kept for the run.
+/// game open under a low limit of open files) and kept for the run. A game folder without
+/// libraries has the shipped language; only a folder that is no game gives the system's.
 pub fn french(install_dir: &Path) -> bool {
+    french_with(install_dir, changelog::system_locale().as_deref())
+}
+
+fn french_with(install_dir: &Path, locale: Option<&str>) -> bool {
     static FOUND: Mutex<BTreeMap<PathBuf, u32>> = Mutex::new(BTreeMap::new());
     let mut found = FOUND.lock().unwrap_or_else(|e| e.into_inner());
     let language = match found.get(install_dir) {
         Some(&number) => Some(number),
-        None => strings::StringTables::open(install_dir)
-            .ok()
-            .map(|tables| tables.language().number)
-            .inspect(|&number| {
+        None => match strings::StringTables::open(install_dir) {
+            Ok(tables) => {
+                let number = tables.language().number;
                 found.insert(install_dir.to_path_buf(), number);
-            }),
+                Some(number)
+            }
+            Err(_) => install::usable(install_dir).then_some(strings::SHIPPED_LANGUAGE),
+        },
     };
-    changelog::french(language, changelog::system_locale().as_deref())
+    changelog::french(language, locale)
 }
 
 /// Whether the game data in `install_dir` is one of the free trials.
