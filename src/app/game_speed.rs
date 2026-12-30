@@ -254,7 +254,7 @@ impl App<'_> {
         if let Some(ui) = &mut self.ui
             && ui.slide_plate(SPEED_BUTTON, plate_y(px), px > 0)
         {
-            ui.resize(size.0, size.1);
+            ui.resolve_again(size.0, size.1);
         }
         // The tooltip goes above the plate as it is once out, so that the label can be read.
         if let Some(ui) = &mut self.ui

@@ -133,6 +133,17 @@ impl Interface {
         self.tip.top = Some((id, y));
     }
 
+    /// [`Interface::resize`] to the size the window has, for an element that moved: the tooltip shown
+    /// keeps its size and place.
+    pub(crate) fn resolve_again(&mut self, width: i32, height: i32) {
+        let tip = self.tooltip_element();
+        let placed = tip.and_then(|i| self.tree.elements[i].placed);
+        self.resize(width, height);
+        if let Some(i) = tip.filter(|_| placed.is_some()) {
+            self.tree.elements[i].placed = placed;
+        }
+    }
+
     /// Says why the button `id` is disabled for good (a free trial leaves it out): while it is
     /// disabled and not locked by a scenario, `text` is its tooltip and the message line says it
     /// when the button is pressed.

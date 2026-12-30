@@ -469,7 +469,7 @@ fn the_tooltip_of_the_plate_leaves_its_label_free() {
                     at(app, now, (x, 44));
                 }
                 let ui = app.interface().unwrap();
-                assert!(ui.shown(7003), "{text} at {x}");
+                assert!(ui.shown(7003) && ui.text(7003) == Some(crate::text::to_cp1252(text)));
                 let (tip, plate) = (ui.rect_of(7003).unwrap(), ui.rect_of(SPEED_BUTTON).unwrap());
                 assert_eq!(tip.1 + tip.3, plate.1, "{text} at {x}: just above");
                 assert!(tip.0 >= 0 && tip.0 <= x, "{text} at {x}");
