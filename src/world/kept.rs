@@ -1,12 +1,15 @@
 //! The exhibit records a zoo holds for the fences and tank walls that wait for their mod
 //! (mods 28.2), and their coming back with the pieces (28.4 points 8 and 9), with the assignments of
-//! the staff to these exhibits (28.4 point 11) and the people who stand in one that closes (point
-//! 12). Everything here is bounded by the file: a record is read once and a piece looked at once.
+//! the staff to these exhibits (28.4 point 11), the people who stand in one that closes (point 12) and
+//! the crates a thing covers (point 3). Everything here is bounded by the file: a record is read
+//! once and a piece looked at once.
 
 use super::World;
 use crate::entity::{Catalogue, type_of};
 use crate::exhibit::{EXTERIOR, GROUNDS};
 use crate::path;
+use crate::place::{Class, fenced, snap, uneven};
+use crate::render::order::Object;
 use crate::unit::Kind;
 use crate::zoo::keep::{Keep, Parked, exhibit};
 use crate::zoo::{HabitatInfo, Tank};
@@ -256,6 +259,114 @@ impl World {
         crate::zoo::keep::unclaim(&mut self.zoo.entities, &moved);
     }
 
+    /// The crates a load covers: a crate that waits keeps no place from a thing that comes back
+    /// (28.4 point 3.6), which would hide it, so it goes to the nearest place on the grounds where
+    /// every tile its box covers is free, and stands there as a drop puts it. With no such place it
+    /// stays. It runs before the units take their saved state.
+    pub(crate) fn let_crates_out(&mut self) {
+        let back: HashSet<u32> = self.zoo.carried.came.iter().copied().collect();
+        if back.is_empty() {
+            return;
+        }
+        let all = (self.zoo.entities.iter().enumerate()).filter(|(_, e)| {
+            let animal = e.common.as_ref().and_then(|c| c.animal.as_ref());
+            animal.is_some_and(|a| a.crated)
+        });
+        let all: Vec<usize> = all.map(|(at, _)| at).collect();
+        // The quadrants of the box of a crate.
+        let under = |at: usize| {
+            let object = self.owner.binary_search(&at).ok();
+            let object = object.zip(self.box_footprint(at)).map(|(o, fp)| Object {
+                footprint: fp,
+                ..self.scene.objects[o]
+            });
+            object
+                .into_iter()
+                .flat_map(|o| self.scene.quadrants_under(o))
+        };
+        let covered = |&at: &usize| {
+            under(at).any(|(t, q)| {
+                let by = self.quadrant(t, q).filter(|&e| e != at);
+                let id = by.and_then(|e| self.zoo.entities[e].common.as_ref().map(|c| c.id));
+                id.is_some_and(|id| back.contains(&id))
+            })
+        };
+        let crates: Vec<usize> = all.iter().copied().filter(covered).collect();
+        if crates.is_empty() {
+            return;
+        }
+        let mut free: Vec<bool> = (0..self.zoo.tiles.len())
+            .map(|t| {
+                let empty = self.is_empty(t) && self.scene.units_on(t).is_empty();
+                let dry = !self.is_water(t) && self.tank_at(t).is_none();
+                empty
+                    && dry
+                    && self.path(t).is_none()
+                    && self.in_zoo(t)
+                    && self.exhibits.region(t) == Some(GROUNDS)
+            })
+            .collect();
+        // A crate that holds nothing yet is on the list of one of its tiles only.
+        for (t, _) in all.into_iter().flat_map(under) {
+            free[t] = false;
+        }
+        let width = self.zoo.width as usize;
+        // The places of the boxes of each size, by the first tile a box covers. One that a crate
+        // took since is left out when it is found.
+        let mut places: HashMap<(i32, i32), Open> = HashMap::new();
+        for at in crates {
+            let (Some(c), Some(fp)) = (
+                self.zoo.entities[at].common.as_ref(),
+                self.box_footprint(at),
+            ) else {
+                continue;
+            };
+            let (here, rotation) = ((c.x.div_euclid(64), c.y.div_euclid(64)), c.rotation);
+            let (fx, fy) = match rotation.is_multiple_of(4) {
+                true => fp,
+                false => (fp.1, fp.0),
+            };
+            let tiles = |first: usize| -> Option<Vec<usize>> {
+                let (x, y) = ((first % width) as i32, (first / width) as i32);
+                (0..(fy + 1) / 2)
+                    .flat_map(|j| (0..(fx + 1) / 2).map(move |i| (i, j)))
+                    .map(|(i, j)| self.tile_index(x + i, y + j))
+                    .collect()
+            };
+            let is_free = |free: &[bool], first: usize| {
+                free[first]
+                    && tiles(first).is_some_and(|t| {
+                        let corner = ((first % width) as i32 * 64, (first / width) as i32 * 64);
+                        t.iter().all(|&t| free[t])
+                            && !uneven(self, &t)
+                            && !fenced(self, corner.0, corner.1, (fx, fy))
+                    })
+            };
+            let open = places.entry((fx, fy)).or_insert_with(|| {
+                let first = (0..free.len()).map(|t| is_free(&free, t));
+                Open::new(self, first.collect())
+            });
+            let out = loop {
+                match open.nearest(here) {
+                    Some(t) if !is_free(&free, t) => open.leave_out(t),
+                    found => break found,
+                }
+            };
+            let Some(out) = out else {
+                continue;
+            };
+            for t in tiles(out).into_iter().flatten() {
+                free[t] = false;
+            }
+            // The tile whose point the drop snaps to the middle of the box.
+            let middle = |t: usize, f: i32| (t as i32 + f / 4) * 64 + 32;
+            let point = (middle(out % width, fx), middle(out / width, fy));
+            let (x, y) = snap(Class::Fixed, point, (fx, fy), 0);
+            let z = crate::render::order::ground_height(&self.zoo.tiles[out], 32, 32);
+            self.place_unit(at, (x, y, z), rotation);
+        }
+    }
+
     /// The records of the file to keep, each with its exhibit (28.2 point 1): the ones whose first
     /// tile lies in no exhibit, and the ones that share their exhibit with another record, by the
     /// counts `kept`: the walls between them are missing. The ones at the places `areas` are of open
@@ -379,8 +490,8 @@ struct Now {
     back: bool,
 }
 
-/// The tiles of the grounds where people of one kind may stand, to find the nearest one of many
-/// starts at a small cost each.
+/// The tiles of the grounds where people of one kind may stand, or a crate of one size with its first
+/// tile, to find the nearest one of many starts at a small cost each.
 struct Open {
     /// The tiles they may stand on, those outside the grounds too.
     free: Vec<bool>,
@@ -398,6 +509,10 @@ impl Open {
                     && !path::blocked(world, &mover, t)
             })
             .collect();
+        Open::new(world, free)
+    }
+
+    fn new(world: &World, free: Vec<bool>) -> Open {
         let width = world.zoo.width.max(1) as usize;
         let grounds = |t: usize| free[t] && world.exhibits.region(t) == Some(GROUNDS);
         let rows = (0..free.len().div_ceil(width))
@@ -407,6 +522,12 @@ impl Open {
             })
             .collect();
         Open { free, rows }
+    }
+
+    /// The tile `t` of the grounds is free no more.
+    fn leave_out(&mut self, t: usize) {
+        let width = self.free.len() / self.rows.len().max(1);
+        self.rows[t / width].retain(|&x| x != (t % width) as i64);
     }
 
     /// The nearest free tile of the grounds, the lowest row and then column first.

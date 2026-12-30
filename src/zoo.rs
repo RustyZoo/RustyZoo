@@ -691,6 +691,7 @@ impl Zoo {
             back: Back::default(),
             came: Vec::new(),
             opened: 0,
+            gave_way: 0,
         };
         Ok((zoo, money, marks))
     }

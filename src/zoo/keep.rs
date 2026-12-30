@@ -300,22 +300,58 @@ fn fits(bytes: usize) -> bool {
     bytes.saturating_add(16) <= BOUND
 }
 
-/// What the records that come back are tested against: the map of the zoo as it stands, and the
-/// id of each object on it, 0 for one that came back (mods 28.4 point 3).
+/// Whether the game itself put this down where it lies: litter, dung or food (mods 28.4 point 3). It
+/// gives way to a record that comes back, whose place it cannot hold.
+fn pile(entity: &Entity) -> bool {
+    let names = [&entity.class, &entity.type_name, &entity.subtype].map(String::as_str);
+    matches!(
+        names,
+        ["food", ..] | ["objects", "other", "trash" | "poo" | "dinopoo"]
+    )
+}
+
+/// What a record that comes back takes on the map. A crate that waits holds the quadrants of its
+/// box, so it is an object like any other here (mods 32, C-O3); the other units share tiles.
+fn object(entity: &Entity, shape: &Shape) -> Option<Object> {
+    let obj = crate::world::scene_object(entity, &Some(*shape))?;
+    let boxed = (entity.class == "animals").then_some(()).and_then(|()| {
+        let c = entity.common.as_ref()?;
+        let crated = c.animal.as_ref()?.crated && c.unit.as_ref()?.b11 != 0;
+        crated.then_some(shape.forms?[1])
+    });
+    Some(match boxed {
+        Some(footprint) => Object {
+            kind: Kind::Fixed,
+            footprint,
+            ..obj
+        },
+        None => obj,
+    })
+}
+
+/// What the records that come back are tested against: the map of the zoo as it stands without its
+/// piles, and the id of each object on it, 0 for one that came back (mods 28.4 point 3). A crate of
+/// the zoo holds nothing here, as any unit: the world puts it beside what comes back.
 struct Standing {
     scene: Scene,
     ids: Vec<u32>,
+    /// The last record that took each quadrant, by its place among those that came back.
+    taken: Vec<[Option<usize>; 4]>,
 }
 
 impl Standing {
     fn of(zoo: &Zoo, cat: &Catalogue) -> Standing {
-        let shapes: Vec<_> = zoo.entities.iter().map(|e| shape_of(cat, e)).collect();
-        let (scene, owner) = crate::world::index(zoo, &shapes);
-        let ids = owner
-            .iter()
-            .map(|&at| zoo.entities[at].common.as_ref().map_or(0, |c| c.id))
-            .collect();
-        Standing { scene, ids }
+        let built = zoo.entities.iter().filter(|e| !pile(e)).filter_map(|e| {
+            let id = e.common.as_ref().map_or(0, |c| c.id);
+            Some((crate::world::scene_object(e, &shape_of(cat, e))?, id))
+        });
+        let (objects, ids) = built.unzip();
+        let (width, height) = (zoo.width as usize, zoo.height as usize);
+        Standing {
+            scene: Scene::new(width, height, 0, &zoo.tiles, objects),
+            ids,
+            taken: vec![[None; 4]; zoo.tiles.len()],
+        }
     }
 
     /// Whether the object `o` was made after the record was skipped.
@@ -323,31 +359,17 @@ impl Standing {
         o.is_some_and(|o| self.ids[o] > counter)
     }
 
-    /// Takes the place of `entity` if what was built since does not hold it: a fence or tank wall
-    /// needs its edge slot, a path its tile, any other object the quadrants of its footprint on
-    /// the map, and a path made since never lies under an object, nor an object since on a path.
-    /// Units share tiles and are never refused. Whether it was taken.
-    fn take(&mut self, entity: &Entity, shape: &Shape, counter: u32) -> bool {
-        let Some(obj) = crate::world::scene_object(entity, &Some(*shape)) else {
+    /// Takes the place of `entity`, the `n`th to come back, if what was built since does not hold
+    /// it: a fence or tank wall needs its edge slot, a path its tile, any other object the quadrants
+    /// of its footprint on the map, and a path made since never lies under an object, nor an object
+    /// since on a path. Units share tiles and are never refused, and piles hold nothing. Whether it
+    /// was taken.
+    fn take(&mut self, entity: &Entity, shape: &Shape, counter: u32, n: usize) -> bool {
+        let Some(obj) = object(entity, shape) else {
             return false;
         };
         let scene = &self.scene;
         let tile = scene.tile_at(obj.x, obj.y);
-        // A crate that waits holds the quadrants of its box, so it is tested like an object
-        // (mods 32, C-O3); the other units share tiles.
-        let boxed = (entity.class == "animals").then_some(()).and_then(|()| {
-            let c = entity.common.as_ref()?;
-            let crated = c.animal.as_ref()?.crated && c.unit.as_ref()?.b11 != 0;
-            crated.then_some(shape.forms?[1])
-        });
-        let obj = match boxed {
-            Some(footprint) => Object {
-                kind: Kind::Fixed,
-                footprint,
-                ..obj
-            },
-            None => obj,
-        };
         let free = match (obj.kind, tile) {
             (Kind::Path, Some(t)) => {
                 scene.path_of(t).is_none()
@@ -364,11 +386,28 @@ impl Standing {
             (Kind::Path | Kind::Edge | Kind::Wall, None) => false,
             _ => true,
         };
-        if free {
+        if free && obj.kind == Kind::Fixed {
+            for (t, q) in scene.quadrants_under(obj) {
+                self.taken[t][q] = Some(n);
+            }
+        }
+        // A pile that comes back gives way to a later record in its turn.
+        if free && !pile(entity) {
             self.scene.push(obj);
             self.ids.push(0);
         }
         free
+    }
+
+    /// Whether `entity` is a pile on a quadrant that a record later than `after` took, `None` for a
+    /// pile that was in the zoo.
+    fn gives_way(&self, cat: &Catalogue, entity: &Entity, after: Option<usize>) -> bool {
+        let object = || object(entity, &shape_of(cat, entity)?);
+        pile(entity)
+            && object().is_some_and(|obj| {
+                let mut under = self.scene.quadrants_under(obj);
+                under.any(|(t, q)| self.taken[t][q] > after)
+            })
     }
 }
 
@@ -500,7 +539,7 @@ impl Zoo {
         let fresh = std::mem::take(&mut self.missing.kept) as usize;
         self.carried.back = Back::default();
         self.carried.came.clear();
-        self.carried.opened = 0;
+        (self.carried.opened, self.carried.gave_way) = (0, 0);
         if !enhanced {
             self.carried.lost = false;
             let own = keep.records.len().saturating_sub(fresh);
@@ -534,12 +573,20 @@ impl Zoo {
             };
             let standing = standing.get_or_insert_with(|| Standing::of(self, cat));
             let fits = shape_of(cat, &entity)
-                .is_none_or(|shape| standing.take(&entity, &shape, left.counter));
+                .is_none_or(|shape| standing.take(&entity, &shape, left.counter, back.len()));
             if fits {
                 back.push((left, entity));
             } else {
                 said.lose("a kept record found its place taken and is lost");
             }
+        }
+        // The piles on the places taken go, each whole, as if the file did not have them.
+        if let Some(standing) = &standing {
+            let before = self.entities.len() + back.len();
+            self.entities.retain(|e| !standing.gives_way(cat, e, None));
+            let mut n = 0..;
+            back.retain(|(_, e)| !standing.gives_way(cat, e, n.next()));
+            self.carried.gave_way = (before - self.entities.len() - back.len()) as u32;
         }
         self.carried.back = Back {
             back: back.len() as u32,
@@ -668,6 +715,8 @@ impl Zoo {
 pub(crate) mod exhibit;
 #[cfg(test)]
 pub(crate) mod fence_tests;
+#[cfg(test)]
+mod litter_tests;
 #[cfg(test)]
 mod staff_tests;
 #[cfg(test)]

@@ -182,6 +182,8 @@ pub(crate) struct Carried {
     pub came: Vec<u32>,
     /// How many exhibit records of the file this load keeps: these exhibits opened now.
     pub opened: u32,
+    /// How many piles (litter, dung, food) the last bring-back took out for the records it put back.
+    pub gave_way: u32,
 }
 
 /// What a load did with the records missing mods left.

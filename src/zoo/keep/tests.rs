@@ -102,7 +102,7 @@ fn file(things: Things) -> Vec<u8> {
 /// What a list holds of its entities that the load decides: the names, the id and the place.
 type Row = (String, String, u32, i32, i32);
 
-fn list(zoo: &Zoo) -> Vec<Row> {
+pub(super) fn list(zoo: &Zoo) -> Vec<Row> {
     let of = |e: &Entity| {
         let c = e.common.as_ref().unwrap();
         (e.class.clone(), e.subtype.clone(), c.id, c.x, c.y)
@@ -111,7 +111,7 @@ fn list(zoo: &Zoo) -> Vec<Row> {
 }
 
 /// A file saved by the Enhanced version, with what its zoo keeps.
-fn saved(zoo: &Zoo) -> Vec<u8> {
+pub(super) fn saved(zoo: &Zoo) -> Vec<u8> {
     let extra = crate::zoo::Extra {
         keep: zoo.carried.keep.clone(),
         ..Default::default()
@@ -288,8 +288,8 @@ fn what_was_built_on_the_place_wins_and_the_record_is_lost() {
             no_room: 0
         }
     );
-    // A food on a quadrant of the 2 by 2 zebra food at (3, 3): the zebra food is lost, the rest stays.
-    let (ids, back) = after(vec![built("food", "old", 9000, (3, 3))]);
+    // A shed on a quadrant of the 2 by 2 zebra food at (3, 3): the zebra food is lost, the rest stays.
+    let (ids, back) = after(vec![built("building", "shed", 9000, (3, 3))]);
     assert_eq!(
         back,
         Back {
@@ -302,7 +302,7 @@ fn what_was_built_on_the_place_wins_and_the_record_is_lost() {
     let (ids, back) = after(vec![built("paths", "walk", 9001, (5, 5))]);
     assert_eq!(back.no_room, 1);
     assert!(ids.contains(&9001) && !ids.contains(&12));
-    let (ids, back) = after(vec![built("food", "old", 9002, (5, 5))]);
+    let (ids, back) = after(vec![built("building", "shed", 9002, (5, 5))]);
     assert_eq!(back.no_room, 1);
     assert!(ids.contains(&9002) && !ids.contains(&12));
     // A path made since under the 2 by 2 food at (3, 6): the food is lost.
@@ -310,7 +310,7 @@ fn what_was_built_on_the_place_wins_and_the_record_is_lost() {
     assert_eq!(back.no_room, 1);
     assert!(ids.contains(&9003) && !ids.contains(&15));
     // A fence slot or an unrelated tile: nothing is lost.
-    let (_, back) = after(vec![built("food", "old", 9004, (7, 7))]);
+    let (_, back) = after(vec![built("building", "shed", 9004, (7, 7))]);
     assert_eq!(
         back,
         Back {
@@ -825,14 +825,14 @@ fn a_waiting_crate_is_tested_like_an_object() {
         }));
         e
     };
-    let live = Zoo::parse_in(&file(&[thing("food", "old", 1, (3, 3))]), &with).unwrap();
+    let live = Zoo::parse_in(&file(&[thing("building", "shed", 1, (3, 3))]), &with).unwrap();
     let test = |e: &Entity| {
         let shape = shape_of(&with, e).unwrap();
-        Standing::of(&live, &with).take(e, &shape, 7777)
+        Standing::of(&live, &with).take(e, &shape, 7777, 0)
     };
     // The unit stands on a tile that something holds: a unit shares it.
     assert!(test(&entity(false)));
-    // The crate of 3 by 3 half tiles takes the quadrant the food holds: no room.
+    // The crate of 3 by 3 half tiles takes the quadrants the shed holds: no room.
     assert!(!test(&entity(true)));
 }
 

@@ -226,3 +226,15 @@ fn the_language_comes_from_the_libraries_and_is_kept_without_opening_the_game() 
         assert_eq!(super::french(&dir.0), french, "{language} kept");
     }
 }
+
+#[test]
+fn a_game_folder_without_libraries_has_the_shipped_language_whatever_the_locale() {
+    use crate::fixtures::TempDir;
+    let dir = TempDir::new("french-no-library");
+    // Not a game yet: the system locale decides, and that is not kept.
+    assert!(super::french_with(&dir.0, Some("fr_CH.UTF-8")));
+    assert!(!super::french_with(&dir.0, Some("en_US.UTF-8")));
+    dir.write("zoo.ini", b"");
+    assert!(!super::french_with(&dir.0, Some("fr_CH.UTF-8")));
+    assert!(!super::french_with(&dir.0, None));
+}

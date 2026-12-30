@@ -327,35 +327,51 @@ impl Scene {
         self.take(o, self.objects[o].footprint)
     }
 
-    /// The quadrants (tile, slot) that `obj` takes with the footprint `fp`, along its own axes,
-    /// when every one is on the map and free.
-    fn wanted(&self, obj: &Object, fp: (i32, i32)) -> Option<Vec<(usize, usize)>> {
-        let (fx, fy) = fp;
+    /// The quadrants (tile, slot) of the footprint `fp` of `obj`, along its own axes, each `None` off
+    /// the map; `None` for a footprint no object has.
+    fn quadrants_of(
+        &self,
+        obj: Object,
+        fp: (i32, i32),
+    ) -> Option<impl Iterator<Item = Option<(usize, usize)>>> {
+        let (x, y) = (i64::from(obj.x), i64::from(obj.y));
         // The footprint is given along the object's own axes; it turns with the facing.
-        let (fx, fy) = if !obj.facing.is_multiple_of(4) {
-            (fy, fx)
-        } else {
-            (fx, fy)
+        let (fx, fy) = match obj.facing.is_multiple_of(4) {
+            true => fp,
+            false => (fp.1, fp.0),
         };
         if !(1..=MAX_FOOTPRINT).contains(&fx) || !(1..=MAX_FOOTPRINT).contains(&fy) {
             return None;
         }
-        let mut wanted = Vec::with_capacity((fx * fy) as usize);
-        for j in 0..fy {
-            for i in 0..fx {
-                let px = i64::from(obj.x) - 16 * i64::from(fx - 1) + 32 * i64::from(i);
-                let py = i64::from(obj.y) - 16 * i64::from(fy - 1) + 32 * i64::from(j);
-                let (cx, cy) = (px.div_euclid(32), py.div_euclid(32));
-                let tile = i32::try_from(cx >> 1)
-                    .ok()
-                    .zip(i32::try_from(cy >> 1).ok())
-                    .and_then(|(tx, ty)| self.index(tx, ty))?;
-                let slot = ((cy & 1) * 2 + (cx & 1)) as usize;
-                self.quad[tile][slot].is_none().then_some(())?;
-                wanted.push((tile, slot));
-            }
-        }
-        Some(wanted)
+        let of = move |(i, j)| {
+            let px = x - 16 * i64::from(fx - 1) + 32 * i64::from(i);
+            let py = y - 16 * i64::from(fy - 1) + 32 * i64::from(j);
+            let (cx, cy) = (px.div_euclid(32), py.div_euclid(32));
+            let tile = i32::try_from(cx >> 1)
+                .ok()
+                .zip(i32::try_from(cy >> 1).ok())
+                .and_then(|(tx, ty)| self.index(tx, ty))?;
+            Some((tile, ((cy & 1) * 2 + (cx & 1)) as usize))
+        };
+        Some(
+            (0..fy)
+                .flat_map(move |j| (0..fx).map(move |i| (i, j)))
+                .map(of),
+        )
+    }
+
+    /// The quadrants (tile, slot) on the map under `obj`, a fixed object, taken or not.
+    pub(crate) fn quadrants_under(&self, obj: Object) -> impl Iterator<Item = (usize, usize)> {
+        let all = self.quadrants_of(obj, obj.footprint);
+        all.into_iter().flatten().flatten()
+    }
+
+    /// The quadrants (tile, slot) that `obj` takes with the footprint `fp`, along its own axes,
+    /// when every one is on the map and free.
+    fn wanted(&self, obj: &Object, fp: (i32, i32)) -> Option<Vec<(usize, usize)>> {
+        self.quadrants_of(*obj, fp)?
+            .map(|at| at.filter(|&(tile, slot)| self.quad[tile][slot].is_none()))
+            .collect()
     }
 
     /// Takes the quadrants of the footprint `fp` of object `o`, along its own axes, all or none.
