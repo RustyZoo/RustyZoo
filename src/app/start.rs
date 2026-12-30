@@ -204,11 +204,7 @@ impl App<'_> {
         self.pause_to(false);
         self.zoom_check();
         self.view_sync();
-        // The buildings with users are heard from the stored camera, before the first step.
-        if let Some(game) = &mut self.game {
-            game.world.units.hearing = game.hearing();
-            crate::building::use_sound::loaded(&mut game.world, self.renderer.catalogue());
-        }
+        self.used_heard();
         let scenario = file.and_then(|f| Scenario::prepare(self.renderer.vfs(), &f));
         // The scenario resumes first (its triggers, then the goal states), then the research
         // section completes the programs over their availability, then the ini rewards (7.3).
@@ -249,6 +245,15 @@ impl App<'_> {
         self.name_exhibits(saved);
         self.say_definitions_cut();
         Ok(())
+    }
+
+    /// The buildings loaded with users are heard from the stored camera, before the first step
+    /// (guest buildings 10.2 point 2).
+    fn used_heard(&mut self) {
+        if let Some(game) = &mut self.game {
+            game.world.units.hearing = game.hearing();
+            crate::building::use_sound::loaded(&mut game.world, self.renderer.catalogue());
+        }
     }
 
     /// The states for the goals of `scenario`: they go to the goals by name when the file knows the

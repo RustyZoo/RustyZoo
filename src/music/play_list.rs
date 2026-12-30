@@ -4,7 +4,7 @@
 //! ask, and nothing of this reaches the game, its hash or a replay.
 
 use super::{LoopTurn, START_LIMIT};
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 /// The sweep comes once more than this of unpaused time has gone by, in milliseconds.
 const SWEEP_MS: u64 = 2000;
@@ -17,7 +17,7 @@ const AMBIENT_MS: u64 = 1000;
 /// of the program.
 #[derive(Debug, Default)]
 pub struct PlayList {
-    listed: HashSet<String>,
+    listed: BTreeSet<String>,
     now: u64,
     since: u64,
     next: u64,
