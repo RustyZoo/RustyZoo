@@ -120,8 +120,16 @@ impl Cx<'_, '_> {
         true
     }
 
-    /// 0x79 complete: the goal is cleared and the wandered flag goes up (guests 8).
+    /// 0x79 complete (goals 11.10 point 4): only the record is cleared and the wandered flag goes up.
+    /// The path, the walk and the building target stay, so the guest walks on and `bSick` waits for
+    /// the end of its walk.
     pub(super) fn sick_done(&mut self) {
+        self.set_task(super::NONE, 0, 0, None);
+        self.unit.goal.wandered = true;
+    }
+
+    /// 0x6d and 0x81 complete (goals 11.4, 11.12): the reset, then the wandered flag goes up.
+    pub(super) fn stand_over(&mut self) {
         self.reset();
         self.unit.goal.wandered = true;
     }
