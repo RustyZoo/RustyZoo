@@ -21,7 +21,7 @@ The launcher opens it for you: press **Mods**, then **Open the folder**. The sam
 
 ## Typing a command
 
-Three steps of this guide use a command of RustyZoo. Open a terminal in the folder of your mod: on Windows, right-click in the folder and choose "Open in Terminal". The commands below begin with `rustyzoo`. If the terminal does not know that word, write the full path of the program in its place:
+Some steps of this guide use a command of RustyZoo. Open a terminal in the folder of your mod: on Windows, right-click in the folder and choose "Open in Terminal". The commands below begin with `rustyzoo`. If the terminal does not know that word, write the full path of the program in its place:
 
 - Windows: the path of `rustyzoo.exe`, for example `& "C:\Games\RustyZoo\rustyzoo.exe"` (the `&` is needed in PowerShell)
 - macOS: `/Applications/RustyZoo.app/Contents/MacOS/rustyzoo`
@@ -131,6 +131,34 @@ A saved zoo does not hold your object, only its word and where it stands. So:
 - Renaming the `.ucs` file is not. The tubs of older zoos are missing, as if the mod was gone.
 - Without the mod, a zoo opens without the tubs, and a message counts them. The Enhanced version keeps them in the save and puts them back when the mod is back. The Original version loses them at the next save, as the 2001 game does. RustyZoo keeps a copy of the old zoo before that save. [More about it](usage.md#a-zoo-opened-without-its-mods).
 
+## Changing one value of a file
+
+A patch changes some lines of a file of the game and leaves the rest as it is. It works in the Enhanced version only: the Original version and the 2001 game ignore it.
+
+A patch has the path and name of the file it changes, with `.patch` at the end. To change the price of the lion, make a mod with the text file `animals/lion.ai.patch`:
+
+```
+[f/Characteristics/Integers]
+cPurchaseCost = 500
+```
+
+To find what to write, print the file with `rustyzoo cat animals/lion.ai`. Look for the line to change, then go up to the first line in square brackets: that is its section. Copy both exactly, with the same capital letters. Some things are lists, with the same word on several lines of a section. The patch replaces the whole list, so write all its lines, also the ones that stay the same.
+
+A mistake in the section or the word changes nothing in the game, and no command tells you. `check-mods` only sees a wrong file name. So check it yourself, in the folder of the mod:
+
+```
+rustyzoo --mods .. which animals/lion.ai
+rustyzoo --mods .. cat animals/lion.ai
+```
+
+The two dots mean the folder above, `Mods`, with all the mods in it. `which` must name your file after "patched by", and `cat` must print the new value.
+
+Two mods can change the same file. When both change the same line, the one higher in the list wins.
+
+A patch holds only your own lines, so you can share it: put the folder `animals` in the ZIP file.
+
+Give a new object files of its own, as in this guide. Do not add it through a patch of a list of the game: a zoo opened without the mod could then not say which mod is missing.
+
 ## Replacing a file of the game
 
 A file in your mod with the same path and name as one of the game is used in its place. Three commands help to find it, here for the lion:
@@ -141,9 +169,9 @@ rustyzoo which animals/lion.ai
 rustyzoo cat animals/lion.ai
 ```
 
-`ls` lists names, `which` says where a file comes from, and `cat` prints it. To take a file out, copy the archive that `which` names to another folder, change its ending from `.ztd` to `.zip` and open it. For new pictures, give `make-ani` the name that the game uses. The whole file is replaced: if two mods change the same file, only the first one in the list counts.
+`ls` lists names, `which` says where a file comes from, and `cat` prints it. To take a file out, copy the archive that `which` names to another folder, change its ending from `.ztd` to `.zip` and open it. For new pictures, give `make-ani` the name that the game uses. The whole file is replaced: if two mods change the same file, only the first one in the list counts. To change a few values, a patch is better.
 
-A changed copy of a definition file is still mostly the work of the people who made the game. Keep it for yourself.
+A changed copy of a definition file is still mostly the work of the people who made the game. Keep it for yourself. A patch can be shared.
 
 ## Animals and buildings
 
