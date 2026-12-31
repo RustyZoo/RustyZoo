@@ -70,16 +70,15 @@ fn the_list_of_the_selector_has_room_for_the_mods_row() {
     for dir in dirs.iter().flatten() {
         let mut ui = interface(dir);
         // An install without expansions has no selector.
-        if ui.tree.find(crate::build::SELECTOR_LIST).is_none() {
+        let Some(list) = ui.tree.find(crate::build::SELECTOR_LIST) else {
             continue;
-        }
+        };
         let texts = ["All", "Zoo Tycoon", "Dinosaur Digs", "Marine Mania", "Mods"];
         let row = |t: &str| Row {
             text: t.into(),
             ..Row::default()
         };
         ui.set_rows(crate::build::SELECTOR_LIST, texts.map(row).into());
-        ui.set_top(crate::build::SELECTOR_LIST, 1);
-        assert_eq!(ui.top(crate::build::SELECTOR_LIST), 0, "nothing to scroll");
+        assert_eq!(ui.extent(list), Some((0, 5)), "nothing to scroll");
     }
 }

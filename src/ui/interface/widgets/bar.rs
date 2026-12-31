@@ -44,7 +44,7 @@ impl Interface {
 
     /// The largest first line or row of a scrolled owner, and how many it shows from the first
     /// one it shows now.
-    pub(super) fn extent(&mut self, owner: usize) -> Option<(usize, usize)> {
+    pub(crate) fn extent(&mut self, owner: usize) -> Option<(usize, usize)> {
         match &self.tree.elements[owner].kind {
             Kind::ListBox(l) => {
                 let top = l.rows.top;
