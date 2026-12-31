@@ -21,13 +21,17 @@ We love this game and want it to keep running on today's computers, unchanged: s
 
 ## Where we are
 
-RustyZoo is not finished, but you can already play a freeform zoo.
+You can play the whole game: freeform zoos, tutorials and scenarios, up to the win. What is left are [small differences](https://github.com/RustyZoo/RustyZoo/issues?q=is%3Aopen+label%3Aparity-edge) with the original, and what we add to it.
 
 | | Feature |
 | :---: | --- |
-| ✅ | Main menu, freeform maps, starting cash |
-| 🚧 | Research, scenarios, awards and translations |
-| 🔜 | Ready-to-run downloads for Windows, macOS and Linux |
+| ✅ | Freeform maps, tutorials, scenarios, research, awards and saved games |
+| ✅ | The game in the language of your copy (Chinese, Japanese and Korean letters [do not show yet](https://github.com/RustyZoo/RustyZoo/issues/1279)) |
+| ✅ | [Ready-to-run downloads](https://github.com/RustyZoo/RustyZoo/releases/latest) for Windows, macOS and Linux |
+| ✅ | Mods made by fans, added from the launcher |
+| 🚧 | The [web](docs/web.md) version, which you can [play now](https://rustyzoo.com/play/), and the [iPad and iPhone](docs/ios.md) version |
+| 🚧 | The Enhanced version: wide screens, gamepad, autosaves, faster game speeds, streaming with your viewers |
+| 🔜 | [Multiplayer](https://github.com/RustyZoo/RustyZoo/issues/447) and [Android](https://github.com/RustyZoo/RustyZoo/issues/253) |
 
 Each step is compared with the original, picture by picture, in the [screenshots repository](https://github.com/RustyZoo/screenshots).
 

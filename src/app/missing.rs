@@ -499,4 +499,4 @@ mod keep_tests;
 #[cfg(test)]
 mod names_tests;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

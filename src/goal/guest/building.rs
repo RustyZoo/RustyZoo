@@ -194,7 +194,12 @@ impl Cx<'_, '_> {
         let Some(t) = self.tile_at(p) else {
             return false;
         };
-        if Some(t) != self.tile() && !self.return_walk(true, false) {
+        // An entrance on the unit's own tile is a walk like any other: the path becomes that tile
+        // (pathfinding 3.1 point 4), so an older walk does not carry the unit away from it.
+        if Some(t) == self.tile() && !self.path_to(t, false) {
+            return false;
+        }
+        if !self.return_walk(true, false) {
             return false;
         }
         self.set_task(if kind.direct { ENTRANCE } else { GO }, 0, b, Some(t));
