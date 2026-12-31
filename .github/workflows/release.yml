@@ -709,8 +709,8 @@ jobs:
 
   # The web build (docs/web.md), played at https://rustyzoo.com/play/: no game files, the player drops
   # their own folder. The zip holds the files of target/web at its root (relative URLs only, so any
-  # sub-path serves it) and the licence notices. The website takes the zip from the release. Emscripten
-  # is pinned as in ci.yml (keep the two equal). A failed web job does not stop the feed.
+  # sub-path serves it), the module of the website's tools in tools/, and the licence notices. The
+  # website takes the zip from the release. Emscripten is pinned as in ci.yml (keep the two equal). A failed web job does not stop the feed.
   web:
     name: web
     needs: changelog
