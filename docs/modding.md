@@ -70,7 +70,7 @@ rustyzoo make-ani pictures/idle . --name objects/rzflowertub/idle --anchor "20,5
 rustyzoo make-ani pictures/icon . --name objects/rzflowertub/icon
 ```
 
-The dot means "here". Each line makes a folder with the name you give: `objects/rzflowertub/idle` and `objects/rzflowertub/icon`.
+For an object of your own, write its word in place of `rzflowertub`. The dot means "here". Each line makes a folder with the name you give: `objects/rzflowertub/idle` and `objects/rzflowertub/icon`.
 
 `--anchor` is the point of the picture that stands on the middle of its ground, counted in pixels from the left and from the top. For the tub it is the middle of its bottom: 20 from the left, 56 from the top. If your object floats or sits beside its place, change these two numbers. The icon needs no anchor.
 
