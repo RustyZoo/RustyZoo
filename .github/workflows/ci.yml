@@ -499,6 +499,8 @@ jobs:
           source ~/emsdk/emsdk_env.sh
           web/build.sh
           ls -l target/web
+      - name: Size of the tools module
+        run: ci/check-tools-size.sh
 
   # The iOS app for the simulator and for a device (docs/ios.md): unsigned, with no game files (the player
   # brings their own), so it only has to build. Kept as artifacts: the simulator one to try on a Mac, the

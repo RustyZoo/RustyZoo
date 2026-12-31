@@ -38,9 +38,7 @@ mod tests {
     fn the_answer_is_the_report_even_on_no_bytes() {
         for bytes in [&b""[..], b"TZFB\x01\0\0\0"] {
             // SAFETY: a slice, and the text is read before the next call.
-            let text = unsafe {
-                CStr::from_ptr(rustyzoo_save_report(bytes.as_ptr(), bytes.len()))
-            };
+            let text = unsafe { CStr::from_ptr(rustyzoo_save_report(bytes.as_ptr(), bytes.len())) };
             assert_eq!(text.to_str(), Ok(&*rustyzoo::zoo::report(bytes)));
         }
     }

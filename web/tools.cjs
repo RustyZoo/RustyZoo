@@ -44,6 +44,7 @@ function madeUp() {
 }
 
 (async () => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME });
   // Any file is served under a folder, as the site does.
   const server = http.createServer((req, res) => {
     const file = path.join(dir, path.normalize(new URL(req.url, 'http://x').pathname).replace(/^\/sub/, ''));
@@ -55,7 +56,6 @@ function madeUp() {
     });
   });
   await new Promise((done) => server.listen(0, '127.0.0.1', done));
-  const browser = await chromium.launch({ executablePath: process.env.CHROME });
   try {
     const page = await browser.newPage();
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
