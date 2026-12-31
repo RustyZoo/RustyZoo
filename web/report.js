@@ -1,5 +1,5 @@
 // Sends the bug reports of the game (F8) with `fetch`, since the web build has no sockets. It is a
-// library of the Emscripten link (`.cargo/config.toml`), not a script of the page: the engine
+// library of the Emscripten link (`build.rs`), not a script of the page: the engine
 // (src/crash/browser.rs) starts a post with `rustyzoo_post_start` and asks for its answer with
 // `rustyzoo_post_poll`, at each turn of its loop. The server must answer the browser's preflight
 // (CORS) for the page's origin. See docs/web.md.
