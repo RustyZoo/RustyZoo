@@ -1,6 +1,6 @@
-//! What a guest meets on its way: litter, which it walks over (pathfinding 4.3), and a building it
-//! takes whose entrance is the very tile it is on
-//! (pathfinding 3.1 point 4, guest buildings 6.2 point 3): the walk it was on ends there.
+//! What a guest meets on its way: a building it takes while on the very tile of its entrance, where
+//! the walk it was on ends (pathfinding 3.1 point 4, guest buildings 6.2 point 3), and litter, which
+//! it walks over (pathfinding 4.3).
 
 use super::*;
 use crate::goal::HABITAT;
