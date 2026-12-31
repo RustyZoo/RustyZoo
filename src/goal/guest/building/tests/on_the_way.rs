@@ -136,3 +136,44 @@ fn a_dropped_piece_takes_its_place_as_a_loaded_one_does() {
         assert_eq!(w.shape(at), loaded, "{ini:?}");
     }
 }
+
+/// A stand with two slots of one place each, the entrance of the first at (5, 6) and of the other
+/// at (5, 4).
+const TWO: &str = "[Characteristics/Integers]\ncCapacity=2\ncTimeInside=3\n[Satisfies]\nbuilding\n\
+    food\n[slots]\nname=near\nname=far\n[near]\nslotpos=0\nslotpos=0\nentrpos=0\nentrpos=48\n\
+    exitpos=0\nexitpos=48\ncapacity=1\n[far]\nslotpos=0\nslotpos=0\nentrpos=0\nentrpos=-48\n\
+    exitpos=0\nexitpos=-48\ncapacity=1\n";
+
+#[test]
+fn a_guest_whose_slot_is_taken_on_the_way_finds_the_building_crowded_and_forgets_it() {
+    // Guest buildings 6.9.5 point 2: the other slot is free, and is not taken. At the end of the
+    // walk (0x66) and at the entrance (0x67).
+    for arrived in [GO, ENTRANCE] {
+        let (cat, mut w, mut money) = (types_with(TWO), zoo(), Money::default());
+        let mut s = game();
+        hungry(&mut w);
+        with_cx(&cat, &mut w, |cx| cx.seek("food"));
+        assert_eq!(guest(&w).slot, 0);
+        until(&mut s, &cat, &mut w, &mut money, 600, |w| {
+            tile(w) == (5, 6) || task(w) == ENTRANCE
+        });
+        with_cx(&cat, &mut w, |cx| {
+            let kind = cx.building(7).unwrap().1;
+            let live = cx.world.units.buildings.entry(7);
+            live.or_insert_with(|| Live::new(&kind))
+                .users
+                .push((99, 0, 1_000_000));
+            match arrived {
+                GO => cx.building_arrived(),
+                _ => cx.entrance_arrived(),
+            }
+        });
+        let g = guest(&w);
+        assert_eq!(
+            (task(&w), g.building, g.slot, g.need),
+            (0, 0, NO_SLOT, None)
+        );
+        assert!(w.units.get(1).unwrap().goal.wandered);
+        assert_eq!(thoughts(&w)[0], CROWDED);
+    }
+}
