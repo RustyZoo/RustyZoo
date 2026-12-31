@@ -388,6 +388,13 @@ impl State {
         self.log = Some(page);
     }
 
+    /// Opens the Mods page; the mods are checked with the game when there is one.
+    fn open_mods(&mut self, user: Option<&Path>) {
+        let game = self.folder.clone().filter(|_| self.language.is_some());
+        let page = modpage::Page::opened(user, self.back);
+        self.mods = Some(page.checked(game, &self.checker));
+    }
+
     /// The mouse wheel: `by` lines down on the page shown (the notes, the Changelog or the license).
     fn scroll(&mut self, by: i32, fonts: &Fonts, (n, extra): (usize, i32)) {
         if self.offer.is_some() {
@@ -648,11 +655,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                 Some(Hit::Back) if state.mods.iter_mut().any(modpage::Page::cancel) => {}
                 Some(Hit::Back) => (state.log, state.settings, state.mods) = (None, None, None),
                 Some(Hit::Settings) => state.settings = Some(settings::Page::open(user)),
-                Some(Hit::Mods) => {
-                    let page = modpage::Page::opened(user, state.back);
-                    let game = state.folder.clone().filter(|_| state.language.is_some());
-                    state.mods = Some(page.checked(game, &state.checker));
-                }
+                Some(Hit::Mods) => state.open_mods(user),
                 Some(Hit::Report) => {
                     let form = (&video, &mut pump, state.folder.as_deref());
                     if report(form, (&mut canvas, &texture, &layout)) {

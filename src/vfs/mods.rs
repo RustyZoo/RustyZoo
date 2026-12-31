@@ -21,7 +21,7 @@ pub(super) fn archives_of(files: &HashMap<String, PathBuf>) -> Vec<PathBuf> {
 }
 
 /// Whether the file name `name`, in any letter case, is that of an archive.
-pub(crate) fn is_archive(name: &str) -> bool {
+pub fn is_archive(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     name.ends_with(".ztd") || name.ends_with(".zip")
 }

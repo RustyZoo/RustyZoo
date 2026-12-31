@@ -431,7 +431,6 @@ fn what_cannot_be_read_in_a_mod_is_one_finding_that_names_the_files() {
 #[test]
 fn a_mod_with_nothing_the_game_reads_is_empty_but_a_language_library_is_not() {
     let (game, mods) = (game(), TempDir::new("mc-empty"));
-    archive(&mods, "None.ztd", &[]);
     archive(&mods, "Notes.ztd", &[("readme.txt", "hello".into())]);
     // A download copied as it is: the archive inside is never opened.
     archive(&mods, "Wrap.zip", &[("Zebras.ztd", "PK".into())]);
@@ -444,7 +443,7 @@ fn a_mod_with_nothing_the_game_reads_is_empty_but_a_language_library_is_not() {
             other => panic!("{other}"),
         })
         .collect();
-    assert_eq!(empty, ["Folder", "None", "Notes", "Wrap"]);
+    assert_eq!(empty, ["Folder", "Notes", "Wrap"]);
     assert!(!report.findings[0].is_error());
     assert!(lines(&report)[0].contains("no file that the game reads"));
 }

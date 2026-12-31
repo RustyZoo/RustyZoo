@@ -502,8 +502,8 @@ fn the_pictures_of_the_page() {
     write(&many.mods().join(nothing).join("notes.txt"), b"hi");
     many.broken(&format!("{LONG} 0.ztd"));
     // (picture, mods, the row pointed at, whether its page is open, the questions asked, width)
-    let shots: [(&str, &Dirs, Option<&str>, bool, bool, u32); 9] = [
-        ("1-no-problem", &none, None, false, true, 960),
+    let shots = [
+        ("1-no-problem", &none, None::<&str>, false, true, 960),
         ("2-damaged", &damaged, None, false, true, 960),
         (
             "2-damaged-pointed",
