@@ -16,6 +16,7 @@ use crate::world::World;
 mod after;
 mod inside;
 mod ladder;
+mod on_the_way;
 mod placed;
 mod ride;
 mod shortcut;

@@ -16,9 +16,8 @@ use crate::sim::Rng;
 /// number as the one an exhibit posts for what an emptied exhibit leaves).
 pub(crate) const DUNG: u16 = 10032;
 use crate::entity::EntityType;
-use crate::render::order::Kind;
 use crate::unit::{Ctx, Part, Unit};
-use crate::world::{Shape, World};
+use crate::world::World;
 use crate::zoo::{Common, Entity};
 
 /// Puts a scenery object of type `ty`, named `(class, type, subtype)`, in the middle of tile
@@ -93,18 +92,8 @@ fn place(
         body_size: None,
         common: Some(common),
     };
-    let shape = Shape {
-        kind: Kind::Fixed,
-        footprint: (ty.footprint[0], ty.footprint[1]),
-        fence: false,
-        wall: false,
-        gate: false,
-        gated: false,
-        tank: crate::render::tank_kind(ty),
-        walkable: (false, false),
-        forms: None,
-        rubbleable: false,
-    };
+    // As a loaded one: units walk through litter and dung (`walkable`, pathfinding 4.3).
+    let shape = crate::render::shape_as(&entity, ty);
     world.add_rated(entity, Some(shape), rated).is_some()
 }
 
