@@ -1334,34 +1334,34 @@ fn rich_with(v: u32, show: bool) -> Vec<u8> {
     file_with(v, 3, 3, &habitats, &ents, show.into())
 }
 
-#[test]
-fn hostile_input_never_panics() {
+/// Hands `each` a good file of each of the `versions`, cut and changed at every place, and files of junk.
+pub(super) fn hostile(versions: &[u32], mut each: impl FnMut(&[u8])) {
     let mut state = 0x9e3779b97f4a7c15;
-    for v in [38, 45, 60, 70, 84, 97, 101, 106] {
+    for &v in versions {
         let good = rich(v);
-        let _ = Zoo::parse(&good);
+        each(&good);
         for len in 0..good.len() {
-            let _ = Zoo::parse(&good[..len]);
+            each(&good[..len]);
         }
         for at in 0..good.len() {
             for value in [0x00, 0x01, 0x7f, 0x80, 0xff] {
                 let mut bad = good.clone();
                 bad[at] = value;
-                let _ = Zoo::parse(&bad);
+                each(&bad);
             }
         }
         // Two adjacent extreme values, to reach products of counts.
         for at in 0..good.len().saturating_sub(8) {
             let mut bad = good.clone();
             bad[at..at + 8].fill(0xff);
-            let _ = Zoo::parse(&bad);
+            each(&bad);
         }
         // Extreme counts and sizes at every position, aligned or not.
         for at in 0..good.len().saturating_sub(4) {
             for value in [u32::MAX, i32::MAX as u32, 4096, 4095, 1 << 24, 0x1000_0000] {
                 let mut bad = good.clone();
                 bad[at..at + 4].copy_from_slice(&value.to_le_bytes());
-                let _ = Zoo::parse(&bad);
+                each(&bad);
             }
         }
         for _ in 0..300 {
@@ -1370,14 +1370,21 @@ fn hostile_input_never_panics() {
                 let at = next(&mut state) as usize % bad.len();
                 bad[at] = next(&mut state) as u8;
             }
-            let _ = Zoo::parse(&bad);
+            each(&bad);
         }
     }
     for len in [0, 1, 7, 8, 12, 100] {
         let mut junk: Vec<u8> = b"TZFB\x6a\0\0\0".to_vec();
         junk.extend((0..len).map(|_| next(&mut state) as u8));
-        let _ = Zoo::parse(&junk);
+        each(&junk);
     }
+}
+
+#[test]
+fn hostile_input_never_panics() {
+    hostile(&[38, 45, 60, 70, 84, 97, 101, 106], |bytes| {
+        let _ = Zoo::parse(bytes);
+    });
 }
 
 #[test]
@@ -1828,7 +1835,7 @@ fn a_zoo_that_was_not_read_from_a_file_is_not_written() {
 }
 
 /// An entity made in play: no body was read for it.
-fn made(class: &str, subtype: &str, common: Common) -> Entity {
+pub(super) fn made(class: &str, subtype: &str, common: Common) -> Entity {
     Entity {
         class: class.into(),
         type_name: "t".into(),
@@ -1838,7 +1845,7 @@ fn made(class: &str, subtype: &str, common: Common) -> Entity {
     }
 }
 
-fn new_animal() -> AnimalRecord {
+pub(super) fn new_animal() -> AnimalRecord {
     let mut counters = [None; 16];
     for (i, at) in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14]
         .iter()

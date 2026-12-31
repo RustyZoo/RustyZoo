@@ -110,6 +110,7 @@ pub fn run(args: Vec<OsString>) -> Result<(), CliError> {
             maps::movie_info(data_dir, source, Some((k, Path::new(dir))))
         }
         ["check-maps"] => maps::check_maps(&open_game(data_dir)?),
+        ["save-report", file] => files::save_report(Path::new(file)),
         ["check-exhibits", map] => maps::check_exhibits(&open_game(data_dir)?, map),
         ["check-rating", map] => maps::check_rating(&open_game(data_dir)?, map),
         ["render-ani", member, dir] => {
@@ -223,6 +224,7 @@ const COMMANDS: &[&str] = &[
     "which",
     "movie-info",
     "check-maps",
+    "save-report",
     "check-exhibits",
     "check-rating",
     "render-ani",
