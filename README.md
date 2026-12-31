@@ -81,6 +81,8 @@ RustyZoo never writes into your game folder. Your settings and saved games go to
 
 Every command, option and test tool is described in [docs/usage.md](docs/usage.md).
 
+To make a mod, start with [docs/modding.md](docs/modding.md): it goes from an empty folder to an object that can be bought in the game.
+
 ## Similar projects
 
 Other people are bringing Zoo Tycoon back too. Have a look:

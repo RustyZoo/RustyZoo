@@ -53,9 +53,9 @@ To follow with the sample, copy `examples/mods/flower-tub` into `Mods`: it has t
 
 Save both pictures as `all.png`, one in `pictures/idle` and one in `pictures/icon`.
 
-**The picture on the map.** The view looks down from the side. A tile of the ground is a diamond 64 pixels wide and 32 high, and a quarter of a tile is 32 wide and 16 high. The sample is 40 x 64 pixels and its tub fits on a quarter of a tile. Leave the background transparent. A pixel is either there or not: soft edges and half-transparent shadows become hard.
+On the map, the view looks down from the side. A tile of the ground is a diamond 64 pixels wide and 32 high, and a quarter of a tile is 32 wide and 16 high. The sample is 40 x 64 pixels and its tub fits on a quarter of a tile. Leave the background transparent. A pixel is either there or not: soft edges and half-transparent shadows become hard.
 
-**The icon.** Draw it 45 x 32 pixels, with a background. A larger picture covers the buttons beside it.
+Draw the icon 45 x 32 pixels, with a background. A larger picture covers the buttons beside it.
 
 Each picture may have at most 255 colours. If it has more, `make-ani` says how many: use the "indexed colours" or "reduce colours" command of your paint program.
 
@@ -66,7 +66,7 @@ One picture is enough when the object looks the same from every side. For a benc
 In the folder of the mod, type:
 
 ```
-rustyzoo make-ani pictures/idle . --name objects/rzflowertub/idle --anchor 20,56
+rustyzoo make-ani pictures/idle . --name objects/rzflowertub/idle --anchor "20,56"
 rustyzoo make-ani pictures/icon . --name objects/rzflowertub/icon
 ```
 
@@ -84,7 +84,7 @@ Copy [rzflowertub.ucs](../examples/mods/flower-tub/scenery/rzflowertub.ucs) into
 - `cFootprintX` and `cFootprintY`, the ground it takes, counted in half tiles: 1 and 1 is a quarter of a tile, 2 and 2 is a whole tile;
 - the word under `[Member]`, the tab that sells it: `scenery`, `foliage` or `rocks`;
 - the names of the pictures under `[Animations]` and `[Icon]`. They are the names you gave to `make-ani` with the last word written twice: `objects/rzflowertub/idle` becomes `objects/rzflowertub/idle/idle.ani`. The icon is written without `.ani`;
-- the texts. `[1033]` is English and `[1036]` is French. The game takes its own language, and the one named under `[defaultLCID]` when yours has no texts in it. `cName` is the name in the buy panel. The game uses the other two when it talks about the object, for example when an animal does not like it.
+- the texts. `[1033]` is English and `[1036]` is French. The game takes its own language, and the one named under `[defaultLCID]` when yours has no texts in it. `cName` is the name in the buy panel. `cTheString` is the name inside a sentence, for example when an animal does not like the object. `cLongHelp` is a help text, which the game hardly ever shows for scenery.
 
 Leave `cNameID = 19000`. It tells the game that the texts are in this file.
 
@@ -111,9 +111,15 @@ Over the main menu the game says that objects made by players are installed. Thi
 
 Open the folder of the mod, select `objects` and `scenery`, and make a ZIP file of them. `pictures` can stay out: the game does not read it. The name of the ZIP file is the name of the mod in the launcher.
 
+On a Mac, make the ZIP file with a command, because the one of the Finder can hold hidden files that the game takes for objects:
+
+```
+zip -r flower-tub.zip objects scenery
+```
+
 The person who gets it presses **Mods**, then **Add a mod**. In a ZIP file that is copied into `Mods` by hand, `objects` and `scenery` must be at the top, not inside another folder.
 
-Never put files of the game in it, changed or not. Share what you made yourself.
+Share only what you made yourself. Never put a file of the game in it, changed or not.
 
 The files are those of the 2001 game. The flower tub works there too: we put the ZIP file in the folder `dlupdate` of the Complete Collection, and the tub was for sale and stood on the same pixels as in RustyZoo.
 
@@ -135,7 +141,7 @@ rustyzoo which animals/lion.ai
 rustyzoo cat animals/lion.ai
 ```
 
-`ls` lists names, `which` says where a file comes from, and `cat` prints it. For new pictures, give `make-ani` the name that the game uses. The whole file is replaced: if two mods change the same file, only the first one in the list counts.
+`ls` lists names, `which` says where a file comes from, and `cat` prints it. To take a file out, copy the archive that `which` names to another folder, change its ending from `.ztd` to `.zip` and open it. For new pictures, give `make-ani` the name that the game uses. The whole file is replaced: if two mods change the same file, only the first one in the list counts.
 
 A changed copy of a definition file is still mostly the work of the people who made the game. Keep it for yourself.
 
@@ -143,15 +149,15 @@ A changed copy of a definition file is still mostly the work of the people who m
 
 They work like the tub, with another ending:
 
-| Ending | Makes | Names in saved zoos |
-| --- | --- | --- |
-| `.ucs` | scenery | the name of the file |
-| `.ucb` | a building | the name of the file |
-| `.uca` | an animal: a male, a female and a young one | the name of the file |
+| Ending | Makes |
+| --- | --- |
+| `.ucs` | scenery |
+| `.ucb` | a building |
+| `.uca` | an animal: a male, a female and a young one |
 
-**A building** is sold on the `structures` tab. Its file also says who can use it, how many at once, what it sells and what that costs. Look at a small one of the game first: `rustyzoo cat scenery/building/vendfood.ai`.
+A building is sold on the `structures` tab. Its file also says who can use it, how many at once, what it sells and what that costs. Look at a small one of the game first: `rustyzoo cat scenery/building/vendfood.ai`.
 
-**An animal** is much more work. It needs pictures from five sides for each thing it does, for the male, the female and the young one, and its file says what it eats, where it likes to live and how it behaves. `[AnimPath]` names the folder of the pictures of each of the three. Begin with a file of the game, such as `animals/lion.ai`, and change one thing at a time.
+An animal is much more work. It needs pictures from five sides for each thing it does, for the male, the female and the young one, and its file says what it eats, where it likes to live and how it behaves. `[AnimPath]` names the folder of the pictures of each of the three. Begin with a file of the game, such as `animals/lion.ai`, and change one thing at a time.
 
 Fences cannot be made this way.
 

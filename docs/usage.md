@@ -388,7 +388,7 @@ On the tab "OBS and bots", "Copy the address for OBS" and "Copy the key for bots
 
 ## Mods
 
-A mod is added content: one `.ztd` or `.zip` archive, or one folder. RustyZoo never writes into the game folder, so mods go next to your saved games: the folder `Mods` beside `Saved Games` (see the table above; on iOS it is in the app's folder in the Files app).
+A mod is added content: one `.ztd` or `.zip` archive, or one folder. RustyZoo never writes into the game folder, so mods go next to your saved games: the folder `Mods` beside `Saved Games` (see the table above; on iOS it is in the app's folder in the Files app). To make one, see [modding.md](modding.md).
 
 The launcher's "Mods" button (in the row of the game version, on the first page) opens the page of the mods, with no file to edit. It lists the mods in the order of use, one line each: a box for on or off, the arrows to move it up or down (the first one wins), and Remove. The list scrolls with the mouse wheel, a finger, the arrows of the keyboard or the D-pad. Each change is kept at once and applies the next time the game starts; the Original and Enhanced versions use the same list. The web page has no Mods page.
 
