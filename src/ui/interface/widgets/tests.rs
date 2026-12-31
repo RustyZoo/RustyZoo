@@ -1139,6 +1139,15 @@ fn the_picture_behind_a_list_grows_with_its_rows_and_keeps_its_edges() {
                 .all(|c| *c == colours[1] && c[0] == c[2])
         );
     }
+    // Rows a layout sets absurdly far apart in an absurdly high list: no picture of that size.
+    let list = ui.tree.find(20).unwrap();
+    let e = &mut ui.tree.elements[list];
+    e.placed.as_mut().unwrap().dy = i32::MAX;
+    if let Kind::ListBox(l) = &mut e.kind {
+        l.spacing = i32::MAX;
+    }
+    ui.fit_pictures_to_rows(20);
+    assert_eq!(shown(&ui).0, 66);
     // A list that is not there changes nothing.
     ui.fit_pictures_to_rows(99);
 }
