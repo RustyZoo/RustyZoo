@@ -26,7 +26,7 @@ SDL3 is used only there, built from source and linked statically.
 - `autosave`: the enhanced profile's autosaves (interval, slot names, pruning) and the marker of a game being played, for the crash recovery of the main menu.
 - `savesync`: portable planner that mirrors the saved games with a synced folder (push, pull, conflict copies) from a small manifest; not wired in yet.
 - `snapshot`: the numbered JPEG or BMP file the snapshot button writes.
-- `zoo`: maps and saved games (`.zoo`): parse, write, upgrade.
+- `zoo`: maps and saved games (`.zoo`): parse, write, upgrade; `zoo::report` tells what a save holds as JSON, without the game files (the web tools).
 - `entity`, `avail`: the catalogue of entity types and animations; which types can be bought.
 - `award`, `lists`: award definitions and held awards; the scenario and freeform lists of the menu.
 

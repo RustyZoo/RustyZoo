@@ -1334,10 +1334,10 @@ fn rich_with(v: u32, show: bool) -> Vec<u8> {
     file_with(v, 3, 3, &habitats, &ents, show.into())
 }
 
-/// Hands `each` a good file of each layout, cut and changed at every place, and files of junk.
-pub(super) fn hostile(mut each: impl FnMut(&[u8])) {
+/// Hands `each` a good file of each of the `versions`, cut and changed at every place, and files of junk.
+pub(super) fn hostile(versions: &[u32], mut each: impl FnMut(&[u8])) {
     let mut state = 0x9e3779b97f4a7c15;
-    for v in [38, 45, 60, 70, 84, 97, 101, 106] {
+    for &v in versions {
         let good = rich(v);
         each(&good);
         for len in 0..good.len() {
@@ -1382,7 +1382,7 @@ pub(super) fn hostile(mut each: impl FnMut(&[u8])) {
 
 #[test]
 fn hostile_input_never_panics() {
-    hostile(|bytes| {
+    hostile(&[38, 45, 60, 70, 84, 97, 101, 106], |bytes| {
         let _ = Zoo::parse(bytes);
     });
 }

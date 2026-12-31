@@ -2,6 +2,7 @@
 //! with no game files at hand. Codes and numbers only, the words are the page's; a value the file
 //! does not hold is `null`. [`FORMAT`] changes when a field changes its name or its meaning.
 
+use std::collections::BTreeMap;
 use std::fmt::Write;
 
 use super::{Common, Entity, MAX_SIZE, Zoo, ZooError, addition};
@@ -51,6 +52,7 @@ fn read(bytes: &[u8]) -> Result<String, ZooError> {
     let shows = zoo.shows.infos.iter().filter(|s| s.is_some()).count();
     let date = Calendar::at(zoo.clocks.calendar).date();
     let facts = Json::obj([
+        ("name", name(&zoo).map_or(Json::Null, Json::text)),
         (
             "date",
             Json::obj([
@@ -71,7 +73,9 @@ fn read(bytes: &[u8]) -> Result<String, ZooError> {
         ("exhibits", count(zoo.habitat_info.len() - shows)),
     ]);
     let mut out = format!("{{\"format\":{FORMAT},\"ok\":true,\"zoo\":{facts}");
-    list(&mut out, "animals", of("animals").filter_map(animal));
+    let (species, areas) = (species(of("animals")), Areas::of(&zoo));
+    let animals = of("animals").filter_map(|e| animal(e, &species, &areas));
+    list(&mut out, "animals", animals);
     list(&mut out, "exhibits", exhibits(&zoo));
     list(&mut out, "staff", of("staff").filter_map(staff));
     let from = |v: u32, value: u32| {
@@ -88,6 +92,7 @@ fn read(bytes: &[u8]) -> Result<String, ZooError> {
         ("version", int(zoo.version)),
         ("language", from(69, zoo.locale)),
         ("expansion", from(82, zoo.expansion)),
+        ("expansions", expansions(&zoo)),
         (
             "rustyzoo",
             added.vers.map_or(Json::Null, |v| Json::Str(v.profile)),
@@ -128,7 +133,7 @@ fn dollars(amount: f32) -> Json {
 
 /// An animal, its needs as its panel shows them (animals 13.1): a full bar, 100, is good, and an
 /// egg is happy and fed. `None` when its record could not be read.
-fn animal(e: &Entity) -> Option<Json> {
+fn animal(e: &Entity, species: &BTreeMap<&str, &str>, areas: &Areas) -> Option<Json> {
     let c: &Common = e.common.as_ref()?;
     let a = c.animal.as_ref()?;
     let need = |v: i32, lo: i32| match a.egg {
@@ -147,6 +152,11 @@ fn animal(e: &Entity) -> Option<Json> {
         ("id", int(c.id)),
         ("name", Json::text(&c.name)),
         ("type", Json::text(&e.type_name)),
+        (
+            "species",
+            (species.get(&*e.type_name)).map_or(Json::Null, |s| Json::text(*s)),
+        ),
+        ("exhibit", areas.at(c).map_or(Json::Null, count)),
         ("sex", Json::text(if a.female { "f" } else { "m" })),
         ("happiness", need(a.happiness, -100)),
         // The file holds a hunger and a tiredness that rise.
@@ -161,6 +171,146 @@ fn animal(e: &Entity) -> Option<Json> {
         ),
     ]))
 }
+
+/// The name of the zoo, which is the one of the entrance building: the one in the middle of the
+/// entrance tile (zoo status 21.2).
+fn name(zoo: &Zoo) -> Option<&str> {
+    let middle = |t: u32| i64::from(t) * 64 + 32;
+    let at = (middle(zoo.entrance.0), middle(zoo.entrance.1));
+    let buildings = zoo.entities.iter().filter(|e| e.class == "building");
+    buildings
+        .filter_map(|e| e.common.as_ref())
+        .find(|c| (i64::from(c.x), i64::from(c.y)) == at)
+        .map(|c| c.name.as_str())
+}
+
+/// The expansions the zoo certainly uses: the scientist is of Dinosaur Digs, the tanks and their
+/// trainer are of Marine Mania. `null` when it shows neither; the file does not say more.
+fn expansions(zoo: &Zoo) -> Json {
+    let has = |class: &str, name: &str| {
+        let mut all = zoo.entities.iter();
+        all.any(|e| e.class == class && (name.is_empty() || e.type_name == name))
+    };
+    let marine = !zoo.tanks.is_empty() || has("tankwall", "") || has("keeper", "trainer");
+    let used = [("dino", has("keeper", "scient")), ("marine", marine)];
+    let used: Vec<_> = used.iter().filter(|(_, on)| *on).collect();
+    match used.is_empty() {
+        true => Json::Null,
+        false => Json::Arr(used.iter().map(|(name, _)| Json::text(*name)).collect()),
+    }
+}
+
+/// The readable name of each animal type, which the file holds only in the names the game gave
+/// its animals, the species and a number: the one most of them have, none when all were renamed.
+fn species<'a>(animals: impl Iterator<Item = &'a Entity>) -> BTreeMap<&'a str, &'a str> {
+    let mut counts: BTreeMap<(&str, &str), usize> = BTreeMap::new();
+    for e in animals {
+        let name = e.common.as_ref().and_then(|c| c.name.rsplit_once(' '));
+        if let Some((species, number)) = name
+            && !species.is_empty()
+            && !number.is_empty()
+            && number.bytes().all(|b| b.is_ascii_digit())
+        {
+            *counts.entry((&e.type_name, species)).or_default() += 1;
+        }
+    }
+    let mut best: BTreeMap<&str, (usize, &str)> = BTreeMap::new();
+    for ((ty, species), n) in counts {
+        let entry = best.entry(ty).or_insert((n, species));
+        if n > entry.0 {
+            *entry = (n, species);
+        }
+    }
+    best.into_iter().map(|(ty, (_, name))| (ty, name)).collect()
+}
+
+/// The exhibit of each tile, from the first tile of each exhibit up to the fences (zoo format
+/// 4.1). Which fences are too low to end an exhibit is in the game's files, so every fence ends it
+/// here: a part of an exhibit behind such a fence is in none.
+struct Areas {
+    width: i32,
+    height: i32,
+    /// The area of each tile, 0 for none.
+    of: Vec<u32>,
+    /// The place in the list of the record of each area; the later record wins, as in the game.
+    record: Vec<Option<usize>>,
+}
+
+impl Areas {
+    fn of(zoo: &Zoo) -> Areas {
+        let side = |n: u32| i32::try_from(n).unwrap_or(0);
+        let mut areas = Areas {
+            width: side(zoo.width),
+            height: side(zoo.height),
+            of: vec![0; zoo.tiles.len()],
+            record: vec![None],
+        };
+        // The sides of each tile that a fence closes, a bit for each of the four directions.
+        let mut closed = vec![0u8; zoo.tiles.len()];
+        let fences = zoo.entities.iter();
+        for c in fences
+            .filter(|e| matches!(e.class.as_str(), "fences" | "tankwall"))
+            .filter_map(|e| e.common.as_ref().filter(|c| c.rotation % 2 == 0))
+        {
+            let (x, y, d) = (
+                c.x.div_euclid(64),
+                c.y.div_euclid(64),
+                c.rotation as usize / 2,
+            );
+            let (dx, dy) = STEPS[d];
+            for (x, y, d) in [(x, y, d), (x + dx, y + dy, (d + 2) % 4)] {
+                if let Some(t) = areas.index(x, y) {
+                    closed[t] |= 1 << d;
+                }
+            }
+        }
+        for (n, &(x, y)) in zoo.habitat_tiles.iter().enumerate() {
+            let Some(t) = areas.index(x, y) else { continue };
+            if areas.of[t] == 0 {
+                areas.fill(t, &closed);
+            }
+            areas.record[areas.of[t] as usize] = Some(n + 1);
+        }
+        // An exhibit that is open is a part of the grounds, with the entrance.
+        let entrance = areas.index(side(zoo.entrance.0), side(zoo.entrance.1));
+        if let Some(t) = entrance {
+            areas.record[areas.of[t] as usize] = None;
+        }
+        areas
+    }
+
+    /// Makes an area of the tiles that can be reached from `from`.
+    fn fill(&mut self, from: usize, closed: &[u8]) {
+        let area = self.record.len() as u32;
+        self.record.push(None);
+        self.of[from] = area;
+        let mut next = vec![from];
+        while let Some(t) = next.pop() {
+            let (x, y) = (t as i32 % self.width, t as i32 / self.width);
+            for (d, (dx, dy)) in STEPS.iter().enumerate() {
+                let near = self.index(x + dx, y + dy);
+                if let Some(n) = near.filter(|&n| closed[t] & 1 << d == 0 && self.of[n] == 0) {
+                    self.of[n] = area;
+                    next.push(n);
+                }
+            }
+        }
+    }
+
+    fn index(&self, x: i32, y: i32) -> Option<usize> {
+        let on = (0..self.width).contains(&x) && (0..self.height).contains(&y);
+        on.then(|| y as usize * self.width as usize + x as usize)
+    }
+
+    /// The exhibit an entity stands in, as `id` of the list of exhibits.
+    fn at(&self, c: &Common) -> Option<usize> {
+        let t = self.index(c.x.div_euclid(64), c.y.div_euclid(64))?;
+        self.record[self.of[t] as usize]
+    }
+}
+
+/// The neighbour of a tile in each direction of a fence: 0, 2, 4 and 6 of the map.
+const STEPS: [(i32, i32); 4] = [(0, -1), (1, 0), (0, 1), (-1, 0)];
 
 /// The exhibits in file order, their money as stored: this month, last month and in all.
 fn exhibits(zoo: &Zoo) -> impl Iterator<Item = Json> {
