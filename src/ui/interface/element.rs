@@ -3,7 +3,7 @@
 use super::Interface;
 use crate::tga::Texture;
 use crate::ui::layout::{
-    DISABLED, Dim, HIDDEN, Justify, Kind, LOCKED, NEVER_SHOWN, Picture, Pos, Rgb, SELECTED,
+    Button, DISABLED, Dim, HIDDEN, Justify, Kind, LOCKED, NEVER_SHOWN, Picture, Pos, Rgb, SELECTED,
 };
 
 impl Interface {
@@ -32,6 +32,30 @@ impl Interface {
         (e.x, e.y) = (Pos::Num(0), Pos::Num(step));
         (e.help_id, e.helps, e.text) = (Vec::new(), Vec::new(), Some(text.to_vec()));
         (e.action, e.target) = (0, 0);
+        self.dirty = true;
+        true
+    }
+
+    /// Makes the text element `id` a button of the same place, font and colour that shows only its
+    /// text: lit in white under the pointer. Whether it was a text.
+    pub(crate) fn text_to_button(&mut self, id: i32) -> bool {
+        let e = self.tree.find(id).map(|i| &mut self.tree.elements[i]);
+        let Some(e) = e.filter(|e| matches!(e.kind, Kind::Text(_))) else {
+            return false;
+        };
+        let lit = [255; 3];
+        e.kind = Kind::Button(Button {
+            highlighted: None,
+            selected: None,
+            grayed: None,
+            select_color: lit,
+            gray_color: e.look.fore_color,
+            repeating: false,
+            repeating_value: false,
+        });
+        e.look.highlight_color = lit;
+        // Any text id makes the button a text button.
+        e.look.text_id = vec![0];
         self.dirty = true;
         true
     }

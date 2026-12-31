@@ -63,13 +63,16 @@ impl App<'_> {
 
     /// The build panel of a game that opens, with the rewards its ini unlocks.
     fn new_build(&self, stored: u32, exhibits: usize) -> Build {
-        Build::new(installed_expansions(self.renderer.vfs()))
-            .with_selector(expansion_entries(self.renderer.vfs()), stored)
+        let (vfs, cat) = (self.renderer.vfs(), self.renderer.catalogue());
+        let mods = match self.options.profile {
+            crate::profile::Profile::Enhanced => cat.brought_by_mods(vfs),
+            crate::profile::Profile::Faithful => Default::default(),
+        };
+        Build::new(installed_expansions(vfs))
+            .with_mods(cat, mods)
+            .with_selector(expansion_entries(vfs), stored)
             .with_exhibits(exhibits)
-            .unlocked(
-                self.renderer.catalogue(),
-                &scenario_ui::reward_ini(&self.menu, self.renderer.vfs()),
-            )
+            .unlocked(cat, &scenario_ui::reward_ini(&self.menu, vfs))
     }
 
     /// [`App::open_game`] for a saved game when `saved`: the scenario it names builds the research

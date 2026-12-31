@@ -29,7 +29,7 @@ use crate::ui::layout::{Expansion, HIDDEN, Picture, SELECTED};
 use crate::ui::widgets::Row;
 use crate::vfs::Vfs;
 use std::cmp::Ordering;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use items::*;
 pub(crate) use items::{
@@ -41,6 +41,17 @@ use panel::*;
 /// research 3.5: base game 1, Dinosaur Digs 2, Marine Mania 3), with their bit in a [`Filter`]'s
 /// `on`: the base game is bit 4, the others are those of [`crate::ui::layout::installed_expansions`].
 const EXPANSIONS: [(&str, i32); 3] = [("zoo", 4), ("dinosaur", 1), ("aqua", 2)];
+/// The selector's value on its last row, Mods (not in the original, the enhanced profile only): the
+/// types the mods in use bring. No expansion has it, so an install without the mods, the faithful
+/// profile and the original hold it as All.
+pub(crate) const MODS: i32 = EXPANSIONS.len() as i32 + 1;
+/// The string of that row: no library has it, so its number is far above theirs.
+const MODS_ROW: i32 = 1_100_000_006;
+/// The tooltip of the title that switches between All and Mods in an install without expansions.
+const TIP: (&str, &str) = (
+    "Click to show everything or only what comes from mods",
+    "Cliquez pour tout afficher ou seulement ce qui vient des mods",
+);
 /// The string of "All", the selector's first row and its text while nothing is chosen.
 const ALL: i32 = 22900;
 /// The selector's layout and its list.
@@ -116,6 +127,9 @@ pub(crate) struct Build {
     /// one of them (a value with no row is held as 0).
     entries: Vec<Expansion>,
     selector: i32,
+    /// The types the mods in use bring, as positions in the catalogue: none when none of them can
+    /// be bought.
+    mods: HashSet<usize>,
     /// The expansion entries a scenario disables (research 3.5): all, base game, Dinosaur Digs,
     /// Marine Mania.
     off: [bool; 4],
@@ -182,6 +196,7 @@ impl Build {
             expansions,
             entries: Vec::new(),
             selector: 0,
+            mods: HashSet::new(),
             off: [false; 4],
             rowed: false,
             taken: false,
@@ -250,6 +265,12 @@ impl Build {
             .into_iter()
             .filter(|e| (0..EXPANSIONS.len() as i32).contains(&e.id))
             .for_each(|e| self.entries.push(e));
+        if !self.mods.is_empty() {
+            self.entries.push(Expansion {
+                id: MODS - 1,
+                list: MODS_ROW,
+            });
+        }
         self.set(i32::try_from(stored).unwrap_or(0));
         self
     }
@@ -555,7 +576,7 @@ impl Build {
     /// Notices that a panel was shown or hidden since the last call, and acts on it.
     pub fn sync(&mut self, ui: &mut Interface, vfs: &Vfs, cat: &Catalogue, log: &mut Vec<String>) {
         if !std::mem::replace(&mut self.rowed, true) {
-            self.fill_selector(ui);
+            self.fill_selector(ui, vfs);
         }
         self.watch_selector(ui);
         self.notice_bulldozer(ui, log);
@@ -664,7 +685,12 @@ impl Build {
     ) {
         let Some(p) = self.open else { return };
         let panel = &PANELS[p];
-        if panel.tabs.contains(&id) || panel.other_tabs.contains(&id) || panel.sexes.contains(&id) {
+        if self.switches(ui, p, id) {
+            self.pick_row(ui, vfs, cat, i32::from(self.value() == 0), log);
+        } else if panel.tabs.contains(&id)
+            || panel.other_tabs.contains(&id)
+            || panel.sexes.contains(&id)
+        {
             if !panel.sexes.contains(&id) {
                 self.emptied(p);
             }

@@ -267,7 +267,7 @@ impl App<'_> {
         if let (Some(b), Some(tree), Some(game)) = (branch, self.sim.research_mut(), &mut self.game)
         {
             if let Ok(row) = usize::try_from(row) {
-                tree.toggle(b, row, game.build.value());
+                tree.toggle(b, row, game.build.research_value());
             }
             game.research.clock.force = true;
         }

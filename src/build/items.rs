@@ -2,20 +2,37 @@
 
 use super::*;
 
+/// The tags of the purchase lists: those of the tabs of the panels, and the Hire panel's.
+const TAGS: [&str; 11] = [
+    "fence",
+    "paths",
+    "foliage",
+    "rocks",
+    "structures",
+    "scenery",
+    "animals",
+    "shelters",
+    "toys",
+    "showtoys",
+    "staff",
+];
+
 /// What the purchase lists filter by: the expansions that are on (a mask) and the selector.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Filter {
+pub(crate) struct Filter<'a> {
     pub(super) on: i32,
     /// The selector's value, 1 to 3 for an expansion; none for All.
     pub(super) pick: Option<usize>,
+    /// On Mods: the types the mods bring (positions in the catalogue), the only ones listed.
+    pub(super) mods: Option<&'a HashSet<usize>>,
 }
 
 /// A mask of the installed expansions with the selector on All (the base game is always on).
-impl From<i32> for Filter {
-    fn from(on: i32) -> Filter {
+impl From<i32> for Filter<'_> {
+    fn from(on: i32) -> Self {
         Filter {
             on: on | EXPANSIONS[0].1,
-            pick: None,
+            ..Filter::default()
         }
     }
 }
@@ -23,6 +40,11 @@ impl From<i32> for Filter {
 /// Whether the type is the DRT base building, the last item of the Hire panel (unit placing 4.2).
 pub(crate) fn drt_base(ty: &EntityType) -> bool {
     ty.class == "building" && ty.name_id == HELICOPTER_BASE
+}
+
+/// Whether the type is on a purchase list, whatever its availability.
+pub(super) fn buyable(ty: &EntityType, filter: Filter) -> bool {
+    TAGS.iter().any(|tag| listed(ty, tag, filter))
 }
 
 /// Whether the type is a member of the purchase list `tag` (entity types 10.2).
@@ -49,11 +71,11 @@ pub(super) fn listed(ty: &EntityType, tag: &str, filter: Filter) -> bool {
 /// The types of the purchase list `tag` that a panel shows, as indices into the catalogue, in the
 /// order of the tab: the filtered types in catalogue order, then a stable sort by [`order`]
 /// (placing 3.4).
-pub(crate) fn items(
+pub(crate) fn items<'a>(
     catalogue: &Catalogue,
     avail: &Availability,
     tag: &str,
-    filter: impl Into<Filter>,
+    filter: impl Into<Filter<'a>>,
 ) -> Vec<usize> {
     items_of(catalogue, avail, tag, filter.into(), |_| true)
 }
@@ -68,7 +90,8 @@ pub(super) fn items_of(
 ) -> Vec<usize> {
     let shown = |i: usize| {
         let ty = &catalogue.types[i];
-        avail.is(catalogue, i) && listed(ty, tag, filter) && keep(ty)
+        let brought = filter.mods.is_none_or(|mods| mods.contains(&i));
+        brought && avail.is(catalogue, i) && listed(ty, tag, filter) && keep(ty)
     };
     let mut list: Vec<usize> = (0..catalogue.types.len()).filter(|&i| shown(i)).collect();
     let key = |&i: &usize| order(&catalogue.types[i], tag);

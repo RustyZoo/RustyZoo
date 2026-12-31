@@ -1600,7 +1600,11 @@ fn the_selected_expansion_filters_the_list() {
         member("all", "aqua\nall"),
     ]);
     let shown = |on, pick| {
-        let filter = Filter { on, pick };
+        let filter = Filter {
+            on,
+            pick,
+            mods: None,
+        };
         names(
             &cat,
             &items(&cat, &Availability::default(), "paths", filter),
