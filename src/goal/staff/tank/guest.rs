@@ -90,8 +90,9 @@ fn a_guest_with_no_way_to_the_gate_drowns_or_is_put_on_land() {
     let mut g = Game::new(Guest::default()).without_gate();
     g.run(1);
     assert_eq!(g.unit().goal.record.task, DROWN);
-    g.run(10);
-    assert!(g.0.units.get(1).is_none(), "the man is gone");
+    g.run(1);
+    let thoughts = g.0.units.thoughts.of(1);
+    assert!(thoughts.iter().any(|t| t.text == 10566), "he drowns");
     let woman = Guest {
         female: true,
         ..Guest::default()
