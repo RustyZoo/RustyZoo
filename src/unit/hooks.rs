@@ -190,6 +190,9 @@ impl Hooks for Standard<'_> {
                 crate::goal::meal(unit, world, ctx, at, self.data, kill);
             }
         }
+        if unit.runner.take_shown() {
+            crate::goal::shown(unit, world, ctx, at, self.data);
+        }
         if unit.runner.take_end_trick() {
             crate::building::leave::post_own(world, unit.id, crate::show::event::FINISHED);
         }

@@ -47,6 +47,18 @@ pub(crate) fn meal(
     }
 }
 
+/// The caught guest at position `at` runs `fShowPredator` (animals 21.7).
+pub(crate) fn shown(unit: &mut Unit, world: &mut World, ctx: &mut Ctx, at: usize, data: &dyn Data) {
+    Cx {
+        unit,
+        world,
+        ctx,
+        at,
+        data,
+    }
+    .show_predator();
+}
+
 /// A use set reaches the building (guest buildings 6.4.1): `fEnterBuilding` when `enter`, else
 /// `fExitBuilding`.
 pub(crate) fn use_call(

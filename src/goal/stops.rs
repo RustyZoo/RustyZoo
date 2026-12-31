@@ -25,6 +25,7 @@ pub(crate) fn stop_all(unit: &mut Unit) {
     unit.goal.wants_to_decide = false;
     crate::unit::movement::stop(unit);
     unit.destination = None;
+    unit.through_building = false;
     unit.runner = Default::default();
     (unit.mover.emergency, unit.mover.word) = (false, None);
     unit.wait = 0;
