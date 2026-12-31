@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use rustyzoo::Framebuffer;
 use rustyzoo::modcheck::{Clash, Problem as Broken};
+use rustyzoo::text::to_cp1252;
 
 use super::super::tests::{Dirs, zip_of};
 use super::super::{ModHit, text};
@@ -398,16 +399,18 @@ fn every_text_fits_at_every_scale_and_the_page_of_a_mod_scrolls_to_its_end() {
             for problem in every() {
                 let page = found(&dirs, &[("b.ztd", problem.clone())]);
                 let i = page.lines.iter().position(|l| l.m.name == "b.ztd").unwrap();
-                // A clash needs its winner above.
-                if matches!(problem, Problem::Clash(_)) && i == 0 {
-                    continue;
-                }
+                assert_eq!(i, 1, "the winner of a clash is above");
                 let (line, _) = page.line(fr, &fonts.note, Some(i));
                 let width = fonts.note.at(&fb).width(&line);
                 assert!(width <= room(W - 48), "{problem:?} {fr} {pixels}");
-                // Only the name of a mod is ever cut.
-                let cut = line.ends_with(b"...") && !matches!(problem, Problem::Clash(_));
-                assert!(!cut, "{problem:?} {fr}");
+                // Only the name of a mod is ever cut: it keeps its beginning, and the sentence
+                // around it is whole.
+                let (start, end) = match problem.words()[0].get(fr).split_once("{}") {
+                    Some((start, end)) => (format!("{start}Une ext"), end),
+                    None => (String::new(), problem.words()[0].get(fr)),
+                };
+                assert!(line.starts_with(&to_cp1252(&start)), "{problem:?} {fr}");
+                assert!(line.ends_with(&to_cp1252(end)), "{problem:?} {fr}");
             }
             let mut page = found(&dirs, &every().map(|p| ("b.ztd", p)));
             let last = page.lines.len() - 1;
