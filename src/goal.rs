@@ -38,7 +38,7 @@ mod trick;
 
 pub(crate) use animal::{DRINK, KEEPER_FOOD, SURFACE, TARGET_BUILDING};
 pub(crate) use dropped::{crate_stop, dropped, picked_up, reset_unit, stir_units};
-pub(crate) use entry::{crowd, cut_use, meal, send, use_call, use_ended};
+pub(crate) use entry::{crowd, cut_use, meal, send, shown, use_call, use_ended};
 use guest::Ride;
 pub(crate) use guest::{IN_BUILDING, LEAVE, rides_loaded};
 pub(crate) use object::{Goal, Sub};
@@ -388,6 +388,7 @@ impl Cx<'_, '_> {
         self.set_task(NONE, 0, 0, None);
         self.unit.path.clear();
         self.unit.goal.wants_to_decide = false;
+        self.unit.through_building = false;
         // A guest's building target goes with it, and so does the eat-standing flag (guests 8).
         self.clear_target();
         self.cost_back();
