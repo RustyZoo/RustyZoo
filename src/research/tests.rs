@@ -464,8 +464,8 @@ fn on_mods_the_panel_lists_the_categories_of_a_mods_own_files() {
     // The branch and the first category replace the game's; the second one is new.
     [
         branch("b1.cfg", 7, 0, &[10, 11]),
-        category(10, 0, &[1]),
-        category(11, 3, &[1]),
+        category(10, 3, &[1]),
+        category(11, 0, &[1]),
     ]
     .into_iter()
     .for_each(put);
@@ -473,7 +473,7 @@ fn on_mods_the_panel_lists_the_categories_of_a_mods_own_files() {
         ("a.scn".to_string(), b"[start]\nresearch=r.cfg\n".to_vec()),
         list("r.cfg", &["b1.cfg"]),
         branch("b1.cfg", 7, 0, &[10]),
-        category(10, 0, &[1]),
+        category(10, 3, &[1]),
         program(1, "10", 5, 0),
     ];
     let files: Vec<_> = files.iter().map(|(n, b)| (n.as_str(), b.clone())).collect();
@@ -481,7 +481,7 @@ fn on_mods_the_panel_lists_the_categories_of_a_mods_own_files() {
     let vfs = Vfs::open_with(&install.0, std::slice::from_ref(&folder.0)).unwrap();
     let mut t = Tree::of_scenario(&vfs, "a.scn", &mut || 0).unwrap();
     assert_eq!(t.listed(0, 0), [0, 1]);
-    assert_eq!(t.listed(0, crate::build::MODS), [1], "not by its number, 3");
+    assert_eq!(t.listed(0, crate::build::MODS), [1], "not by the expansion number");
     t.toggle(0, 0, crate::build::MODS);
     assert!(t.branches[0].categories[0].tick && !t.branches[0].categories[1].tick);
 }
