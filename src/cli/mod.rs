@@ -4,6 +4,7 @@
 mod checks;
 pub(crate) mod files;
 mod ground;
+mod make_ani;
 mod maps;
 mod pick;
 mod render;
@@ -121,6 +122,11 @@ pub fn run(args: Vec<OsString>) -> Result<(), CliError> {
             anim::resolve_path(root, name),
             Path::new(dir),
         ),
+        ["make-ani", pictures, out, flags @ ..] => make_ani::make_ani(
+            Path::new(pictures),
+            Path::new(out),
+            &make_ani::Flags::parse(flags)?,
+        ),
         ["check-bitmaps"] => checks::check_bitmaps(&open_game(data_dir)?),
         ["check-wavs"] => checks::check_wavs(&open_game(data_dir)?),
         ["check-music"] => checks::check_music(&open_game(data_dir)?),
@@ -228,6 +234,7 @@ const COMMANDS: &[&str] = &[
     "check-exhibits",
     "check-rating",
     "render-ani",
+    "make-ani",
     "check-bitmaps",
     "check-wavs",
     "check-music",

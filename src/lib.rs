@@ -89,6 +89,7 @@ pub(crate) fn single(x: f64) -> f64 {
 }
 
 /// An RGBA8 image: four bytes per pixel in the order R, G, B, A, rows from top to bottom.
+#[derive(Clone)]
 pub struct Framebuffer {
     pub width: u32,
     pub height: u32,
