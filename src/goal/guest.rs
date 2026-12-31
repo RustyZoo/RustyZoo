@@ -7,8 +7,8 @@
 //! unhappy-leave check
 //! ([`crate::guest::checks`]) and by `checkLeaveZoo`, which the ladder runs when nothing is left to
 //! see. A guest that feels sick (the surroundings check, or the first of January) gets the sick
-//! task by chance and is sick on the spot ([`Cx::sick_ladder`]). The log lines are those of the
-//! `guest` family of [`crate::guest`].
+//! task by chance, which queues the sickness and lets it walk on ([`Cx::sick_ladder`]). The log
+//! lines are those of the `guest` family of [`crate::guest`].
 
 use super::{Cx, DROWN, SICK};
 use crate::exhibit::{EXTERIOR, GROUNDS};

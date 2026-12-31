@@ -1,10 +1,11 @@
-//! The marine keeper in a tank (tank staff 4 to 6): entering (task 0x7e) and leaving (0x7f, a guest too) by
+//! The marine keeper in a tank (tank staff 4 to 6): entering (task 0x7e) and leaving (0x7f) by
 //! the ladders of the tank's gate, and the jobs of both: walking to the foot of the outside ladder
 //! (22), climbing it (20), climbing down the inside ladder into the water (29), swimming to the
 //! inside ladder (23), climbing it (28), climbing down the outside one (21) and cleaning the
-//! water (24, 25). Food in the water is in [`super`]'s jobs 1 and 2. A tank inside a tank (tank
-//! staff 5.4) is entered from the water of the outer one: job 22 swims to its gate and job 21 lifts
-//! him to the outer surface on the way out.
+//! water (24, 25). A guest leaves a tank by the same task 0x7f and jobs 23, 28 and 21. Food in the
+//! water is in [`super`]'s jobs 1 and 2. A tank inside a tank (tank staff 5.4) is entered from the
+//! water of the outer one: job 22 swims to its gate and job 21 lifts him to the outer surface on the
+//! way out.
 
 use super::Cx;
 use crate::behaviour::Target;
@@ -89,12 +90,13 @@ impl Cx<'_, '_> {
         true
     }
 
-    /// Done when there is no job; the complete gives a keeper the duties where he stands, and stops
-    /// everything for any other unit (4.2): a guest is calm again and not marked wandered.
+    /// Done when there is no job.
     pub(in crate::goal) fn ladder_task_check_done(&mut self) {
         self.record().done = self.record().job == 0;
     }
 
+    /// The complete (4.2): a keeper takes the duties where he stands; a guest stops everything, calm
+    /// again and not marked wandered.
     pub(in crate::goal) fn ladder_task_complete(&mut self) {
         if self.unit.kind == Kind::Animal {
             return self.reset();
