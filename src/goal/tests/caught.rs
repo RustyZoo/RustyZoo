@@ -52,7 +52,10 @@ fn chase_cat() -> Catalogue {
 #[test]
 fn a_man_eater_eats_the_guest_at_the_end_of_its_caught_set_and_lets_go() {
     let mut w = catch("orca");
-    assert!(run(&mut w, 1).is_empty(), "eaten at the end of the set, not at the catch");
+    assert!(
+        run(&mut w, 1).is_empty(),
+        "eaten at the end of the set, not at the catch"
+    );
     let removed = run(&mut w, 8);
     assert_eq!(removed, [GUEST]);
     let g = unit_of(&w, GUEST);
@@ -89,4 +92,44 @@ fn a_hunter_gone_before_the_end_of_the_set_still_frees_the_guest() {
     w.units.get_mut(GUEST).unwrap().predator = 77;
     assert!(run(&mut w, 8).is_empty());
     assert!(!unit_of(&w, GUEST).held);
+}
+
+/// The world saved and loaded again, its units as a load makes them.
+fn reloaded(w: &mut World) -> World {
+    for id in [ALLO, GUEST] {
+        w.units.get_mut(id).unwrap().started = true;
+    }
+    let cat = chase_cat();
+    let mut zoo = w.saved(|_| true);
+    w.finish_save(&mut zoo, &cat);
+    // The test has no files: the remaining calls the game would write are the last one.
+    let c = (zoo.entities.iter_mut())
+        .filter_map(|e| e.common.as_mut())
+        .find(|c| c.id == GUEST);
+    if let Some(level) = c.and_then(|c| c.unit.as_mut()?.behaviour.levels.first_mut()) {
+        level.list_b = vec!["fShowPredator()".into()];
+    }
+    let mut back = World::new(zoo, crate::unit::testing::shape);
+    back.units.get_mut(ALLO).unwrap().part = Part::Animal(crate::animal::Animal::default());
+    back.units.get_mut(GUEST).unwrap().part = Part::Guest(crate::guest::Guest::default());
+    crate::unit::resume::load(&mut back, 100);
+    back.units.ai_ticks = 100;
+    back
+}
+
+#[test]
+fn a_catch_saved_in_the_middle_still_ends_after_the_load() {
+    // A man-eater eats the guest, another hunter lets him go and he leaves.
+    for (hunter, eaten) in [("orca", true), ("allo", false)] {
+        let mut w = catch(hunter);
+        assert!(run(&mut w, 1).is_empty());
+        let mut back = reloaded(&mut w);
+        let g = unit_of(&back, GUEST);
+        assert!(g.held && g.caught && g.predator == ALLO, "{hunter}");
+        assert_eq!(g.runner.top(), Some("bCaughtBy"), "{hunter}");
+        let removed = run(&mut back, 8);
+        assert_eq!(removed == [GUEST], eaten, "{hunter}");
+        assert!(!unit_of(&back, GUEST).held, "{hunter}");
+        assert_eq!(unit_of(&back, GUEST).predator, 0, "{hunter}");
+    }
 }

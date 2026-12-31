@@ -137,7 +137,11 @@ impl Cx<'_, '_> {
     pub(crate) fn show_predator(&mut self) {
         let (me, hunter) = (self.unit.id, self.unit.predator);
         let animal = |u: &crate::unit::Unit| u.kind == Kind::Animal;
-        if let Some(at) = self.world.find(hunter).filter(|_| self.world.units.get(hunter).is_some_and(animal)) {
+        if let Some(at) = self
+            .world
+            .find(hunter)
+            .filter(|_| self.world.units.get(hunter).is_some_and(animal))
+        {
             if self.flag(at, "cIsManEater") {
                 self.remove_unit(me);
             }
