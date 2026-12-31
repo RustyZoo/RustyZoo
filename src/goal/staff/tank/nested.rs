@@ -42,10 +42,10 @@ fn ring() -> Vec<crate::zoo::Entity> {
 }
 
 /// The keeper's sets: `bWalk` and `bWalksurf` walk, the climbs fly along the ladder.
-struct Sets(Walker, Vec<Call>, Vec<Call>);
+pub(super) struct Sets(Walker, Vec<Call>, Vec<Call>);
 
 impl Sets {
-    fn new() -> Sets {
+    pub(super) fn new() -> Sets {
         let call = |c: &str| vec![parse_call(c.as_bytes()).unwrap().0];
         Sets(
             Walker::new("fWalk(0,0)"),

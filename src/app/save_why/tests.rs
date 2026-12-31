@@ -109,15 +109,23 @@ fn a_real_refusal_of_the_system_shows_its_cause() {
         let long = format!("{}.zoo", "n".repeat(300));
         let said = saved_as(app, &dir, &long);
         assert_eq!(said, [format!("message {}", BAD_NAME.0)]);
-        // A folder that cannot be written to (a user who ignores the modes is not refused).
-        use std::os::unix::fs::PermissionsExt;
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn a_folder_that_cannot_be_written_to_shows_its_cause() {
+    use std::os::unix::fs::PermissionsExt;
+    with_language("why-denied", false, Profile::Enhanced, |app| {
+        let dir = app.renderer.vfs().root().join("out");
+        fs::create_dir_all(&dir).unwrap();
+        // A user who ignores the modes is not refused.
         fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).unwrap();
         let refused = fs::File::create(dir.join("probe")).is_err();
-        app.menu_events.clear();
-        app.write_named(&dir, &dir.join("a.zoo"), None);
+        let said = saved_as(app, &dir, "a.zoo");
         fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
         if refused {
-            assert_eq!(app.menu_events, [format!("message {}", DENIED.0)]);
+            assert_eq!(said, [format!("message {}", DENIED.0)]);
         }
     });
 }
