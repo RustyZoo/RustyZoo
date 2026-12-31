@@ -244,7 +244,7 @@ fn palette<'a>(
     }
     if order.len() >= MAX_COLORS {
         return error(format!(
-            "the pictures have {} colours, the palette keeps {} (its entry 0 is the marker of              transparent pixels): reduce the colours in your paint program",
+            "the pictures have {} colours, at most {} are kept: reduce them in your paint program",
             order.len(),
             MAX_COLORS - 1
         ));

@@ -292,12 +292,15 @@ fn the_palette_keeps_255_colours_and_more_is_refused() {
     assert_eq!(animation.sprites[0].1.len(), 256);
     assert!(animation.sprites[0].1.zero_is_transparent());
     let message = fails(&[named("all", colourful(256))]);
-    assert!(
-        message.contains("256 colours") && message.contains("255"),
-        "{message}"
+    assert_eq!(
+        message,
+        "the pictures have 256 colours, at most 255 are kept: reduce them in your paint program"
     );
     let message = fails(&[named("all", colourful(1000))]);
-    assert!(message.contains("1000 colours"), "{message}");
+    assert!(
+        message.contains("1000 colours") && !message.contains("  "),
+        "{message}"
+    );
     // The colours of all the pictures count together.
     let (a, mut b) = (colourful(150), colourful(150));
     b.pixels
