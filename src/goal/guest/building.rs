@@ -293,44 +293,39 @@ impl Cx<'_, '_> {
         self.clear_goal();
     }
 
-    /// 0x66 complete: the guest is near the building; with an open slot it goes to its entrance
-    /// (0x67), else it finds the building crowded.
+    /// 0x66 complete (goals 11.3): at the entrance the unit goes on (0x67) when the slot it holds still
+    /// takes it, else it finds the building crowded; no other slot is looked for (guest buildings
+    /// 6.9.5 point 2).
     pub(in crate::goal) fn building_arrived(&mut self) {
         self.cost_back();
-        let id = self.target().0;
+        let (id, slot) = self.target();
         // A building that is gone (rubble) or no longer serves the need only ends the goal: no
         // thought, no note (goals 11.3).
         if !self.serves(id) {
             return self.clear_goal();
         }
-        let slot = self.open_slot(id);
-        let tile = slot.and_then(|(_, p)| self.tile_at(p));
-        match (slot, tile) {
-            (Some((slot, p)), Some(t)) => {
-                if let Some((_, s, e)) = self.aim() {
-                    (*s, *e) = (slot, p);
-                }
-                self.set_task(ENTRANCE, 0, id, Some(t));
-            }
-            _ => self.crowded(id),
+        if !self.may_add(id, slot) {
+            return self.crowded(id);
         }
+        let here = self.tile();
+        self.set_task(ENTRANCE, 0, id, here);
     }
 
-    /// 0x67 complete: with no free slot the building is crowded, whatever its price; a charging
+    /// 0x67 complete: with its slot taken the building is crowded, whatever its price; a charging
     /// attraction or show building with an expensive price turns a guest away angry (an animal
     /// never, shows 30.6 point 2); else the unit takes the slot and goes on to 0x68, with no
     /// target: the decide of 0x68 starts the walk at the next update.
     pub(in crate::goal) fn entrance_arrived(&mut self) {
         self.cost_back();
-        let Some(id) = self.aim().map(|(b, _, _)| *b) else {
+        let Some((id, slot)) = self.aim().map(|(b, s, _)| (*b, *s)) else {
             return;
         };
         let Some((_, kind)) = self.building(id).filter(|_| self.serves(id)) else {
             return self.clear_goal();
         };
-        let Some((slot, _)) = self.open_slot(id) else {
+        if !self.may_add(id, slot) {
             return self.crowded(id);
-        };
+        }
         // Guest buildings 7.3: only a building that satisfies `fun` or `showtrick` refuses.
         // Enhanced (12.2 point 20.1): a returning guest paid when it went out and is not tested.
         let returning = self.guest().is_some_and(|g| g.returning.is_some());
@@ -347,9 +342,6 @@ impl Cx<'_, '_> {
             self.reset();
             self.unit.goal.wandered = true;
             return;
-        }
-        if let Some((_, s, _)) = self.aim() {
-            *s = slot;
         }
         self.set_task(ENTER_BUILDING, 0, id, None);
     }
