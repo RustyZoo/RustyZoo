@@ -523,7 +523,7 @@ impl Painter {
     }
 
     /// The picture `picture` as an element shows it from its top left corner, made `height` pixels
-    /// high by repeating its middle row; `None` when it is that high already. A transparent pixel
+    /// high by repeating its second quarter; `None` when it is that high already. A transparent pixel
     /// takes the colour `back`.
     pub(crate) fn stretched(
         &mut self,
@@ -542,15 +542,15 @@ impl Painter {
             cut.pixels.width as i32 + left,
             cut.pixels.height as i32 + top,
         );
-        let (more, middle) = (height - old, old / 2);
+        let (more, quarter, middle) = (height - old, old / 4, old / 2);
         if more <= 0 || width <= 0 || old <= 0 {
             return None;
         }
         let pixel = |x: i32, y: i32| {
-            let y = if y < middle {
-                y
-            } else {
-                (y - more).max(middle)
+            let y = match y {
+                y if y < middle => y,
+                y if y >= middle + more => y - more,
+                y => quarter + (y - middle) % (middle - quarter).max(1),
             };
             let (x, y) = (usize::try_from(x - left), usize::try_from(y - top));
             let at = (y.ok()? * cut.pixels.width as usize + x.ok()?) * 4;
