@@ -320,7 +320,7 @@ fn a_map_of_the_games_own_files_gets_no_box_and_no_copy_and_neither_does_its_sav
 }
 
 /// The question box of the install in `dir`, as a run builds it, at 800 by 600.
-pub(super) fn question_box(dir: &std::ffi::OsStr) -> crate::ui::interface::Interface {
+pub(in crate::app) fn question_box(dir: &std::ffi::OsStr) -> crate::ui::interface::Interface {
     use crate::ui::layout::{Tree, installed_expansions};
     let vfs = crate::vfs::Vfs::open(Path::new(dir)).unwrap();
     let tables = crate::strings::StringTables::open(vfs.root()).unwrap();
