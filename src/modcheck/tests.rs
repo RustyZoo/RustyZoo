@@ -135,7 +135,7 @@ fn the_same_file_in_two_mods_says_which_wins_and_what_is_lost() {
 fn names_are_those_the_mods_page_shows() {
     let (game, mods) = (game(), TempDir::new("mc-shown"));
     mods.write("Tall Grass.ztd", b"not a zip");
-    mods.write("Folder.ztd/a.txt", b"x");
+    mods.write("Folder.ztd/a.cfg", b"x");
     let report = run(&game, &mods, "");
     let names: Vec<_> = report.mods.iter().map(|m| m.name.as_str()).collect();
     assert_eq!(names, ["Folder.ztd", "Tall Grass"]);
@@ -404,4 +404,66 @@ fn a_name_the_system_gives_apart_is_shown_composed_and_the_mod_is_still_used() {
                 .any(|f| matches!(f, Finding::Unusable { name, .. } if name == "Z\u{e9}bras"))
         );
     }
+}
+
+#[test]
+fn what_cannot_be_read_in_a_mod_is_one_finding_that_names_the_files() {
+    let (game, mods) = (game(), TempDir::new("mc-damaged"));
+    // A folder with a good type, an archive that is none and a definition that is too long.
+    good(&mods, "Zoo/", "zeb", 5000);
+    mods.write("Zoo/more.ztd", b"not a zip");
+    food(&mods, "Zoo/", "big", &" ".repeat(9 * 1024 * 1024));
+    // Only an archive that is none: nothing of the mod can be used.
+    mods.write("Half/pack.ZIP", b"PK");
+    let report = run(&game, &mods, "+Half|+Zoo");
+    assert_eq!(report.findings.len(), 2, "{:?}", lines(&report));
+    assert!(matches!(&report.findings[0], Finding::Unusable { name, .. } if name == "Half"));
+    let Finding::Damaged { name, files, .. } = &report.findings[1] else {
+        panic!("{:?}", lines(&report));
+    };
+    assert_eq!(name, "Zoo");
+    assert_eq!(files, &["more.ztd", "food/big.cfg"]);
+    assert!(report.findings.iter().all(Finding::is_error));
+    let text = &lines(&report)[1];
+    assert!(text.starts_with("Zoo: 2 files cannot be read (more.ztd, food/big.cfg): "));
+}
+
+#[test]
+fn a_mod_with_nothing_the_game_reads_is_empty_but_a_language_library_is_not() {
+    let (game, mods) = (game(), TempDir::new("mc-empty"));
+    archive(&mods, "None.ztd", &[]);
+    archive(&mods, "Notes.ztd", &[("readme.txt", "hello".into())]);
+    // A download copied as it is: the archive inside is never opened.
+    archive(&mods, "Wrap.zip", &[("Zebras.ztd", "PK".into())]);
+    std::fs::create_dir_all(mods.0.join("Folder")).unwrap();
+    mods.write("Words/lang--w.dll", &library(&[(7002, "Bee")], &[]));
+    let report = run(&game, &mods, "");
+    let empty: Vec<&str> = (report.findings.iter())
+        .map(|f| match f {
+            Finding::Empty { name } => name.as_str(),
+            other => panic!("{other}"),
+        })
+        .collect();
+    assert_eq!(empty, ["Folder", "None", "Notes", "Wrap"]);
+    assert!(!report.findings[0].is_error());
+    assert!(lines(&report)[0].contains("no file that the game reads"));
+}
+
+#[test]
+fn a_type_that_lacks_every_picture_is_told_from_one_that_lacks_some() {
+    let (game, mods) = (game(), TempDir::new("mc-all"));
+    food(&mods, "M/", "gone", &definition(5005, ""));
+    food(&mods, "M/", "some", &definition(5006, "walk = walk\n"));
+    picture(&mods, "M/", "some");
+    let report = run(&game, &mods, "");
+    let missing: Vec<(usize, bool)> = (report.findings.iter())
+        .map(|f| match f {
+            Finding::Broken {
+                problem: Problem::MissingPictures { count, all, .. },
+                ..
+            } => (*count, *all),
+            other => panic!("{other}"),
+        })
+        .collect();
+    assert_eq!(missing, [(1, true), (1, false)]);
 }

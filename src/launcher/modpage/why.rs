@@ -1,5 +1,5 @@
 //! What is wrong with a mod, in whole: the small mark on its row, and the page that the mark opens,
-//! laid out like the Changelog, with what to do about it. Back returns to the list.
+//! with what to do about it. Back returns to the list.
 
 use rustyzoo::Framebuffer;
 use rustyzoo::text::{Font, Justify};
@@ -35,10 +35,10 @@ impl Why {
         if self.text.is_some() {
             return;
         }
-        let area = notes::log_area(n, extra);
+        let area = area(n, extra);
         let said = |p: &Problem| {
             let [what, fix] = p.words().map(|tr| tr.fill(french, &[p.winner()]));
-            format!("{what} {fix}")
+            format!("{what}\n{fix}")
         };
         let paragraphs: Vec<String> = self.problems.iter().map(said).collect();
         // The font of a larger picture is a little wider than the one measured here.
@@ -71,6 +71,12 @@ impl Why {
     }
 }
 
+/// The rectangle of the text: that of the list and of what is above it.
+pub(super) fn area(n: usize, extra: i32) -> [i32; 4] {
+    let [l, _, r, b] = super::area(n, extra);
+    [l, 86, r, b]
+}
+
 /// The page over the panel already drawn, but for its Back button.
 pub(super) fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State, why: &Why) {
     let (n, extra) = (state.asked().len(), state.extra());
@@ -78,7 +84,7 @@ pub(super) fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State, why:
     let at = (&mut fonts.bold, 24, W, 74);
     write(fb, at, &name, INK, Justify::Left);
     if let Some(text) = &why.text {
-        notes::paint(fb, fonts, text, notes::log_area(n, extra));
+        notes::paint(fb, fonts, text, area(n, extra));
     }
 }
 

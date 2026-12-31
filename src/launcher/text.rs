@@ -69,14 +69,14 @@ table! {
     MODS_EMPTY_IOS = "Tap Add a mod and pick a .ztd or .zip file.", "Touchez Ajouter un mod et choisissez un fichier .ztd ou .zip.";
     MODS_RESTART = "Changes apply the next time the game starts.", "Les changements comptent au prochain démarrage du jeu.";
     MOD_BAD = "This file is damaged, or it is not a mod.", "Ce fichier est abîmé, ou ce n'est pas un mod.";
-    MOD_BAD_FIX = "Download the mod again, then add it again.", "Téléchargez le mod à nouveau, puis ajoutez-le à nouveau.";
+    MOD_BAD_FIX = "Download the mod again, then add it in place of this one.", "Téléchargez le mod à nouveau, puis ajoutez-le à la place de celui-ci.";
     MOD_UNREADABLE = "This mod cannot be read.", "Ce mod ne peut pas être lu.";
     MOD_UNREADABLE_FIX = "Check that you are allowed to open the file, or remove the mod and add it again.", "Vérifiez que vous avez le droit d'ouvrir le fichier, ou retirez le mod et ajoutez-le à nouveau.";
     MOD_EMPTY = "There is nothing in this mod that the game can use.", "Il n'y a rien dans ce mod que le jeu puisse utiliser.";
     MOD_EMPTY_FIX = "If you put the file in the Mods folder yourself, remove it and use the Add a mod button.", "Si vous avez mis le fichier dans le dossier Mods vous-même, retirez-le et passez par le bouton Ajouter un mod.";
     MOD_PART = "Part of this mod is damaged and is not used.", "Une partie de ce mod est abîmée et n'est pas utilisée.";
-    MOD_CLASH = "This mod changes some of the same things as {}, which wins.", "Ce mod change en partie les mêmes choses que {}, qui gagne.";
-    MOD_CLASH_FIX = "To see what this mod does to them, move it above {} in the list.", "Pour voir ce que ce mod en fait, placez-le au-dessus de {} dans la liste.";
+    MOD_CLASH = "This mod changes some of the same things as \"{}\", which wins.", "Ce mod change en partie les mêmes choses que « {} », qui gagne.";
+    MOD_CLASH_FIX = "To make this mod win, move it above \"{}\" in the list.", "Pour que ce mod gagne, placez-le au-dessus de « {} » dans la liste.";
     MOD_NO_NAME = "Some things in this mod have no name in the game.", "Certains éléments de ce mod n'ont pas de nom dans le jeu.";
     MOD_NO_NAME_FIX = "A language file is missing. Its name starts with \"lang\": look for it on the page of the mod, and add it too.", "Il manque un fichier de langue. Son nom commence par « lang » : cherchez-le sur la page du mod, et ajoutez-le aussi.";
     MOD_UNSEEN = "Some things in this mod cannot be seen in the game.", "Certains éléments de ce mod sont invisibles dans le jeu.";

@@ -674,6 +674,13 @@ fn file_url(path: &Path) -> String {
 pub(super) fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State, page: &Page) {
     let (n, extra, fr) = (state.asked().len(), state.extra(), state.french);
     let [_, t, r, b] = place(Hit::Quit, n, extra);
+    if let Some(why) = &page.why {
+        why::paint(fb, fonts, state, why);
+        let label = to_cp1252(text::BACK.get(fr));
+        let look = state.pointer.look(Hit::Back);
+        button(fb, &mut fonts.bold, [24, t, r, b], &label, SAND, INK, look);
+        return;
+    }
     let mid = (t + b) / 2;
     let saved = to_cp1252(text::SAVED_AT_ONCE.get(fr));
     let y = if page.back { mid - 7 } else { mid };
@@ -694,13 +701,6 @@ pub(super) fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State, page
             CREAM,
             Justify::Left,
         );
-    }
-    if let Some(why) = &page.why {
-        why::paint(fb, fonts, state, why);
-        let label = to_cp1252(text::BACK.get(fr));
-        let look = state.pointer.look(Hit::Back);
-        button(fb, &mut fonts.bold, [24, t, r, b], &label, SAND, INK, look);
-        return;
     }
     let words = |tr: &Tr| to_cp1252(tr.get(fr));
     write(
