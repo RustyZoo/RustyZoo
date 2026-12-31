@@ -23,6 +23,7 @@
 
 mod blend;
 mod frame;
+mod make;
 mod palette;
 #[cfg(test)]
 pub(crate) mod tests;
@@ -34,6 +35,7 @@ pub(crate) use blend::{Blend, SHIFT, show};
 pub use frame::Frame;
 use frame::MIN_FRAME_SIZE;
 pub(crate) use frame::Place;
+pub use make::{DIRECTIONS, MAX_PATH, Picture, default_anchor, make_ani};
 pub use palette::Palette;
 
 use std::error::Error;
