@@ -88,7 +88,7 @@ pub(super) fn sets_without(skip: Option<&str>) -> Sets {
             ("bCaughtGuest", hold),
             ("bCaughtEgg", hold),
             ("bEatenEgg", hold),
-            ("bCaughtBy", hold),
+            ("bCaughtByallom", hold),
             ("bCaughtBylionf", hold),
             ("bCaughtBylionm", hold),
         ]
@@ -362,7 +362,7 @@ fn a_hunter_eats_an_egg_and_catches_a_guest() {
     let g = unit_of(&w, GUEST);
     assert!(g.held && g.caught);
     assert_eq!((g.predator, record(&w, GUEST)), (ALLO, (AVOID, 3, ALLO)));
-    assert_eq!(g.runner.top(), Some("bCaughtBy"));
+    assert_eq!(g.runner.top(), Some("bCaughtByallom"));
     assert_eq!(w.units.thoughts.of(GUEST)[0].text, 10246);
     let a = animal(&mut w, ALLO).clone();
     assert!(a.caught_prey && unit_of(&w, ALLO).held && a.prey == 0);
@@ -376,7 +376,7 @@ fn a_hunter_eats_an_egg_and_catches_a_guest() {
 }
 
 #[test]
-fn a_caught_guest_without_the_plain_set_plays_the_lion_set_of_the_hunter_forced() {
+fn a_caught_guest_without_the_set_of_its_hunter_plays_the_lion_set_of_the_hunter_forced() {
     // 20.3 point 6: `bCaughtBylionf` for a female hunter, `bCaughtBylionm` for any other.
     for (subtype, set) in [("f", "bCaughtBylionf"), ("m", "bCaughtBylionm")] {
         let mut w = zoo(&[(ALLO, "allo", (10, 10))]);
@@ -384,7 +384,7 @@ fn a_caught_guest_without_the_plain_set_plays_the_lion_set_of_the_hunter_forced(
         w.zoo.entities[at].subtype = subtype.into();
         w.units.get_mut(ALLO).unwrap().goal.record.target.id = GUEST;
         animal(&mut w, ALLO).prey = GUEST;
-        let data = sets_without(Some("bCaughtBy"));
+        let data = sets_without(Some("bCaughtByallom"));
         on_with(data, &mut w, ALLO, &[], |cx| cx.hunt_complete());
         let g = unit_of(&w, GUEST);
         assert_eq!(g.runner.top(), Some(set));

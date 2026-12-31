@@ -104,3 +104,15 @@ fn a_guest_with_no_way_to_the_gate_drowns_or_is_put_on_land() {
     assert!(g.0.tank_at((g.at().1 * 12 + g.at().0) as usize).is_none());
     assert_ne!(g.unit().goal.record.task, EXIT_TANK);
 }
+
+#[test]
+fn a_held_guest_in_a_tank_is_not_refused_the_walk_of_the_ladder_job() {
+    // Tank staff 4.2: the job's walk start does not test the hold; he treads water, held, with
+    // the job kept, and does not drown.
+    let mut g = Game::new(Guest::default());
+    g.0.units.get_mut(1).unwrap().held = true;
+    g.run(3);
+    let r = &g.unit().goal.record;
+    assert_eq!((r.task, r.job), (EXIT_TANK, TO_INSIDE_LADDER));
+    assert!(g.unit().held && g.unit().runner.top() == Some("bWalk"));
+}

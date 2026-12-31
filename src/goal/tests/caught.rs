@@ -11,7 +11,8 @@ fn sets() -> Sets {
     Sets::new(&[
         ("bWalk", &["fWalk(0,0)"]),
         ("bCaughtGuest", hold),
-        ("bCaughtBy", &["fPlay(a)", "fShowPredator()"]),
+        ("bCaughtByallom", &["fPlay(a)", "fShowPredator()"]),
+        ("bCaughtByorcam", &["fPlay(a)", "fShowPredator()"]),
     ])
 }
 
@@ -126,10 +127,51 @@ fn a_catch_saved_in_the_middle_still_ends_after_the_load() {
         let mut back = reloaded(&mut w);
         let g = unit_of(&back, GUEST);
         assert!(g.held && g.caught && g.predator == ALLO, "{hunter}");
-        assert_eq!(g.runner.top(), Some("bCaughtBy"), "{hunter}");
+        assert_eq!(
+            g.runner.top(),
+            Some(if hunter == "orca" {
+                "bCaughtByorcam"
+            } else {
+                "bCaughtByallom"
+            }),
+            "{hunter}"
+        );
         let removed = run(&mut back, 8);
         assert_eq!(removed == [GUEST], eaten, "{hunter}");
         assert!(!unit_of(&back, GUEST).held, "{hunter}");
         assert_eq!(unit_of(&back, GUEST).predator, 0, "{hunter}");
     }
+}
+
+#[test]
+fn a_guest_saved_held_with_no_caught_set_running_is_let_go_at_the_load() {
+    // Animals 21.7 point 11: a save of an engine that never lowered the flag.
+    let mut w = zoo(&[(ALLO, "allo", (10, 10))]);
+    w.units.get_mut(GUEST).unwrap().held = true;
+    w.units.get_mut(GUEST).unwrap().caught = true;
+    assert!(!unit_of(&reloaded(&mut w), GUEST).held);
+}
+
+#[test]
+fn the_leave_goal_lowers_the_held_flag_in_its_init_and_its_decide() {
+    // Goals 11.6: what frees a guest left held on land.
+    for decide in [false, true] {
+        let mut w = zoo(&[(ALLO, "allo", (10, 10))]);
+        w.units.get_mut(GUEST).unwrap().held = true;
+        on_with(sets(), &mut w, GUEST, &[], |cx| match decide {
+            true => cx.leave_decide(),
+            false => _ = cx.leave_init(),
+        });
+        assert!(!unit_of(&w, GUEST).held, "{decide}");
+    }
+}
+
+#[test]
+fn a_guest_is_caught_by_the_set_named_after_the_type_and_subtype_of_its_hunter() {
+    // Animals 20.3 point 6: the orca has its own set, the others fall back to the lion's (the test of the catch).
+    let mut w = zoo(&[(ALLO, "orca", (10, 10))]);
+    w.units.get_mut(ALLO).unwrap().goal.record.target.id = GUEST;
+    animal(&mut w, ALLO).prey = GUEST;
+    on_with(sets(), &mut w, ALLO, &[], |cx| cx.hunt_complete());
+    assert_eq!(unit_of(&w, GUEST).runner.top(), Some("bCaughtByorcam"));
 }

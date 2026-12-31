@@ -242,7 +242,7 @@ impl Cx<'_, '_> {
     /// request succeeded (nothing is written without an entrance); the leave flag goes down when
     /// the destination is the entrance. Without an exit the guest walks at random, not forced.
     pub(super) fn leave_decide(&mut self) {
-        self.unit.frightened = false;
+        (self.unit.frightened, self.unit.held) = (false, false);
         if self.record().target.tile.is_some() {
             return;
         }

@@ -752,8 +752,9 @@ impl Cx<'_, '_> {
 
     /// The same with the walk set the goal names (`bFindKeeperFood`).
     pub(crate) fn walk_set(&mut self, set: &str, job: bool, force: bool) -> bool {
+        // A job's own walk start does not test the hold (goals 8.1): its move call ends at once.
         let started = !self.unit.suspended()
-            && !self.unit.held
+            && (job || !self.unit.held)
             && self.unit.destination.is_some()
             && self.start_set(set, force);
         if !started {

@@ -127,6 +127,17 @@ pub(crate) fn load(world: &mut World, now: u32) {
             // The pending call as saved: the hook starts it when no set runs (behaviours 4.6, 4.7).
             unit.runner.keep(&pending, flag);
             goal_back(world, id, now, &goal, world.zoo.version, &name);
+            // A guest saved held with no caught set running was left so by an older save: he is
+            // let go (animals 21.7 point 11).
+            if let Some(u) = world
+                .units
+                .get_mut(id)
+                .filter(|u| u.kind == crate::unit::Kind::Guest)
+            {
+                let caught =
+                    u.runner.running() && u.runner.top().is_some_and(|n| n.contains("bCaughtBy"));
+                u.held &= caught;
+            }
         }
     }
 }
