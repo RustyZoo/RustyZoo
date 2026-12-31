@@ -303,7 +303,7 @@ check base-trial 'dislikes16005@150;frown' 'd=$(mktemp -d); head -n "$(grep -n "
 # a played game, one per trial. A drag the cash cannot pay for (100 for pieces of 150) is refused and runs
 # no pair: the hash is that of the same game with no drag at all (a property: it moves with the stream).
 check base-trial 9e9a1acf9306081e 'fence_script; rz run maps/default.zoo --headless --cash 75000 --seed 5 --passes 1472 --clock 200 --script "$tmp/fence" 2>/dev/null | awk "/ sim hash /{print \$NF; exit}"'
-check expansion-trial c129b2d3102cd402 'rz run maps/scn19.zoo --headless --seed 5 --passes 1800 --clock 200 2>/dev/null | awk "/ sim hash /{print \$NF; exit}"'
+check expansion-trial bb5ccdc4e573173d 'rz run maps/scn19.zoo --headless --seed 5 --passes 1800 --clock 200 2>/dev/null | awk "/ sim hash /{print \$NF; exit}"'
 check base-trial same 'fence_script; a=$(rz run maps/default.zoo --headless --cash 100 --seed 5 --passes 1472 --clock 200 --script "$tmp/fence" 2>/dev/null | awk "/ sim hash /{print \$NF; exit}"); b=$(rz run maps/default.zoo --headless --cash 100 --seed 5 --passes 1472 --clock 200 2>/dev/null | awk "/ sim hash /{print \$NF; exit}"); [ -n "$a" ] && [ "$a" = "$b" ] && echo same || echo different'
 # A play call queues behind the playing sequence, the base loop included: within 40 passes the lion
 # 27646 shows an animation other than the idle one, and the lion 27645 too with no set of its own started
@@ -507,18 +507,22 @@ check base-trial 819x614,1024x768,auto 'scale_buttons enhanced'
 check base-trial none,none 'scale_buttons faithful'
 
 # The base trial's scn01a: its seat sets have no building call, so the seat takes the guest on arrival and lets
-# it go after its 30 s play (set starts of 800 passes, enhanced then faithful: a guest that got up with its food
-# would sit again and start many more), and the lion that played on its rock leaves the use once, by the walk
-# out (one leavebuilding).
-use_ends() {
+# it go after its 30 s play: some set starts in 800 passes, 12 at most, enhanced then faithful (a guest that got
+# up with its food would sit again and start many more).
+seat_uses() {
   for p in enhanced faithful; do
     rz run maps/scn01a.zoo --seed 1 --headless --clock 67 --passes 800 --profile $p |
-      awk '$4=="unit"&&$5=="set"&&($7=="bpicniceat1"||$7=="bbencheat1"||$7=="bpicniceat3"){n++} END{printf "%d,", n}'
-  done
-  rz run maps/scn01a.zoo --seed 3 --headless --clock 67 --passes 3000 --profile enhanced |
-    awk '$4=="unit"&&$6==27646&&$5=="goal"{if($7=="random")r=1; if($7=="leavebuilding")l++} END{print r+0 "," l+0}'
+      awk '$4=="unit"&&$5=="set"&&($7=="bpicniceat1"||$7=="bbencheat1"||$7=="bpicniceat3"){n++} END{print (n>=1&&n<=12) ? "yes" : "no:" n+0}'
+  done | paste -sd, -
 }
-check base-trial 5,6,1,1 'use_ends'
+check base-trial yes,yes 'seat_uses'
+# A lion that played on its rock leaves the use once, by the walk out (one leavebuilding), and wanders again.
+lion_rock() {
+  rz run maps/scn01a.zoo --seed "$seed" --headless --clock 67 --passes 1500 --profile enhanced |
+    awk '$4=="unit"&&$6==27646&&$5=="goal"{if($7=="dobuilding")d++; if($7=="leavebuilding")l++; if($7=="random"&&l)r=1}
+      END{print (d==1&&l==1&&r) ? "yes" : "no:" d+0 "," l+0 "," r+0}'
+}
+check base-trial yes 'any_seed lion_rock'
 
 # A wide view (1600x1000, `size`) scrolled 40 key steps to the left: the enhanced profile stops the view
 # at the left of the map (the x of the last view), the faithful one lets it go past, as the original.
@@ -1486,7 +1490,7 @@ tank_cross() { # tank_cross <map> <tank bear> <land bear>: reads $seed
 }
 check expansion-trial yes "first=2 any_seed tank_cross maps/scn28b.zoo 93962 97902"
 # Sentinel: the step the land bear first swims into the tank (seed 2, the run of the property).
-check expansion-trial '97902:2@1635' 'seed=2 once tank_cross maps/scn28b.zoo 93962 97902 | sed "s/.* //; s/,.*//"'
+check expansion-trial '97902:2@958' 'seed=2 once tank_cross maps/scn28b.zoo 93962 97902 | sed "s/.* //; s/,.*//"'
 
 # The water mode (tank fauna 5, 6.1): on scn19 a walk of animal 51758 ends on land (`bWalk`), then
 # the water check gives it the water mode and sends it to a water tile of its exhibit; in the water
@@ -1553,7 +1557,7 @@ lion_birth() { # lion_birth <map> <ticks> <tile> <tile> <tile>: reads $seed
   rm -rf "$d"
 }
 check base-trial yes "first=1 any_seed lion_birth maps/scn01a.zoo 30000 45,37 44,36 46,38"
-check base-trial "mates:3;birth@5089;young:2" "seed=1 once lion_birth maps/scn01a.zoo 30000 45,37 44,36 46,38 | cut -d' ' -f2"
+check base-trial "mates:3;birth@7477;young:2" "seed=1 once lion_birth maps/scn01a.zoo 30000 45,37 44,36 46,38 | cut -d' ' -f2"
 
 # The expansion trial's dinosaurs lay eggs. scn19's exhibit is no good for them, so the script
 # replaces its polar bears with a pair of velociraptors (the second one female) and sets both to

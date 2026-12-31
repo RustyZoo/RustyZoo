@@ -24,15 +24,23 @@ pub(crate) fn shape_of(catalogue: &Catalogue, entity: &crate::zoo::Entity) -> Op
         &bytes(&entity.subtype),
     )?;
     Some(Shape {
+        gated: matches!(entity.class.as_str(), "fences" | "tankwall")
+            && catalogue
+                .find(&entity.class, &bytes(&entity.type_name), b"g")
+                .is_some(),
+        ..shape_as(entity, ty)
+    })
+}
+
+/// How `entity` takes its place as one of type `ty`; whether its fence type has a gate is left out.
+pub(crate) fn shape_as(entity: &crate::zoo::Entity, ty: &crate::entity::EntityType) -> Shape {
+    Shape {
         kind: kind_of(entity, ty),
         footprint: (ty.footprint[0], ty.footprint[1]),
         fence: habitat_fence(ty),
         wall: member(ty, "zoowall"),
         gate: member(ty, "zoogate"),
-        gated: matches!(entity.class.as_str(), "fences" | "tankwall")
-            && catalogue
-                .find(&entity.class, &bytes(&entity.type_name), b"g")
-                .is_some(),
+        gated: false,
         tank: tank_kind(ty),
         walkable: (
             crate::build::number(ty, "walkable") == Some(1.0),
@@ -44,7 +52,7 @@ pub(crate) fn shape_of(catalogue: &Catalogue, entity: &crate::zoo::Entity) -> Op
             entity.class.as_str(),
             "objects" | "building" | "food" | "filter" | "rubble"
         ) && crate::build::number(ty, "cRubbleable").unwrap_or(1.0) == 1.0,
-    })
+    }
 }
 
 #[cfg(test)]

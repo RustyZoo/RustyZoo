@@ -49,10 +49,12 @@ mod missing;
 mod owned;
 pub(crate) use owned::{Installed, Owned, absent, extra as save_extra};
 mod read;
+mod report;
 use habitat::{HABITAT_MIN, habitat};
 pub use missing::{Kind, Missing};
 pub(crate) use read::knows;
 use read::{Bad, Marks, R, Reader, bad, read};
+pub use report::report;
 pub(crate) mod fresh;
 #[cfg(test)]
 mod parity;

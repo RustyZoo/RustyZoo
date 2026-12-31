@@ -1,5 +1,5 @@
-//! The part of JSON the `mcp` server speaks: values, a parser that never panics on bad text, and
-//! the text of a value.
+//! The part of JSON the `mcp` server speaks, which the report on a saved zoo (`zoo::report`) writes
+//! too: values, a parser that never panics on bad text, and the text of a value.
 
 use std::fmt;
 

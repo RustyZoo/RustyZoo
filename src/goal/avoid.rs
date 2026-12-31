@@ -251,6 +251,7 @@ impl Cx<'_, '_> {
 
     /// 11.6 init: an afraid guest thinks 10247 as it starts to leave.
     pub(super) fn leave_init(&mut self) -> bool {
+        self.unit.held = false;
         if self.unit.afraid {
             self.think(10247, None);
         }

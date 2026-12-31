@@ -2,14 +2,15 @@
 //! the ladders of the tank's gate, and the jobs of both: walking to the foot of the outside ladder
 //! (22), climbing it (20), climbing down the inside ladder into the water (29), swimming to the
 //! inside ladder (23), climbing it (28), climbing down the outside one (21) and cleaning the
-//! water (24, 25). Food in the water is in [`super`]'s jobs 1 and 2. A tank inside a tank (tank
-//! staff 5.4) is entered from the water of the outer one: job 22 swims to its gate and job 21 lifts
-//! him to the outer surface on the way out.
+//! water (24, 25). A guest leaves a tank by the same task 0x7f and jobs 23, 28 and 21. Food in the
+//! water is in [`super`]'s jobs 1 and 2. A tank inside a tank (tank staff 5.4) is entered from the
+//! water of the outer one: job 22 swims to its gate and job 21 lifts him to the outer surface on the
+//! way out.
 
 use super::Cx;
 use crate::behaviour::Target;
 use crate::build::number;
-use crate::goal::{DUTIES, EXIT_TANK};
+use crate::goal::{DROWN, DUTIES, EXIT_TANK};
 use crate::path::{self, MAX};
 use crate::staff::ladder::{Ladder, Point};
 use crate::unit::{Kind, movement, swim};
@@ -68,30 +69,44 @@ impl Cx<'_, '_> {
         ok
     }
 
-    /// 4.2 init: the tank under him, its inside gate tile his target tile; then job 23. An animal
-    /// writes its own target tile and position (shows 32.2 point 4) and has no ladder job yet.
+    /// 4.2 init: the tank under the unit, its inside gate tile the unit's target tile; then job 23. An
+    /// animal writes its own target tile and position (shows 32.2 point 4) and has no ladder job yet.
+    /// A guest starts in a tank with no gate too: job 23 finds no way and it drowns or is put on land.
     pub(in crate::goal) fn exit_init(&mut self) -> bool {
-        let inside = self.here_tank().and_then(|x| Ladder::of(self.world, x));
-        let Some(inside) = inside.map(|l| l.inside) else {
+        let Some(tank) = self.here_tank() else {
             return false;
         };
-        if self.unit.kind == Kind::Animal {
-            self.unit.aim(self.world, Some(inside));
-            return true;
+        let inside = Ladder::of(self.world, tank).map(|l| l.inside);
+        match self.unit.kind {
+            Kind::Guest => self.unit.aim(self.world, inside),
+            _ if inside.is_none() => return false,
+            Kind::Animal => {
+                self.unit.aim(self.world, inside);
+                return true;
+            }
+            _ => self.keeper_target(inside),
         }
-        self.keeper_target(Some(inside));
         self.set_job(TO_INSIDE_LADDER, 0, None);
         true
     }
 
-    /// Done when there is no job; the complete gives him the duties where he stands.
+    /// Done when there is no job.
     pub(in crate::goal) fn ladder_task_check_done(&mut self) {
         self.record().done = self.record().job == 0;
     }
 
+    /// The complete (4.2): a keeper takes the duties where he stands; a guest stops everything, calm
+    /// again and not marked wandered.
     pub(in crate::goal) fn ladder_task_complete(&mut self) {
         if self.unit.kind == Kind::Animal {
             return self.reset();
+        }
+        if self.unit.kind == Kind::Guest {
+            self.reset();
+            crate::goal::stop_all(self.unit);
+            self.unit.animation = Default::default();
+            self.unit.frightened = false;
+            return;
         }
         self.set_task(DUTIES, 0, 0, None);
     }
@@ -134,7 +149,7 @@ impl Cx<'_, '_> {
             return false;
         }
         let Some(l) = self.gate(tank) else {
-            return job == TO_OUTSIDE_LADDER;
+            return matches!(job, TO_OUTSIDE_LADDER | TO_INSIDE_LADDER);
         };
         match job {
             CLIMB_UP_OUTSIDE => self.climb_to(l.out_foot, l.toward_inside),
@@ -245,10 +260,10 @@ impl Cx<'_, '_> {
     }
 
     /// 4.2 job 23: the way to the tile inside the gate at the water surface, none when he stands
-    /// on it.
+    /// on it. A guest that finds no way takes the drown task.
     fn swim_to_inside_ladder(&mut self, tank: Option<u32>) {
         let Some(l) = self.gate(tank) else {
-            return self.set_job(0, 0, None);
+            return self.no_way_out();
         };
         if self.tile() == Some(l.inside) {
             let here = self.world.zoo.entities[self.at]
@@ -263,7 +278,14 @@ impl Cx<'_, '_> {
         if !(self.path_to_level(l.inside, false, Some(surface))
             && self.start_walk(false, true, false))
         {
-            self.set_job(0, 0, None);
+            self.no_way_out();
+        }
+    }
+
+    fn no_way_out(&mut self) {
+        self.set_job(0, 0, None);
+        if self.unit.kind == Kind::Guest {
+            self.set_task(DROWN, 0, 0, None);
         }
     }
 
@@ -430,6 +452,9 @@ fn food_places(world: &World, x: u32, mover: Option<&path::Mover>) -> Vec<usize>
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod guest;
 
 #[cfg(test)]
 mod nested;

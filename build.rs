@@ -10,6 +10,8 @@ fn main() {
         "packaging/icon/rustyzoo.ico",
         "build.rs",
         "web/report.js",
+        "web/page.js",
+        "web/tools/api.js",
     ] {
         println!("cargo:rerun-if-changed={f}");
     }
@@ -81,8 +83,56 @@ fn main() {
             .compile("icloud");
         println!("cargo:rustc-link-lib=framework=Foundation");
     }
+    if os == "emscripten" {
+        for (program, flags) in WEB {
+            for flag in flags.iter().chain(&["-sALLOW_MEMORY_GROWTH"]) {
+                println!("cargo:rustc-link-arg-bin={program}={flag}");
+            }
+        }
+    }
     #[cfg(windows)]
     embed_resource::compile_for_everything("rustyzoo.rc", embed_resource::NONE)
         .manifest_required()
         .unwrap();
 }
+
+/// The link flags of the two programs of the web build (docs/web.md).
+///
+/// The game: the window loop is a turn that the browser's timer calls; the paint order recursion,
+/// which runs on a big thread elsewhere, needs a big stack; IDBFS keeps the settings in the browser;
+/// the page starts `main` itself, after its own steps, and asks the engine which files an import
+/// copies; the imports keep their names, which the page wraps for the saved games; the bug reports
+/// go through `fetch`.
+///
+/// The tools: a function that makes the module, for a page or a worker, with one call added
+/// (`web/tools/api.js`), and no file system.
+const WEB: [(&str, &[&str]); 2] = [
+    (
+        "rustyzoo",
+        &[
+            "-sDECLARE_ASM_MODULE_EXPORTS=0",
+            "-sSTACK_SIZE=33554432",
+            "-sINITIAL_MEMORY=67108864",
+            "-sMAXIMUM_MEMORY=4GB",
+            "-sENVIRONMENT=web",
+            "-sEXPORTED_RUNTIME_METHODS=FS,ENV,addRunDependency,removeRunDependency,callMain,ccall",
+            "-sEXPORTED_FUNCTIONS=_main,_rustyzoo_needed",
+            "-sINVOKE_RUN=0",
+            "-lidbfs.js",
+            "--js-library=web/report.js",
+            "--js-library=web/page.js",
+        ],
+    ),
+    (
+        "rustyzoo_tools",
+        &[
+            "-sMODULARIZE",
+            "-sEXPORT_NAME=RustyzooTools",
+            "-sSTACK_SIZE=1048576",
+            "-sENVIRONMENT=web,worker",
+            "-sEXPORTED_FUNCTIONS=_main,_rustyzoo_save_report,_malloc,_free",
+            "-sFILESYSTEM=0",
+            "--post-js=web/tools/api.js",
+        ],
+    ),
+];

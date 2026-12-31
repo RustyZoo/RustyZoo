@@ -50,14 +50,14 @@ pub(crate) fn check(unit: &mut Unit, world: &mut World, at: usize) {
     };
     let (x, y, z0, rotation, kind0) = (c.x, c.y, c.z, c.rotation, c.movement_mode);
     let tile = world.tile_index(x.div_euclid(64), y.div_euclid(64));
-    // A keeper on the outside ladder (jobs 20, 21) belongs to the tank of his target tile.
-    let job = if unit.kind == Kind::Keeper {
+    // A keeper or a guest on the outside ladder (jobs 20, 21) belongs to the tank of its target tile.
+    let job = if matches!(unit.kind, Kind::Keeper | Kind::Guest) {
         unit.goal.record.job
     } else {
         0
     };
-    let ladder_tank = match &unit.part {
-        Part::Staff(_) if matches!(job, 20 | 21) => unit.own_tile.and_then(|t| world.tank_at(t)),
+    let ladder_tank = match job {
+        20 | 21 => unit.own_tile.and_then(|t| world.tank_at(t)),
         _ => None,
     };
     let tank = tile.and_then(|t| {

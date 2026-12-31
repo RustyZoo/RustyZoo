@@ -7,8 +7,8 @@
 //! unhappy-leave check
 //! ([`crate::guest::checks`]) and by `checkLeaveZoo`, which the ladder runs when nothing is left to
 //! see. A guest that feels sick (the surroundings check, or the first of January) gets the sick
-//! task by chance and is sick on the spot ([`Cx::sick_ladder`]). The log lines are those of the
-//! `guest` family of [`crate::guest`].
+//! task by chance, which queues the sickness and lets it walk on ([`Cx::sick_ladder`]). The log
+//! lines are those of the `guest` family of [`crate::guest`].
 
 use super::{Cx, DROWN, SICK};
 use crate::exhibit::{EXTERIOR, GROUNDS};
@@ -120,8 +120,16 @@ impl Cx<'_, '_> {
         true
     }
 
-    /// 0x79 complete: the goal is cleared and the wandered flag goes up (guests 8).
+    /// 0x79 complete (goals 11.10 point 4): only the record is cleared and the wandered flag goes up.
+    /// The path, the walk and the building target stay, so the guest walks on and `bSick` waits for
+    /// the end of its walk.
     pub(super) fn sick_done(&mut self) {
+        self.set_task(super::NONE, 0, 0, None);
+        self.unit.goal.wandered = true;
+    }
+
+    /// 0x6d and 0x81 complete (goals 11.4, 11.12): the reset, then the wandered flag goes up.
+    pub(super) fn stand_over(&mut self) {
         self.reset();
         self.unit.goal.wandered = true;
     }
@@ -234,7 +242,7 @@ impl Cx<'_, '_> {
     /// request succeeded (nothing is written without an entrance); the leave flag goes down when
     /// the destination is the entrance. Without an exit the guest walks at random, not forced.
     pub(super) fn leave_decide(&mut self) {
-        self.unit.frightened = false;
+        (self.unit.frightened, self.unit.held) = (false, false);
         if self.record().target.tile.is_some() {
             return;
         }

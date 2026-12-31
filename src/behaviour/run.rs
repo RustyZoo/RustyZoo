@@ -167,6 +167,8 @@ pub(crate) struct Runner {
     end_trick: bool,
     /// An `fCaughtPrey` and an `fKillPrey` call ran, for the hunter's meal (animals 21.5).
     meal: [bool; 2],
+    /// An `fShowPredator` call ran, for the caught guest to be eaten or released (animals 21.7).
+    shown: bool,
 }
 
 /// The state hash of a run reads this text: `started` is not in it (the walk it feeds is hashed
@@ -229,6 +231,7 @@ impl Default for Runner {
             hatch: false,
             end_trick: false,
             meal: [false; 2],
+            shown: false,
             enter: false,
             exit: false,
             ended: None,
@@ -676,6 +679,11 @@ impl Runner {
             }
             Op::CaughtPrey | Op::KillPrey => {
                 self.meal[usize::from(matches!(call.op, Op::KillPrey))] = true;
+                self.chain[k].done = true;
+                return true;
+            }
+            Op::ShowPredator => {
+                self.shown = true;
                 self.chain[k].done = true;
                 return true;
             }

@@ -1,6 +1,7 @@
 //! What a hunter does about its prey besides the chase goal (animals 21): the bored check's view of
 //! the units round it, the path that leads the prey and the meal the behaviour sets end in.
 
+use super::dropped::with_unit;
 use crate::animal::Sight;
 use crate::goal::{CHASE, Cx};
 use crate::unit::predator::find_prey;
@@ -128,6 +129,31 @@ impl Cx<'_, '_> {
         self.unit.hidden = false;
         self.unit.held = false;
         self.reset();
+    }
+
+    /// `fShowPredator` (animals 21.7 point 3) of a caught guest, the last call of its caught set: a
+    /// man-eater that holds it eats it at once (removed, no message), any hunter then lets go, and
+    /// the guest is no longer held.
+    pub(crate) fn show_predator(&mut self) {
+        let (me, hunter) = (self.unit.id, self.unit.predator);
+        let animal = |u: &crate::unit::Unit| u.kind == Kind::Animal;
+        if let Some(at) = self
+            .world
+            .find(hunter)
+            .filter(|_| self.world.units.get(hunter).is_some_and(animal))
+        {
+            if self.flag(at, "cIsManEater") {
+                self.remove_unit(me);
+            }
+            with_unit(self.world, self.ctx, self.data, hunter, |cx| {
+                cx.unit.hidden = false;
+                cx.mark(|a| a.caught_prey = false);
+                cx.unit.held = false;
+                cx.reset();
+            });
+        }
+        self.unit.predator = 0;
+        self.unit.held = false;
     }
 
     /// `fKillPrey` (21.5 point 4) of an animal: the target unit is hidden and removed.

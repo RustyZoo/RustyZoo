@@ -20,7 +20,7 @@ pub(crate) mod resample;
 mod shape;
 mod stage;
 pub(crate) use object::{fence_name, rest_name};
-pub(crate) use shape::shape_of;
+pub(crate) use shape::{shape_as, shape_of};
 #[cfg(test)]
 use stage::{add_ripples, bubbles};
 mod staged;

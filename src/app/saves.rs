@@ -9,6 +9,7 @@
 use std::path::{Path, PathBuf};
 
 use super::exhibits::{NAME_DIALOG, NAME_FIELD};
+use super::save_why::Failed;
 use super::settings_entry::TIGHT_STEP;
 use super::{
     Action, App, Asked, Buttons, OPTIONS_PANEL, QUESTION, RESUME_BUTTON, SAVE_BUTTON,
@@ -26,7 +27,7 @@ use crate::userdir;
 /// is too long.
 const LOAD_TITLE: i32 = 309;
 const SAVE_TITLE: i32 = 310;
-const SAVE_FAILED: i32 = 11645;
+pub(super) const SAVE_FAILED: i32 = 11645;
 const NAME_TOO_LONG: i32 = 11646;
 /// The name buffer of the dialog, and the longest name that gets `.zoo` appended.
 const NAME_BUFFER: i32 = 260;
@@ -102,14 +103,14 @@ impl App<'_> {
 
     /// Writes the game to `path` through a file beside it that is renamed when it is whole, so a
     /// failed save keeps the file that was there.
-    fn write_zoo(&mut self, path: &Path) -> Result<(), String> {
+    fn write_zoo(&mut self, path: &Path) -> Result<(), Failed> {
         let bytes = self.saved_bytes()?;
         self.keep_old(path)?;
         let done = crate::userdir::write_atomic(path, &bytes);
         if done.is_ok() {
             crate::savesync::saved();
         }
-        done.map_err(|e| e.to_string())
+        done.map_err(Failed::Io)
     }
 
     /// The file the game saves as it is.
@@ -322,12 +323,11 @@ impl App<'_> {
             return self.say(&text);
         }
         let written = std::fs::create_dir_all(dir)
-            .map_err(|e| e.to_string())
+            .map_err(Failed::Io)
             .and_then(|()| self.write_zoo(path));
         if let Err(why) = written {
             crate::logln!("rustyzoo: warning: save {}: {why}", path.display());
-            let text = self.ui.as_ref().map(|ui| ui.string(SAVE_FAILED));
-            return self.say(&text.unwrap_or(why));
+            return self.say(&self.failed_text(&why));
         }
         let path = std::path::absolute(path).unwrap_or(path.to_path_buf());
         let path = path.to_string_lossy().into_owned();
@@ -440,7 +440,7 @@ impl App<'_> {
         let file = autosave::file_name(&zoo, &stamp);
         let path = folder.join(&file);
         let written = std::fs::create_dir_all(&folder)
-            .map_err(|e| e.to_string())
+            .map_err(Failed::Io)
             .and_then(|()| self.write_zoo(&path));
         match written {
             Ok(()) => autosave::prune(&folder, &zoo, &file),

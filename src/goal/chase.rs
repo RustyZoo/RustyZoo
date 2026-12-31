@@ -472,7 +472,7 @@ impl Cx<'_, '_> {
     }
 
     /// 20.3 point 6, the caught reaction: the unit is caught by the hunter `p`. It runs from an animal
-    /// (the avoid task on it), faces it and plays `bCaughtBy` (or the lion's).
+    /// (the avoid task on it), faces it and plays its caught set, named after the hunter.
     fn was_caught(&mut self, p: u32) {
         let hunter = self.world.units.get(p).filter(|u| u.kind == Kind::Animal);
         let task = self.unit.goal.record.task;
@@ -482,16 +482,20 @@ impl Cx<'_, '_> {
             self.unit.predator = p;
         }
         self.face_unit(p);
-        let female = self
-            .world
-            .find(p)
-            .is_some_and(|at| self.world.zoo.entities[at].subtype == "f");
+        // The set is named after the hunter's type and subtype; one the guest's files lack is the
+        // lion's, by the subtype (animals 20.3 point 6).
+        let at = self.world.find(p);
+        let entity = at.map(|at| &self.world.zoo.entities[at]);
+        let named = entity.map(|e| format!("bCaughtBy{}{}", e.type_name, e.subtype));
+        let female = entity.is_some_and(|e| e.subtype.starts_with('f'));
         let lion = if female {
             "bCaughtBylionf"
         } else {
             "bCaughtBylionm"
         };
-        if self.start_with("bCaughtBy", false, true) || self.start_with(lion, false, true) {
+        if named.is_some_and(|n| self.start_with(&n, false, true))
+            || self.start_with(lion, false, true)
+        {
             self.unit.caught = true;
         }
     }

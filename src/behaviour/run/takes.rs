@@ -40,6 +40,11 @@ impl Runner {
         std::mem::take(&mut self.meal[usize::from(kill)])
     }
 
+    /// Whether an `fShowPredator` call ran since the last time, once.
+    pub(crate) fn take_shown(&mut self) -> bool {
+        std::mem::take(&mut self.shown)
+    }
+
     /// Whether an `fEnterBuilding` call ran since the last time, once.
     pub(crate) fn take_enter(&mut self) -> bool {
         std::mem::take(&mut self.enter)
