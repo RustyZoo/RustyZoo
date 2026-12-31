@@ -614,10 +614,7 @@ impl Catalogue {
                 && file.is_none_or(|f| vfs.mod_owner(f).is_some())
         };
         let types = self.types.iter().enumerate();
-        types
-            .filter(|(_, ty)| added(ty))
-            .map(|(i, _)| i)
-            .collect()
+        types.filter(|(_, ty)| added(ty)).map(|(i, _)| i).collect()
     }
 
     /// The number of types per registry class, in the order of the original (all staff

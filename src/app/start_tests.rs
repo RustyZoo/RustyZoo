@@ -6,6 +6,7 @@ use crate::entity::Catalogue;
 use crate::fixtures::Install;
 use crate::menu::{Menu, Start};
 use crate::money::Money;
+use crate::profile::Profile;
 use crate::render::tests::{cache_install, cache_install_with, frame_file};
 use crate::ui::draw::Strings as UiStrings;
 use crate::ui::layout::{DISABLED, HIDDEN, Tree};
@@ -1598,6 +1599,47 @@ fn the_selector_takes_the_files_value_and_the_save_writes_the_value_it_holds() {
         app.expansion_row(9);
         assert_eq!(value(app), Some(0));
     });
+}
+
+/// The Mods row needs the enhanced profile and a mod that brings something to buy; the value it
+/// stores is All in every other game.
+#[test]
+fn the_mods_value_is_saved_and_read_as_all_in_a_game_without_the_row() {
+    let folder = crate::fixtures::TempDir::new("selector-mod");
+    folder.write("paths.cfg", b"[paths]\nbark=paths/bark.ai\n");
+    folder.write("paths/bark.ai", b"[Member]\npaths\n");
+    let mods = [folder.0.clone()];
+    let (enhanced, faithful) = (Profile::Enhanced, Profile::Faithful);
+    for (name, profile, mods, want) in [
+        ("selector-mods", enhanced, &mods[..], 4),
+        ("selector-mods-faithful", faithful, &mods[..], 0),
+        ("selector-mods-off", enhanced, &[][..], 0),
+    ] {
+        with_game_mods(
+            name,
+            "",
+            0,
+            &selector_files(),
+            (None, mods),
+            false,
+            |app, files| {
+                app.profile(profile);
+                app.pass(0, &[]);
+                let mut zoo = Zoo::parse(&map()).unwrap();
+                zoo.expansion = 4;
+                app.open_zoo(zoo, Money::default(), true).unwrap();
+                app.pass(33, &[]);
+                let value = app.game.as_ref().map(|g| g.build.value());
+                assert_eq!(value, Some(want), "{name}");
+                // The rows: All, two expansions of the files, and Mods.
+                app.expansion_row(3);
+                let file = files.0.join("out.zoo");
+                app.save_game(file.to_str().unwrap());
+                let saved = Zoo::parse(&std::fs::read(file).unwrap()).unwrap();
+                assert_eq!(saved.expansion as i32, want, "{name}");
+            },
+        );
+    }
 }
 
 #[test]

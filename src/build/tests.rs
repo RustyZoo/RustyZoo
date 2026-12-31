@@ -335,6 +335,20 @@ fn tga(w: u16, h: u16) -> Vec<u8> {
 }
 
 pub(crate) fn interface(name: &str) -> (Interface, Vfs, Install) {
+    interface_of(name, true)
+}
+
+/// [`interface`] with the selector, or as an install without expansions: no list, and the value a
+/// text.
+fn interface_of(name: &str, selector: bool) -> (Interface, Vfs, Install) {
+    let panel = |id, title, xpac, list, tabs: &[_], more: &str| {
+        let text = panel(id, title, xpac, list, tabs, more);
+        let button = format!("type=UIButton\nid={xpac}\n");
+        match selector {
+            true => text,
+            false => text.replace(&button, &format!("type=UIText\nid={xpac}\n")),
+        }
+    };
     let construction = panel(
         8,
         3261,
@@ -416,9 +430,14 @@ pub(crate) fn interface(name: &str) -> (Interface, Vfs, Install) {
             ("ui/o.lyt", objects.into_bytes()),
             (
                 "ui/x.lyt",
-                b"[LayoutInfo]\nid=152\nx=0\ny=0\ndx=60\ndy=60\nstate=1\n\
-                  [l]\ntype=UIListBox\nid=22900\nx=0\ny=0\ndx=50\ndy=50\n"
-                    .to_vec(),
+                match selector {
+                    true => {
+                        &b"[LayoutInfo]\nid=152\nx=0\ny=0\ndx=60\ndy=60\nstate=1\n\
+                        [l]\ntype=UIListBox\nid=22900\nx=0\ny=0\ndx=50\ndy=50\n"[..]
+                    }
+                    false => b"[LayoutInfo]\nid=160\n",
+                }
+                .to_vec(),
             ),
             (
                 "ui/infoimg.cfg",
@@ -2219,4 +2238,137 @@ fn the_lock_of_the_base_trial_skips_a_grey_button_so_the_clean_up_keeps_it_grey(
         assert_eq!(!ui.is_enabled(2001), grey, "after the clean-up");
         ui.set_button(2001, false, false);
     }
+}
+
+// ---- The Mods row of the selector
+
+/// Paths and an animal: the types 3 to 6 are those of the mods.
+fn modded() -> (Catalogue, HashSet<usize>) {
+    let cat = catalogue(vec![
+        scenery("paths", "paths", "dirt", "paths\nzoo", 10, 101),
+        scenery("paths", "paths", "sand", "paths\ndinosaur", 20, 102),
+        scenery("paths", "paths", "ice", "paths\nall", 30, 103),
+        scenery("paths", "paths", "dear", "paths", 50, 104),
+        scenery("paths", "paths", "cheap", "paths\nall", 5, 105),
+        scenery("paths", "paths", "bones", "paths\ndinosaur", 15, 106),
+        scenery("rubble", "rubble", "dust", "nothing", 1, 107),
+    ]);
+    (cat, HashSet::from([3, 4, 5, 6]))
+}
+
+/// The selector of an install with the three known expansions and the types of [`modded`].
+fn mods_selector(stored: u32) -> Build {
+    let (cat, mods) = modded();
+    let entry = |id| Expansion {
+        id,
+        list: 22901 + id,
+    };
+    Build::new(3)
+        .with_mods(&cat, mods)
+        .with_selector(vec![entry(0), entry(1), entry(2)], stored)
+}
+
+/// The texts of the selector's rows and whether each is disabled.
+fn selector_rows(ui: &Interface) -> Vec<(String, bool)> {
+    let Kind::ListBox(l) = &ui.tree.elements[ui.tree.find(22900).unwrap()].kind else {
+        panic!("not a list");
+    };
+    let text = |t: &[u8]| String::from_utf8_lossy(t).into_owned();
+    (l.rows.rows.iter())
+        .map(|r| (text(&r.text), r.disabled))
+        .collect()
+}
+
+#[test]
+fn the_mods_row_is_the_last_and_lists_only_what_the_mods_bring() {
+    let (mut ui, vfs, _install) = interface("mods-row");
+    let ((cat, _), mut log) = (modded(), vec![]);
+    let mut build = mods_selector(0);
+    assert!(ui.show(8));
+    build.sync(&mut ui, &vfs, &cat, &mut log);
+    let rows = selector_rows(&ui);
+    let rows: Vec<_> = rows.iter().map(|(t, _)| t.as_str()).collect();
+    assert_eq!(rows, ["All", "Base", "Dino", "Aqua", "Mods"]);
+    tab(&mut ui, &mut build, (&vfs, &cat), 3056, &mut log);
+    let all = [4, 0, 5, 1, 2, 3];
+    assert_eq!(build.list, all, "All shows everything");
+    build.pick_row(&mut ui, &vfs, &cat, 4, &mut log);
+    assert_eq!(build.list, [4, 5, 3], "by cost, as the other rows");
+    assert_eq!((build.value(), text(&ui, 3204)), (4, "Mods".into()));
+    assert_eq!(ui.selected_row(22900), Some(4));
+    assert_eq!(
+        log.last().unwrap(),
+        "tool item paths paths/paths/cheap name=Name105 cost=$5"
+    );
+    // The expansions keep what they show, the types of the mods included.
+    build.pick_row(&mut ui, &vfs, &cat, 2, &mut log);
+    assert_eq!(build.list, [4, 5, 1, 2]);
+    build.pick_row(&mut ui, &vfs, &cat, 0, &mut log);
+    assert_eq!(build.list, all);
+    // A row past the last one chooses nothing.
+    build.pick_row(&mut ui, &vfs, &cat, 5, &mut log);
+    assert_eq!(build.value(), 0);
+}
+
+#[test]
+fn an_expansion_a_scenario_turns_off_is_off_on_mods_too() {
+    let (mut ui, vfs, _install) = interface("mods-off");
+    let ((cat, _), mut log) = (modded(), vec![]);
+    let mut build = mods_selector(4);
+    build.set_scenario([false, false, true, true], None);
+    assert!(ui.show(8));
+    build.sync(&mut ui, &vfs, &cat, &mut log);
+    let off: Vec<bool> = selector_rows(&ui).iter().map(|r| r.1).collect();
+    assert_eq!(off, [false, false, true, true, false]);
+    tab(&mut ui, &mut build, (&vfs, &cat), 3056, &mut log);
+    assert_eq!(build.list, [4, 3]);
+}
+
+#[test]
+fn the_mods_value_is_all_without_a_type_of_a_mod_to_buy() {
+    // The value a file holds, with the mods and without; the numbers next to it are no row.
+    assert_eq!(mods_selector(4).value(), 4);
+    for stored in [5, u32::MAX] {
+        assert_eq!(mods_selector(stored).value(), 0, "{stored}");
+    }
+    assert_eq!(selector(4).value(), 0);
+    // A mod that brings only something no list has gives no row.
+    let (cat, _) = modded();
+    let build = Build::new(3)
+        .with_mods(&cat, HashSet::from([6]))
+        .with_selector(vec![], 4);
+    assert_eq!((build.value(), build.entries.len()), (0, 0));
+    // A scenario file does not know the row: its number there is one of no expansion.
+    let mut build = mods_selector(4);
+    build.set_scenario([false; 4], Some(4));
+    assert_eq!(build.value(), 0);
+}
+
+#[test]
+fn without_expansions_the_title_switches_between_all_and_mods() {
+    let ((cat, mods), mut log) = (modded(), vec![]);
+    let (mut ui, vfs, _install) = interface_of("mods-title", false);
+    let mut build = Build::new(0).with_mods(&cat, mods).with_selector(vec![], 0);
+    assert!(ui.show(8));
+    build.sync(&mut ui, &vfs, &cat, &mut log);
+    tab(&mut ui, &mut build, (&vfs, &cat), 3056, &mut log);
+    assert_eq!((build.list.len(), text(&ui, 3204)), (4, "All".into()));
+    // A click on the title, and again.
+    for (list, title) in [(vec![4, 3], "Mods"), (vec![4, 0, 2, 3], "All")] {
+        let (x, y, ..) = ui.rect_of(3204).unwrap();
+        ui.mouse(Mouse::Move(x + 1, y + 1));
+        ui.mouse(Mouse::Down);
+        ui.mouse(Mouse::Up);
+        for id in ui.take_selected() {
+            build.selected(&mut ui, &vfs, &cat, id, &mut log);
+        }
+        assert_eq!((build.list.clone(), text(&ui, 3204)), (list, title.into()));
+        assert_eq!(build.research_value(), 0, "its panel has no selector");
+    }
+    // Without mods the title stays a text.
+    let (mut ui, vfs, _install) = interface_of("mods-title-none", false);
+    let mut build = Build::new(0).with_selector(vec![], 0);
+    build.sync(&mut ui, &vfs, &cat, &mut log);
+    let title = ui.tree.find(3204).unwrap();
+    assert!(matches!(ui.tree.elements[title].kind, Kind::Text(_)));
 }

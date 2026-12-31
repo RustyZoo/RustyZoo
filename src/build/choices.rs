@@ -101,9 +101,9 @@ impl Build {
         if ui.template(ALL).is_empty() {
             ui.set_string(ALL, (if fr { "Tous" } else { "All" }).into());
         }
-        for panel in &PANELS {
-            if ui.text_to_button(panel.expansion) {
-                ui.set_tip(panel.expansion, (if fr { TIP.1 } else { TIP.0 }).into());
+        for id in PANELS.iter().map(|p| p.expansion).filter(|&id| id != 0) {
+            if ui.text_to_button(id) {
+                ui.set_tip(id, (if fr { TIP.1 } else { TIP.0 }).into());
             }
         }
     }
