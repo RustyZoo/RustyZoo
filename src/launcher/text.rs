@@ -81,6 +81,8 @@ table! {
     MOD_NO_NAME_FIX = "A language file is missing. Its name starts with \"lang\": look for it on the page of the mod, and add it too.", "Il manque un fichier de langue. Son nom commence par « lang » : cherchez-le sur la page du mod, et ajoutez-le aussi.";
     MOD_UNSEEN = "Some things in this mod cannot be seen in the game.", "Certains éléments de ce mod sont invisibles dans le jeu.";
     MOD_UNSEEN_FIX = "Their pictures are missing. The mod may need another mod, or an expansion of the game: its page should say so.", "Leurs images manquent. Il faut peut-être un autre mod, ou une extension du jeu : la page du mod devrait le dire.";
+    MOD_NO_TARGET = "This mod changes files that you do not have.", "Ce mod modifie des fichiers que vous n'avez pas.";
+    MOD_NO_TARGET_FIX = "It may need another mod, or an expansion of the game: its page should say so.", "Il faut peut-être un autre mod, ou une extension du jeu : la page du mod devrait le dire.";
     ASK_REMOVE = "Remove {}?", "Retirer {} ?";
     ASK_REMOVE_NOTE = "Its copy in the Mods folder is deleted. Nothing else is touched.", "Sa copie dans le dossier Mods est supprimée. Rien d'autre n'est touché.";
     ASK_REPLACE = "{} is already in the Mods folder. Replace it?", "{} est déjà dans le dossier Mods. Le remplacer ?";

@@ -55,6 +55,7 @@ impl Vfs {
             mods: Vec::new(),
             spans: Vec::new(),
             library_dirs: Vec::new(),
+            patches: HashMap::new(),
             keep: 0,
         };
         vfs.add_mods(&[path.to_path_buf()], &mut 0);

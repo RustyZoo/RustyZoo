@@ -87,7 +87,7 @@ pub fn run(args: Vec<OsString>) -> Result<(), CliError> {
         ["ls"] => files::list(open_game(data_dir)?, None),
         ["ls", pattern] => files::list(open_game(data_dir)?, Some(pattern)),
         ["cat", member] => {
-            let bytes = open_game(data_dir)?.read(member)?;
+            let bytes = open_patched(data_dir)?.read(member)?;
             ignore_closed_pipe(io::stdout().lock().write_all(&bytes))
         }
         ["dump-strings", dll] => files::dump_strings(game_folder(data_dir)?, dll, None),
@@ -95,15 +95,15 @@ pub fn run(args: Vec<OsString>) -> Result<(), CliError> {
             files::dump_strings(game_folder(data_dir)?, dll, Some(name))
         }
         ["strings"] => files::merged_strings(&open_game(data_dir)?),
-        ["types"] => files::types(&open_game(data_dir)?),
-        ["check-config"] => files::check_config(&open_game(data_dir)?),
+        ["types"] => files::types(&open_patched(data_dir)?),
+        ["check-config"] => files::check_config(&open_patched(data_dir)?),
         ["check-mods"] => files::check_mods(game_folder(data_dir)?),
-        ["check-behaviours"] => files::check_behaviours(&open_game(data_dir)?, None),
+        ["check-behaviours"] => files::check_behaviours(&open_patched(data_dir)?, None),
         ["check-behaviours", "--type", name] => {
-            files::check_behaviours(&open_game(data_dir)?, Some(name))
+            files::check_behaviours(&open_patched(data_dir)?, Some(name))
         }
         ["check-sprites"] => sprites::check_sprites(&open_game(data_dir)?),
-        ["which", member] => files::which(open_game(data_dir)?, member),
+        ["which", member] => files::which(open_patched(data_dir)?, member),
         ["movie-info", source] => maps::movie_info(data_dir, source, None),
         ["movie-info", source, "--dump", k, dir] => {
             let k = k.parse().ok().filter(|k| *k > 0).ok_or(CliError::Usage)?;
@@ -303,6 +303,22 @@ pub fn open_game(data_dir: Option<OsString>) -> Result<Vfs, CliError> {
     open_with(&game_folder(data_dir)?, &used, true)
 }
 
+/// [`open_game`] with the patches of the mods, for the commands that show the definition files: they
+/// have no version, and what a patch does must be seen. The other commands read what the Original
+/// version reads.
+fn open_patched(data_dir: Option<OsString>) -> Result<Vfs, CliError> {
+    let mut vfs = open_game(data_dir)?;
+    apply_patches(&mut vfs);
+    Ok(vfs)
+}
+
+/// Applies the patches of the mods of `vfs` and prints what is wrong with them.
+pub fn apply_patches(vfs: &mut Vfs) {
+    for warning in vfs.apply_patches() {
+        rustyzoo::sayln!("rustyzoo: warning: {warning}");
+    }
+}
+
 /// The game folder `install` with the mods `used`, and the settings of the user folder; the
 /// warnings of the files are printed when `say`.
 pub fn open_with(install: &Path, used: &[PathBuf], say: bool) -> Result<Vfs, CliError> {
@@ -336,13 +352,13 @@ pub fn open_keeping(
 /// once and plays on in the browser's turns, so the files are kept for the life of the page.
 fn in_window(
     data_dir: Option<OsString>,
-    play: impl FnOnce(&Vfs) -> Result<(), CliError>,
+    play: impl FnOnce(&mut Vfs) -> Result<(), CliError>,
 ) -> Result<(), CliError> {
-    let vfs = open_game(data_dir)?;
+    let mut vfs = open_game(data_dir)?;
     #[cfg(target_os = "emscripten")]
-    let vfs = &*Box::leak(Box::new(vfs));
+    let vfs = Box::leak(Box::new(vfs));
     #[cfg(not(target_os = "emscripten"))]
-    let vfs = &vfs;
+    let vfs = &mut vfs;
     play(vfs)
 }
 

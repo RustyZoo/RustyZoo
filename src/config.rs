@@ -227,6 +227,15 @@ impl Config {
         }
     }
 
+    /// Puts every section and key of `over` on top of this file, as [`overlay`](Config::overlay)
+    /// does but with names compared byte for byte: `Icon` and `icon` are two keys of the game's files.
+    pub(crate) fn patch(&mut self, over: &Config) {
+        for (name, section) in &over.sections {
+            let own = self.sections.entry(name.clone()).or_default();
+            own.keys.extend(section.keys.clone());
+        }
+    }
+
     /// Rewrites values in place: `change(section, key, n, value)` gives the new text of the `n`th
     /// value (from 0) of a key, or `None` to keep it.
     pub(crate) fn map_values(
