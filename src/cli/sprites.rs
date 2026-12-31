@@ -56,9 +56,6 @@ pub fn check_sprites(vfs: &Vfs) -> Result<(), CliError> {
     }
 }
 
-/// The names of the eight screen directions, in the order of the numbers 0 to 7.
-const DIRECTIONS: [&str; 8] = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
-
 /// The largest width or height of the canvas of `render-ani`.
 const MAX_CANVAS: i64 = sprite::MAX_DIMENSION as i64;
 
@@ -104,7 +101,7 @@ pub fn render_ani(vfs: &Vfs, member: String, dir: &Path) -> Result<(), CliError>
         .sprites
         .iter()
         .any(|loaded| loaded.0.frames.first().is_some_and(|frame| frame.shadow));
-    for (direction, name) in DIRECTIONS.iter().enumerate() {
+    for (direction, name) in sprite::DIRECTIONS.iter().enumerate() {
         let view = animation.view(direction as u8);
         let mut image = Framebuffer::new(width as u32, height as u32);
         if on_white {
