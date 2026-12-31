@@ -76,12 +76,14 @@ fn shown(picture: &Framebuffer) -> Framebuffer {
     let mut out = Framebuffer::new(picture.width, picture.height);
     for (to, from) in out
         .pixels
-        .chunks_exact_mut(4)
-        .zip(picture.pixels.chunks_exact(4))
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(picture.pixels.as_chunks::<4>().0)
     {
         if from[3] >= OPAQUE {
             let [r, g, b] = screen([from[0], from[1], from[2]]);
-            to.copy_from_slice(&[r, g, b, 255]);
+            *to = [r, g, b, 255];
         }
     }
     out
@@ -277,7 +279,7 @@ fn a_pixel_is_opaque_from_half_alpha() {
 /// A picture of `count` different colours in one row.
 fn colourful(count: usize) -> Framebuffer {
     let mut image = Framebuffer::new(count as u32, 1);
-    for (x, pixel) in image.pixels.chunks_exact_mut(4).enumerate() {
+    for (x, pixel) in image.pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
         pixel.copy_from_slice(&[x as u8, (x >> 8) as u8, 7, 255]);
     }
     image
@@ -298,7 +300,11 @@ fn the_palette_keeps_255_colours_and_more_is_refused() {
     assert!(message.contains("1000 colours"), "{message}");
     // The colours of all the pictures count together.
     let (a, mut b) = (colourful(150), colourful(150));
-    b.pixels.chunks_exact_mut(4).for_each(|p| p[2] = 8);
+    b.pixels
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .for_each(|p| p[2] = 8);
     let message = fails(&[named("all", a), named("all-1", b)]);
     assert!(message.contains("300 colours"), "{message}");
 }
