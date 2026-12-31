@@ -74,7 +74,7 @@ pub(super) fn sets() -> Sets {
 }
 
 /// The same sets, `skip` left out, and the two lion ones of the caught reaction.
-fn sets_without(skip: Option<&str>) -> Sets {
+pub(super) fn sets_without(skip: Option<&str>) -> Sets {
     let hold: &[&str] = &["fKeepControl()", "fKeepControl()"];
     let walk: &[&str] = &["fWalk(0,0)"];
     Sets::new(
@@ -105,7 +105,7 @@ pub(super) fn on<R>(w: &mut World, id: u32, removed: &[u32], f: impl FnOnce(&mut
 }
 
 /// The same with the sets `data`.
-fn on_with<R>(
+pub(super) fn on_with<R>(
     data: Sets,
     w: &mut World,
     id: u32,

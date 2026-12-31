@@ -2259,6 +2259,43 @@ fn a_full_building_is_crowded_at_every_step_before_the_price_is_looked_at() {
 }
 
 #[test]
+fn a_guest_refused_at_a_full_building_loses_the_building_flag_in_the_goal_reset() {
+    // Goals 11.3.3 point 4: the walk in raised it; the refusal clears the goal, so it goes down.
+    for step in 0..3 {
+        let cat = types_with(&STAND.replace("food", "food\nfun"));
+        let mut w = zoo();
+        let live = Live {
+            users: vec![(2, 0, 0), (3, 0, 0)],
+            ..Default::default()
+        };
+        w.units.buildings.insert(7, live);
+        with_cx(&cat, &mut w, |cx| {
+            if let Some(g) = cx.guest() {
+                (g.need, g.building) = (Some("food"), 7);
+            }
+            cx.unit.through_building = true;
+            match step {
+                0 => cx.building_arrived(),
+                1 => cx.entrance_arrived(),
+                _ => cx.enter_arrived(),
+            }
+            assert!(!cx.unit.through_building, "{step}");
+            assert_eq!(cx.record().task, 0, "{step}");
+        });
+    }
+}
+
+#[test]
+fn stopping_everything_lowers_the_building_flag() {
+    // Goals 11.3.3 point 2: stop everything with the goal reset is a reset too.
+    let mut w = zoo();
+    let unit = w.units.get_mut(1).unwrap();
+    unit.through_building = true;
+    crate::goal::stop_all(unit);
+    assert!(!unit.through_building);
+}
+
+#[test]
 fn a_guest_with_no_slot_only_clears_its_goal_at_the_completes_even_at_a_full_building() {
     use crate::guest::NO_SLOT;
     for step in 0..4 {
