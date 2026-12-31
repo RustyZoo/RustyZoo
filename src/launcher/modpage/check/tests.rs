@@ -97,6 +97,11 @@ fn only_what_a_player_can_act_on_is_said() {
             ..Report::default()
         })
     };
+    let idle = |why| Finding::IdlePatch {
+        name: a.clone(),
+        why,
+        files: Vec::new(),
+    };
     // The small faults of mods that work: nothing.
     let (count, first) = (1, first.clone());
     for finding in [
@@ -121,6 +126,8 @@ fn only_what_a_player_can_act_on_is_said() {
             file: String::new(),
             scenarios: 1,
         },
+        idle(Idle::NoSection),
+        idle(Idle::Kind),
     ] {
         assert_eq!(one(finding), []);
     }
@@ -135,6 +142,10 @@ fn only_what_a_player_can_act_on_is_said() {
     assert_eq!(one(damaged), own(Problem::Part));
     let empty = Finding::Empty { name: a.clone() };
     assert_eq!(one(empty), own(Problem::Empty));
+    assert_eq!(one(idle(Idle::NoFile)), own(Problem::NoTarget));
+    let (mods, keys) = (both(), Vec::new());
+    let clash = own(Problem::Clash(b.clone()));
+    assert_eq!(one(Finding::SameKey { mods, keys }), clash);
     // A clash is said once for the mod that loses, whatever the kinds of files.
     let same = |mods, clash| Finding::SameFile {
         mods,
@@ -373,7 +384,7 @@ fn the_line_says_what_is_wrong_with_the_row_pointed_at() {
 }
 
 /// Every problem there is.
-fn every() -> [Problem; 7] {
+fn every() -> [Problem; 8] {
     [
         Problem::NotZip,
         Problem::Unreadable,
@@ -382,6 +393,7 @@ fn every() -> [Problem; 7] {
         Problem::Clash(format!("{LONG}.ztd")),
         Problem::NoName,
         Problem::Unseen,
+        Problem::NoTarget,
     ]
 }
 

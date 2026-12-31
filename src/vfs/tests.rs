@@ -7,6 +7,7 @@ use super::*;
 use crate::fixtures::TempDir;
 
 mod mods;
+mod patches;
 mod player_mods;
 
 impl TempDir {

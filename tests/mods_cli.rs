@@ -205,3 +205,47 @@ fn strings_reads_the_language_libraries_of_the_mods_it_is_given() {
     assert_eq!(libraries(&["strings", "--mods", &dir]), wanted);
     assert_eq!(libraries(&["--no-mods", "strings"]), ["lang0.dll"]);
 }
+
+#[test]
+fn a_patch_is_read_in_the_enhanced_version_only() {
+    let s = Setup::new("patch");
+    std::fs::write(s.root.join("game/dial.cfg"), "[a]\nx=1\ny=2\n").unwrap();
+    let dir = s.root.join("patches");
+    std::fs::create_dir_all(dir.join("Dial")).unwrap();
+    std::fs::write(dir.join("Dial/dial.cfg.patch"), "[a]\nx=5\n").unwrap();
+    let dir = dir.to_str().unwrap();
+    // The commands that show a file show what a patch does to it, and where it comes from.
+    assert_eq!(
+        out(&s.run(&["--mods", dir, "cat", "dial.cfg"])),
+        "[a]\nx=5\ny=2\n"
+    );
+    let which = out(&s.run(&["--mods", dir, "which", "dial.cfg"]));
+    let lines: Vec<&str> = which.lines().collect();
+    assert_eq!(lines.len(), 2, "{which}");
+    assert!(lines[0].starts_with("supplied by loose file ") && lines[0].contains("(12 bytes)"));
+    assert!(lines[1].starts_with("patched by  loose file ") && lines[1].contains("dial.cfg.patch"));
+    // A run says which game files it reads: the Original version reads them without the patch.
+    let run = |profile: &str, mods: &[&str]| {
+        let words = ["run", "--headless", "--passes", "1", "--clock", "20"];
+        let got = out(&s.run(&[&words[..], &["--profile", profile], mods].concat()));
+        let files = got.lines().find(|l| l.starts_with("startup files "));
+        (files.expect("the line of the files").to_string(), got)
+    };
+    let with = ["--mods", dir];
+    assert_eq!(run("faithful", &with).0, run("faithful", &[]).0);
+    let (files, log) = run("enhanced", &with);
+    assert_ne!(files, run("enhanced", &[]).0);
+    // A replay has the profile of its log, so the same files.
+    let file = s.root.join("log");
+    std::fs::write(&file, log).unwrap();
+    let words = ["run", "--headless", "--replay", file.to_str().unwrap()];
+    let again = s.run(&[&words[..], &with].concat());
+    assert!(out(&again).contains(&files), "{}", err(&again));
+    assert!(!err(&again).contains("other game files"), "{}", err(&again));
+    let without = s.run(&words);
+    assert!(
+        err(&without).contains("other game files"),
+        "{}",
+        err(&without)
+    );
+}
