@@ -651,6 +651,8 @@ impl Zoo {
                     if !seen.insert(cur) {
                         break None;
                     }
+                    #[cfg(test)]
+                    tests::STEPS.set(tests::STEPS.get() + 1);
                     path.push(cur);
                     cur = next;
                 };

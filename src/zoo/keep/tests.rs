@@ -836,6 +836,11 @@ fn a_waiting_crate_is_tested_like_an_object() {
     assert!(!test(&entity(true)));
 }
 
+thread_local! {
+    /// The steps made from a waiting neighbour to the one before it, in this thread.
+    pub(super) static STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 #[test]
 fn a_long_chain_of_neighbours_that_wait_costs_once_for_all_the_records_that_end_on_it() {
     let install = Install::new();
@@ -857,7 +862,7 @@ fn a_long_chain_of_neighbours_that_wait_costs_once_for_all_the_records_that_end_
     let waiting = (1..=20_000).map(|i| record("zeb", 100_000 + i, 100_000 + i - 1));
     let back = (1..=20_000).map(|i| record("oth", i, 120_000));
     zoo.carried.keep.records = waiting.chain(back).collect();
-    let start = std::time::Instant::now();
+    STEPS.set(0);
     zoo.bring_back(&cat, true);
     assert_eq!(
         zoo.carried.back,
@@ -867,5 +872,6 @@ fn a_long_chain_of_neighbours_that_wait_costs_once_for_all_the_records_that_end_
         }
     );
     assert_eq!(zoo.carried.keep.records.len(), 20_000);
-    assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
+    // Each record of the chain is passed once, not once for each of the 20,000 that end on it.
+    assert_eq!(STEPS.get(), 20_000);
 }

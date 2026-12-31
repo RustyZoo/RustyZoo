@@ -258,8 +258,9 @@ struct State {
     log: Option<notes::Page>,
     /// The Settings page, while it is shown.
     settings: Option<settings::Page>,
-    /// The Mods page, while it is shown.
+    /// The Mods page, while it is shown, and the check of the mods for it.
     mods: Option<modpage::Page>,
+    checker: modpage::Checker,
     /// A line on the update page: why the last install failed.
     note: Option<String>,
     /// An install is running: the window cannot be closed.
@@ -301,6 +302,7 @@ impl State {
             log: None,
             settings: None,
             mods: None,
+            checker: modpage::Checker::default(),
             note: None,
             busy: false,
             trials: trial::Flow::new(trial::REAL, None),
@@ -372,6 +374,9 @@ impl State {
         self.build_notes(body, (n, extra));
         let area = trial::area(n, extra);
         self.trials.wrap(area[2] - area[0] - 14, |t| body.width(t));
+        let french = self.french;
+        let mods = self.mods.iter_mut();
+        mods.for_each(|page| page.wrap(french, body, (n, extra)));
     }
 
     /// Opens the Changelog page: every version of this build and of the feed.
@@ -381,6 +386,13 @@ impl State {
         let french = self.french;
         let page = notes::Page::new(&all, french, area[2] - area[0] - 14, |t| body.width(t));
         self.log = Some(page);
+    }
+
+    /// Opens the Mods page; the mods are checked with the game when there is one.
+    fn open_mods(&mut self, user: Option<&Path>) {
+        let game = self.folder.clone().filter(|_| self.language.is_some());
+        let page = modpage::Page::opened(user, self.back);
+        self.mods = Some(page.checked(game, &self.checker));
     }
 
     /// The mouse wheel: `by` lines down on the page shown (the notes, the Changelog or the license).
@@ -643,7 +655,7 @@ fn show(state: &mut State, user: Option<&Path>, setup: bool) -> Result<bool, Box
                 Some(Hit::Back) if state.mods.iter_mut().any(modpage::Page::cancel) => {}
                 Some(Hit::Back) => (state.log, state.settings, state.mods) = (None, None, None),
                 Some(Hit::Settings) => state.settings = Some(settings::Page::open(user)),
-                Some(Hit::Mods) => state.mods = Some(modpage::Page::opened(user, state.back)),
+                Some(Hit::Mods) => state.open_mods(user),
                 Some(Hit::Report) => {
                     let form = (&video, &mut pump, state.folder.as_deref());
                     if report(form, (&mut canvas, &texture, &layout)) {
@@ -784,19 +796,14 @@ fn page(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State) {
             line(fb, (x, 120), (x, 121), WHITE);
         }
     } else if trial {
-        // An exclamation mark.
-        for x in [30, 31] {
-            line(fb, (x, 117), (x, 121), WHITE);
-            line(fb, (x, 123), (x, 124), WHITE);
-        }
+        draw::mark(fb, 24, 114, false);
     } else if state.language.is_some() {
         line(fb, (27, 120), (29, 123), WHITE);
         line(fb, (29, 123), (33, 116), WHITE);
         line(fb, (28, 120), (30, 123), WHITE);
         line(fb, (30, 123), (34, 116), WHITE);
     } else {
-        line(fb, (27, 117), (33, 123), WHITE);
-        line(fb, (33, 117), (27, 123), WHITE);
+        draw::mark(fb, 24, 114, true);
     }
     let line_text = to_cp1252(&status(state));
     write(

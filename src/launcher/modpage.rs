@@ -3,7 +3,10 @@
 //! a file, a folder or a drop (see `modfiles`), remove one, and open the folder. Each change is
 //! kept at once in the user settings and applies at the next start of the game; both versions of
 //! the game use the same list. The archives are tested when the page opens and after each change,
-//! never at each frame; one that cannot be used says so on its line.
+//! never at each frame, and the mods that are on are checked in the background (see [`check`]). A
+//! mod that does not work, or has something worth knowing, has a mark on its row: the line under
+//! the title says what for the row under the pointer or the focus, the mark opens a page with what
+//! to do (see [`why`]).
 //!
 //! A file picked or dropped is copied on the next frame, one at a time, so that the page can say
 //! what it is adding first. A name that is already there is asked about before it is replaced, and
@@ -20,11 +23,18 @@ use rustyzoo::text::{Font, Justify, to_cp1252};
 use rustyzoo::{Framebuffer, userdir, vfs};
 use sdl3::video::Window;
 
+mod check;
+mod why;
+
+pub(super) use check::Checker;
+use check::{Found, Problem};
+use why::Why;
+
 use super::focus::{Dir, Spots};
 use super::text::{self, Tr};
 use super::{
-    CREAM, FIELD, Fonts, GREY, Hit, INK, LEAF, Look, NOTE, RED, Rgb, SAND, State, W, bevel, button,
-    checkbox, line, notes, place, write,
+    AMBER, CREAM, FIELD, Fonts, GREY, Hit, INK, LEAF, Look, NOTE, RED, Rgb, SAND, State, W, bevel,
+    button, checkbox, line, notes, place, write,
 };
 
 /// The top of the buttons above the list; the list starts under them.
@@ -41,6 +51,11 @@ const NAME_RIGHT: i32 = 306;
 /// button that takes the room between it and the arrows.
 const NAME_RIGHT_READ: i32 = 218;
 const READ: [i32; 2] = [224, 306];
+/// The place of the mark, before the arrows. The name ends before it, and so does the Read me
+/// button.
+const MARK: [i32; 2] = [288, 306];
+/// How far a name or a Read me button moves left to make room for the mark.
+const FOR_MARK: i32 = 24;
 /// The room kept between the list's edge and the first box, and above the first row.
 const LEFT: i32 = 30;
 const ABOVE: i32 = 4;
@@ -62,6 +77,8 @@ pub(super) enum ModHit {
     Remove(usize),
     /// Opens the text that comes with the mod.
     Read(usize),
+    /// The mark: opens the page that says what is wrong with the mod.
+    Why(usize),
     Add,
     Open,
     /// The answer to the question asked: do it, or not.
@@ -77,7 +94,8 @@ impl ModHit {
             | ModHit::Up(i)
             | ModHit::Down(i)
             | ModHit::Remove(i)
-            | ModHit::Read(i) => Some(i),
+            | ModHit::Read(i)
+            | ModHit::Why(i) => Some(i),
             _ => None,
         }
     }
@@ -89,6 +107,7 @@ impl ModHit {
             ModHit::Down(_) => ModHit::Down(i),
             ModHit::Remove(_) => ModHit::Remove(i),
             ModHit::Read(_) => ModHit::Read(i),
+            ModHit::Why(_) => ModHit::Why(i),
             other => other,
         }
     }
@@ -97,22 +116,6 @@ impl ModHit {
 /// Whether the hit is a button (and not the box of a mod).
 pub(super) fn is_button(hit: ModHit) -> bool {
     !matches!(hit, ModHit::On(_))
-}
-
-/// Why a mod cannot be used.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Problem {
-    NotZip,
-    Unreadable,
-}
-
-impl Problem {
-    fn words(self) -> &'static Tr {
-        match self {
-            Problem::NotZip => &text::MOD_BAD_ZIP,
-            Problem::Unreadable => &text::MOD_UNREADABLE,
-        }
-    }
 }
 
 /// A mod of the list and what the test of its archive found.
@@ -165,6 +168,12 @@ pub(super) struct Page {
     top: usize,
     said: Option<Said>,
     ask: Option<Ask>,
+    /// The page of one mod, over the list.
+    why: Option<Why>,
+    /// The game folder and what checks the mods with it, and what it found last.
+    game: Option<PathBuf>,
+    checker: Checker,
+    found: Found,
     /// The files to add, one per frame.
     queue: VecDeque<PathBuf>,
     inbox: Inbox,
@@ -205,6 +214,10 @@ impl Page {
             top: 0,
             said: None,
             ask: None,
+            why: None,
+            game: None,
+            checker: Checker::default(),
+            found: Found::default(),
             queue: VecDeque::new(),
             inbox: Inbox::default(),
             ios: cfg!(target_os = "ios"),
@@ -239,6 +252,7 @@ impl Page {
                 Line { m, problem, readme }
             })
             .collect();
+        self.check();
     }
 
     fn say(&mut self, tr: &'static Tr, detail: &str, bad: bool) {
@@ -260,6 +274,7 @@ impl Page {
             rustyzoo::sayln!("rustyzoo: warning: the list of mods is not kept: {e}");
             self.say(&text::NOT_KEPT, "", true);
         }
+        self.check();
     }
 
     fn swap(&mut self, a: usize, b: usize) {
@@ -300,6 +315,11 @@ impl Page {
                 None => {}
             },
             ModHit::No => self.ask = None,
+            ModHit::Why(i) => {
+                let problems: Vec<Problem> = self.problems(i).into_iter().cloned().collect();
+                let line = self.lines.get(i).filter(|_| !problems.is_empty());
+                self.why = line.map(|l| Why::new(l.name(), problems));
+            }
             ModHit::Read(_) | ModHit::On(_) | ModHit::Add | ModHit::Open => {}
         }
     }
@@ -313,9 +333,10 @@ impl Page {
         }
     }
 
-    /// Drops the question asked; whether there was one. Back does this before it leaves the page.
+    /// Closes the question asked or the page of a mod; whether there was one. Back does this
+    /// before it leaves the page.
     pub(super) fn cancel(&mut self) -> bool {
-        self.ask.take().is_some()
+        self.why.take().is_some() || self.ask.take().is_some()
     }
 
     fn remove(&mut self, name: &str, shown: &str) {
@@ -416,6 +437,9 @@ impl Page {
         if let Ok(mut inbox) = self.inbox.lock() {
             self.queue.extend(inbox.drain(..));
         }
+        if let Some(found) = self.checker.answer() {
+            self.found = found;
+        }
         if self.ask.is_none()
             && let Some(source) = self.queue.pop_front()
         {
@@ -498,6 +522,10 @@ impl Page {
 
     /// Scrolls the list down by `by` rows.
     pub(super) fn scroll(&mut self, by: i32, n: usize, extra: i32) {
+        if let Some(why) = &mut self.why {
+            why.scroll(by);
+            return;
+        }
         let top = self.shown(n, extra).start as i32;
         self.top = top.saturating_add(by).max(0) as usize;
     }
@@ -505,25 +533,35 @@ impl Page {
     /// The focus on a row that steps in direction `dir` to one that is not among the places
     /// `spots`: the list scrolls by one row. Gives where the focus goes.
     pub(super) fn roll(&mut self, from: Hit, dir: Dir, spots: &Spots) -> Option<Hit> {
+        if let Some(why) = &mut self.why {
+            why.roll(dir);
+            return Some(from);
+        }
         let Hit::Mod(hit) = from else { return None };
         let at = hit.row()?;
-        let shown = |i| spots.iter().any(|s| s.0 == Hit::Mod(hit.at(i)));
+        // Every row has a box; not every one has a mark or a Read me button.
+        let shown = |i| spots.iter().any(|s| s.0 == Hit::Mod(ModHit::On(i)));
         let first = (0..=at).rev().take_while(|&i| shown(i)).last()?;
         let (to, top) = match dir {
             Dir::Down => (at + 1, first + 1),
             Dir::Up => (at.checked_sub(1)?, first.saturating_sub(1)),
             _ => return None,
         };
+        let row = to;
         if shown(to) || to >= self.lines.len() {
             return None;
         }
         self.top = top;
-        Some(Hit::Mod(hit.at(to)))
+        let to = Some(hit.at(to)).filter(|&hit| self.has(hit));
+        Some(Hit::Mod(to.unwrap_or(ModHit::On(row))))
     }
 
     /// Where everything on the page is; a click and the focus land there.
     pub(super) fn places(&self, n: usize, extra: i32) -> Vec<(Hit, [i32; 4])> {
         let back = (Hit::Back, place(Hit::Quit, n, extra));
+        if self.why.is_some() {
+            return vec![back];
+        }
         if self.ask.is_some() {
             let [_, t, ..] = area(n, extra);
             let (yes, no) = (
@@ -544,11 +582,15 @@ impl Page {
         for (row, i) in self.shown(n, extra).enumerate() {
             let t = top + ROW * row as i32;
             let at = |[l, r]: [i32; 2]| [l, t, r, t + BUTTON];
-            let read = !self.ios && self.lines[i].readme.is_some();
-            let right = if read { NAME_RIGHT_READ } else { NAME_RIGHT };
+            let (read, marked) = (self.has(ModHit::Read(i)), self.has(ModHit::Why(i)));
+            let left = if marked { FOR_MARK } else { 0 };
+            let right = if read { NAME_RIGHT_READ } else { NAME_RIGHT } - left;
             all.push((Hit::Mod(ModHit::On(i)), [LEFT, t, right, t + BUTTON]));
             if read {
-                all.push((Hit::Mod(ModHit::Read(i)), at(READ)));
+                all.push((Hit::Mod(ModHit::Read(i)), at(READ.map(|x| x - left))));
+            }
+            if marked {
+                all.push((Hit::Mod(ModHit::Why(i)), at(MARK)));
             }
             all.push((Hit::Mod(ModHit::Up(i)), at(UP)));
             all.push((Hit::Mod(ModHit::Down(i)), at(DOWN)));
@@ -567,8 +609,9 @@ impl Page {
     }
 
     /// The line under the title, cut to the width of the panel, and its colour: what is being done
-    /// or was done, else the help.
-    fn line(&self, french: bool, font: &Font) -> (Vec<u8>, Rgb) {
+    /// or what went wrong, else what is wrong with the mod on the row `over`, else what was done or
+    /// the help.
+    fn line(&self, french: bool, font: &Font, over: Option<usize>) -> (Vec<u8>, Rgb) {
         let room = W - 48;
         let make = |tr: &Tr, detail: &str, more: usize, ink| {
             let more = more.to_string();
@@ -578,6 +621,12 @@ impl Page {
         if let Some(source) = self.queue.front() {
             let name = source.file_name().map(|n| n.to_string_lossy().into_owned());
             return make(&text::MOD_ADDING, &name.unwrap_or_default(), 0, NOTE);
+        }
+        let failed = self.said.as_ref().is_some_and(|said| said.2);
+        let problems = over.map_or_else(Vec::new, |i| self.problems(i));
+        if let Some(problem) = problems.first().filter(|_| !failed && self.ask.is_none()) {
+            let ink = if problem.is_bad() { RED } else { AMBER[1] };
+            return make(problem.words()[0], problem.winner(), 0, ink);
         }
         match &self.said {
             Some((tr, detail, bad, more)) => {
@@ -625,6 +674,13 @@ fn file_url(path: &Path) -> String {
 pub(super) fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State, page: &Page) {
     let (n, extra, fr) = (state.asked().len(), state.extra(), state.french);
     let [_, t, r, b] = place(Hit::Quit, n, extra);
+    if let Some(why) = &page.why {
+        why::paint(fb, fonts, state, why);
+        let label = to_cp1252(text::BACK.get(fr));
+        let look = state.pointer.look(Hit::Back);
+        button(fb, &mut fonts.bold, [24, t, r, b], &label, SAND, INK, look);
+        return;
+    }
     let mid = (t + b) / 2;
     let saved = to_cp1252(text::SAVED_AT_ONCE.get(fr));
     let y = if page.back { mid - 7 } else { mid };
@@ -654,7 +710,11 @@ pub(super) fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State, page
         INK,
         Justify::Left,
     );
-    let (line, ink) = page.line(fr, &fonts.note);
+    let over = match state.focus.or(state.pointer.over()) {
+        Some(Hit::Mod(hit)) => hit.row(),
+        _ => None,
+    };
+    let (line, ink) = page.line(fr, &fonts.note, over);
     write(
         fb,
         (&mut fonts.note, 24, W, LINE),
@@ -704,7 +764,12 @@ pub(super) fn paint(fb: &mut Framebuffer, fonts: &mut Fonts, state: &State, page
             ModHit::Remove(_) => (&text::REMOVE, sand),
             ModHit::Read(_) => (&text::READ_ME, sand),
             ModHit::On(i) => {
-                paint_row(fb, fonts, (&page.lines[i], at), fr);
+                paint_row(fb, fonts, (&page.lines[i], at));
+                continue;
+            }
+            ModHit::Why(i) => {
+                let bad = page.problems(i).iter().any(|p| p.is_bad());
+                why::mark(fb, fonts, at, bad, look);
                 continue;
             }
             ModHit::Up(i) | ModHit::Down(i) => {
@@ -730,23 +795,9 @@ fn arrow(fb: &mut Framebuffer, [l, t, r, b]: [i32; 4], up: bool, ink: Rgb) {
     }
 }
 
-/// The box and the name of a mod, and why it cannot be used when it cannot.
-fn paint_row(fb: &mut Framebuffer, fonts: &mut Fonts, (line, at): (&Line, [i32; 4]), french: bool) {
-    let mut room = at[2] - at[0] - 26;
-    if let Some(problem) = line.problem {
-        let why = to_cp1252(problem.words().get(french));
-        let width = fonts.note.width(&why);
-        let mid = (at[1] + at[3]) / 2;
-        write(
-            fb,
-            (&mut fonts.note, 0, at[2], mid),
-            &why,
-            RED,
-            Justify::Right,
-        );
-        room -= width + 10;
-    }
-    let name = fit_end(&fonts.body, line.name(), room);
+/// The box and the name of a mod.
+fn paint_row(fb: &mut Framebuffer, fonts: &mut Fonts, (line, at): (&Line, [i32; 4])) {
+    let name = fit_end(&fonts.body, line.name(), at[2] - at[0] - 26);
     checkbox(fb, fonts, at, (&name, line.m.on, INK));
 }
 

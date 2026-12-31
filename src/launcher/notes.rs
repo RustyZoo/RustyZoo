@@ -4,7 +4,7 @@
 
 use rustyzoo::Framebuffer;
 use rustyzoo::changelog::{self, Block, Entry};
-use rustyzoo::text::Justify;
+use rustyzoo::text::{Font, Justify};
 
 use super::trial::wrap;
 use super::{FIELD, Fonts, GREY, Hit, INK, LEAF, SAND, W, bevel, disc, place, write};
@@ -60,6 +60,23 @@ impl Page {
         Page { lines, top: 0 }
     }
 
+    /// The `paragraphs` with an empty line between them, wrapped to `width` as in [`Page::new`].
+    pub fn of_paragraphs(
+        paragraphs: &[String],
+        width: i32,
+        width_of: impl Fn(&[u8]) -> i32,
+    ) -> Page {
+        let text = wrap(&paragraphs.join("\n\n"), width, width_of);
+        let lines = text.into_iter().map(|line| (Kind::Text, line)).collect();
+        Page { lines, top: 0 }
+    }
+
+    /// The text of each line.
+    #[cfg(test)]
+    pub fn texts(&self) -> Vec<Vec<u8>> {
+        self.lines.iter().map(|l| l.1.clone()).collect()
+    }
+
     /// Scrolls by `by` lines (negative goes up), keeping `visible` lines in view.
     pub fn scroll(&mut self, by: i32, visible: usize) {
         let last = self.lines.len().saturating_sub(visible) as i32;
@@ -79,7 +96,12 @@ pub(super) fn log_area(n: usize, extra: i32) -> [i32; 4] {
 
 /// The lines that fit in `area`.
 pub(super) fn visible(fonts: &Fonts, area: [i32; 4]) -> usize {
-    ((area[3] - area[1] - 8) / fonts.body.line_height().max(1)).max(1) as usize
+    rows(&fonts.body, area)
+}
+
+/// The lines of the font `body` that fit in `area`.
+pub(super) fn rows(body: &Font, area: [i32; 4]) -> usize {
+    ((area[3] - area[1] - 8) / body.line_height().max(1)).max(1) as usize
 }
 
 /// The page in `area`, with its bar on the right edge.

@@ -113,6 +113,11 @@ struct Finger {
 }
 
 impl Pointer {
+    /// What the pointer is over.
+    pub(super) fn over(&self) -> Option<Hit> {
+        self.over
+    }
+
     /// The pointer moved over `over`.
     pub(super) fn moved(&mut self, over: Option<Hit>) {
         self.over = over;
