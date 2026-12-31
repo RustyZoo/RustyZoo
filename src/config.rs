@@ -747,6 +747,9 @@ mod tests {
                 }
                 let config = read(&path);
                 empty += usize::from(config.is_empty());
+                // Written out again, as a patched file is, it means the same.
+                let again = Config::parse(&config.to_bytes()).unwrap();
+                assert!(again.sections().eq(config.sections()), "{path}");
                 assert_eq!(
                     config.ignored_before_first_header + config.ignored_after_broken_header,
                     0
