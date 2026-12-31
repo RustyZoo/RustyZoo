@@ -1086,3 +1086,59 @@ fn an_enhanced_numeric_field_takes_the_comma_whatever_the_host() {
         );
     }
 }
+
+#[test]
+fn the_picture_behind_a_list_grows_with_its_rows_and_keeps_its_edges() {
+    // A picture of 4 by 20 pixels: a red row, 18 grey ones and a blue row.
+    let mut tga = solid(4, 20, [90; 3]);
+    let (first, last) = (18, 18 + 19 * 12);
+    tga[first..first + 12].copy_from_slice(&[0, 0, 255].repeat(4));
+    tga[last..].copy_from_slice(&[255, 0, 0].repeat(4));
+    let root = "[LayoutInfo]\nid=1\nx=0\ny=0\ndx=whole\ndy=whole\n\
+        [a]\ntype=UIImage\nid=2\nx=0\ny=0\nanimation=ui/back.tga\n\
+        [b]\ntype=UIListBox\nid=20\nx=0\ny=2\ndx=40\ndy=60\n";
+    let install = Install::new(
+        "widgets-behind",
+        &[
+            ("ui/root.lyt", root.as_bytes().to_vec()),
+            ("ui/back.tga", tga),
+        ],
+    );
+    let mut tree = Tree::load(&Vfs::open(&install.0).unwrap(), "ui/root.lyt", 0);
+    tree.resolve(100, 80, |_| 12);
+    let mut ui = Interface::new(tree, Box::new(NoTexts));
+    let shown = |ui: &Interface| {
+        let look = &ui.tree.elements[ui.tree.find(2).unwrap()].look;
+        let picture = look.animation.first().copied().flatten().or(look.normal);
+        let Some(Picture::Image(i)) = picture else {
+            panic!("no picture");
+        };
+        let t = &ui.tree.pictures.images[i];
+        let row = |y: usize| [t.rgb[y * 12], t.rgb[y * 12 + 1], t.rgb[y * 12 + 2]];
+        (t.height, (0..t.height).map(row).collect::<Vec<_>>())
+    };
+    // One row of 14 pixels ends at 16, 4 pixels above the end of the picture; none, higher still.
+    for n in [0, 1] {
+        ui.set_rows(20, rows(n));
+        ui.fit_pictures_to_rows(20);
+        assert_eq!(shown(&ui).0, 20, "{n} rows");
+    }
+    // Twice: the second call finds it tall enough. Many rows: as far as the list goes.
+    for (n, height) in [(3, 48), (3, 48), (900, 66)] {
+        ui.set_rows(20, rows(n));
+        ui.fit_pictures_to_rows(20);
+        let (tall, colours) = shown(&ui);
+        assert_eq!(tall, height, "{n} rows");
+        assert_eq!(
+            (colours[0], colours[height - 1]),
+            ([255, 0, 0], [0, 0, 255])
+        );
+        assert!(
+            colours[1..height - 1]
+                .iter()
+                .all(|c| *c == colours[1] && c[0] == c[2])
+        );
+    }
+    // A list that is not there changes nothing.
+    ui.fit_pictures_to_rows(99);
+}

@@ -1627,10 +1627,16 @@ fn the_mods_value_is_saved_and_read_as_all_in_a_game_without_the_row() {
                 app.pass(0, &[]);
                 let mut zoo = Zoo::parse(&map()).unwrap();
                 zoo.expansion = 4;
-                app.open_zoo(zoo, Money::default(), true).unwrap();
+                app.open_zoo(zoo.clone(), Money::default(), true).unwrap();
                 app.pass(33, &[]);
-                let value = app.game.as_ref().map(|g| g.build.value());
-                assert_eq!(value, Some(want), "{name}");
+                let value = |app: &App| app.game.as_ref().map(|g| g.build.value());
+                assert_eq!(value(app), Some(want), "{name}");
+                // A run of a file opens it before it says its profile.
+                app.profile(faithful);
+                app.open_zoo(zoo, Money::default(), true).unwrap();
+                assert_eq!(value(app), Some(0), "{name}");
+                app.profile(profile);
+                assert_eq!(value(app), Some(want), "{name}");
                 // The rows: All, two expansions of the files, and Mods.
                 app.expansion_row(3);
                 let file = files.0.join("out.zoo");
