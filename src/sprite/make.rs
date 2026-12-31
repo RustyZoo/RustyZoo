@@ -25,7 +25,7 @@ const OPAQUE: u8 = 128;
 /// The most runs a row holds: the count is one byte.
 const MAX_RUNS: usize = 255;
 
-/// The five views of a usual set, the four of a placed object, and the one of a plain picture.
+/// The directions of the five views of a usual set and of the four of a placed object.
 const FIVE: [u8; 5] = [0, 1, 2, 3, 4];
 const FOUR: [u8; 4] = [1, 3, 5, 7];
 
