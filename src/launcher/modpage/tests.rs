@@ -11,10 +11,10 @@ use crate::launcher::{
 };
 
 /// A folder for the mods, one for the settings and one for what is picked, removed on drop.
-struct Dirs(PathBuf);
+pub(super) struct Dirs(PathBuf);
 
 impl Dirs {
-    fn new(name: &str) -> Dirs {
+    pub(super) fn new(name: &str) -> Dirs {
         let dir =
             std::env::temp_dir().join(format!("rustyzoo-modpage-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -23,22 +23,22 @@ impl Dirs {
         Dirs(dir)
     }
 
-    fn mods(&self) -> PathBuf {
+    pub(super) fn mods(&self) -> PathBuf {
         self.0.join("Mods")
     }
 
-    fn user(&self) -> PathBuf {
+    pub(super) fn user(&self) -> PathBuf {
         self.0.join("user")
     }
 
     /// A valid archive in the mods folder.
-    fn archive(&self, name: &str) {
+    pub(super) fn archive(&self, name: &str) {
         std::fs::create_dir_all(self.mods()).unwrap();
         std::fs::write(self.mods().join(name), zip_of(&[("animals/a.ai", b"x")])).unwrap();
     }
 
     /// A file that is no archive in the mods folder.
-    fn broken(&self, name: &str) {
+    pub(super) fn broken(&self, name: &str) {
         std::fs::create_dir_all(self.mods()).unwrap();
         std::fs::write(self.mods().join(name), b"just text").unwrap();
     }
@@ -50,7 +50,7 @@ impl Dirs {
         path
     }
 
-    fn page(&self) -> Page {
+    pub(super) fn page(&self) -> Page {
         Page::open(Some(self.mods()), Some(self.user()))
     }
 
@@ -68,7 +68,7 @@ impl Drop for Dirs {
     }
 }
 
-fn zip_of(entries: &[(&str, &[u8])]) -> Vec<u8> {
+pub(super) fn zip_of(entries: &[(&str, &[u8])]) -> Vec<u8> {
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     for (name, content) in entries {
         zip.start_file(*name, zip::write::SimpleFileOptions::default())
@@ -186,7 +186,7 @@ fn a_file_added_is_copied_in_and_the_page_shows_it() {
     // One per frame, and the page says what it is adding meanwhile.
     assert!(page.tick());
     assert_eq!(names(&page), [("Zebras.ztd", true)]);
-    assert!(page.line(false, &Fonts::new().note).0.len() > 5);
+    assert!(page.line(false, &Fonts::new().note, None).0.len() > 5);
     assert!(page.tick());
     assert!(!page.tick());
     assert_eq!(
@@ -270,7 +270,11 @@ fn what_cannot_be_added_is_said_and_a_bad_archive_is_a_line_that_says_so() {
     dirs.broken("Old Lions.ztd");
     dirs.archive("Good.ztd");
     page.reload();
-    let problems: Vec<_> = page.lines.iter().map(|l| (l.name(), l.problem)).collect();
+    let problems: Vec<_> = page
+        .lines
+        .iter()
+        .map(|l| (l.name(), l.problem.clone()))
+        .collect();
     assert_eq!(
         problems,
         [("Good", None), ("Old Lions", Some(Problem::NotZip))]
@@ -536,11 +540,6 @@ fn every_label_fits_in_both_languages_at_every_scale() {
                 let width = fonts.note.at(&fb).width(&say(tr));
                 assert!(width <= room(W - 48 - 12), "{} {pixels}", tr.get(fr));
             }
-            // Why a mod cannot be used keeps room for a name.
-            for problem in [Problem::NotZip, Problem::Unreadable] {
-                let width = fonts.note.at(&fb).width(&say(problem.words()));
-                assert!(width <= room(120), "{} {pixels}", problem.words().get(fr));
-            }
             // The lines at the bottom, right of the Back button.
             let width = fonts.body.at(&fb).width(&say(&text::SAVED_AT_ONCE));
             assert!(width <= room(W - 24 - 140), "{fr} {pixels}");
@@ -569,7 +568,7 @@ fn every_label_fits_in_both_languages_at_every_scale() {
                 &text::MOD_NOT_REMOVED,
             ] {
                 said.said = Some((tr, long.repeat(2), true, 12345));
-                let (line, _) = said.line(fr, &fonts.note);
+                let (line, _) = said.line(fr, &fonts.note, None);
                 let width = fonts.note.at(&fb).width(&line);
                 assert!(
                     width <= room(W - 48),
@@ -585,15 +584,16 @@ fn every_label_fits_in_both_languages_at_every_scale() {
                 let width = fonts.bold.at(&fb).width(&line);
                 assert!(width <= room(room_of), "{} {pixels}", tr.get(fr));
             }
-            // A name in a row, up to the reason.
-            for room_of in [NAME_RIGHT - LEFT - 26 - 130, NAME_RIGHT_READ - LEFT - 26] {
+            // A name in a row, up to a mark or a Read me button, or both.
+            let both = NAME_RIGHT_READ - FOR_MARK - LEFT - 26;
+            for room_of in [NAME_RIGHT - FOR_MARK - LEFT - 26, both] {
                 let name = fit_end(&fonts.body, long, room_of);
                 let width = fonts.body.at(&fb).width(&name);
                 assert!(width <= room(room_of), "{pixels}");
             }
         }
     }
-    for ink in [NOTE, LEAF[2], RED] {
+    for ink in [NOTE, LEAF[2], RED, AMBER[1]] {
         assert!(contrast(ink, FIELD) >= 4.5, "{ink:?}");
         assert!(contrast(ink, SAND[0]) >= 4.5, "{ink:?}");
     }
@@ -655,7 +655,7 @@ fn on_ios_there_is_no_folder_to_open_and_the_empty_page_speaks_of_a_tap() {
 /// The line under the title, as text.
 fn line_of(page: &Page, french: bool) -> String {
     let fonts = Fonts::new();
-    page.line(french, &fonts.note)
+    page.line(french, &fonts.note, None)
         .0
         .iter()
         .map(|&b| char::from(b))

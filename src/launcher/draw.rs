@@ -9,7 +9,7 @@ use std::ops::Deref;
 use rustyzoo::Framebuffer;
 use rustyzoo::text::{Font, Justify, Rect, Style, draw, to_cp1252};
 
-use super::{FIELD, INK, LEAF, Rgb, SAND, W, WOOD};
+use super::{AMBER, FIELD, INK, LEAF, RED, Rgb, SAND, W, WHITE, WOOD};
 
 /// The fonts of the launcher, always smoothed (they are not the original's interface), Liberation Sans at pixel sizes 21, 16, 13, 12 and 11.
 pub(crate) struct Fonts {
@@ -224,6 +224,22 @@ pub(crate) fn disc(fb: &mut Framebuffer, x: i32, y: i32, d: i32, fill: Rgb, edge
                 let rim = dist > (d - 2) * (d - 2);
                 set(fb, x + px, y + py, if rim { edge } else { fill });
             }
+        }
+    }
+}
+
+/// A mark of 13 pixels at `(x, y)`: a cross on red for what does not work (`bad`), else an
+/// exclamation mark on amber.
+pub(super) fn mark(fb: &mut Framebuffer, x: i32, y: i32, bad: bool) {
+    let colour = if bad { RED } else { AMBER[0] };
+    disc(fb, x, y, 13, colour, colour);
+    if bad {
+        line(fb, (x + 3, y + 3), (x + 9, y + 9), WHITE);
+        line(fb, (x + 9, y + 3), (x + 3, y + 9), WHITE);
+    } else {
+        for x in [x + 6, x + 7] {
+            line(fb, (x, y + 3), (x, y + 7), WHITE);
+            line(fb, (x, y + 9), (x, y + 10), WHITE);
         }
     }
 }
