@@ -16,14 +16,13 @@ use crate::zoo::Clocks;
 struct Game(World, Catalogue, Sim, Money, Sets);
 
 impl Game {
-    /// Guest 1, just loaded with no task, under water at tile (4, 3) and sure to be sick.
+    /// Guest 1, just loaded with no task, under water at tile (4, 3); a sick one is sick at each draw.
     fn new(guest: Guest) -> Game {
         let mut man = entity("guests", "man", 1, centre((4, 3)), 0);
         man.common.as_mut().unwrap().z = 32;
         let mut w = tank_world_with(5, 4, &[], vec![man]);
         still_water(&mut w);
         w.units.get_mut(1).unwrap().part = Part::Guest(Guest {
-            sick: true,
             countdowns: [1000; 11],
             saw_animal: 1000,
             ..guest
@@ -64,7 +63,10 @@ impl Game {
 
 #[test]
 fn a_guest_a_map_holds_in_a_tank_climbs_out_by_the_gate() {
-    let mut g = Game::new(Guest::default());
+    let mut g = Game::new(Guest {
+        sick: true,
+        ..Guest::default()
+    });
     g.run(1);
     let r = &g.unit().goal.record;
     assert_eq!((r.task, r.job), (EXIT_TANK, TO_INSIDE_LADDER));
