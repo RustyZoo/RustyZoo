@@ -51,18 +51,19 @@ impl Flags {
     }
 }
 
-/// Reads the PNG pictures of `pictures` and writes the set into `out`, which must be empty or
-/// not exist yet.
+/// Reads the PNG pictures of `pictures` and writes the set into its folder of `out`, which must be
+/// empty or not exist yet.
 pub fn make_ani(pictures: &Path, out: &Path, flags: &Flags) -> Result<(), CliError> {
-    if out.exists() && (!out.is_dir() || fs::read_dir(out)?.next().is_some()) {
+    let pictures = read_pictures(pictures)?;
+    let files = sprite::make_ani(&flags.name, &pictures, flags.delay_ms, flags.anchor)?;
+    let set = out.join(&flags.name);
+    if set.exists() && (!set.is_dir() || fs::read_dir(&set)?.next().is_some()) {
         return Err(format!(
-            "{} is not empty: give an empty or new folder",
-            out.display()
+            "{} is not empty: delete it to make the set again",
+            set.display()
         )
         .into());
     }
-    let pictures = read_pictures(pictures)?;
-    let files = sprite::make_ani(&flags.name, &pictures, flags.delay_ms, flags.anchor)?;
     let mut report = Report::new();
     for (member, bytes) in &files {
         let path = out.join(member);

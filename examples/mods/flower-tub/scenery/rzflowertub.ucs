@@ -41,8 +41,8 @@ v = 3
 idle = objects/rzflowertub/idle/idle.ani
 
 [Icon]
-; The picture in the buy panel: the same one, without the last part of its name.
-Icon = objects/rzflowertub/idle
+; The picture in the buy panel, made by make-ani too, written without .ani.
+Icon = objects/rzflowertub/icon/icon
 
 [defaultLCID]
 ; The language to use when the one of the game is not below.
