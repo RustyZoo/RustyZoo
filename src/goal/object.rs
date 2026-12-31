@@ -25,7 +25,7 @@ pub(crate) enum Goal {
     Maint,
     /// The capture task of a keeper: dart and crate an escaped animal (staff 7.11).
     Capture,
-    /// 0x7e and 0x7f of a keeper: enter a tank and leave it by the ladders (tank staff 4).
+    /// 0x7e of a keeper: enter a tank by the ladders, and 0x7f of any unit: leave it (tank staff 4).
     EnterTank,
     ExitTank,
     /// 0x72 of an animal: walk to a piece of keeper food and eat it (11.8).
@@ -103,7 +103,7 @@ impl Goal {
             (ENTER_BUILDING, Kind::Heli) => Some(Goal::HeliEnter),
             (MAINT, Kind::Worker) => Some(Goal::Maint),
             (ENTER_TANK, Kind::Keeper) => Some(Goal::EnterTank),
-            (EXIT_TANK, Kind::Keeper | Kind::Animal) => Some(Goal::ExitTank),
+            (EXIT_TANK, Kind::Keeper | Kind::Animal | Kind::Guest) => Some(Goal::ExitTank),
             (KEEPER_FOOD, Kind::Animal) => Some(Goal::KeeperFood),
             (LEAVE, Kind::Guest) => Some(Goal::Leave),
             (DRINK, Kind::Animal) => Some(Goal::DrinkWater),
@@ -365,6 +365,8 @@ impl Sub {
             (Kind::Keeper, 1..=6 | 13..=15 | 19..=25 | 28 | 29) => Some(Sub::Keeper(job)),
             (Kind::Worker, 7..=12 | 16 | 17 | 26 | 27) => Some(Sub::Worker(job)),
             (Kind::Heli, 13..=15) => Some(Sub::Keeper(job)),
+            // The way out of a tank tests no kind (tank staff 4.2).
+            (Kind::Guest, 21 | 23 | 28) => Some(Sub::Keeper(job)),
             (Kind::Animal, super::chase::PREATTACK) => Some(Sub::Preattack),
             _ => Some(Sub::Base),
         }

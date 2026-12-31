@@ -392,7 +392,10 @@ impl Cx<'_, '_> {
         self.clear_target();
         self.cost_back();
         match &mut self.unit.part {
-            Part::Guest(g) => g.stand = false,
+            Part::Guest(g) => {
+                g.stand = false;
+                self.unit.clear_own();
+            }
             // An animal's reset lowers its need flags too and ends its escape walk, and it lets go of
             // its kept predator and its kept prey (12.1, animals 9.2, 11.3).
             Part::Animal(a) => {

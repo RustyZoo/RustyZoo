@@ -94,7 +94,7 @@ impl<'c> Cx<'_, 'c> {
 
     /// The keeper's own target tile (staff 7.4).
     fn own(&self) -> Option<usize> {
-        matches!(self.unit.part, Part::Staff(_))
+        (!matches!(self.unit.part, Part::Animal(_)))
             .then_some(self.unit.own_tile)
             .flatten()
     }
