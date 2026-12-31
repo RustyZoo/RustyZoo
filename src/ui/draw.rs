@@ -39,14 +39,15 @@ use std::collections::HashMap;
 
 use super::layout::{
     DIRTY, DISABLED, Edit, Element, FOCUSED, HIDDEN, HIGHLIGHTED, Kind, Levels, ListBox,
-    NEVER_SHOWN, PRESSING, Picture, Pictures, RELEASING, SELECTED, STICKY, ScrollBar, TEMPLATE,
-    TOGGLE, Tree,
+    NEVER_SHOWN, PRESSING, Picture, Pictures, RELEASING, Rgb, SELECTED, STICKY, ScrollBar,
+    TEMPLATE, TOGGLE, Tree,
 };
 use super::widgets::{Heights, Lengths, Part, caret_for};
 use crate::Framebuffer;
 use crate::anim::View;
 use crate::strings::StringTables;
 use crate::text::{self, Fonts, Rect, Style, fill_color, to_cp1252};
+use crate::tga::Texture;
 use pixels::{
     alpha_at, blit, color_as_icon, copy_canvas, fill_rect, frame_rect, make_cut, pixel_differs,
     top_left,
@@ -519,6 +520,49 @@ impl Painter {
             .entry((picture, set, frame))
             .or_insert_with(|| make_cut(pictures, picture, set, frame))
             .as_ref()
+    }
+
+    /// The picture `picture` as an element shows it from its top left corner, made `height` pixels
+    /// high by repeating its middle row; `None` when it is that high already. A transparent pixel
+    /// takes the colour `back`.
+    pub(crate) fn stretched(
+        &mut self,
+        pictures: &Pictures,
+        picture: Picture,
+        height: i32,
+        back: Rgb,
+    ) -> Option<Texture> {
+        let (w, h) = pictures.size(picture);
+        let cut = self.cut(pictures, picture, 0, 0)?;
+        let (left, top) = match cut.animation {
+            true => (w / 2 + cut.origin.0, h / 2 + cut.origin.1),
+            false => (0, 0),
+        };
+        let (width, old) = (
+            cut.pixels.width as i32 + left,
+            cut.pixels.height as i32 + top,
+        );
+        let (more, middle) = (height - old, old / 2);
+        if more <= 0 || width <= 0 || old <= 0 {
+            return None;
+        }
+        let pixel = |x: i32, y: i32| {
+            let y = if y < middle {
+                y
+            } else {
+                (y - more).max(middle)
+            };
+            let (x, y) = (usize::try_from(x - left), usize::try_from(y - top));
+            let at = (y.ok()? * cut.pixels.width as usize + x.ok()?) * 4;
+            let p = cut.pixels.pixels.get(at..at + 4)?;
+            (p[3] != 0).then(|| [p[0], p[1], p[2]])
+        };
+        let all = (0..height).flat_map(|y| (0..width).map(move |x| (x, y)));
+        Some(Texture {
+            width: width as usize,
+            height: height as usize,
+            rgb: all.flat_map(|(x, y)| pixel(x, y).unwrap_or(back)).collect(),
+        })
     }
 
     /// A tiled picture: the canvas filled with `backcolor` and the picture repeated along the

@@ -37,13 +37,22 @@ impl Build {
     }
 
     /// The game has the types `mods` (positions in the catalogue) from the mods in use: the
-    /// selector gets its Mods row when one of them can be bought. Before [`Build::with_selector`].
-    pub(crate) fn with_mods(mut self, cat: &Catalogue, mods: HashSet<usize>) -> Build {
-        let filter = self.filter();
-        if mods.iter().any(|&i| buyable(&cat.types[i], filter)) {
-            self.mods = mods;
+    /// selector gets its Mods row, the last, when one of them can be bought. The row is chosen when
+    /// it is the value `stored` in the file.
+    pub(crate) fn add_mods(&mut self, cat: &Catalogue, mods: HashSet<usize>, stored: u32) {
+        let filter = Filter::from(self.expansions);
+        if !self.mods.is_empty() || !mods.iter().any(|&i| buyable(&cat.types[i], filter)) {
+            return;
         }
-        self
+        self.mods = mods;
+        self.rowed = false;
+        self.entries.push(Expansion {
+            id: MODS - 1,
+            list: MODS_ROW,
+        });
+        if stored == MODS as u32 {
+            self.selector = MODS;
+        }
     }
 
     /// What the purchase lists filter by now.
@@ -87,6 +96,9 @@ impl Build {
             .map(row)
             .collect();
         ui.refill_rows(SELECTOR_LIST, rows);
+        if !self.mods.is_empty() {
+            ui.fit_pictures_to_rows(SELECTOR_LIST);
+        }
         self.mark_selector(ui);
     }
 

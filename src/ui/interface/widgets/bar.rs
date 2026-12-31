@@ -42,6 +42,42 @@ impl Interface {
         }
     }
 
+    /// Makes the images of the layout of the list `id` tall enough for its rows, with the margin
+    /// that the shipped picture leaves under four rows. A picture that is tall enough stays.
+    pub(crate) fn fit_pictures_to_rows(&mut self, id: i32) {
+        const MARGIN: i32 = 4;
+        let Some(list) = self.tree.find(id) else {
+            return;
+        };
+        let heights = self.list_heights(list);
+        let rows: i32 = heights.rows.iter().map(|h| h + heights.spacing).sum();
+        let bottom = self.tree.rect(list).1 + self.tree.elements[list].y_border;
+        let bottom = bottom + (rows - heights.spacing).min(heights.inner) + MARGIN;
+        let layout = self.tree.elements[list].parent;
+        for i in layout.map_or(vec![], |l| self.tree.elements[l].children.clone()) {
+            let e = &self.tree.elements[i];
+            let picture = e.look.animation.first().copied().flatten();
+            let Some(picture) = picture
+                .or(e.look.normal)
+                .filter(|_| matches!(e.kind, Kind::Image))
+            else {
+                continue;
+            };
+            let (height, back) = (bottom - self.tree.rect(i).1, e.look.back_color);
+            let pictures = &self.tree.pictures;
+            if let Some(tall) = (self.painter).stretched(pictures, picture, height, back) {
+                let look = &mut self.tree.elements[i].look;
+                (look.animation, look.normal) = (
+                    Vec::new(),
+                    Some(Picture::Image(self.tree.pictures.images.len())),
+                );
+                self.tree.pictures.images.push(tall);
+                self.tree.elements[i].transparent = false;
+                self.dirty = true;
+            }
+        }
+    }
+
     /// The largest first line or row of a scrolled owner, and how many it shows from the first
     /// one it shows now.
     pub(crate) fn extent(&mut self, owner: usize) -> Option<(usize, usize)> {

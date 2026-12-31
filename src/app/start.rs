@@ -2,6 +2,7 @@
 //! scenario, and the start of a game from the menu.
 
 use super::*;
+use crate::profile::Profile;
 use crate::status::completed::Completed;
 use crate::zoo::Missing;
 
@@ -64,15 +65,14 @@ impl App<'_> {
     /// The build panel of a game that opens, with the rewards its ini unlocks.
     fn new_build(&self, stored: u32, exhibits: usize) -> Build {
         let (vfs, cat) = (self.renderer.vfs(), self.renderer.catalogue());
-        let mods = match self.options.profile {
-            crate::profile::Profile::Enhanced => cat.brought_by_mods(vfs),
-            crate::profile::Profile::Faithful => Default::default(),
-        };
-        Build::new(installed_expansions(vfs))
-            .with_mods(cat, mods)
+        let mut build = Build::new(installed_expansions(vfs))
             .with_selector(expansion_entries(vfs), stored)
             .with_exhibits(exhibits)
-            .unlocked(cat, &scenario_ui::reward_ini(&self.menu, vfs))
+            .unlocked(cat, &scenario_ui::reward_ini(&self.menu, vfs));
+        if self.options.profile == Profile::Enhanced {
+            build.add_mods(cat, cat.brought_by_mods(vfs), stored);
+        }
+        build
     }
 
     /// [`App::open_game`] for a saved game when `saved`: the scenario it names builds the research

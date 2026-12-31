@@ -2263,9 +2263,9 @@ fn mods_selector(stored: u32) -> Build {
         id,
         list: 22901 + id,
     };
-    Build::new(3)
-        .with_mods(&cat, mods)
-        .with_selector(vec![entry(0), entry(1), entry(2)], stored)
+    let mut build = Build::new(3).with_selector(vec![entry(0), entry(1), entry(2)], stored);
+    build.add_mods(&cat, mods, stored);
+    build
 }
 
 /// The texts of the selector's rows and whether each is disabled.
@@ -2334,9 +2334,8 @@ fn the_mods_value_is_all_without_a_type_of_a_mod_to_buy() {
     assert_eq!(selector(4).value(), 0);
     // A mod that brings only something no list has gives no row.
     let (cat, _) = modded();
-    let build = Build::new(3)
-        .with_mods(&cat, HashSet::from([6]))
-        .with_selector(vec![], 4);
+    let mut build = Build::new(3).with_selector(vec![], 4);
+    build.add_mods(&cat, HashSet::from([6]), 4);
     assert_eq!((build.value(), build.entries.len()), (0, 0));
     // A scenario file does not know the row: its number there is one of no expansion.
     let mut build = mods_selector(4);
@@ -2348,7 +2347,8 @@ fn the_mods_value_is_all_without_a_type_of_a_mod_to_buy() {
 fn without_expansions_the_title_switches_between_all_and_mods() {
     let ((cat, mods), mut log) = (modded(), vec![]);
     let (mut ui, vfs, _install) = interface_of("mods-title", false);
-    let mut build = Build::new(0).with_mods(&cat, mods).with_selector(vec![], 0);
+    let mut build = Build::new(0).with_selector(vec![], 0);
+    build.add_mods(&cat, mods, 0);
     assert!(ui.show(8));
     build.sync(&mut ui, &vfs, &cat, &mut log);
     tab(&mut ui, &mut build, (&vfs, &cat), 3056, &mut log);

@@ -265,12 +265,6 @@ impl Build {
             .into_iter()
             .filter(|e| (0..EXPANSIONS.len() as i32).contains(&e.id))
             .for_each(|e| self.entries.push(e));
-        if !self.mods.is_empty() {
-            self.entries.push(Expansion {
-                id: MODS - 1,
-                list: MODS_ROW,
-            });
-        }
         self.set(i32::try_from(stored).unwrap_or(0));
         self
     }

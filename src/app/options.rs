@@ -500,6 +500,12 @@ impl App<'_> {
         self.options.profile = profile;
         if let Some(game) = &mut self.game {
             game.world.profile = profile;
+            // A run opens its game before it says its profile.
+            if profile == crate::profile::Profile::Enhanced {
+                let (vfs, cat) = (self.renderer.vfs(), self.renderer.catalogue());
+                let stored = game.world.zoo.expansion;
+                (game.build).add_mods(cat, cat.brought_by_mods(vfs), stored);
+            }
         }
     }
 
