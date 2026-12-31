@@ -13,7 +13,7 @@ use crate::text::format::whole_units;
 use crate::timing::Calendar;
 
 /// The version of the report's format.
-pub const FORMAT: u32 = 1;
+const FORMAT: u32 = 1;
 
 /// The report on the file `bytes`, or its error as `{"ok": false}`. Never fails. The lists are
 /// written an item at a time, so the memory used stays in proportion to the file.
@@ -200,6 +200,10 @@ fn expansions(zoo: &Zoo) -> Json {
     }
 }
 
+/// The longest name of a species, in bytes: it is written once for each animal of the type, so a
+/// hostile one could make a report far bigger than its file.
+const MAX_SPECIES: usize = 100;
+
 /// The readable name of each animal type, which the file holds only in the names the game gave
 /// its animals, the species and a number: the one most of them have, none when all were renamed.
 fn species<'a>(animals: impl Iterator<Item = &'a Entity>) -> BTreeMap<&'a str, &'a str> {
@@ -207,7 +211,7 @@ fn species<'a>(animals: impl Iterator<Item = &'a Entity>) -> BTreeMap<&'a str, &
     for e in animals {
         let name = e.common.as_ref().and_then(|c| c.name.rsplit_once(' '));
         if let Some((species, number)) = name
-            && !species.is_empty()
+            && (1..=MAX_SPECIES).contains(&species.len())
             && !number.is_empty()
             && number.bytes().all(|b| b.is_ascii_digit())
         {

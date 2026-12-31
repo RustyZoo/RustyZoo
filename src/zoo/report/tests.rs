@@ -186,6 +186,7 @@ fn an_animal_shows_the_needs_of_its_panel_and_its_states() {
 
 #[test]
 fn the_species_is_the_name_most_animals_of_the_type_were_given() {
+    let long = format!("{} 1", "x".repeat(MAX_SPECIES + 1));
     let named = |ty: &str, name: &str| Entity {
         type_name: ty.into(),
         common: Some(Common {
@@ -204,9 +205,10 @@ fn the_species_is_the_name_most_animals_of_the_type_were_given() {
         named("b", "Rex 1a"),
         named("b", "Rex "),
         named("b", ""),
+        named("b", &long),
     ])))
     .unwrap();
-    for n in 0..9 {
+    for n in 0..10 {
         let wanted = if n < 4 { "\"Red Fox\"" } else { "null" };
         assert_eq!(told(&r, &format!("animals.{n}.species")), wanted, "{n}");
     }

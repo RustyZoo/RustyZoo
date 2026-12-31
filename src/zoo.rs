@@ -54,7 +54,7 @@ use habitat::{HABITAT_MIN, habitat};
 pub use missing::{Kind, Missing};
 pub(crate) use read::knows;
 use read::{Bad, Marks, R, Reader, bad, read};
-pub use report::{FORMAT as REPORT_FORMAT, report};
+pub use report::report;
 pub(crate) mod fresh;
 #[cfg(test)]
 mod parity;
