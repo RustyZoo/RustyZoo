@@ -22,14 +22,14 @@ pub(super) fn check(
             let Some(target) = patch_target(name) else {
                 continue;
             };
-            let read = || Config::parse(&alone[i].read(name).ok()?).ok();
             let why = if !patchable(target) {
                 Idle::Kind
             } else if with.which(target).is_ok_and(|copies| copies.is_empty()) {
                 Idle::NoFile
             } else {
                 // One that cannot be read is among the damaged files.
-                match read() {
+                let bytes = alone[i].read(name).ok();
+                match bytes.and_then(|bytes| Config::parse(&bytes).ok()) {
                     Some(config) if config.is_empty() => Idle::NoSection,
                     Some(config) => {
                         by_target.entry(target).or_default().push((i, config));
