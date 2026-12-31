@@ -19,6 +19,7 @@ rustyzoo check-sprites                            # decode every sprite file; a 
 rustyzoo --data "/path/to/Zoo Tycoon" which animals/lion.ai   # which file or archive supplies it, and the copies it hides
 rustyzoo movie-info mslogo.avi --dump 100 out/    # size, frames, frame rate and audio of an intro movie (a game member or a file), decode every frame, write every 100th as a PNG into out/
 rustyzoo check-maps                               # read every .zoo file; exit 1 if one is corrupted
+rustyzoo save-report my.zoo                      # the report of the web tools on a saved zoo, as JSON: date, cash, animals and their needs, exhibits and their money, staff, details of the file, or why it cannot be read; needs no game data
 rustyzoo check-exhibits '*.zoo'                   # the exhibits each map's fences make, against the habitat count and first tiles it stores, and the tanks (exhibits closed by tank walls only) against its stored tanks; exit 1 if one differs
 rustyzoo check-rating '*.zoo'                      # the habitat rating of each exhibit for each species living in it (suitability, part scores, recommendation bits, attractiveness), its viewing areas and fence deterioration; exit 1 if none matches or a rating is not 0 to 100
 rustyzoo find-path maps/med_kids.zoo 23,59 37,59 --unit keeper   # the path the finder gives a keeper, guest or animal between two tiles (a partial path accepted), with its cost, one x,y line per tile; --task leave (or avoid, chase, ...) asks as a unit with that task

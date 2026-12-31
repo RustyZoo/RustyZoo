@@ -1,7 +1,7 @@
 //! The commands that list, read and check the files of the game.
 
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::{CliError, Report, ignore_closed_pipe, mods_found, open_keeping};
 use rustyzoo::behaviour::{self, Survey};
@@ -91,6 +91,16 @@ pub fn dump_strings(dir: PathBuf, dll: &str, text: Option<&str>) -> Result<(), C
         })
         .and_then(|()| out.flush());
     ignore_closed_pipe(written)
+}
+
+/// Prints the report of the web tools on a saved zoo, a file of the disk (`rustyzoo::zoo::report`).
+pub fn save_report(file: &Path) -> Result<(), CliError> {
+    let bytes = std::fs::read(file).map_err(|e| format!("cannot read {}: {e}", file.display()))?;
+    ignore_closed_pipe(writeln!(
+        io::stdout().lock(),
+        "{}",
+        rustyzoo::zoo::report(&bytes)
+    ))
 }
 
 /// Prints the merged view of the `lang*.dll` libraries of the install folder and of the mods in use.
