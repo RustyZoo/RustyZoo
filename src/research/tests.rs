@@ -481,7 +481,11 @@ fn on_mods_the_panel_lists_the_categories_of_a_mods_own_files() {
     let vfs = Vfs::open_with(&install.0, std::slice::from_ref(&folder.0)).unwrap();
     let mut t = Tree::of_scenario(&vfs, "a.scn", &mut || 0).unwrap();
     assert_eq!(t.listed(0, 0), [0, 1]);
-    assert_eq!(t.listed(0, crate::build::MODS), [1], "not by the expansion number");
+    assert_eq!(
+        t.listed(0, crate::build::MODS),
+        [1],
+        "not by the expansion number"
+    );
     t.toggle(0, 0, crate::build::MODS);
     assert!(t.branches[0].categories[0].tick && !t.branches[0].categories[1].tick);
 }
