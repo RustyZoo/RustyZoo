@@ -141,7 +141,13 @@ fn the_four_texts_fit_the_box_at_every_size_of_the_game() {
     use crate::text::to_cp1252;
     let dirs = ["ZT_DATA_DIR", "ZT_DATA_DIR_FR"].map(std::env::var_os);
     assert!(dirs[0].is_some(), "ZT_DATA_DIR is not set");
-    let sizes = [(800, 600), (1024, 768), (1280, 800), (1920, 1080), (2560, 1440)];
+    let sizes = [
+        (800, 600),
+        (1024, 768),
+        (1280, 800),
+        (1920, 1080),
+        (2560, 1440),
+    ];
     for dir in dirs.iter().flatten() {
         let mut ui = question_box(dir);
         for (w, h) in sizes {
@@ -150,8 +156,15 @@ fn the_four_texts_fit_the_box_at_every_size_of_the_game() {
                 for text in [en, fr] {
                     let what = format!("{w}x{h}: {text}");
                     assert!(ui.ask(super::super::QUESTION, &to_cp1252(text), Buttons::OK));
-                    assert!(ui.text_fits(super::super::QUESTION + 6, &to_cp1252(text)), "{what}");
-                    assert_eq!(ui.text_scrolls(super::super::QUESTION + 6), Some(false), "{what}");
+                    assert!(
+                        ui.text_fits(super::super::QUESTION + 6, &to_cp1252(text)),
+                        "{what}"
+                    );
+                    assert_eq!(
+                        ui.text_scrolls(super::super::QUESTION + 6),
+                        Some(false),
+                        "{what}"
+                    );
                 }
             }
         }
@@ -167,8 +180,14 @@ fn sheet(dir: &std::ffi::OsStr, out: &Path, lang: &str) {
     let (zoo, money) = Zoo::parse_money_in(&vfs.read("maps/lg_lake.zoo").unwrap(), &cat).unwrap();
     let timers = crate::timing::Timers::new(66, 16, 200);
     let settings = crate::camera::Settings::default();
-    let mut app = App::new(MapRenderer::new(&vfs, &cat), zoo.clone(), settings, timers, (800, 600))
-        .unwrap();
+    let mut app = App::new(
+        MapRenderer::new(&vfs, &cat),
+        zoo.clone(),
+        settings,
+        timers,
+        (800, 600),
+    )
+    .unwrap();
     app.profile(Profile::Enhanced);
     app.set_interface(question_box(dir));
     app.start_run(zoo, money, None, false);
@@ -205,8 +224,11 @@ fn sheet(dir: &std::ffi::OsStr, out: &Path, lang: &str) {
 #[ignore = "needs the game and writes pictures: set ZT_DATA_DIR, ZT_DATA_DIR_FR and SAVE_WHY_OUT"]
 fn the_sheets_of_the_four_boxes() {
     let env = |name| std::env::var_os(name);
-    let (Some(en), Some(fr), Some(out)) = (env("ZT_DATA_DIR"), env("ZT_DATA_DIR_FR"), env("SAVE_WHY_OUT"))
-    else {
+    let (Some(en), Some(fr), Some(out)) = (
+        env("ZT_DATA_DIR"),
+        env("ZT_DATA_DIR_FR"),
+        env("SAVE_WHY_OUT"),
+    ) else {
         return eprintln!("skipped: no folder to write into");
     };
     let out = Path::new(&out);
