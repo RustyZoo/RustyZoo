@@ -251,7 +251,7 @@ impl<'c> Cx<'_, 'c> {
             let end = self.unit.path.last();
             short = !tank && end.and_then(|&t| food::exhibit_of(self.world, t)) != Some(x);
         }
-        let started = ok && self.start_walk(false, false, false);
+        let started = ok && self.start_walk(false, false, true);
         if !started {
             self.unit.path.clear();
             return self.exhibit_failed(x, gate, false);

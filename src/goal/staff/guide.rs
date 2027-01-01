@@ -192,7 +192,7 @@ impl Cx<'_, '_> {
             }
         };
         let tile = area[self.ctx.rng.pick(area.len() as u32) as usize];
-        (self.path_to(tile, false) && self.start_walk(false, false, false)).then_some(())
+        (self.path_to(tile, false) && self.start_walk(false, false, true)).then_some(())
     }
 
     /// 6.4, complete: the group listens to a talk; with none the guide goes on to the next leg.

@@ -14,6 +14,7 @@ use crate::unit::{Ctx, Unit};
 use crate::world::World;
 
 mod after;
+mod door;
 mod inside;
 mod ladder;
 mod on_the_way;
