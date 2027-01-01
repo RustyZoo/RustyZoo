@@ -17,7 +17,8 @@ use crate::config::Config;
 use crate::entity::{Catalogue, EntityType, is_of_class, is_registry, who};
 use crate::mods::Mod;
 use crate::strings::{StringTables, is_user_id};
-use crate::vfs::{Vfs, check_archive, is_archive, normalise, patch_target};
+use crate::vfs::{Vfs, check_archive, is_archive, is_macos_note, normalise, patch_target};
+pub use hints::Hint;
 
 /// The longest path of a picture the original takes (entity-types 9.2, `mods` 18).
 const MAX_PICTURE_PATH: usize = 63;
@@ -86,6 +87,8 @@ pub enum Problem {
     MissingSets { count: usize, first: String },
     /// Picture paths over [`MAX_PICTURE_PATH`] characters, which break the 2001 game only.
     LongPaths { count: usize, first: String },
+    /// A mistake that only the maker of the mod can see to.
+    Hint(Hint),
 }
 
 impl Problem {
@@ -98,6 +101,7 @@ impl Problem {
             Problem::UnknownOperations { .. } => 3,
             Problem::MissingSets { .. } => 4,
             Problem::LongPaths { .. } => 5,
+            Problem::Hint(hint) => 6 + hint.kind(),
         }
     }
 }
@@ -133,6 +137,11 @@ pub enum Finding {
         why: Idle,
         files: Vec<String>,
     },
+    /// Sections (`<file> [<section>]`) and keys (`<file> [<section>] <key>`) of patches that the
+    /// file they change does not have: they are added, which may be a slip.
+    NewKeys { name: String, keys: Vec<String> },
+    /// Files with `.txt` after an ending that the game reads.
+    TextEnding { name: String, files: Vec<String> },
     /// Added types with the same three names: only the first is used.
     SameType {
         mods: Vec<String>,
@@ -238,6 +247,11 @@ pub fn check(
                 report.findings.push(Finding::Empty { name });
             }
         }
+        let files_as_text = hints::text_endings(&all);
+        if !files_as_text.is_empty() {
+            let (name, files) = (name.clone(), files_as_text);
+            report.findings.push(Finding::TextEnding { name, files });
+        }
         alone.push(vfs);
         files.push(held);
     }
@@ -248,7 +262,7 @@ pub fn check(
     let changed_by = |name: &str| file_owner(name).or_else(|| file_owner(&format!("{name}.patch")));
 
     let registries = same_files(&alone, &files, &names, &mut report);
-    patches::check(with, &alone, &files, &names, &mut report);
+    patches::check((base, with), &alone, &files, &names, &mut report);
 
     // The types: what each mod adds, and what the game makes of them all.
     let (base_cat, cat) = (
@@ -319,7 +333,9 @@ pub fn check(
         }
         for p in problems(with, &cat, ty, &mut seen) {
             let kind = p.kind();
-            if !old.contains(&(key(ty), kind)) {
+            // What the game has already is not checked for the slips of its maker.
+            let slip = matches!(p, Problem::Hint(_)) && known.contains(&key(ty));
+            if !slip && !old.contains(&(key(ty), kind)) {
                 found
                     .entry((i, file.to_string()))
                     .or_default()
@@ -351,7 +367,8 @@ fn damaged(m: &Mod, vfs: &Vfs, held: &BTreeSet<String>) -> Vec<(String, String)>
     if m.folder {
         let entries = std::fs::read_dir(&m.path).into_iter().flatten().flatten();
         let paths = entries.map(|e| (e.file_name().to_string_lossy().into_owned(), e.path()));
-        let archives = paths.filter(|(name, path)| is_archive(name) && path.is_file());
+        let archives =
+            paths.filter(|(name, path)| is_archive(name) && !is_macos_note(name) && path.is_file());
         bad.extend(
             archives.filter_map(|(name, path)| Some((name, check_archive(&path).err()?.why))),
         );
@@ -501,7 +518,7 @@ fn problems(
         .is_some_and(|m| m.keys().next().is_some())
         && ty.class != "ambient"
         && (!matches!(ty.class, "fences" | "tankwall") || ty.subtype == b"f");
-    // A missing icon picture is harmless: the types that cannot be bought often name some.
+    // What the icons name is among the hints.
     if icons(ty).is_empty() && listed {
         out.push(Problem::NoIcon { who: name });
     }
@@ -545,6 +562,7 @@ fn problems(
             out.push(Problem::MissingSets { count, first });
         }
     }
+    out.extend(hints::of_type(vfs, ty, seen).into_iter().map(Problem::Hint));
     out
 }
 
@@ -707,6 +725,23 @@ impl fmt::Display for Finding {
                     Idle::Kind => "this kind of file cannot be patched",
                 }
             ),
+            Finding::NewKeys { name, keys } => write!(
+                f,
+                "{name}: {} {} that the patched file does not have ({}): added, check the spelling if you meant to change a line",
+                keys.len(),
+                if keys.len() == 1 {
+                    "section or key"
+                } else {
+                    "sections or keys"
+                },
+                some(keys)
+            ),
+            Finding::TextEnding { name, files } => write!(
+                f,
+                "{name}: {} with .txt at the end of the name ({}): the game does not read them, take the .txt off",
+                plural(files.len(), "file"),
+                some(files)
+            ),
             Finding::SameType { mods, types } => write!(
                 f,
                 "{}: {} with the same class, type and subtype names as another ({}): only the first is used",
@@ -782,10 +817,12 @@ impl fmt::Display for Problem {
                 "{} over {MAX_PICTURE_PATH} characters, first {first}: the 2001 game crashes on them, this game does not",
                 plural(*count, "picture path")
             ),
+            Problem::Hint(hint) => hint.fmt(f),
         }
     }
 }
 
+mod hints;
 mod patches;
 
 #[cfg(test)]

@@ -88,10 +88,7 @@ Copy [rzflowertub.ucs](../examples/mods/flower-tub/scenery/rzflowertub.ucs) into
 
 Leave `cNameID = 19000`. It tells the game that the texts are in this file.
 
-Two things go wrong often:
-
-- Windows hides the end of file names, so that `rzflowertub.ucs` is really `rzflowertub.ucs.txt` and the game does not see it. Turn on "File name extensions" in the View menu of the Explorer.
-- Letters with accents are right only when the file is saved as "ANSI" (Windows-1252). Saved as UTF-8, each one shows as two wrong characters.
+On Windows, turn on "File name extensions" in the View menu of the Explorer, or the file may really be named `rzflowertub.ucs.txt`. Save it as "ANSI" (Windows-1252), not UTF-8, or letters with accents show as two wrong ones.
 
 ### 6. Test it
 
@@ -101,7 +98,7 @@ Type:
 rustyzoo check-mods
 ```
 
-It lists your mods and says what is wrong or missing in them, and which files two mods share. For the sample it ends with "0 errors, 0 warnings". It does not see everything: when the object is not in the buy panel, look at the word under `[Member]`; when its button is empty, at the line under `[Icon]`; when it has no name, at `cNameID` and `cName`.
+It lists your mods and says what is wrong or missing in them, and which files two mods share. It also finds a missing icon, tab or name, and the two mistakes at the end of step 5. For the sample it ends with "0 errors, 0 warnings".
 
 Then start the launcher, press **Mods** and see that the mod is there and on. A mark on its line means a problem: click it to read what to do. Press Play and open a zoo. The flower tub is in the buy panel for buildings and scenery, on the scenery tab. Place it, and turn the view all the way round to see that it stays on its place.
 
@@ -111,7 +108,7 @@ Over the main menu the game says that objects made by players are installed. Thi
 
 Open the folder of the mod, select `objects` and `scenery`, and make a ZIP file of them. `pictures` can stay out: the game does not read it. The name of the ZIP file is the name of the mod in the launcher.
 
-On a Mac, make the ZIP file with a command, because the one of the Finder can hold hidden files that the game takes for objects:
+On a Mac, make the ZIP file with a command. The Finder adds hidden files, which RustyZoo ignores but the 2001 game can take for objects:
 
 ```
 zip -r flower-tub.zip objects scenery
@@ -144,7 +141,7 @@ cPurchaseCost = 500
 
 To find what to write, print the file with `rustyzoo cat animals/lion.ai`. Look for the line to change, then go up to the first line in square brackets: that is its section. Copy both exactly, with the same capital letters. Some things are lists, with the same word on several lines of a section. The patch replaces the whole list, so write all its lines, also the ones that stay the same.
 
-A mistake in the section or the word changes nothing in the game, and no command tells you. `check-mods` only sees a wrong file name. So check it yourself, in the folder of the mod:
+A mistake in the section or the word changes nothing in the game. `check-mods` names each section and word that the file does not have: a new one can be meant, but it is often a slip. To see the result, type in the folder of the mod:
 
 ```
 rustyzoo --mods .. which animals/lion.ai

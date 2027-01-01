@@ -4,7 +4,8 @@
 //! Most mods of players have small faults that change nothing they would notice, and a mod that
 //! works must not look broken. So these findings stay in the `check-mods` command: some missing
 //! pictures, a missing icon, behaviour calls and rows that lead nowhere, long picture paths, goal
-//! files that sort early, two things of one name, and patches of no use (see [`of_report`]).
+//! files that sort early, two things of one name, patches of no use and the slips of its maker
+//! (see [`of_report`]).
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -122,7 +123,11 @@ fn of_report(report: &Report) -> Vec<(String, Problem)> {
             } => say(name, Problem::NoTarget),
             // Two things of one name both work, a saved zoo keeps its goals by name, and only the
             // maker of the mod can do something about the other patches.
-            Finding::SameId { .. } | Finding::GoalOrder { .. } | Finding::IdlePatch { .. } => {}
+            Finding::SameId { .. }
+            | Finding::GoalOrder { .. }
+            | Finding::IdlePatch { .. }
+            | Finding::NewKeys { .. }
+            | Finding::TextEnding { .. } => {}
         }
     }
     out

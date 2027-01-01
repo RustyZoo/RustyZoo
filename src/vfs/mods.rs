@@ -26,6 +26,12 @@ pub fn is_archive(name: &str) -> bool {
     name.ends_with(".ztd") || name.ends_with(".zip")
 }
 
+/// Whether macOS added the file `name` of a mod by itself: its notes on another file, `._<name>`
+/// beside it or in the folder `__MACOSX` of a ZIP file. The name often ends like a file of the game.
+pub(crate) fn is_macos_note(name: &str) -> bool {
+    (name.split('/')).any(|part| part.starts_with("._") || part.eq_ignore_ascii_case("__MACOSX"))
+}
+
 /// Why an archive cannot be used as a mod: its content is wrong, or the system could not read it.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Unusable {
@@ -126,7 +132,8 @@ impl Vfs {
     }
 
     fn add_folder(&mut self, name: &str, path: &Path, kept: &mut usize) {
-        let files = index_directory(path, &mut self.warnings);
+        let mut files = index_directory(path, &mut self.warnings);
+        files.retain(|name, _| !is_macos_note(name));
         let archives = archives_of(&files);
         self.sources.push(Source::Directory(files));
         for archive in archives {
@@ -137,7 +144,10 @@ impl Vfs {
     /// Whether the archive was added.
     fn add_archive(&mut self, name: &str, path: &Path, kept: &mut usize) -> bool {
         match open_archive(path, &mut self.warnings) {
-            Ok(source) => {
+            Ok(mut source) => {
+                if let Source::Archive { members, .. } = &mut source {
+                    members.retain(|name, _| !is_macos_note(name));
+                }
                 self.push_archive(source, kept);
                 true
             }

@@ -169,3 +169,28 @@ fn a_mod_owns_the_files_it_serves_that_no_folder_of_the_game_has() {
     assert_eq!(vfs.mod_owner(TEST_AI), None);
     assert_eq!(vfs.mod_owner("animals/f.ai"), None);
 }
+
+#[test]
+fn the_notes_of_macos_are_left_out_of_mods_and_not_of_the_game() {
+    let (install, mods) = game("pm-macos");
+    let notes = ["__MACOSX/animals/_a.uca", "animals/._a.uca", "._b.ai"];
+    let members = notes.map(|name| (name, "note"));
+    mods.archive("a.zip", &members);
+    mods.archive("Folder/in.ztd", &members);
+    mods.archive("Folder/._in.ztd", &[("hidden.ai", "H")]);
+    for name in notes {
+        mods.write(&format!("Folder/{name}"), b"note");
+        // The folders of the game hold what they hold.
+        install.write(&format!("dlupdate/{name}x"), b"game");
+    }
+    install.archive("dlupdate/zzz.ztd", &[("__MACOSX/c.ai", "C")]);
+    let vfs = open(&install, &mods, "");
+    for name in notes.iter().chain(&["hidden.ai"]) {
+        assert!(!vfs.contains(name), "{name}");
+        assert_eq!(vfs.mod_owner(name), None);
+    }
+    for name in notes {
+        assert_eq!(text(&vfs, &format!("{name}x")), "game");
+    }
+    assert_eq!(text(&vfs, "__macosx/c.ai"), "C");
+}

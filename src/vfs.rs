@@ -50,6 +50,7 @@ use flate2::read::DeflateDecoder;
 
 use crate::config::{Config, MAX_INPUT_LEN, TooLarge};
 use mods::archives_of;
+pub(crate) use mods::is_macos_note;
 pub use mods::{Unusable, check_archive, is_archive};
 use patches::Patch;
 pub(crate) use patches::{patch_target, patchable};
