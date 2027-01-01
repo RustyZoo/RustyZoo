@@ -703,3 +703,51 @@ fn an_object_in_a_tank_blocks_only_its_own_levels() {
     let past_food: Vec<i32> = (0..=8).filter(|&z| clear(z)).collect();
     assert_eq!(past_food, [0, 1, 2, 5, 6, 7, 8]);
 }
+
+#[test]
+fn in_a_tank_only_the_building_flag_opens_the_tile_of_the_target_building() {
+    use crate::unit::testing::{centre, entity, shape, tank_world_with};
+    // Two toys at the surface (level 4) of a tank of 4 by 3 tiles from (2, 2), a whole tile each.
+    let toy = |id, tile| {
+        let mut e = entity("building", "hall", id, centre(tile), 0);
+        e.common.as_mut().unwrap().z = 64;
+        e
+    };
+    let w = tank_world_with(5, 4, &[], vec![toy(40, (3, 3)), toy(41, (4, 3))]);
+    assert!(shape(&toy(40, (3, 3))).is_some_and(|s| !s.walkable.0));
+    let tile = |x: usize, y: usize| y * 12 + x;
+    let swimmer = |building, target| {
+        let mut m = Mover::new(Kind::Animal, Some(tile(2, 3)));
+        (m.swims, m.underwater, m.deep, m.levels) = (true, true, true, (4, 4));
+        (m.building, m.target_building) = (building, target);
+        m
+    };
+    // Into the toy at (3, 3), from the west and from the corner.
+    for (flag, target, opens) in [
+        (false, Some(40), false),
+        (true, Some(40), true),
+        (true, Some(41), false),
+        (true, None, true),
+    ] {
+        let m = swimmer(flag, target);
+        let s = Settings::default();
+        for (from, d) in [(tile(2, 3), 2), (tile(2, 2), 3)] {
+            let into = ((from, 4), (tile(3, 3), 4), d);
+            assert_eq!(
+                allowed_deep(&w, &m, &s, into, false),
+                opens,
+                "flag {flag}, target {target:?}, direction {d}"
+            );
+        }
+        let found = Finder::new(s).request(&w, &m, tile(3, 3), false);
+        assert_eq!(found.ok, opens, "flag {flag}, target {target:?}");
+    }
+    // The flag opens no level above the water or below the floor, and below the toy all pass.
+    let deep = |m: &Mover, z| {
+        let into = ((tile(2, 3), z), (tile(3, 3), z), 2);
+        allowed_deep(&w, m, &Settings::default(), into, false)
+    };
+    let flagged = swimmer(true, Some(40));
+    assert!(!deep(&flagged, 5) && !deep(&flagged, -1) && !deep(&flagged, i32::MAX));
+    assert!(deep(&swimmer(false, None), 2));
+}
