@@ -294,6 +294,7 @@ impl Goal {
             Goal::Gawk => cx.gawk_decide(),
             Goal::Leg => cx.leg_decide(),
             Goal::Follow if cx.record().target.tile.is_none() => cx.clear_goal(),
+            Goal::Entrance if cx.record().target.tile.is_none() => cx.entrance_decide(),
             Goal::Enter if cx.record().target.tile.is_none() => cx.enter_decide(),
             Goal::Exit => cx.exit_decide(),
             Goal::HeliExit | Goal::HeliReturn => cx.heli_decide(self),

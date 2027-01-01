@@ -718,23 +718,34 @@ impl Cx<'_, '_> {
         if let Some(path) = reply.path {
             (self.unit.path, self.unit.levels) = (path, reply.levels.clone());
         }
-        let width = self.world.zoo.width as usize;
-        let centre = |t: usize| {
-            let z = (reply.levels.last().map(|l| l * 16))
-                .or_else(|| self.world.zoo.tiles.get(t).map(|t| t.elevation * 16))
-                .unwrap_or(0);
-            Some((
-                (t % width) as i32 * 64 + 32,
-                (t / width) as i32 * 64 + 32,
-                z,
-            ))
-        };
         match reply.dest {
-            Dest::Set(t) => self.unit.destination = centre(t),
+            Dest::Set(t) => self.unit.destination = self.centre_at(t, &reply.levels),
             Dest::Clear => self.unit.destination = None,
             Dest::Keep => {}
         }
         reply.ok
+    }
+
+    /// The centre of tile `t` at the last of `levels`, else the tile's own height.
+    fn centre_at(&self, t: usize, levels: &[i32]) -> Option<(i32, i32, i32)> {
+        let width = self.world.zoo.width as usize;
+        let z = (levels.last().map(|l| l * 16))
+            .or_else(|| self.world.zoo.tiles.get(t).map(|t| t.elevation * 16))
+            .unwrap_or(0);
+        Some(((t % width) as i32 * 64 + 32, (t / width) as i32 * 64 + 32, z))
+    }
+
+    /// Guest buildings 6.2 point 3.3: a path of more than one entry loses its last, and the
+    /// destination is the centre of the tile of the entry that is now the last. That tile.
+    pub(crate) fn stop_short(&mut self) -> Option<usize> {
+        if self.unit.path.len() > 1 {
+            self.unit.path.pop();
+            self.unit.levels.pop();
+        }
+        let t = *self.unit.path.last()?;
+        let centre = self.centre_at(t, &self.unit.levels);
+        self.unit.destination = centre;
+        Some(t)
     }
 
     /// 8.1 `goToDest`: starts the walk set towards the destination the unit holds, `force` as

@@ -53,11 +53,17 @@ impl Cx<'_, '_> {
     /// own tile; none when the unit or the result is off the map. A neighbour off the map holds
     /// nothing (open point 1).
     pub(super) fn inside_tile(&self, id: u32) -> Option<usize> {
+        self.inside_tile_from(id, self.tile()?)
+    }
+
+    /// The same as seen from tile `from` (guest buildings 6.2 point 3.2: the step into the
+    /// building is tested from the entrance tile).
+    pub(super) fn inside_tile_from(&self, id: u32, from: usize) -> Option<usize> {
         let c = |i: usize| self.world.zoo.entities.get(i)?.common.as_ref();
-        let (b, u) = (self.world.find(id)?, c(self.at)?);
+        let b = self.world.find(id)?;
         let b = (b, c(b)?);
-        let (px, py) = (u.x.div_euclid(64), u.y.div_euclid(64));
-        self.world.tile_index(px, py)?;
+        let w = self.world.zoo.width as usize;
+        let (px, py) = ((from % w) as i32, (from / w) as i32);
         // The physical quarter of the building's position (the world indexes it `qy * 2 + qx`).
         let q = (b.1.y.rem_euclid(64) / 32 * 2 + b.1.x.rem_euclid(64) / 32) as usize;
         let holds = |x, y| {
@@ -78,9 +84,11 @@ impl Cx<'_, '_> {
     /// direction of the tile `to` (the signs of the tile difference, 8 directions) is below 20; the
     /// same tile costs nothing.
     pub(super) fn first_step_open(&self, to: usize) -> bool {
-        let Some(here) = self.tile() else {
-            return false;
-        };
+        self.tile().is_some_and(|here| self.step_open(here, to))
+    }
+
+    /// The same for a step from tile `here`.
+    pub(super) fn step_open(&self, here: usize, to: usize) -> bool {
         let w = self.world.zoo.width as usize;
         let sign = |a: usize, b: usize| b.cmp(&a) as i32;
         let want = (sign(here % w, to % w), sign(here / w, to / w));

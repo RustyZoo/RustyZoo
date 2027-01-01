@@ -215,10 +215,23 @@ impl Cx<'_, '_> {
         if Some(t) == self.tile() && !self.path_to(t, false) {
             return false;
         }
+        // The step into the building is tested from the entrance tile (guest buildings 6.2
+        // point 3.2).
+        if let Some(inside) = self.inside_tile_from(b, t)
+            && !self.step_open(t, inside)
+        {
+            return false;
+        }
+        // 0x66 ends on the tile before the entrance tile; 0x67 of a direct entrance goes all the
+        // way (guest buildings 6.2 points 3.3 and 3.4).
+        let stop = match kind.direct {
+            true => t,
+            false => self.stop_short().unwrap_or(t),
+        };
         if !self.return_walk(true, false) {
             return false;
         }
-        self.set_task(if kind.direct { ENTRANCE } else { GO }, 0, b, Some(t));
+        self.set_task(if kind.direct { ENTRANCE } else { GO }, 0, b, Some(stop));
         true
     }
 
@@ -323,8 +336,20 @@ impl Cx<'_, '_> {
         if !self.may_add(id, slot) {
             return self.crowded(id);
         }
-        let here = self.tile();
-        self.set_task(ENTRANCE, 0, id, here);
+        self.set_task(ENTRANCE, 0, id, None);
+    }
+
+    /// 0x67 decide (goals 11.3, 11.3.4 point 2): the walk of the last tile, to the entrance tile
+    /// of the entrance the building step kept, forced. No path or no walk ends the goal.
+    pub(in crate::goal) fn entrance_decide(&mut self) {
+        let entrance = self.aim().map(|(_, _, e)| *e);
+        let Some(t) = entrance.and_then(|e| self.tile_at(e)) else {
+            return self.clear_goal();
+        };
+        if !(self.path_to(t, false) && self.return_walk(true, false)) {
+            return self.clear_goal();
+        }
+        self.unit.goal.record.target.set_tile(self.world, Some(t));
     }
 
     /// 0x67 complete: with its slot taken the building is crowded, whatever its price; a charging
@@ -384,7 +409,7 @@ impl Cx<'_, '_> {
         }
         // The walk into the building looks at the edge cost only (pathfinding 4.2).
         self.unit.through_building = true;
-        if !(self.path_to(t, false) && self.return_walk(false, false)) {
+        if !(self.path_to(t, false) && self.return_walk(true, false)) {
             self.unit.through_building = false;
             return self.clear_goal();
         }
@@ -771,7 +796,7 @@ impl Cx<'_, '_> {
         let Some(t) = tile else {
             return;
         };
-        if self.path_to(t, false) && self.start_walk(false, false, false) {
+        if self.path_to(t, false) && self.start_walk(false, false, true) {
             self.set_task(EXIT_BUILDING, 1, id, Some(t));
         }
     }
