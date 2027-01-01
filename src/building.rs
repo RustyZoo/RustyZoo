@@ -251,6 +251,10 @@ pub(crate) struct Kind {
     pub fixed_price: bool,
     /// The panel leaves its money figures and counts empty (`cHideCommerceInfo`).
     pub hide_info: bool,
+    /// The other panel shows only its colour page (`cHideRegularInfo`, guest buildings 10.3.2 point 7).
+    pub hide_regular: bool,
+    /// Which of the other panel's title texts it shows (`cAlternatePanelTitle`).
+    pub alt_title: i32,
     /// The change record given at leaving (guests 5.4).
     pub change: [i32; 6],
     pub hide: bool,
@@ -352,6 +356,8 @@ impl Kind {
             factor: float("cPriceFactor", 1.0),
             fixed_price: flag("cHideCostChange", false),
             hide_info: flag("cHideCommerceInfo", false),
+            hide_regular: flag("cHideRegularInfo", false),
+            alt_title: int("cAlternatePanelTitle", 0),
             change: [
                 "cAdultChange",
                 "cChildChange",

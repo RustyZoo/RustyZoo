@@ -547,9 +547,6 @@ fn selectable(world: &World, cat: &Catalogue, e: usize) -> bool {
             Some(crate::unit::Part::Animal(a)) if a.dying
         ),
         Kind::Flight | Kind::Overlay | Kind::Sparkle => false,
-        _ => {
-            crate::entity::type_of(cat, entity).and_then(|t| crate::build::number(t, "cSelectable"))
-                == Some(1.0)
-        }
+        _ => crate::entity::type_of(cat, entity).is_some_and(crate::build::selectable),
     }
 }
