@@ -62,7 +62,7 @@ It answers once for each message, in order, `{ report }` (the JSON text, with `g
 - `not-recognised`: the files are not a game's: they do not open, hold no `.ai` file, or their types cannot be read.
 - `stopped`: the module did not load, or failed (a panic, no memory). The worker answers `stopped` to every later message: start a new one.
 
-On the full game files of a machine (333 files, 1.1 GB, a picked folder, Chromium and Firefox) a cold worker answers in 1.5 s, reads 75 MB of them, holds 94 MB of wasm memory and up to 64 MB of read blocks;.
+On the full game files of a machine (333 files, 1.1 GB, a picked folder, Chromium and Firefox) a cold worker answers in 1.5 s, reads 75 MB of them, holds 94 MB of wasm memory and up to 64 MB of read blocks.
 
 ## How it works
 
