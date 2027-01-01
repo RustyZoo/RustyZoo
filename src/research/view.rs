@@ -60,7 +60,11 @@ impl Tree {
         let shown = categories.iter().enumerate();
         shown
             .filter(|(_, c)| {
-                !c.skipped(&self.off) && (pick == 0 || c.expansion.checked_add(1) == Some(pick))
+                !c.skipped(&self.off)
+                    && match pick {
+                        0 => true,
+                        _ => c.expansion.checked_add(1) == Some(pick),
+                    }
             })
             .map(|(i, _)| i)
             .collect()
