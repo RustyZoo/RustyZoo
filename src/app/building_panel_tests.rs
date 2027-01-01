@@ -16,7 +16,9 @@ const CHARGING_LAYOUT: &str = "[LayoutInfo]\nid=21\nlayer=7\nx=0\ny=0\ndx=60\ndy
     [m]\ntype=UIText\nid=4573\ndx=8\ndy=8\n\
     [n]\ntype=UIText\nid=4512\ndx=8\ndy=8\n";
 const PLAIN_LAYOUT: &str = "[LayoutInfo]\nid=20\nlayer=7\nx=0\ny=0\ndx=60\ndy=60\n\
-    [a]\ntype=UIEditableText\nid=4602\ndx=8\ndy=8\n";
+    [a]\ntype=UIEditableText\nid=4602\ndx=8\ndy=8\n\
+    [b]\ntype=UIText\nid=4664\ndx=8\ndy=8\n[c]\ntype=UIText\nid=4666\ndx=8\ndy=8\n\
+    [d]\ntype=UIText\nid=4662\ndx=8\ndy=8\n[e]\ntype=UIText\nid=4668\ndx=8\ndy=8\n";
 
 /// The types after the bulldozer's, each with the panel a click on it opens: a value of
 /// `cSelectable` counts only when it is exactly 1 (guest buildings 10.3.2 points 1, 2, 4, 7).
@@ -168,5 +170,28 @@ fn a_click_on_a_bench_a_shelter_or_an_entrance_opens_no_panel() {
             let ui = s.app.ui.as_ref().unwrap();
             assert!(!ui.shown(CHARGING) && !ui.shown(PLAIN), "{n}");
         }
+    });
+}
+
+#[test]
+fn the_panel_of_a_building_that_charges_nothing_follows_its_figures_every_5_s() {
+    with_kinds("plain-clock", |s| {
+        let hall = s.add(COMPOST + 2, 20 * 64 + 32, 20 * 64 + 32, 0);
+        s.pass(&[]);
+        s.click(s.at(20, 20, 32, 32));
+        (0..4).for_each(|_| _ = s.pass(&[]));
+        assert!(s.app.ui.as_ref().unwrap().shown(PLAIN));
+        assert_eq!(text(s, 4662), "0");
+        let kind = crate::building::Kind::of(&s.app.renderer.catalogue().types[COMPOST + 2], 1.0);
+        let live = crate::building::Live {
+            guests: [3, 2, 9],
+            ..crate::building::Live::new(&kind)
+        };
+        s.app.game.as_mut().unwrap().world.units.buildings.insert(hall, live);
+        // Not at once, but within 5 s.
+        (0..50).for_each(|_| _ = s.pass(&[]));
+        assert_eq!(text(s, 4662), "0");
+        (0..260).for_each(|_| _ = s.pass(&[]));
+        assert_eq!(text(s, 4662), "9");
     });
 }
