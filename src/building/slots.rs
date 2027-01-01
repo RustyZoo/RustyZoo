@@ -49,10 +49,9 @@ fn fits(world: &World, (x, y): Point, exit: Option<&Slot>, animal: &dyn Fn(usize
     world.in_zoo(t) && open && terrain && animal(t)
 }
 
-/// Guest buildings 6.3 point 5, the place of an animal on tile `t`: in its own exhibit, which is
-/// `home`, unless the type is `exempt`; not a large animal on
-/// a tile that is not flat or raised along one side (the path shapes of placing 5.3); and not water
-/// for a non-swimmer.
+/// Guest buildings 6.3 point 5, the place of an animal on tile `t`: in its own exhibit, `home`,
+/// unless the type is `exempt`; not a large animal on a tile that is not flat or raised along one
+/// side (the path shapes of placing 5.3); and not water for a non-swimmer.
 fn animal_place(world: &World, t: usize, who: &Species, home: Option<u32>, exempt: bool) -> bool {
     if !who.animal {
         return true;

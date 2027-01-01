@@ -238,20 +238,33 @@ fn two_dolphins_race_for_one_hoop_and_the_show_ends() {
 
 #[test]
 fn a_zoo_saved_in_the_middle_of_a_toy_trick_goes_on_with_it() {
-    // Before the walk in, during it, and in the hoop before it takes the dolphin.
-    for stop in [ENTRANCE, ENTER_BUILDING, USE] {
+    // Before the walk in, during it, and in the hoop before it takes the dolphin and after.
+    for (stop, inside) in [
+        (ENTRANCE, false),
+        (ENTER_BUILDING, false),
+        (USE, false),
+        (USE, true),
+    ] {
+        let there = |w: &World| {
+            let live = w.units.buildings.get(&TOY);
+            task(w, 1) == stop && live.is_some_and(|l| !l.users.is_empty()) == inside
+        };
         let (mut w, cat, mut s) = (stage(&[(3, 3)]), catalogue(), game());
         for _ in 0..1000 {
-            if task(&w, 1) == stop {
+            if there(&w) {
                 break;
             }
             s.step_with(&Sets::new(), &cat, &mut w, 67, |_, _, _| {});
         }
-        assert_eq!(task(&w, 1), stop);
+        assert!(there(&w), "task {stop}, inside {inside}");
         let mut zoo = w.saved(|_| true);
         w.finish_save(&mut zoo, &cat);
         let (mut w, mut s) = (opened(zoo), game());
         s.load(&mut w, &cat);
-        assert_eq!(play(&mut w, 1, &mut s).0, (1, 4), "saved in task {stop}");
+        assert_eq!(
+            play(&mut w, 1, &mut s).0,
+            (1, 4),
+            "task {stop}, inside {inside}"
+        );
     }
 }

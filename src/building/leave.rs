@@ -262,8 +262,8 @@ pub(crate) fn show(world: &mut World, at: usize, unit: &mut Unit) {
 
 /// Guest buildings 6.7: the user at position `at` of the entity list is put at the exit of its
 /// slot ([`exit_of`]), on the ground there (in a tank at the height of the exit, 6.7 point 4) with
-/// its own facing, and shown. With no exit it is only taken off its tile's unit list (6.7.1): it stays where it is, hidden or not, and false is
-/// returned.
+/// its own facing, and shown. With no exit it is only taken off its tile's unit list (6.7.1): it
+/// stays where it is, hidden or not, and false is returned.
 pub(crate) fn put_out(
     world: &mut World,
     cat: &Catalogue,

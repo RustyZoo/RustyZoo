@@ -91,8 +91,7 @@ pub(crate) fn diagonal(m: &Mover, s: &Settings) -> bool {
 }
 
 /// The step cost of going from `a` to its neighbour `b` in direction `d` when the step is allowed
-/// (4.2), else `None`. A unit at a building (`building`) is held to the edge cost alone (4.3
-/// point 1).
+/// (4.2), else `None`. A unit at a building (`building`) is held to the edge cost alone.
 pub(crate) fn open(
     w: &World,
     m: &Mover,
