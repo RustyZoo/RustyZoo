@@ -5,7 +5,7 @@
 //! start, duration) and the 3D target name, whatever the task (behaviours 4.7), and the frightened
 //! flag and the kept predator.
 
-use crate::goal::{ENTER_BUILDING, EXIT_BUILDING, GO_BUILDING, USE, stop_use};
+use crate::goal::{ENTER_BUILDING, EXIT_BUILDING, USE, stop_use};
 use crate::unit::Part;
 use crate::world::World;
 use crate::zoo::UnitBlock;
@@ -113,7 +113,7 @@ pub(crate) fn load(world: &mut World, now: u32) {
             if let Part::Animal(a) = &mut unit.part {
                 (a.need, a.slot) = (need, usize::from(slot));
                 a.building = target_id.unwrap_or(0);
-                // The file has no entrance: the target of the walk to it is on its tile.
+                // The file has no entrance: the walk saved ends on its tile or the one before.
                 a.entrance = (goal.target[0], goal.target[1]);
             }
             // The position is read; the tile is the one under it (shows 32.2 point 6, staff 19
@@ -139,10 +139,6 @@ pub(crate) fn load(world: &mut World, now: u32) {
         } else {
             unit.runner.restore(&set);
             (unit.path, unit.levels, unit.destination) = way;
-            // A walk towards an entrance the file does not name sets out again.
-            if animal && target.is_some() && task == Some(GO_BUILDING) {
-                unit.path.clear();
-            }
             // The pending call as saved: the hook starts it when no set runs (behaviours 4.6, 4.7).
             unit.runner.keep(&pending, flag);
             goal_back(world, id, now, &goal, world.zoo.version, &name);

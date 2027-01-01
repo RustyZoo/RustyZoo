@@ -1,10 +1,11 @@
-//! A toy trick from the holding tank to the toy and out of it again (shows 23.7).
+//! A toy trick from the holding tank to the toy and out of it again (shows 23.7), and the same way
+//! into a shelter on the floor of a tank.
 
 use super::cycle::{item, record};
 use super::*;
 use crate::behaviour::{Call, Data, Heard, Number, Row, Timing, parse_call};
 use crate::fixtures::ty;
-use crate::goal::{ENTER_BUILDING, ENTRANCE, USE};
+use crate::goal::{ENTER_BUILDING, ENTRANCE, EXIT_BUILDING, GO_BUILDING, USE};
 use crate::sim::Sim;
 use crate::unit::testing::{rates, shape, show_world};
 use crate::zoo::{Clocks, Common, Item, Script, Zoo};
@@ -12,6 +13,7 @@ use crate::zoo::{Clocks, Common, Item, Script, Zoo};
 const DOLPHIN: u32 = 5402;
 const HOOP: u32 = 6503;
 const TOY: u32 = 700;
+const CAVE: u32 = 701;
 /// The surface of the tanks, 4 levels above their floor.
 const TOP: i32 = 64;
 
@@ -66,11 +68,15 @@ fn catalogue() -> Catalogue {
         cDirectEntrance=1\n[Satisfies]\nbuilding\nshowtrick\n[slots]\nname=slot\n[slot]\n\
         slotpos=0\nslotpos=0\nentrpos=0\nentrpos=-64\nexitpos=0\nexitpos=64\ncapacity=1\n";
     let swims = "[Characteristics/Integers]\ncSwims=1\ncUnderwater=1\n[tricks]\ntrick=a\n";
+    let cave = "[Characteristics/Integers]\ncCapacity=1\ncUserStaysOutside=0\ncHideUser=1\n\
+        cTimeInside=3\n[Satisfies]\nbuilding\nanimalrest\n[slots]\nname=slot\n[slot]\n\
+        slotpos=0\nslotpos=0\nentrpos=0\nentrpos=-64\ncapacity=1\n";
     let mut cat = Catalogue::default();
     for (id, t) in [
         (DOLPHIN, ty("animals", "dolphin", "m", swims)),
         (KEEPER, ty("keeper", "trainer", "", "")),
         (HOOP, ty("building", "hall", "hoop", hoop)),
+        (8135, ty("building", "hall", "cave", cave)),
     ] {
         cat.push(EntityType {
             name_id: id as i32,
@@ -267,4 +273,32 @@ fn a_zoo_saved_in_the_middle_of_a_toy_trick_goes_on_with_it() {
             "task {stop}, inside {inside}"
         );
     }
+}
+
+#[test]
+fn a_swimmer_goes_into_a_shelter_on_the_floor_of_its_tank_and_out_again() {
+    let mut zoo = stage(&[(2, 2)]).zoo.clone();
+    let mut cave = entity("building", "hall", CAVE, centre((4, 3)), 0);
+    cave.subtype = "cave".into();
+    zoo.entities.push(cave);
+    zoo.shows.infos = vec![None];
+    let (mut w, mut s, cat) = (opened(zoo), game(), catalogue());
+    let at = w.find(1).unwrap();
+    w.place_unit(at, (2 * 64 + 32, 2 * 64 + 32, 48), 0);
+    s.step_with(&Sets::new(), &cat, &mut w, 67, |_, _, _| {});
+    if let crate::unit::Part::Animal(a) = &mut w.units.get_mut(1).unwrap().part {
+        (a.building, a.need) = (CAVE, crate::guest::REST_NEED);
+    }
+    let mut tasks = vec![0];
+    for _ in 0..1500 {
+        s.step_with(&Sets::new(), &cat, &mut w, 67, |_, _, _| {});
+        if *tasks.last().unwrap() != task(&w, 1) {
+            tasks.push(task(&w, 1));
+        }
+        if tasks.ends_with(&[GO_BUILDING, ENTRANCE, ENTER_BUILDING, USE, EXIT_BUILDING, 0]) {
+            assert_eq!(height(&w, 1).div_euclid(16), 0, "at the level of the cave");
+            return;
+        }
+    }
+    panic!("{tasks:?}");
 }
