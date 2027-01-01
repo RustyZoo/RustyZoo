@@ -54,7 +54,7 @@ use habitat::{HABITAT_MIN, habitat};
 pub use missing::{Kind, Missing};
 pub(crate) use read::knows;
 use read::{Bad, Marks, R, Reader, bad, read};
-pub use report::report;
+pub use report::{report, report_with_game};
 pub(crate) mod fresh;
 #[cfg(test)]
 mod parity;

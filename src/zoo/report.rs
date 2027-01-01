@@ -11,6 +11,9 @@ use crate::mcp::json::Json;
 use crate::panel::animal::percent;
 use crate::text::format::whole_units;
 use crate::timing::Calendar;
+use crate::vfs::Vfs;
+
+mod game;
 
 /// The version of the report's format.
 const FORMAT: u32 = 1;
@@ -18,7 +21,16 @@ const FORMAT: u32 = 1;
 /// The report on the file `bytes`, or its error as `{"ok": false}`. Never fails. The lists are
 /// written an item at a time, so the memory used stays in proportion to the file.
 pub fn report(bytes: &[u8]) -> String {
-    match read(bytes) {
+    report_with(bytes, None)
+}
+
+/// [`report`] with the `game` block: what the game files `vfs` say about the animals of the zoo.
+pub fn report_with_game(bytes: &[u8], vfs: &Vfs) -> String {
+    report_with(bytes, Some(vfs))
+}
+
+fn report_with(bytes: &[u8], game: Option<&Vfs>) -> String {
+    match read(bytes, game) {
         Ok(text) => text,
         Err(e) => refused(&e, bytes.len()).to_string(),
     }
@@ -42,7 +54,7 @@ fn refused(e: &ZooError, len: usize) -> Json {
     ])
 }
 
-fn read(bytes: &[u8]) -> Result<String, ZooError> {
+fn read(bytes: &[u8], game: Option<&Vfs>) -> Result<String, ZooError> {
     let (zoo, money, _, end) = Zoo::parse_to_end(bytes, false, None)?;
     let added = addition::read(&bytes[end..]);
     let of = |class: &'static str| {
@@ -88,6 +100,9 @@ fn read(bytes: &[u8]) -> Result<String, ZooError> {
     // A record of size 0 holds nothing to read.
     let unread = |e: &&Entity| e.common.is_none() && e.body_size != Some(0);
     let mods = added.mods.unwrap_or_default();
+    let game = game.map_or(Json::Null, |vfs| {
+        game::block(bytes, vfs, added.vers.as_ref().map(|v| v.profile.as_str()))
+    });
     let file = Json::obj([
         ("version", int(zoo.version)),
         ("language", from(69, zoo.locale)),
@@ -100,7 +115,7 @@ fn read(bytes: &[u8]) -> Result<String, ZooError> {
         ("mods", Json::Arr(mods.into_iter().map(Json::Str).collect())),
         ("unread", count(zoo.entities.iter().filter(unread).count())),
     ]);
-    let _ = write!(out, ",\"file\":{file}}}");
+    let _ = write!(out, ",\"file\":{file},\"game\":{game}}}");
     Ok(out)
 }
 

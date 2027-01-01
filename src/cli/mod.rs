@@ -111,7 +111,10 @@ pub fn run(args: Vec<OsString>) -> Result<(), CliError> {
             maps::movie_info(data_dir, source, Some((k, Path::new(dir))))
         }
         ["check-maps"] => maps::check_maps(&open_game(data_dir)?),
-        ["save-report", file] => files::save_report(Path::new(file)),
+        ["save-report", file] => files::save_report(Path::new(file), None),
+        ["save-report", file, "--game"] => {
+            files::save_report(Path::new(file), Some(&open_game(data_dir)?))
+        }
         ["check-exhibits", map] => maps::check_exhibits(&open_game(data_dir)?, map),
         ["check-rating", map] => maps::check_rating(&open_game(data_dir)?, map),
         ["render-ani", member, dir] => {

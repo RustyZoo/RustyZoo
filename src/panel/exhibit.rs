@@ -221,25 +221,69 @@ pub(crate) fn keeper_kind(keeper: i32) -> usize {
 /// scenery the name id of the object type.
 pub(crate) type Line = (i32, bool, Option<i32>);
 
+/// What a line of the recommendations says, before it is a string: the report on a saved zoo
+/// tells the same decisions by these, in codes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Note {
+    /// No bit is set: the exhibit is well suited.
+    Suited,
+    /// The line of an animal in a show tank.
+    ShowTank,
+    /// The recommendation of a bit of the animal's sets.
+    Bit(u32),
+    /// A kind of scenery the species dislikes; the name id of its type comes with it.
+    Disliked,
+    /// The care line of an egg.
+    Egg,
+}
+
+/// A [`Note`], whether it is important, and for scenery the name id of the object type.
+pub(crate) type Advice = (Note, bool, Option<i32>);
+
+/// The string of a note: a female animal's are 30000 further, an egg's is the same for both.
+fn note_string(note: Note, female: bool) -> i32 {
+    let base = RECOMMENDATION + if female { FEMALE } else { 0 };
+    match note {
+        Note::Suited => base,
+        Note::ShowTank => base + SHOW_TANK,
+        Note::Bit(bit) => base + 1 + bit as i32,
+        Note::Disliked => base + DISLIKED,
+        Note::Egg => RECOMMENDATION + EGG,
+    }
+}
+
 /// The lines of an animal's recommendations (habitat rating 7) from its two stored sets `bits`
 /// (`Animal::advice` and `important`): the important bits, the important scenery the species
 /// dislikes (`scenery[0]`, name ids), the other bits, the other scenery (`scenery[1]`); when
 /// nothing is added the exhibit is well suited. An animal in a show tank has its own line, and
 /// the salinity bit after it in red. An egg lists no scenery and ends with its own care line,
-/// which also keeps the exhibit from being well suited.
+/// which also keeps the exhibit from being well suited. The plaque reads them through
+/// [`plaque_lines`], the report through [`plaque_advice`]; both come from [`advice`].
+#[cfg(test)]
 pub(crate) fn recommendations(
-    (advice, important): (u64, u64),
+    bits: (u64, u64),
     female: bool,
     show_tank: bool,
     egg: bool,
     scenery: [&[i32]; 2],
 ) -> Vec<Line> {
-    let base = RECOMMENDATION + if female { FEMALE } else { 0 };
+    let notes = advice(bits, show_tank, egg, scenery);
+    let line = |&(note, important, object): &Advice| (note_string(note, female), important, object);
+    notes.iter().map(line).collect()
+}
+
+/// The decisions of the recommendations, each before its string is picked.
+fn advice(
+    (advice, important): (u64, u64),
+    show_tank: bool,
+    egg: bool,
+    scenery: [&[i32]; 2],
+) -> Vec<Advice> {
     if show_tank {
         let salt = advice >> SALINITY & 1 == 1;
         return [
-            Some((base + SHOW_TANK, false, None)),
-            salt.then_some((base + 1 + SALINITY as i32, true, None)),
+            Some((Note::ShowTank, false, None)),
+            salt.then_some((Note::Bit(SALINITY), true, None)),
         ]
         .into_iter()
         .flatten()
@@ -248,18 +292,18 @@ pub(crate) fn recommendations(
     let part = |first: bool| {
         let bits = (0..64)
             .filter(move |&b| advice >> b & 1 == 1 && (important >> b & 1 == 1) == first)
-            .map(move |b| (base + 1 + b, first, None));
+            .map(move |b| (Note::Bit(b), first, None));
         let about = scenery[usize::from(!first)]
             .iter()
             .filter(|_| !egg)
-            .map(move |&name| (base + DISLIKED, first, Some(name)));
+            .map(move |&name| (Note::Disliked, first, Some(name)));
         bits.chain(about)
     };
-    let lines: Vec<Line> = (part(true).chain(part(false)))
-        .chain(egg.then_some((RECOMMENDATION + EGG, false, None)))
+    let lines: Vec<Advice> = (part(true).chain(part(false)))
+        .chain(egg.then_some((Note::Egg, false, None)))
         .collect();
     match lines.is_empty() {
-        true => vec![(base, false, None)],
+        true => vec![(Note::Suited, false, None)],
         false => lines,
     }
 }
@@ -605,6 +649,13 @@ impl Panel {
 /// stored sets, the animal checks' included; the show test and the undesirable scenery come
 /// from the exhibit under it.
 pub(crate) fn plaque_lines(world: &World, cat: &Catalogue, at: usize) -> Vec<Line> {
+    let (notes, female) = plaque_advice(world, cat, at);
+    let line = |&(note, important, object): &Advice| (note_string(note, female), important, object);
+    notes.iter().map(line).collect()
+}
+
+/// The decisions of [`plaque_lines`] and whether the animal is female, which picks the strings.
+pub(crate) fn plaque_advice(world: &World, cat: &Catalogue, at: usize) -> (Vec<Advice>, bool) {
     let ty = type_at(world, cat, at);
     let under = animals_exhibit(world, at);
     let input = under.map(|id| rating::input(world, cat, id));
@@ -627,13 +678,8 @@ pub(crate) fn plaque_lines(world: &World, cat: &Catalogue, at: usize) -> Vec<Lin
         (Some(i), Some(t)) => rating::disliked(&i.site, &rating::Likes::of(t), important),
         _ => Vec::new(),
     };
-    recommendations(
-        stored,
-        female,
-        show,
-        egg,
-        [&dislikes(true), &dislikes(false)],
-    )
+    let notes = advice(stored, show, egg, [&dislikes(true), &dislikes(false)]);
+    (notes, female)
 }
 
 #[cfg(test)]
