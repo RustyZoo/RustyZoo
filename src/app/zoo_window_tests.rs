@@ -51,8 +51,7 @@ const RESEARCH_LAYOUT: &str = "[LayoutInfo]\nid=804\nlayer=1\nx=0\ny=0\ndx=300\n
 
 /// The sorted names of the commerce types: 20 and 21 sell, 22 satisfies a need without selling, 23
 /// is an attraction, 24 is the entrance hall.
-const SELLS: &str =
-    "[Characteristics/Integers]\ncCommerce=1\ncSelectable=1\ncPurchaseCost=200\n[Satisfies]\nbuilding\n";
+const SELLS: &str = "[Characteristics/Integers]\ncCommerce=1\ncSelectable=1\ncPurchaseCost=200\n[Satisfies]\nbuilding\n";
 
 fn ty(name: &[u8], ini: &str) -> EntityType {
     let ini = format!("{ini}[Animations]\nidle=dozer/obj.ani\n");

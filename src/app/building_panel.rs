@@ -40,10 +40,12 @@ impl App<'_> {
             && crate::build::selectable(ty)
             && !crate::build::drt_base(ty)
             && !crate::minimap::ENTRANCES.contains(&ty.name_id);
-        opens.then_some(match Kind::of(ty, game.world.units.prices.default).commerce {
-            true => panel::CHARGING,
-            false => panel::PLAIN,
-        })
+        opens.then_some(
+            match Kind::of(ty, game.world.units.prices.default).commerce {
+                true => panel::CHARGING,
+                false => panel::PLAIN,
+            },
+        )
     }
 
     /// Selects the building with entity id `id` and shows its panel in `layout`, filled at once.
