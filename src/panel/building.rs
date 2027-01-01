@@ -61,6 +61,8 @@ const MONTHS: i32 = 4573;
 /// panel has none of them; the other one has its own.
 const GUESTS: [i32; 3] = [4563, 4565, 4592];
 const ITEMS: [i32; 5] = [4567, 4568, 4569, 4570, 4571];
+/// The group of the item icons and its label, hidden when the type sells nothing (10.3).
+const ITEMS_GROUP: i32 = 4512;
 /// The elements of the panel of a building that charges nothing: the guests last month, this
 /// month and since construction, and the months open; the layout of the full game also has an
 /// upkeep field.
@@ -457,6 +459,7 @@ impl Panel {
         }
         // The item icons are part of the block `cHideCommerceInfo` leaves alone.
         if !kind.hide_info {
+            ui.set_hidden(ITEMS_GROUP, kind.sells.is_empty());
             // One picture per item sold, from the left, each with its name as tooltip.
             for (n, &element) in ITEMS.iter().enumerate() {
                 let item = kind.sells.get(n).and_then(|name| cat.items.get(name));

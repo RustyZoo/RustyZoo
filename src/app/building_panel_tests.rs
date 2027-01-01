@@ -13,7 +13,8 @@ const CHARGING_LAYOUT: &str = "[LayoutInfo]\nid=21\nlayer=7\nx=0\ny=0\ndx=60\ndy
     [g]\ntype=UIText\nid=4531\ndx=8\ndy=8\n[h]\ntype=UIText\nid=4533\ndx=8\ndy=8\n\
     [i]\ntype=UIText\nid=4535\ndx=8\ndy=8\n[j]\ntype=UIText\nid=4559\ndx=8\ndy=8\n\
     [k]\ntype=UIText\nid=4561\ndx=8\ndy=8\n[l]\ntype=UIText\nid=4591\ndx=8\ndy=8\n\
-    [m]\ntype=UIText\nid=4573\ndx=8\ndy=8\n";
+    [m]\ntype=UIText\nid=4573\ndx=8\ndy=8\n\
+    [n]\ntype=UIText\nid=4512\ndx=8\ndy=8\n";
 const PLAIN_LAYOUT: &str = "[LayoutInfo]\nid=20\nlayer=7\nx=0\ny=0\ndx=60\ndy=60\n\
     [a]\ntype=UIEditableText\nid=4602\ndx=8\ndy=8\n";
 
@@ -31,7 +32,7 @@ const KINDS: [(&str, i32, &str, Option<i32>); 14] = [
     (
         "stand",
         9001,
-        "cCommerce=1\ncSelectable=1\n",
+        "cCommerce=1\ncSelectable=1\n[Sells]\nburger\n",
         Some(CHARGING),
     ),
     ("hall", 9001, "cSelectable=1\n", Some(PLAIN)),
@@ -139,6 +140,14 @@ fn a_click_on_a_compost_opens_the_charging_panel_with_its_figures() {
         assert_ne!(state(s, 4555) & DISABLED, 0);
         assert_eq!(state(s, 4516) & HIDDEN, 0);
         assert_ne!(state(s, 4580) & HIDDEN, 0);
+        // It sells nothing: the group of the items is hidden. A shop opened after it shows it.
+        assert_ne!(state(s, 4512) & HIDDEN, 0);
+        let shop = s.add(COMPOST + 1, 20 * 64 + 32, 23 * 64 + 32, 0);
+        s.pass(&[]);
+        s.click(s.at(20, 23, 32, 32));
+        (0..4).for_each(|_| _ = s.pass(&[]));
+        assert_eq!(s.app.game.as_ref().unwrap().selected, Some(shop));
+        assert_eq!(state(s, 4512) & HIDDEN, 0);
     });
 }
 
