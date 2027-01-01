@@ -5,7 +5,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use rustyzoo::Framebuffer;
-use rustyzoo::modcheck::{Clash, Problem as Broken};
+use rustyzoo::modcheck::{Clash, Hint, Problem as Broken};
 use rustyzoo::text::to_cp1252;
 
 use super::super::tests::{Dirs, zip_of};
@@ -125,6 +125,15 @@ fn only_what_a_player_can_act_on_is_said() {
             name: a.clone(),
             file: String::new(),
             scenarios: 1,
+        },
+        broken(Broken::Hint(Hint::NoUserName)),
+        Finding::NewKeys {
+            name: a.clone(),
+            keys: Vec::new(),
+        },
+        Finding::TextEnding {
+            name: a.clone(),
+            files: Vec::new(),
         },
         idle(Idle::NoSection),
         idle(Idle::Kind),

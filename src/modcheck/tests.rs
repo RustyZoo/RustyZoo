@@ -5,6 +5,8 @@ use crate::fixtures::TempDir;
 use crate::mods;
 use crate::pe::tests::library;
 
+mod hints;
+
 /// A definition file of a food type `name` with the name string `id`: a listed type with an
 /// icon and the picture `idle` (its `.ani` is written by [`picture`]).
 fn definition(id: i32, extra: &str) -> String {
@@ -486,7 +488,9 @@ fn a_mod_with_only_patches_is_a_mod_like_any_other() {
 #[test]
 fn patches_that_give_one_key_different_values_name_the_mod_that_wins() {
     let (game, mods) = (game(), TempDir::new("mc-patch-key"));
-    good(&game, "", "zeb", 5000);
+    let shop = "[Shop]\ncost = 0\nsame = 0\n";
+    food(&game, "", "zeb", &definition(5000, shop));
+    picture(&game, "", "zeb");
     let patch = |cost: &str| format!("[Shop]\ncost = {cost}\nsame = 1\n[Member]\nfood\n");
     for (name, cost) in [("A", "1"), ("B", "2"), ("C", "1\ncost = 2")] {
         let at = format!("{name}/food/zeb.cfg.patch");

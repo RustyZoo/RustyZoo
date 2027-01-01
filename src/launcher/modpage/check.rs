@@ -4,7 +4,8 @@
 //! Most mods of players have small faults that change nothing they would notice, and a mod that
 //! works must not look broken. So these findings stay in the `check-mods` command: some missing
 //! pictures, a missing icon, behaviour calls and rows that lead nowhere, long picture paths, goal
-//! files that sort early, two things of one name, patches of no use, and the hints for its maker (see [`of_report`]).
+//! files that sort early, two things of one name, patches of no use and the slips of its maker
+//! (see [`of_report`]).
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};

@@ -333,7 +333,9 @@ pub fn check(
         }
         for p in problems(with, &cat, ty, &mut seen) {
             let kind = p.kind();
-            if !old.contains(&(key(ty), kind)) {
+            // What the game has already is not checked for the slips of its maker.
+            let slip = matches!(p, Problem::Hint(_)) && known.contains(&key(ty));
+            if !slip && !old.contains(&(key(ty), kind)) {
                 found
                     .entry((i, file.to_string()))
                     .or_default()
@@ -725,8 +727,13 @@ impl fmt::Display for Finding {
             ),
             Finding::NewKeys { name, keys } => write!(
                 f,
-                "{name}: {} of patches not in the file to change ({}): added to it, check the spelling if you meant to change a line",
-                plural(keys.len(), "line"),
+                "{name}: {} {} that the patched file does not have ({}): added, check the spelling if you meant to change a line",
+                keys.len(),
+                if keys.len() == 1 {
+                    "section or key"
+                } else {
+                    "sections or keys"
+                },
                 some(keys)
             ),
             Finding::TextEnding { name, files } => write!(

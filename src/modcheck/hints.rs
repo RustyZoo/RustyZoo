@@ -11,8 +11,8 @@ use crate::strings::is_user_id;
 use crate::vfs::Vfs;
 
 /// The words under `[Member]` that a tab of a purchase panel lists (the tabs of `ui/buldhab.lyt`,
-/// `ui/buyobj.lyt` and `ui/buya.lyt`), and the one of the developer panel.
-const TABS: [&str; 11] = [
+/// `ui/buyobj.lyt` and `ui/buya.lyt`).
+const TABS: [&str; 10] = [
     "fence",
     "paths",
     "foliage",
@@ -23,7 +23,6 @@ const TABS: [&str; 11] = [
     "shelters",
     "toys",
     "showtoys",
-    "developer",
 ];
 
 /// The texts that a user file holds (localisation 8.2).
@@ -63,15 +62,17 @@ pub(super) fn of_type(vfs: &Vfs, ty: &EntityType, seen: &mut BTreeMap<String, bo
     let Some(config) = ty.config.as_deref() else {
         return out;
     };
-    let on_tab = (config.section("Member")).is_some_and(|m| TABS.iter().any(|t| m.has(t)));
-    // No panel lists the gates, the tank walls of the `g` subtype and the young.
-    let bought = match ty.class {
-        "fences" | "tankwall" => ty.subtype == b"f",
-        "animals" => ty.subtype != b"y",
-        class => class != "ambient",
+    let member = config.section("Member");
+    let on_tab = member.is_some_and(|m| TABS.iter().any(|t| m.has(t)));
+    // How many of its icons a panel shows: one for each rotation, and none of the gates, the tank
+    // walls of the `g` subtype and the young. Fences of the game name more icons than they have.
+    let shown = match (ty.class, &ty.subtype[..]) {
+        ("fences" | "tankwall", b"f") => 1,
+        ("fences" | "tankwall", _) | ("animals", b"y") | ("ambient", _) => 0,
+        _ => 4,
     };
-    if on_tab && bought {
-        let lost: Vec<String> = (icons(ty).iter())
+    if on_tab {
+        let lost: Vec<String> = (icons(ty).iter().take(shown))
             .map(|name| icon_file(name))
             .filter(|file| {
                 !*(seen.entry(file.clone())).or_insert_with(|| match is_image(file) {
@@ -90,7 +91,8 @@ pub(super) fn of_type(vfs: &Vfs, ty: &EntityType, seen: &mut BTreeMap<String, bo
     if ![".ucs", ".ucb", ".uca"].iter().any(|e| file.ends_with(e)) {
         return out;
     }
-    if !on_tab {
+    // The word of the hidden panel of the developers is meant.
+    if !on_tab && !member.is_some_and(|m| m.has("developer")) {
         let tab = match ty.class {
             "animals" => "animals",
             "building" => "structures",
