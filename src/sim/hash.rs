@@ -220,6 +220,9 @@ impl Fnv {
                 self.u32(v);
             }
         }
+        // The popularity is worked out from the date and the viewing time, both hashed: its word
+        // stays (0) so that recorded hashes keep their value.
+        self.u32(0);
         self.u64(s.viewing);
         for v in s.donations.into_iter().chain(s.upkeep) {
             self.f32(v);
