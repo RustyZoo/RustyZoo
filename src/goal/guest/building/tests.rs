@@ -278,6 +278,9 @@ fn a_hungry_guest_walks_to_the_stand_buys_a_hot_dog_and_pays_when_it_leaves() {
     hungry(&mut w);
     assert!(with_cx(&cat, &mut w, |cx| {
         cx.seek("food");
+        // The seek only stores the target; the ladder sets the guest out (guests 6.4).
+        assert_eq!((cx.record().task, cx.guest().unwrap().building), (0, 7));
+        cx.guest_ladder(0, false);
         cx.record().task == GO
     }));
     // The entrance nearer to the guest is the left one: row 6, column 5 at x 336.

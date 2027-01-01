@@ -124,15 +124,31 @@ impl Cx<'_, '_> {
         self.think(want, None);
         let found = self.nearest(need, i64::from(radius), !energy);
         match found {
-            Ok(b) if self.head_for_at(b, need, energy) => return,
-            // The walk start has cleared the goal and thought what it had to (6.2 point 2).
-            Ok(_) if !energy => return,
+            // The bathroom, hunger, thirst and gift seeks store the target and return; the
+            // ladder starts the walk once the guest's own walk is over (guests 6.4).
+            Ok(b) if !energy => return self.store_target(b, need),
+            Ok(b) if self.head_for_at(b, need, true) => return,
             Err(Some(b)) => self.think(CROWDED, Some(b)),
             _ => self.think(none, None),
         }
         if energy {
             self.reset();
             self.unit.goal.wandered = true;
+        }
+    }
+
+    /// Guests 6.4 and 7.3: the need being served, the building and its position, with no walk
+    /// started and none stopped.
+    fn store_target(&mut self, b: u32, need: &'static str) {
+        let at = self
+            .building(b)
+            .and_then(|(e, _)| e.common.map(|c| (c.x, c.y)));
+        if let Some(g) = self.guest() {
+            g.need = Some(need);
+            g.building = b;
+            if let Some(p) = at {
+                g.entrance = p;
+            }
         }
     }
 

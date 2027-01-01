@@ -1,5 +1,6 @@
 //! The ladder rung that sends a guest out, and the leave goal on a synthetic map.
 
+mod need;
 mod show;
 mod sick;
 
