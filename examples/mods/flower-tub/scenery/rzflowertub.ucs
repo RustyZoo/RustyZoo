@@ -1,0 +1,61 @@
+; Flower tub: the sample mod of docs/modding.md.
+; The name of this file is the name of the object in saved zoos: never change it.
+; A line that starts with a semicolon is a comment. Nothing can follow a value on its line.
+
+[Characteristics/Integers]
+; 19000 means: made by a player, and the texts are in this file. The game gives the real number.
+cNameID = 19000
+; The price in the buy panel.
+cPurchaseCost = 40
+; The ground it takes, in half tiles. 1 by 1 is a quarter of a tile.
+cFootprintX = 1
+cFootprintY = 1
+; How high it is, in steps of the ground.
+cHeight = 1
+; 0: guests can see an animal behind it.
+cBlocksLOS = 0
+; 0: it is called "Flower tub" and not "Flower tub 1", "Flower tub 2".
+cUseNumbersInName = 0
+
+[Member]
+; The tab of the buy panel that sells it.
+scenery
+
+[EstheticBonus]
+; How much each kind of guest likes to look at it: first who, then how much.
+; Man
+v = 9503
+v = 3
+; Woman
+v = 9504
+v = 3
+; Boy
+v = 9505
+v = 3
+; Girl
+v = 9506
+v = 3
+
+[Animations]
+; The picture on the map, made by make-ani.
+idle = objects/rzflowertub/idle/idle.ani
+
+[Icon]
+; The picture in the buy panel, made by make-ani too, written without .ani.
+Icon = objects/rzflowertub/icon/icon
+
+[defaultLCID]
+; The language to use when the one of the game is not below.
+LCID = 1033
+
+[1033]
+; English: the name, the help text, and the name inside a sentence.
+cName = Flower tub
+cLongHelp = A flowering bush in a wooden tub.
+cTheString = the flower tub
+
+[1036]
+; French
+cName = Bac fleuri
+cLongHelp = Un buisson en fleurs dans un bac en bois.
+cTheString = le bac fleuri
