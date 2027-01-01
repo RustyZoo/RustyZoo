@@ -782,3 +782,40 @@ fn a_type_with_hide_regular_info_shows_only_its_colour_page_and_the_other_title(
         (true, true, true, true)
     );
 }
+
+#[test]
+fn the_clocks_refresh_of_the_other_panel_writes_its_figures_only() {
+    let (mut ui, vfs, mut world, cat) = panel_in("building-panel-clocked", PLAIN, "");
+    let mut panel = Panel::default();
+    panel.select(1, PLAIN);
+    panel.refresh(&mut ui, &world, &cat, &vfs, 0).unwrap();
+    // A name being typed, and a tab the player chose.
+    ui.set_text(PLAIN_NAME, b"Typed");
+    ui.set_button(PROGRAMS_TAB, true, true);
+    let shown = state(&ui, PROGRAMS_TAB);
+    let up = upgrade::Upgrade {
+        name: 31,
+        icon: "ui/z/z".into(),
+        upkeep: 0,
+        adult: 5,
+        child: 3,
+    };
+    upgrade::add(&mut world.units.upgrades, 0, up);
+    let kind = Kind::of(type_at(&world, &cat, 0).unwrap(), 1.0);
+    let live = Live {
+        guests: [1, 2, 9],
+        built: 0,
+        ..Live::new(&kind)
+    };
+    world.units.buildings.insert(1, live);
+    panel.clocked = true;
+    let told = panel.refresh(&mut ui, &world, &cat, &vfs, 40 * 86_400_000);
+    assert!(told.unwrap().contains("total 9 months 2"));
+    assert_eq!(ui.text(PLAIN_GUESTS[2]).unwrap(), b"9");
+    assert_eq!(ui.text(PLAIN_MONTHS).unwrap(), b"2");
+    assert_eq!(ui.text(PLAIN_NAME).unwrap(), b"Typed");
+    assert_eq!(state(&ui, PROGRAMS_TAB), shown);
+    // The flag is for one refresh: the next one is a full one and shows the new tab.
+    panel.refresh(&mut ui, &world, &cat, &vfs, 0);
+    assert_ne!(state(&ui, PROGRAMS_TAB), shown);
+}

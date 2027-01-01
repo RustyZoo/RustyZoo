@@ -1145,7 +1145,7 @@ check expansion-trial '"Show_Grandstand_7"_$5.00_fixed' "building_fixed maps/scn
 # prints the pass of the first `panel building` line that matches: the charging panel is refreshed every 5000 ms
 # of the clock (a refresh every 25 passes from pass 93), so it shows the upkeep of the month (the burger stand's
 # 50) at pass 1568, and the second month at pass 1968 (the stand is built at pass 85 and is 31 days old at
-# pass 1953); the panel of a building that charges nothing is filled when shown and never by the clock.
+# pass 1953); the panel of a building that charges nothing follows its months open the same way.
 building_running() { # building_running <map> <x y> <awk pattern>
   d=$(mktemp -d)
   printf '2 pause\n75 mouse 25 129\n76 down\n77 up\n79 mouse %s\n80 down\n81 up\n82 mouse 864 256\n84 down\n85 up\n86 key escape\n90 mouse 864 256\n91 down\n92 up\n93 pause\n' "$2" >"$d/script"
@@ -1155,7 +1155,7 @@ building_running() { # building_running <map> <x y> <awk pattern>
 }
 check base-trial 1968 "building_running maps/default.zoo '140 120' 'months 2 '"
 check base-trial 1568 "building_running maps/default.zoo '140 120' 'upkeep .50 '"
-check base-trial '' "building_running maps/default.zoo '140 160' 'months 2'"
+check base-trial 1968 "building_running maps/default.zoo '140 160' 'months 2'"
 
 # A building deleted while a guest uses it (guest buildings 11.1): `sim` runs the map; a second run has the
 # bulldozer delete the building one step after the first guest entered it. The user is pushed out (one
