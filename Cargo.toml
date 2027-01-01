@@ -5,7 +5,7 @@ edition = "2024"
 description = "Open-source engine that loads the original Zoo Tycoon game data"
 license = "GPL-3.0-or-later AND AGPL-3.0-or-later"
 repository = "https://github.com/RustyZoo/RustyZoo"
-# The other program, src/bin/rustyzoo_tools.rs, is for the website only.
+# The other programs, src/bin/rustyzoo_tools.rs and rustyzoo_tools_game.rs, are for the website only.
 default-run = "rustyzoo"
 
 [dependencies]

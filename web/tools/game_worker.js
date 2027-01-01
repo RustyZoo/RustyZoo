@@ -5,7 +5,7 @@
 //                                 place, copied nowhere;
 // it posts back `{ report }`, the JSON text of `zoo::report_with_game`, or `{ error }`, one of
 //   'no-game-files'   no stored copy, or no zoo.ini or zoodemo.ini in the folder
-//   'not-recognised'  the files do not open as a game
+//   'not-recognised'  the files are not a game's (they do not open, or hold no game types)
 //   'stopped'         the module failed (it did not load, a panic, no memory): this worker answers
 //                     'stopped' to every later message too, start a new one
 // Each message is answered once, in order.
@@ -18,9 +18,9 @@ try {
 }
 tools.catch(() => {}); // answered by the first message
 
-// The files of a picked folder for `lazyFs`: the folder that holds the shortest zoo.ini or
-// zoodemo.ini is the root; none when there is no such folder.
-function picked(list) {
+// The files of a picked folder for `lazyFs`, read in place: the folder that holds the shortest
+// zoo.ini or zoodemo.ini is the root; none when there is no such folder.
+function folderList(list) {
   const ini = list.filter((f) => /(^|\/)zoo(demo)?\.ini$/i.test(f.path)).sort((a, b) => a.path.length - b.path.length)[0];
   if (!ini) return null;
   const top = ini.path.slice(0, ini.path.lastIndexOf('/') + 1);
@@ -34,7 +34,7 @@ function picked(list) {
 // The game files of a message, or null.
 async function gameFiles(game) {
   if (game === 'stored') return (await stored()) ? importedFiles().catch(() => null) : null;
-  return Array.isArray(game) ? picked(game) : null;
+  return Array.isArray(game) ? folderList(game) : null;
 }
 
 const answer = async ({ save, game }) => {
@@ -49,7 +49,8 @@ const answer = async ({ save, game }) => {
   FS.mount(fs, {}, '/zt');
   try {
     const report = module.saveReportGame(new Uint8Array(bytes));
-    return report === null ? { error: 'not-recognised' } : { report };
+    // Files that open but hold no game types are not a game either.
+    return report === null || JSON.parse(report).game?.error === 'game-files' ? { error: 'not-recognised' } : { report };
   } finally {
     FS.unmount('/zt');
     FS.rmdir('/zt');

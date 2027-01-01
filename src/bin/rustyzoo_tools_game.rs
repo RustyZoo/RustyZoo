@@ -19,9 +19,14 @@ thread_local! {
 }
 
 /// The report on the saved zoo `bytes`, with the `game` block read from the game files in `dir`;
-/// none when `dir` holds no game files that open.
+/// none when `dir` is not a game: no ini file that opens, or no `.ai` file (every install has
+/// them, in its archives or loose), which a folder with only an ini file lacks.
 fn report_in(bytes: &[u8], dir: &Path) -> Option<String> {
-    Some(rustyzoo::zoo::report_with_game(bytes, &Vfs::open(dir).ok()?))
+    let vfs = Vfs::open(dir).ok()?;
+    if vfs.list(Some("*.ai")).is_empty() {
+        return None;
+    }
+    Some(rustyzoo::zoo::report_with_game(bytes, &vfs))
 }
 
 /// [`report_in`] for the `len` bytes at `bytes` and the files at `/zt`, as a text ended by a NUL,
@@ -51,9 +56,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_folder_without_game_files_gives_no_report() {
-        let dir = std::env::temp_dir().join("rustyzoo-tools-game-none");
+    fn a_folder_that_is_not_a_game_gives_no_report() {
+        let dir = std::env::temp_dir().join(format!("rustyzoo-tools-game-{}", std::process::id()));
         assert_eq!(report_in(b"TZFB", &dir), None);
         assert_eq!(report_in(b"", Path::new("/")), None);
+        // An ini file alone is no game; with a `.ai` file the report is the one with a `game` block.
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("zoo.ini"), "[x]\n").unwrap();
+        assert_eq!(report_in(b"TZFB", &dir), None);
+        std::fs::write(dir.join("a.ai"), "[x]\n").unwrap();
+        let text = report_in(b"TZFB", &dir).unwrap();
+        assert_eq!(text, rustyzoo::zoo::report_with_game(b"TZFB", &Vfs::open(&dir).unwrap()));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
