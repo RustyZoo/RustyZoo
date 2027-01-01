@@ -33,7 +33,7 @@ use std::collections::{HashMap, HashSet};
 
 use items::*;
 pub(crate) use items::{
-    cost, drt_base, icons, infoimg, number, plain, preferred_object, unit_text,
+    cost, drt_base, icons, infoimg, number, plain, preferred_object, selectable, unit_text,
 };
 use panel::*;
 

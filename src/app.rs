@@ -777,6 +777,8 @@ mod adopt_tests;
 #[cfg(test)]
 mod avail_tests;
 #[cfg(test)]
+mod building_panel_tests;
+#[cfg(test)]
 mod carry_tests;
 #[cfg(test)]
 mod cheat_guest_tests;
