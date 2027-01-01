@@ -26,7 +26,11 @@ fn zoo() -> World {
 }
 
 fn block(w: World, missing: &Missing) -> Json {
-    let text = from(w, &catalogue(), missing).to_string();
+    let name = |id: i32| match id {
+        9 => "Briar".to_string(),
+        _ => String::new(),
+    };
+    let text = from(w, &catalogue(), missing, &name).to_string();
     parse(&text).unwrap()
 }
 
@@ -45,8 +49,13 @@ fn codes(animal: &Json) -> Vec<String> {
     };
     let code = |a: &Json| {
         let important = matches!(a.get("important"), Some(Json::Bool(true)));
-        let object = a.get("object").and_then(Json::as_f64);
         let code = a.get("code").and_then(Json::as_str).unwrap();
+        let terrain = a.get("terrain").and_then(Json::as_f64);
+        let object = a.get("object").and_then(Json::as_str);
+        let code = format!(
+            "{code}{}",
+            terrain.map_or(String::new(), |t| format!("#{t}"))
+        );
         format!(
             "{code}{}{}",
             if important { "!" } else { "" },
@@ -72,7 +81,7 @@ fn the_block_has_the_advice_and_the_suitability_of_the_panel_after_its_first_rat
     let bear = animal(&b, 3.0);
     assert_eq!(
         codes(&bear),
-        ["few_terrain_0!", "many_terrain_3!", "disliked!@9"]
+        ["few_terrain#0!", "many_terrain#3!", "disliked!@Briar"]
     );
     assert_eq!(bear.get("exhibit").and_then(Json::as_f64), Some(2.0));
     let num = |a: &Json, key| a.get(key).and_then(Json::as_f64);
@@ -80,10 +89,26 @@ fn the_block_has_the_advice_and_the_suitability_of_the_panel_after_its_first_rat
         num(&bear, "suitability"),
         Some(f64::from(suitability(&plain, &cat, at(&plain, 3))))
     );
+    // The ground number has a field of its own, and every other code has none.
+    let advice = |a: &Json, n: usize| {
+        a.get("advice").and_then(|l| match l {
+            Json::Arr(l) => l.get(n).cloned(),
+            _ => None,
+        })
+    };
+    let raw = |a: Option<Json>| a.unwrap().to_string();
+    assert_eq!(
+        raw(advice(&bear, 1)),
+        r#"{"code":"many_terrain","important":true,"object":null,"terrain":3}"#
+    );
+    assert_eq!(
+        raw(advice(&bear, 2)),
+        r#"{"code":"disliked","important":true,"object":"Briar","terrain":null}"#
+    );
     assert_eq!(bear.get("level").and_then(Json::as_str), Some("bad"));
     // The bear that swims keeps the bits of its home, the land: only the tank's thorn.
     let swimmer = animal(&b, 1.0);
-    assert_eq!(codes(&swimmer), ["disliked!@8"]);
+    assert_eq!(codes(&swimmer), ["disliked!"]);
     assert_eq!(num(&swimmer, "exhibit"), Some(1.0));
     // The shark lacks nothing, and the level is the bar's.
     let shark = animal(&b, 2.0);

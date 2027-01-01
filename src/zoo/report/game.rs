@@ -9,10 +9,10 @@ use crate::exhibit::members::{animals_exhibit, suitability};
 use crate::exhibit::rating::{self, bit};
 use crate::mcp::json::Json;
 use crate::panel::animal::bars;
-use crate::panel::exhibit::{Advice, Note, plaque_advice};
+use crate::panel::exhibit::{Advice, Note, OBJECT_NAMES, plaque_advice};
 use crate::profile::Profile;
 use crate::render::MapRenderer;
-use crate::strings::Language;
+use crate::strings::{Language, StringTables};
 use crate::unit::Part;
 use crate::vfs::Vfs;
 use crate::world::World;
@@ -32,7 +32,14 @@ pub(super) fn block(bytes: &[u8], vfs: &Vfs, profile: Option<&str>) -> Json {
     let renderer = MapRenderer::new(vfs, &catalogue);
     let mut world = World::with_language(zoo, |e| renderer.shape(e), Language::in_game(vfs));
     world.fixes = enhanced(profile);
-    from(world, &catalogue, &missing)
+    let tables = StringTables::of(vfs).ok();
+    let name = |id: i32| {
+        let text = tables
+            .as_ref()
+            .map(|t| t.string((OBJECT_NAMES + id) as u32));
+        text.unwrap_or_default().to_string()
+    };
+    from(world, &catalogue, &missing, &name)
 }
 
 /// Whether the save says the game that made it played the Enhanced rules; else the Original's.
@@ -42,8 +49,14 @@ fn enhanced(profile: Option<&str>) -> bool {
 }
 
 /// The block for a `world` made of the save, whose `missing` the load counted. The world's
-/// `fixes` choose the scoring, and the block says which.
-pub(crate) fn from(mut world: World, cat: &Catalogue, missing: &Missing) -> Json {
+/// `fixes` choose the scoring, and the block says which. `name` gives the text of an object
+/// type's name id, in the language of the game files.
+pub(crate) fn from(
+    mut world: World,
+    cat: &Catalogue,
+    missing: &Missing,
+    name: &dyn Fn(i32) -> String,
+) -> Json {
     let rules = if world.fixes { "enhanced" } else { "original" };
     Json::obj([
         ("rules", Json::text(rules)),
@@ -57,7 +70,7 @@ pub(crate) fn from(mut world: World, cat: &Catalogue, missing: &Missing) -> Json
         (
             "animals",
             match missing.count(Kind::Fences) {
-                0 => animals(&mut world, cat),
+                0 => animals(&mut world, cat, name),
                 _ => Json::Null,
             },
         ),
@@ -72,7 +85,7 @@ fn missing_counts(missing: &Missing) -> Json {
 }
 
 /// The animals that stand in an exhibit, after the first rating of each exhibit.
-fn animals(world: &mut World, cat: &Catalogue) -> Json {
+fn animals(world: &mut World, cat: &Catalogue, name: &dyn Fn(i32) -> String) -> Json {
     // What the world manager does at the first rating of an exhibit: compute its records, then
     // write the bits of its animals from them.
     for id in world
@@ -89,7 +102,7 @@ fn animals(world: &mut World, cat: &Catalogue) -> Json {
         crate::animal::home::settle(world, cat, id);
     }
     let records = records(world);
-    let list = (0..world.zoo.entities.len()).filter_map(|at| one(world, cat, at, &records));
+    let list = (0..world.zoo.entities.len()).filter_map(|at| one(world, cat, at, &records, name));
     Json::Arr(list.collect())
 }
 
@@ -110,6 +123,7 @@ fn one(
     cat: &Catalogue,
     at: usize,
     records: &std::collections::BTreeMap<u32, usize>,
+    name: &dyn Fn(i32) -> String,
 ) -> Option<Json> {
     let entity = &world.zoo.entities[at];
     let c = entity
@@ -134,7 +148,7 @@ fn one(
             plaque_advice(world, cat, at)
                 .0
                 .iter()
-                .filter_map(code)
+                .filter_map(|a| code(a, name))
                 .collect(),
         ),
     };
@@ -153,25 +167,27 @@ fn one(
     ]))
 }
 
-/// A line of the plaque as `{code, important, object}`; `None` for one that says nothing of what
-/// the exhibit lacks, or that a save cannot tell (the crowding bit).
-fn code((note, important, object): &Advice) -> Option<Json> {
-    let code = match *note {
+/// A line of the plaque as `{code, important, object, terrain}`: `object` is the name of the
+/// disliked scenery, `terrain` the ground number of a terrain code. `None` for a line that says
+/// nothing of what the exhibit lacks, or that a save cannot tell (the crowding bit).
+fn code((note, important, object): &Advice, name: &dyn Fn(i32) -> String) -> Option<Json> {
+    let (code, terrain) = match *note {
         Note::Bit(b) => bit_code(b)?,
-        Note::Disliked => "disliked".to_string(),
+        Note::Disliked => ("disliked", None),
         Note::Suited | Note::ShowTank | Note::Egg => return None,
     };
-    let object = object.map_or(Json::Null, int);
+    let object = object.map(name).filter(|n| !n.is_empty());
     Some(Json::obj([
         ("code", Json::text(code)),
         ("important", Json::Bool(*important)),
-        ("object", object),
+        ("object", object.map_or(Json::Null, Json::text)),
+        ("terrain", terrain.map_or(Json::Null, int)),
     ]))
 }
 
-/// The code of the recommendation of bit `b`, with the number of the ground for the terrain ones.
-/// The bits of the animal's own checks, and bit 56, which is the crowding by guests, have none.
-fn bit_code(b: u32) -> Option<String> {
+/// The code of the recommendation of bit `b`, with the ground number for the terrain ones. The
+/// bits of the animal's own checks, and bit 56, which is the crowding by guests, have none.
+fn bit_code(b: u32) -> Option<(&'static str, Option<u32>)> {
     let fixed = [
         (bit::TOO_SHALLOW, "too_shallow"),
         (bit::TOO_DEEP, "too_deep"),
@@ -191,14 +207,17 @@ fn bit_code(b: u32) -> Option<String> {
         (bit::NO_LAND, "no_land"),
     ];
     if let Some((_, name)) = fixed.iter().find(|(n, _)| *n == b) {
-        return Some(name.to_string());
+        return Some((name, None));
     }
     // Terrain `k` has "not enough" at bit 21 + 2k and "too much" at the next one; terrain 17's
     // pair is the water and crowding bits.
     let k = b.checked_sub(21).filter(|k| *k < 2 * 17)?;
-    Some(format!(
-        "{}_terrain_{}",
-        if k % 2 == 0 { "few" } else { "many" },
-        k / 2
+    Some((
+        if k % 2 == 0 {
+            "few_terrain"
+        } else {
+            "many_terrain"
+        },
+        Some(k / 2),
     ))
 }

@@ -121,7 +121,7 @@ const EGG: i32 = 65;
 /// The line about a kind of scenery the species dislikes, and the first string of the names of
 /// object types.
 const DISLIKED: i32 = 90;
-const OBJECT_NAMES: i32 = 55000;
+pub(crate) const OBJECT_NAMES: i32 = 55000;
 
 /// The picture of the row of a land exhibit by its fence state, and that of a tank.
 const FENCES: [&str; 3] = [
@@ -252,27 +252,13 @@ fn note_string(note: Note, female: bool) -> i32 {
     }
 }
 
-/// The lines of an animal's recommendations (habitat rating 7) from its two stored sets `bits`
-/// (`Animal::advice` and `important`): the important bits, the important scenery the species
-/// dislikes (`scenery[0]`, name ids), the other bits, the other scenery (`scenery[1]`); when
-/// nothing is added the exhibit is well suited. An animal in a show tank has its own line, and
-/// the salinity bit after it in red. An egg lists no scenery and ends with its own care line,
-/// which also keeps the exhibit from being well suited. The plaque reads them through
-/// [`plaque_lines`], the report through [`plaque_advice`]; both come from [`advice`].
-#[cfg(test)]
-pub(crate) fn recommendations(
-    bits: (u64, u64),
-    female: bool,
-    show_tank: bool,
-    egg: bool,
-    scenery: [&[i32]; 2],
-) -> Vec<Line> {
-    let notes = advice(bits, show_tank, egg, scenery);
-    let line = |&(note, important, object): &Advice| (note_string(note, female), important, object);
-    notes.iter().map(line).collect()
-}
-
-/// The decisions of the recommendations, each before its string is picked.
+/// The decisions of an animal's recommendations (habitat rating 7) from its two stored sets
+/// `advice` and `important`: the important bits, the important scenery the species dislikes
+/// (`scenery[0]`, name ids), the other bits, the other scenery (`scenery[1]`); when nothing is
+/// added the exhibit is well suited. An animal in a show tank has its own line, and the salinity
+/// bit after it in red. An egg lists no scenery and ends with its own care line, which also
+/// keeps the exhibit from being well suited. The plaque shows them as strings
+/// ([`plaque_lines`]), the report on a saved zoo as codes ([`plaque_advice`]).
 fn advice(
     (advice, important): (u64, u64),
     show_tank: bool,
@@ -306,6 +292,20 @@ fn advice(
         true => vec![(Note::Suited, false, None)],
         false => lines,
     }
+}
+
+/// The lines of [`advice`] for an animal of the given sex, as the tests read them.
+#[cfg(test)]
+pub(crate) fn recommendations(
+    bits: (u64, u64),
+    female: bool,
+    show_tank: bool,
+    egg: bool,
+    scenery: [&[i32]; 2],
+) -> Vec<Line> {
+    let notes = advice(bits, show_tank, egg, scenery);
+    let line = |&(note, important, object): &Advice| (note_string(note, female), important, object);
+    notes.iter().map(line).collect()
 }
 
 /// The panel's fill of the animals tab (info-panels 10.5): exhibit `x` is recomputed when dirty,
