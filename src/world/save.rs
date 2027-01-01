@@ -391,7 +391,9 @@ impl World {
             if let Some(c) = target {
                 block.p2 = [g.entrance.0, g.entrance.1, c.z];
             }
-            let need = g.need.and_then(|n| guest::NEED_LIST.iter().position(|l| *l == n));
+            let need = g
+                .need
+                .and_then(|n| guest::NEED_LIST.iter().position(|l| *l == n));
             block.need = need.map_or(guest::NO_NEED, |n| n as u8);
         }
         (block.b5, block.b6) = (u8::from(u.called), u8::from(u.back));

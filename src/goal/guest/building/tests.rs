@@ -20,6 +20,7 @@ mod ladder;
 mod on_the_way;
 mod placed;
 mod ride;
+mod saved;
 mod shortcut;
 mod use_sound;
 
