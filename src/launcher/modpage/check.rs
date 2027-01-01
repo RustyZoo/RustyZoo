@@ -4,13 +4,13 @@
 //! Most mods of players have small faults that change nothing they would notice, and a mod that
 //! works must not look broken. So these findings stay in the `check-mods` command: some missing
 //! pictures, a missing icon, behaviour calls and rows that lead nowhere, long picture paths, goal
-//! files that sort early, and two things of one name (see [`of_report`]).
+//! files that sort early, two things of one name, and patches of no use (see [`of_report`]).
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::SystemTime;
 
-use rustyzoo::modcheck::{self, Finding, Report};
+use rustyzoo::modcheck::{self, Finding, Idle, Report};
 use rustyzoo::mods::{Mod, display};
 
 use super::{ModHit, Page};
@@ -38,6 +38,8 @@ pub(super) enum Problem {
     NoName,
     /// It adds things without any picture.
     Unseen,
+    /// It patches files that are not there.
+    NoTarget,
 }
 
 impl Problem {
@@ -64,6 +66,7 @@ impl Problem {
             Problem::Clash(_) => [&text::MOD_CLASH, &text::MOD_CLASH_FIX],
             Problem::NoName => [&text::MOD_NO_NAME, &text::MOD_NO_NAME_FIX],
             Problem::Unseen => [&text::MOD_UNSEEN, &text::MOD_UNSEEN_FIX],
+            Problem::NoTarget => [&text::MOD_NO_TARGET, &text::MOD_NO_TARGET_FIX],
         }
     }
 }
@@ -91,7 +94,9 @@ fn of_report(report: &Report) -> Vec<(String, Problem)> {
             Finding::Unusable { name, .. } => say(name, Problem::NotZip),
             Finding::Empty { name } => say(name, Problem::Empty),
             Finding::Damaged { name, .. } => say(name, Problem::Part),
-            Finding::SameFile { mods, .. } | Finding::SameType { mods, .. } => {
+            Finding::SameFile { mods, .. }
+            | Finding::SameKey { mods, .. }
+            | Finding::SameType { mods, .. } => {
                 let (winner, losers) = mods
                     .split_first()
                     .map_or((None, mods.as_slice()), |s| (Some(s.0), s.1));
@@ -110,8 +115,14 @@ fn of_report(report: &Report) -> Vec<(String, Problem)> {
                     say(name, Problem::Unseen);
                 }
             }
-            // Two things of one name both work, and a saved zoo keeps its goals by name.
-            Finding::SameId { .. } | Finding::GoalOrder { .. } => {}
+            Finding::IdlePatch {
+                name,
+                why: Idle::NoFile,
+                ..
+            } => say(name, Problem::NoTarget),
+            // Two things of one name both work, a saved zoo keeps its goals by name, and only the
+            // maker of the mod can do something about the other patches.
+            Finding::SameId { .. } | Finding::GoalOrder { .. } | Finding::IdlePatch { .. } => {}
         }
     }
     out

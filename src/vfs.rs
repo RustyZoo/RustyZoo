@@ -17,7 +17,8 @@
 //! number of archives: the original opens at most 509 and silently drops the rest.
 //!
 //! The mods of a player (`mods.rs`) come first: each enabled mod, in the player's order, is one more
-//! element before every folder of the path (see `vfs/mods.rs`).
+//! element before every folder of the path (see `vfs/mods.rs`). In the Enhanced version their
+//! patches change the configuration files key by key (see `vfs/patches.rs`).
 //!
 //! Names are matched after lower-casing the letters A to Z and turning `\` into `/`; nothing else
 //! is touched. The order never depends on the order in which the operating system lists a folder.
@@ -50,10 +51,13 @@ use flate2::read::DeflateDecoder;
 use crate::config::{Config, MAX_INPUT_LEN, TooLarge};
 use mods::archives_of;
 pub use mods::{Unusable, check_archive, is_archive};
+use patches::Patch;
+pub(crate) use patches::{patch_target, patchable};
 #[cfg(test)]
 use path::MAX_INI_SIZE;
 use path::{MAX_PATH_BYTES, cut_path, resolve_directory, resource_path, wildcard_matches};
 pub(crate) use path::{find_ignoring_case, read_ini};
+pub use which::Location;
 
 /// The largest file `Vfs::read` accepts, by its size on disk or its declared uncompressed size:
 /// 256 MiB. The biggest member in the game is below 2 MiB; the limit only stops absurd sizes in
@@ -87,20 +91,6 @@ impl Error for VfsError {}
 
 fn error<T>(message: String) -> Result<T, VfsError> {
     Err(VfsError(message, false))
-}
-
-/// One copy of a name, as reported by [`Vfs::which`].
-#[derive(Debug, PartialEq, Eq)]
-pub struct Location {
-    /// The loose file, or the archive that holds the member, relative to the install folder when
-    /// it lies inside it.
-    pub path: PathBuf,
-    /// Whether the copy is a member of the archive `path` (else `path` is the loose file).
-    pub in_archive: bool,
-    /// The size of the content in bytes. For a member that is the uncompressed size in the
-    /// central directory of the archive; [`Vfs::read`] goes by the local header instead, so a
-    /// damaged archive can read a different number of bytes.
-    pub size: u64,
 }
 
 /// Where a member is stored in its archive.
@@ -231,6 +221,8 @@ pub struct Vfs {
     /// For each of `mods`: its name on the Mods page and where its sources end (mods come first).
     spans: Vec<(String, usize)>,
     library_dirs: Vec<PathBuf>,
+    /// What the mods change, by the normalised name of the file (see `patches`).
+    patches: HashMap<String, Patch>,
     /// How many archives stay open (see [`KEPT_OPEN`]).
     keep: usize,
 }
@@ -288,6 +280,7 @@ impl Vfs {
             mods: Vec::new(),
             spans: Vec::new(),
             library_dirs: Vec::new(),
+            patches: HashMap::new(),
             keep,
         };
         let (search_path, cut) = cut_path(search_path);
@@ -367,22 +360,16 @@ impl Vfs {
     /// file that is gone, not a ZIP file, a truncated or uninflatable member) is skipped in favour
     /// of the next source that has the name, and is reported only if there is none. Any other
     /// error of the operating system (permissions, the descriptor limit, a disk error) fails the
-    /// read with a message that names the file: the next copy is never served in its place.
+    /// read with a message that names the file: the next copy is never served in its place. The
+    /// patches of the mods, once [applied](Vfs::apply_patches), are in what is read.
     pub fn read(&self, name: &str) -> Result<Vec<u8>, VfsError> {
         let normalised = normalise(name);
-        let mut damaged = None;
-        if (1..=MAX_NAME_LENGTH).contains(&normalised.chars().count()) {
-            for source in &self.sources {
-                match source.read(&normalised) {
-                    Ok(Some(data)) => return Ok(data),
-                    Ok(None) => {}
-                    Err(Failure::Stop(reason)) => return error(reason),
-                    Err(Failure::System(reason)) => return Err(VfsError(reason, true)),
-                    Err(Failure::Damaged(reason)) => damaged = damaged.or(Some(reason)),
-                }
-            }
+        let known = (1..=MAX_NAME_LENGTH).contains(&normalised.chars().count());
+        let sources = if known { &self.sources[..] } else { &[] };
+        match first_copy(sources, &normalised)? {
+            Some(data) => Ok(self.patched(&normalised, data)),
+            None => error(format!("no such member: {name}")),
         }
-        error(damaged.unwrap_or_else(|| format!("no such member: {name}")))
     }
 
     /// The content of every copy of the name that can be read, in search order: the first one is
@@ -399,38 +386,8 @@ impl Vfs {
                 Err(Failure::System(reason)) => return Err(VfsError(reason, true)),
             }
         }
-        Ok(copies)
-    }
-
-    /// Every copy of the name, in search order: the first one is what [`read`](Vfs::read) serves
-    /// (unless it fails), the others are shadowed by it. Empty if no source has the name or the
-    /// name is too long or empty for `read` to look it up.
-    ///
-    /// Fails if the size of a loose file cannot be read.
-    pub fn which(&self, name: &str) -> Result<Vec<Location>, VfsError> {
-        let normalised = normalise(name);
-        let mut copies = Vec::new();
-        if !(1..=MAX_NAME_LENGTH).contains(&normalised.chars().count()) {
-            return Ok(copies);
-        }
-        for source in self.sources.iter().filter(|s| s.has(&normalised)) {
-            let (path, in_archive, size) = match source {
-                Source::Directory(files) => {
-                    let path = &files[&normalised];
-                    let size = std::fs::metadata(path)
-                        .map_err(|e| {
-                            VfsError(format!("cannot read {}: {e}", path.display()), false)
-                        })?
-                        .len();
-                    (path, false, size)
-                }
-                Source::Archive { path, members, .. } => (path, true, members[&normalised].size),
-            };
-            copies.push(Location {
-                path: path.strip_prefix(&self.root).unwrap_or(path).to_path_buf(),
-                in_archive,
-                size,
-            });
+        if let Some(first) = copies.first_mut() {
+            *first = self.patched(&normalised, std::mem::take(first));
         }
         Ok(copies)
     }
@@ -554,6 +511,22 @@ impl Vfs {
             .filter(|s| matches!(s, Source::Directory(_)))
             .count()
     }
+}
+
+/// The content of the first good copy of `name` (normalised) in `sources`, as [`Vfs::read`] says;
+/// `Ok(None)` if none of them has the name.
+fn first_copy(sources: &[Source], name: &str) -> Result<Option<Vec<u8>>, VfsError> {
+    let mut damaged = None;
+    for source in sources {
+        match source.read(name) {
+            Ok(Some(data)) => return Ok(Some(data)),
+            Ok(None) => {}
+            Err(Failure::Stop(reason)) => return error(reason),
+            Err(Failure::System(reason)) => return Err(VfsError(reason, true)),
+            Err(Failure::Damaged(reason)) => damaged = damaged.or(Some(reason)),
+        }
+    }
+    damaged.map_or(Ok(None), error)
 }
 
 fn check_size(size: u64) -> Result<(), Failure> {
@@ -894,7 +867,9 @@ fn index_directory(root: &Path, warnings: &mut Vec<String>) -> HashMap<String, P
 #[cfg(test)]
 mod counts;
 mod mods;
+mod patches;
 mod path;
+mod which;
 
 #[cfg(test)]
 mod tests;

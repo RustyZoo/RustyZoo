@@ -59,7 +59,8 @@ fn run(game: &TempDir, mods: &TempDir, saved: &str) -> Report {
     let list = mods::list(&mods.0, &mods::parse(saved), &mut warnings);
     let on: Vec<mods::Mod> = list.into_iter().filter(|m| m.on).collect();
     let base = Vfs::open(&game.0).unwrap();
-    let with = Vfs::open_with(&game.0, &mods::enabled(&on)).unwrap();
+    let mut with = Vfs::open_with(&game.0, &mods::enabled(&on)).unwrap();
+    with.apply_patches();
     check(&base, &with, &on, Mod::shown).unwrap()
 }
 
@@ -465,4 +466,68 @@ fn a_type_that_lacks_every_picture_is_told_from_one_that_lacks_some() {
         })
         .collect();
     assert_eq!(missing, [(1, true), (1, false)]);
+}
+
+#[test]
+fn a_mod_with_only_patches_is_a_mod_like_any_other() {
+    let (game, mods) = (game(), TempDir::new("mc-patch"));
+    good(&game, "", "zeb", 5000);
+    let patch = b"[Characteristics/Integers]\ncNameID = 5001\n";
+    mods.write("A/food/zeb.cfg.patch", patch);
+    // Two patches of one file that agree, or that change other keys, clash with nothing.
+    mods.write("B/food/zeb.cfg.patch", patch);
+    mods.write("C/food/zeb.cfg.patch", b"[Member]\ntoys\n");
+    let report = run(&game, &mods, "");
+    assert!(report.findings.is_empty(), "{:?}", lines(&report));
+    let a = &report.mods[0];
+    assert_eq!((a.files, a.replaces, a.patches), (1, 0, 1));
+}
+
+#[test]
+fn patches_that_give_one_key_different_values_name_the_mod_that_wins() {
+    let (game, mods) = (game(), TempDir::new("mc-patch-key"));
+    good(&game, "", "zeb", 5000);
+    let patch = |cost: &str| format!("[Shop]\ncost = {cost}\nsame = 1\n[Member]\nfood\n");
+    for (name, cost) in [("A", "1"), ("B", "2"), ("C", "1\ncost = 2")] {
+        let at = format!("{name}/food/zeb.cfg.patch");
+        mods.write(&at, patch(cost).as_bytes());
+    }
+    let report = run(&game, &mods, "+B|+A|-C");
+    assert_eq!(
+        lines(&report),
+        ["B and A both change 1 key (food/zeb.cfg [Shop] cost): only B's values are used"]
+    );
+    assert!(!report.findings[0].is_error());
+    // A list is one value: the third mod's differs from both.
+    let got = lines(&run(&game, &mods, "+A|+B|+C"));
+    assert!(got[0].starts_with("A, B and C all change 1 key"), "{got:?}");
+}
+
+#[test]
+fn patches_that_change_nothing_or_break_a_file_are_found() {
+    let (game, mods) = (game(), TempDir::new("mc-patch-idle"));
+    good(&game, "", "zeb", 5000);
+    for name in ["food/none.cfg", "food/zeb/spr"] {
+        mods.write(&format!("A/{name}.patch"), b"[a]\nb=1\n");
+    }
+    mods.write("A/food/old.cfg.patch", b"no header\n");
+    mods.write("A/food_zeb.cfg.patch", b"");
+    // The picture that the patch names is not there, and the game's own was.
+    mods.write("B/food/zeb.cfg.patch", b"[Animations]\nidle = gone\n");
+    let got = lines(&run(&game, &mods, ""));
+    let starts = [
+        "A: 1 file cannot be read (food_zeb.cfg.patch): ",
+        "A: 1 patch file without effect (food/none.cfg.patch): the file to change is not in ",
+        "A: 1 patch file without effect (food/old.cfg.patch): it holds no [section]",
+        "A: 1 patch file without effect (food/zeb/spr.patch): this kind of file cannot be patched",
+        "B: food/zeb.cfg: 1 picture missing or unusable, first food/zeb/gone/gone.ani",
+    ];
+    assert_eq!(got.len(), starts.len(), "{got:#?}");
+    for (line, start) in got.iter().zip(starts) {
+        assert!(line.starts_with(start), "{line}");
+    }
+    // The file may come from another mod.
+    mods.write("C/food/none.cfg", b"[a]\nb=2\n");
+    let got = lines(&run(&game, &mods, ""));
+    assert!(!got.iter().any(|l| l.contains("food/none.cfg")), "{got:?}");
 }
