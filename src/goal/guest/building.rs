@@ -140,7 +140,9 @@ impl Cx<'_, '_> {
     /// Guests 6.4 and 7.3: the need being served, the building and its position, with no walk
     /// started and none stopped.
     fn store_target(&mut self, b: u32, need: &'static str) {
-        let at = self.building(b).and_then(|(e, _)| e.common.map(|c| (c.x, c.y)));
+        let at = self
+            .building(b)
+            .and_then(|(e, _)| e.common.map(|c| (c.x, c.y)));
         if let Some(g) = self.guest() {
             g.need = Some(need);
             g.building = b;

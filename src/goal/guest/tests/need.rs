@@ -150,7 +150,9 @@ fn a_guest_with_a_stored_need_reaches_the_exhibit_and_goes_to_the_building_witho
 fn a_viewing_cut_by_a_need_gives_no_time_and_no_donation_and_the_exhibit_stays_seen() {
     for (need, name) in &NEEDS[..4] {
         let (cat, mut w) = (cat(), world(name));
-        let mut log = until(&cat, &mut w, |w| task(w) == GAWK && !guest(w).seen.is_empty());
+        let mut log = until(&cat, &mut w, |w| {
+            task(w) == GAWK && !guest(w).seen.is_empty()
+        });
         seek(&cat, &mut w, need);
         log.extend(until(&cat, &mut w, |w| task(w) == GO_BUILDING));
         log.extend(run(&cat, &mut w, 5));
