@@ -28,20 +28,39 @@ pub(super) fn block(bytes: &[u8], vfs: &Vfs, profile: Option<&str>) -> Json {
     let Ok(zoo) = Zoo::parse_in(bytes, &catalogue) else {
         return failed("types");
     };
-    let enhanced = profile.and_then(|p| p.parse().ok()) == Some(Profile::Enhanced);
     let missing = Missing::of(&zoo, vfs);
     let renderer = MapRenderer::new(vfs, &catalogue);
-    let world = World::with_language(zoo, |e| renderer.shape(e), Language::in_game(vfs));
+    let mut world = World::with_language(zoo, |e| renderer.shape(e), Language::in_game(vfs));
+    world.fixes = enhanced(profile);
+    from(world, &catalogue, &missing)
+}
+
+/// Whether the save says the game that made it played the Enhanced rules; else the Original's.
+fn enhanced(profile: Option<&str>) -> bool {
+    let profile = profile.and_then(|p| p.parse::<Profile>().ok());
+    profile.and_then(|p| p.on("fix_original_bugs")) == Some(true)
+}
+
+/// The block for a `world` made of the save, whose `missing` the load counted. The world's
+/// `fixes` choose the scoring, and the block says which.
+pub(crate) fn from(mut world: World, cat: &Catalogue, missing: &Missing) -> Json {
+    let rules = if world.fixes { "enhanced" } else { "original" };
     Json::obj([
-        ("rules", Json::text(if enhanced { "enhanced" } else { "original" })),
-        ("missing", missing_counts(&missing)),
-        ("mods_missing", Json::Arr(missing.mods().iter().map(Json::text).collect())),
+        ("rules", Json::text(rules)),
+        ("missing", missing_counts(missing)),
+        (
+            "mods_missing",
+            Json::Arr(missing.mods().iter().map(Json::text).collect()),
+        ),
         // A fence type the game files lack cuts no exhibit: they may merge, and then nothing said
         // of an animal's exhibit holds.
-        ("animals", match missing.count(Kind::Fences) {
-            0 => animals(world, &catalogue, enhanced),
-            _ => Json::Null,
-        }),
+        (
+            "animals",
+            match missing.count(Kind::Fences) {
+                0 => animals(&mut world, cat),
+                _ => Json::Null,
+            },
+        ),
     ])
 }
 
@@ -53,19 +72,24 @@ fn missing_counts(missing: &Missing) -> Json {
 }
 
 /// The animals that stand in an exhibit, after the first rating of each exhibit.
-fn animals(mut world: World, cat: &Catalogue, enhanced: bool) -> Json {
-    world.fixes = enhanced;
+fn animals(world: &mut World, cat: &Catalogue) -> Json {
     // What the world manager does at the first rating of an exhibit: compute its records, then
     // write the bits of its animals from them.
-    for id in world.exhibits().list().iter().map(|e| e.id).collect::<Vec<_>>() {
-        let input = rating::input(&world, cat, id);
+    for id in world
+        .exhibits()
+        .list()
+        .iter()
+        .map(|e| e.id)
+        .collect::<Vec<_>>()
+    {
+        let input = rating::input(world, cat, id);
         if let Some(e) = world.exhibits_mut().get_mut(id) {
             e.rating.compute(&input);
         }
-        crate::animal::home::settle(&mut world, cat, id);
+        crate::animal::home::settle(world, cat, id);
     }
-    let records = records(&world);
-    let list = (0..world.zoo.entities.len()).filter_map(|at| one(&world, cat, at, &records));
+    let records = records(world);
+    let list = (0..world.zoo.entities.len()).filter_map(|at| one(world, cat, at, &records));
     Json::Arr(list.collect())
 }
 
@@ -88,23 +112,43 @@ fn one(
     records: &std::collections::BTreeMap<u32, usize>,
 ) -> Option<Json> {
     let entity = &world.zoo.entities[at];
-    let c = entity.common.as_ref().filter(|_| is_of_class(&entity.class, "animals"))?;
+    let c = entity
+        .common
+        .as_ref()
+        .filter(|_| is_of_class(&entity.class, "animals"))?;
     let exhibit = animals_exhibit(world, at)?;
     let unit = world.units.get(c.id)?;
     let Part::Animal(a) = &unit.part else {
         return None;
     };
-    let shown = bars(a, &animal::keys(world, cat, at), suitability(world, cat, at), unit.carried);
+    let shown = bars(
+        a,
+        &animal::keys(world, cat, at),
+        suitability(world, cat, at),
+        unit.carried,
+    );
     // An egg's plaque holds its care line only: nothing is said of what its exhibit lacks.
     let advice = match a.egg {
         true => Json::Null,
-        false => Json::Arr(plaque_advice(world, cat, at).0.iter().filter_map(code).collect()),
+        false => Json::Arr(
+            plaque_advice(world, cat, at)
+                .0
+                .iter()
+                .filter_map(code)
+                .collect(),
+        ),
     };
     Some(Json::obj([
         ("id", int(c.id)),
-        ("exhibit", records.get(&exhibit).map_or(Json::Null, |n| count(*n))),
+        (
+            "exhibit",
+            records.get(&exhibit).map_or(Json::Null, |n| count(*n)),
+        ),
         ("suitability", int(shown.values[3].clamp(0, 100))),
-        ("level", Json::text(["bad", "poor", "good"][shown.level.min(2)])),
+        (
+            "level",
+            Json::text(["bad", "poor", "good"][shown.level.min(2)]),
+        ),
         ("advice", advice),
     ]))
 }
@@ -152,5 +196,9 @@ fn bit_code(b: u32) -> Option<String> {
     // Terrain `k` has "not enough" at bit 21 + 2k and "too much" at the next one; terrain 17's
     // pair is the water and crowding bits.
     let k = b.checked_sub(21).filter(|k| *k < 2 * 17)?;
-    Some(format!("{}_terrain_{}", if k % 2 == 0 { "few" } else { "many" }, k / 2))
+    Some(format!(
+        "{}_terrain_{}",
+        if k % 2 == 0 { "few" } else { "many" },
+        k / 2
+    ))
 }

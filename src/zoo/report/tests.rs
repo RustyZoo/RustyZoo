@@ -4,7 +4,7 @@ use crate::mcp::json::parse;
 use crate::profile::Profile;
 use crate::sim::drive::Run;
 use crate::zoo::addition::Extra;
-use crate::zoo::tests::{file, hostile, made, new_animal};
+use crate::zoo::tests::{file, hostile, made, new_animal, scenery};
 use crate::zoo::{AnimalRecord, MIN_VERSION, StaffRecord};
 
 /// A made-up zoo of version 106 with `ents`, saved as the game saves it with two mods.
@@ -299,6 +299,50 @@ fn a_file_without_a_field_says_null() {
     ];
     let r = parse(&report(&file(70, 1, 1, &[], &ents))).unwrap();
     assert_eq!(told(&r, "file.unread"), "1");
+}
+
+#[test]
+fn the_game_block_is_null_without_game_files_and_tells_what_the_files_lack() {
+    let bytes = saved(vec![animal_of("m", 7, calm())]);
+    let plain = report(&bytes);
+    assert_eq!(told(&parse(&plain).unwrap(), "game"), "null");
+    // A folder with no game in it: the report keeps every field; the lion is not in its types,
+    // and the mods the save notes are not on. The save says it was made with the Enhanced rules.
+    let dir = crate::fixtures::TempDir::new("report-no-game");
+    dir.write("zoo.ini", b"[resource]\npath=.\n");
+    let vfs = crate::vfs::Vfs::open(&dir.0).unwrap();
+    let with = report_with_game(&bytes, &vfs);
+    let r = parse(&with).unwrap();
+    assert_eq!(with.replace(&told(&r, "game"), "null"), plain);
+    assert_eq!(told(&r, "game.rules"), "\"enhanced\"");
+    assert_eq!(told(&r, "game.missing.animals"), "1");
+    assert_eq!(told(&r, "game.mods_missing"), "[\"One\",\"Two \\\"2\\\"\"]");
+    assert_eq!(told(&r, "game.animals"), "[]");
+    // A save of the original game is scored with the original rules.
+    let original = report_with_game(&file(106, 2, 2, &[], &[]), &vfs);
+    assert_eq!(
+        told(&parse(&original).unwrap(), "game.rules"),
+        "\"original\""
+    );
+    // An unreadable save has no block, with game files or without.
+    assert_eq!(report_with_game(b"no", &vfs), report(b"no"));
+}
+
+#[test]
+fn a_save_that_the_game_files_cannot_load_keeps_its_report_with_an_error_code() {
+    // Below version 70 a record with no type fails the load.
+    let ents = [("objects", "zqgone", "bin", scenery(69, 1, "Gone"))];
+    let bytes = file(69, 2, 2, &[], &ents);
+    let dir = crate::fixtures::TempDir::new("report-no-types");
+    dir.write("zoo.ini", b"[resource]\npath=.\n");
+    let vfs = crate::vfs::Vfs::open(&dir.0).unwrap();
+    let plain = report(&bytes);
+    assert!(plain.contains("\"ok\":true"), "{plain}");
+    let with = report_with_game(&bytes, &vfs);
+    assert_eq!(
+        with,
+        plain.replace("\"game\":null", "\"game\":{\"error\":\"types\"}")
+    );
 }
 
 #[test]

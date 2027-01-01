@@ -180,6 +180,9 @@ check expansion-trial 3,3924,187 "rz strings | awk '/^LIB/{l++} /^TEXT/{t++} /^[
 check expansion-trial 5,5,0,0 "rz check-exhibits '*.zoo' | tail -1 | grep -o '[0-9]*' | paste -sd, -"
 check expansion-trial 5 "rz check-exhibits '*.zoo' | grep -c 'stored first tiles in distinct exhibits'"
 check expansion-trial 5,5,0 "rz check-rating '*.zoo' | tail -1 | grep -o '[0-9]*' | paste -sd, -"
+# save-report --game: a tank animal with no land beside it is told, and a save whose fence types the trial
+# lacks (11 pieces) says so and gives no animal advice (null)
+check expansion-trial no_land,fences11,animalsnull "rz cat maps/scn28b.zoo >\$tmp/a.zoo; rz cat maps/scn19.zoo >\$tmp/b.zoo; { rz save-report \$tmp/a.zoo --game | grep -o 'no_land' | head -1; rz save-report \$tmp/b.zoo --game | grep -o '\"fences\":[0-9]*\\|\"animals\":null'; } | tr -d '\":' | paste -sd, -"
 check expansion-trial 5,5,0,0,28125,3870 "rz check-maps | tail -1 | grep -o '[0-9]*' | paste -sd, -"
 # The expansion trial ships no ground cache, so every tile is rendered at run time. It ships no
 # converted cliff pieces either (only their bitmaps), so they are converted in memory: all 2434

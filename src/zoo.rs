@@ -49,7 +49,7 @@ mod missing;
 mod owned;
 pub(crate) use owned::{Installed, Owned, absent, extra as save_extra};
 mod read;
-mod report;
+pub(crate) mod report;
 use habitat::{HABITAT_MIN, habitat};
 pub use missing::{Kind, Missing};
 pub(crate) use read::knows;

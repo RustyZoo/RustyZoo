@@ -1,6 +1,7 @@
 //! The report on a saved zoo that the web tools show: JSON made from the bytes of the file alone,
-//! with no game files at hand. Codes and numbers only, the words are the page's; a value the file
-//! does not hold is `null`. [`FORMAT`] changes when a field changes its name or its meaning.
+//! with no game files at hand, and a `game` block that [`report_with_game`] adds from them. Codes
+//! and numbers only, the words are the page's; a value the file does not hold is `null`. [`FORMAT`]
+//! changes when a field changes its name or its meaning; a field that is added does not.
 
 use std::collections::BTreeMap;
 use std::fmt::Write;
@@ -13,7 +14,7 @@ use crate::text::format::whole_units;
 use crate::timing::Calendar;
 use crate::vfs::Vfs;
 
-mod game;
+pub(crate) mod game;
 
 /// The version of the report's format.
 const FORMAT: u32 = 1;
