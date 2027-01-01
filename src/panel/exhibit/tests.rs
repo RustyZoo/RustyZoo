@@ -591,8 +591,10 @@ fn the_open_panel_shows_the_popularity_of_the_viewing_time() {
         millisecond: 0,
     };
     w.set_created(id, date);
-    let mut p = Panel::default();
-    p.current = Some(id);
+    let mut p = Panel {
+        current: Some(id),
+        ..Panel::default()
+    };
     let stars = |told: Vec<String>| {
         let line = told
             .iter()
