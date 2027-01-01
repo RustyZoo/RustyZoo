@@ -52,14 +52,20 @@ fn a_guest_that_passes_the_entrance_of_a_trash_can_stops_and_uses_it() {
 }
 
 #[test]
-fn a_guest_that_passes_the_door_of_a_restroom_it_needs_goes_in() {
+fn a_guest_that_passes_the_door_of_a_restroom_it_needs_finishes_its_walk_first() {
     let cat = types();
     let (mut w, mut s, mut money) = passing(&cat, "restroom");
     if let Part::Guest(g) = &mut w.units.get_mut(1).unwrap().part {
         g.values[BATHROOM] = 80;
     }
     with_cx(&cat, &mut w, |cx| cx.seek("bathroom"));
-    let log = run(&mut s, &cat, &mut w, &mut money, 200, "use");
+    // The target is stored and the walk to the exhibit goes on past the door (guests 6.4).
+    assert_eq!((task(&w), guest(&w).building), (HABITAT, 12));
+    run(&mut s, &cat, &mut w, &mut money, 3, "never");
+    assert_eq!(task(&w), HABITAT);
+    assert_ne!(tile(&w), (5, 6));
+    // At the exhibit the ladder sends it back to the restroom.
+    let log = run(&mut s, &cat, &mut w, &mut money, 600, "use");
     assert_eq!(log, ["use 12 1"]);
     assert_eq!(tile(&w), (5, 5));
 }
