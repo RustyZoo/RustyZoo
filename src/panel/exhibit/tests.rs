@@ -558,3 +558,61 @@ fn the_panel_sorts_the_stored_animal_list_by_name_in_place() {
     rating::refresh(&mut w, &cat, id, &mut || 0);
     assert_eq!(names(&w), tiles);
 }
+
+#[test]
+fn the_open_panel_shows_the_popularity_of_the_viewing_time() {
+    use crate::fixtures::Install;
+    use crate::ui::layout::Tree;
+    let files = [(
+        "ui/root.lyt",
+        b"[LayoutInfo]\nid=1\nx=0\ny=0\ndx=whole\ndy=whole\n".to_vec(),
+    )];
+    let install = Install::new("exhibit-popularity", &files);
+    let vfs = Vfs::open(&install.0).unwrap();
+    let mut tree = Tree::load(&vfs, "ui/root.lyt", 0);
+    tree.resolve(100, 80, |_| 12);
+    let mut ui = Interface::new(tree, Box::new(NoWords));
+    let (mut w, cat) = (world(), Catalogue::default());
+    let id = w
+        .exhibits()
+        .list()
+        .iter()
+        .find(|e| e.id != GROUNDS)
+        .unwrap()
+        .id;
+    let date = Date {
+        year: 2001,
+        month: 1,
+        day: 1,
+        weekday: 0,
+        hour: 0,
+        minute: 0,
+        second: 0,
+        millisecond: 0,
+    };
+    w.set_created(id, date);
+    let mut p = Panel::default();
+    p.current = Some(id);
+    let stars = |told: Vec<String>| {
+        let line = told
+            .iter()
+            .find(|l| l.starts_with("donations stars "))
+            .unwrap();
+        line.split(' ').nth(2).unwrap().parse::<usize>().unwrap()
+    };
+    // Ten days old, watched by three guests at a time: popularity 45, four stars of ten halves.
+    let age = 10 * 86_400_000_i64;
+    w.units.now = age;
+    w.exhibits_mut().get_mut(id).unwrap().stats.viewing = 3 * age as u64 * 10_000;
+    assert_eq!(stars(p.refresh(&mut ui, &w, &cat, &vfs)), 4);
+    // The same open panel follows the guests: seven of them show the full five stars.
+    w.exhibits_mut().get_mut(id).unwrap().stats.viewing = 7 * age as u64 * 10_000;
+    assert_eq!(stars(p.refresh(&mut ui, &w, &cat, &vfs)), 10);
+    // Nobody watched, or the exhibit was made this instant: no star.
+    w.exhibits_mut().get_mut(id).unwrap().stats.viewing = 0;
+    assert_eq!(stars(p.refresh(&mut ui, &w, &cat, &vfs)), 0);
+    w.units.now = 0;
+    p.told.clear();
+    w.exhibits_mut().get_mut(id).unwrap().stats.viewing = 5;
+    assert_eq!(stars(p.refresh(&mut ui, &w, &cat, &vfs)), 0);
+}
