@@ -732,7 +732,11 @@ impl Cx<'_, '_> {
         let z = (levels.last().map(|l| l * 16))
             .or_else(|| self.world.zoo.tiles.get(t).map(|t| t.elevation * 16))
             .unwrap_or(0);
-        Some(((t % width) as i32 * 64 + 32, (t / width) as i32 * 64 + 32, z))
+        Some((
+            (t % width) as i32 * 64 + 32,
+            (t / width) as i32 * 64 + 32,
+            z,
+        ))
     }
 
     /// Guest buildings 6.2 point 3.3: a path of more than one entry loses its last, and the
