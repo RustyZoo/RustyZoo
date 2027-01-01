@@ -59,7 +59,7 @@ Post `game_worker.js` one message at a time, `{ save, game }`: `save` is a saved
 It answers once for each message, in order, `{ report }` (the JSON text, with `game` filled: `rules`, `missing`, `mods_missing`, `animals`; `game.error` is `types` when the save's types cannot load, and `animals` is `null` when a fence type is missing) or `{ error }`:
 
 - `no-game-files`: no stored copy, or no `zoo.ini` or `zoodemo.ini` in the folder.
-- `not-recognised`: the files are not a game's: they do not open, hold no `.ai` file, or no types load.
+- `not-recognised`: the files are not a game's: they do not open, hold no `.ai` file, or their types cannot be read.
 - `stopped`: the module did not load, or failed (a panic, no memory). The worker answers `stopped` to every later message: start a new one.
 
 On the full game files of a machine (333 files, 1.1 GB, a picked folder, Chromium and Firefox) a cold worker answers in 1.5 s, reads 75 MB of them, holds 94 MB of wasm memory and up to 64 MB of read blocks;.

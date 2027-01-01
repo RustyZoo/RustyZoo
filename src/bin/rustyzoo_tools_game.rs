@@ -66,7 +66,10 @@ mod tests {
         assert_eq!(report_in(b"TZFB", &dir), None);
         std::fs::write(dir.join("a.ai"), "[x]\n").unwrap();
         let text = report_in(b"TZFB", &dir).unwrap();
-        assert_eq!(text, rustyzoo::zoo::report_with_game(b"TZFB", &Vfs::open(&dir).unwrap()));
+        assert_eq!(
+            text,
+            rustyzoo::zoo::report_with_game(b"TZFB", &Vfs::open(&dir).unwrap())
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

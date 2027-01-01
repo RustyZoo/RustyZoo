@@ -5,7 +5,7 @@
 //                                 place, copied nowhere;
 // it posts back `{ report }`, the JSON text of `zoo::report_with_game`, or `{ error }`, one of
 //   'no-game-files'   no stored copy, or no zoo.ini or zoodemo.ini in the folder
-//   'not-recognised'  the files are not a game's (they do not open, or hold no game types)
+//   'not-recognised'  the files are not a game's (they do not open, hold no .ai file, or their types cannot be read)
 //   'stopped'         the module failed (it did not load, a panic, no memory): this worker answers
 //                     'stopped' to every later message too, start a new one
 // Each message is answered once, in order.
@@ -49,7 +49,7 @@ const answer = async ({ save, game }) => {
   FS.mount(fs, {}, '/zt');
   try {
     const report = module.saveReportGame(new Uint8Array(bytes));
-    // Files that open but hold no game types are not a game either.
+    // The game files that open but whose types cannot be read are not a game either.
     return report === null || JSON.parse(report).game?.error === 'game-files' ? { error: 'not-recognised' } : { report };
   } finally {
     FS.unmount('/zt');
