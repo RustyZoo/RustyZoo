@@ -1,6 +1,6 @@
 //! Reading the registries and definition files into the [`Catalogue`].
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::io::Write as _;
 use std::iter;
@@ -586,6 +586,35 @@ impl Catalogue {
             .iter()
             .copied()
             .find(|&at| is_of_class(self.types[at].class, class))
+    }
+
+    /// The positions in `types` of the types that the mods in use bring: those that no registry and
+    /// no user file of the game alone names. A mod that only gives another file to a type of the
+    /// game brings nothing, and nothing is read when no mod is on.
+    pub(crate) fn brought_by_mods(&self, vfs: &Vfs) -> HashSet<usize> {
+        if vfs.mod_names().next().is_none() {
+            return HashSet::new();
+        }
+        let mut game: HashSet<String> = HashSet::new();
+        for class in &CLASSES {
+            for name in vfs.list(Some(&format!("{}*.cfg", class.prefix))) {
+                let bytes = vfs.read_game(&name);
+                if let Some(registry) = bytes.and_then(|b| Config::parse(&b).ok()) {
+                    game.extend(entries(class, &registry).take(MAX_ENTRIES).map(|e| e.who()));
+                }
+            }
+        }
+        let user_file = |file: &str| {
+            let mut extensions = CLASSES.iter().filter_map(|c| c.user_extension);
+            extensions.any(|e| file.ends_with(e))
+        };
+        let added = |ty: &EntityType| {
+            let file = ty.file.as_deref().filter(|f| user_file(f));
+            !game.contains(&who(ty.class, &ty.type_name, &ty.subtype))
+                && file.is_none_or(|f| vfs.mod_owner(f).is_some())
+        };
+        let types = self.types.iter().enumerate();
+        types.filter(|(_, ty)| added(ty)).map(|(i, _)| i).collect()
     }
 
     /// The number of types per registry class, in the order of the original (all staff

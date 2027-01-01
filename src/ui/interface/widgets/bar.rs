@@ -42,9 +42,53 @@ impl Interface {
         }
     }
 
+    /// Makes the images of the layout of the list `id` tall enough for its rows, with the margin
+    /// that the shipped picture leaves under four rows. A picture that is tall enough stays.
+    pub(crate) fn fit_pictures_to_rows(&mut self, id: i32) {
+        const MARGIN: i32 = 4;
+        let Some(list) = self.tree.find(id) else {
+            return;
+        };
+        let heights = self.list_heights(list);
+        let gaps = (heights.rows.len() as i32 - 1).max(0);
+        let rows = (heights.rows.iter().sum::<i32>())
+            .saturating_add(heights.spacing.saturating_mul(gaps))
+            .min(heights.inner);
+        let bottom = (self.tree.rect(list).1)
+            .saturating_add(self.tree.elements[list].y_border)
+            .saturating_add(rows)
+            .saturating_add(MARGIN);
+        let layout = self.tree.elements[list].parent;
+        for i in layout.map_or(vec![], |l| self.tree.elements[l].children.clone()) {
+            let e = &self.tree.elements[i];
+            let picture = e.look.animation.first().copied().flatten();
+            let Some(picture) = picture
+                .or(e.look.normal)
+                .filter(|_| matches!(e.kind, Kind::Image))
+            else {
+                continue;
+            };
+            let (height, back) = (
+                bottom.saturating_sub(self.tree.rect(i).1),
+                e.look.back_color,
+            );
+            let pictures = &self.tree.pictures;
+            if let Some(tall) = (self.painter).stretched(pictures, picture, height, back) {
+                let look = &mut self.tree.elements[i].look;
+                (look.animation, look.normal) = (
+                    Vec::new(),
+                    Some(Picture::Image(self.tree.pictures.images.len())),
+                );
+                self.tree.pictures.images.push(tall);
+                self.tree.elements[i].transparent = false;
+                self.dirty = true;
+            }
+        }
+    }
+
     /// The largest first line or row of a scrolled owner, and how many it shows from the first
     /// one it shows now.
-    pub(super) fn extent(&mut self, owner: usize) -> Option<(usize, usize)> {
+    pub(crate) fn extent(&mut self, owner: usize) -> Option<(usize, usize)> {
         match &self.tree.elements[owner].kind {
             Kind::ListBox(l) => {
                 let top = l.rows.top;

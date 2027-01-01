@@ -5,6 +5,7 @@ use crate::strings::StringTables;
 use crate::text::Fonts;
 use crate::ui::interface::Interface;
 use crate::ui::layout::{Tree, installed_expansions};
+use crate::ui::widgets::Row;
 use crate::vfs::Vfs;
 
 /// The room left on each side of a label, for the rounded ends of the art.
@@ -56,5 +57,28 @@ fn the_labels_of_the_added_buttons_fit_their_art() {
                 );
             }
         }
+    }
+}
+
+/// The open list of the expansion selector has room for five rows (All, three expansions and Mods)
+/// without scrolling. Its size is a number of its layout: the same in every window.
+#[test]
+#[ignore = "needs the game: set ZT_DATA_DIR to the install folder"]
+fn the_list_of_the_selector_has_room_for_the_mods_row() {
+    let dirs = ["ZT_DATA_DIR", "ZT_DATA_DIR_FR"].map(std::env::var_os);
+    assert!(dirs[0].is_some(), "ZT_DATA_DIR is not set");
+    for dir in dirs.iter().flatten() {
+        let mut ui = interface(dir);
+        // An install without expansions has no selector.
+        let Some(list) = ui.tree.find(crate::build::SELECTOR_LIST) else {
+            continue;
+        };
+        let texts = ["All", "Zoo Tycoon", "Dinosaur Digs", "Marine Mania", "Mods"];
+        let row = |t: &str| Row {
+            text: t.into(),
+            ..Row::default()
+        };
+        ui.set_rows(crate::build::SELECTOR_LIST, texts.map(row).into());
+        assert_eq!(ui.extent(list), Some((0, 5)), "nothing to scroll");
     }
 }

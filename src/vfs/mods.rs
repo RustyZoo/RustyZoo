@@ -80,9 +80,21 @@ impl Vfs {
         let name = normalise(name);
         let first = self.sources.iter().position(|s| s.has(&name))?;
         let owner = self.spans.iter().position(|(_, end)| first < *end)?;
-        let game = self.spans.last().map_or(0, |(_, end)| *end);
-        let replaced = self.sources[game..].iter().any(|s| s.has(&name));
+        let replaced = self.game_sources().iter().any(|s| s.has(&name));
         (!replaced).then_some(owner)
+    }
+
+    /// The sources of the game alone: those after the last mod's.
+    fn game_sources(&self) -> &[Source] {
+        &self.sources[self.spans.last().map_or(0, |(_, end)| *end)..]
+    }
+
+    /// The file `name` as the game alone has it, whatever the mods in use put in its place; `None`
+    /// when it has none that can be read.
+    pub(crate) fn read_game(&self, name: &str) -> Option<Vec<u8>> {
+        let name = normalise(name);
+        let mut sources = self.game_sources().iter();
+        sources.find_map(|s| s.read(&name).ok().flatten())
     }
 
     /// Appends an archive. Only the first `keep` stay open (`kept` counts them).

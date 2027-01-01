@@ -37,6 +37,8 @@ pub(crate) fn type_of<'a>(cat: &'a Catalogue, e: &crate::zoo::Entity) -> Option<
     cat.find(&e.class, &bytes(&e.type_name), &bytes(&e.subtype))
 }
 #[cfg(test)]
+mod mods_tests;
+#[cfg(test)]
 mod tests;
 
 use std::borrow::Cow;
