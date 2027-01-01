@@ -97,16 +97,18 @@ fn a_set_made_from_a_picture_is_drawn_back_by_render_ani() {
     assert_eq!(at(3, 1), [255, 0, 0, 255]);
     assert_eq!(pixels.chunks(4).filter(|p| p[3] == 255).count(), 4);
 
-    // The folder is not empty any more: nothing is overwritten.
-    let again = run(&[
-        "make-ani",
-        pictures.to_str().unwrap(),
-        out.to_str().unwrap(),
-        "--name",
-        "objects/pot/idle",
-    ]);
+    // The folder of the set is not empty any more: nothing is overwritten. A second set of the
+    // same mod goes beside the first.
+    let make = |name: &str| {
+        let (pictures, out) = (pictures.to_str().unwrap(), out.to_str().unwrap());
+        run(&["make-ani", pictures, out, "--name", name])
+    };
+    let again = make("objects/pot/idle");
     assert_eq!(again.status.code(), Some(1));
     assert!(err(&again).contains("not empty"), "{}", err(&again));
+    let icon = make("objects/pot/icon");
+    assert!(icon.status.success(), "{}", err(&icon));
+    assert!(out.join("objects/pot/icon/icon.ani").is_file());
     let _ = std::fs::remove_dir_all(&root);
 }
 

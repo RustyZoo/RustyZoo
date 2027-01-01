@@ -93,11 +93,7 @@ fn user_locale() -> Option<String> {
 /// user's `user` locale (`None` when the host gives none): the name id, the help id and the
 /// "the" id of each type named in [`NAMES`], as the interface shows them. Types that share an id
 /// (all user fences do) share the text of the first one that has a language section.
-pub(crate) fn names(
-    catalogue: &Catalogue,
-    install: &str,
-    user: Option<&str>,
-) -> Vec<(i32, String)> {
+pub fn names(catalogue: &Catalogue, install: &str, user: Option<&str>) -> Vec<(i32, String)> {
     let mut out = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for ty in catalogue
