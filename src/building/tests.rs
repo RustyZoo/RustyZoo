@@ -278,6 +278,7 @@ fn an_exit_must_be_on_the_terrain_its_slot_allows() {
 /// `large` for a footprint above 3.
 fn animal(swims: bool, large: bool) -> Species {
     Species {
+        home: None,
         animal: true,
         id: 0,
         subtype: "f".into(),

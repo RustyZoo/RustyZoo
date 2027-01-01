@@ -5,7 +5,7 @@
 //! start, duration) and the 3D target name, whatever the task (behaviours 4.7), and the frightened
 //! flag and the kept predator.
 
-use crate::goal::{ENTER_BUILDING, EXIT_BUILDING, USE, stop_use};
+use crate::goal::{ENTER_BUILDING, EXIT_BUILDING, GO_BUILDING, USE, stop_use};
 use crate::unit::Part;
 use crate::world::World;
 use crate::zoo::UnitBlock;
@@ -15,16 +15,23 @@ use goal::goal_back;
 #[cfg(test)]
 mod moving;
 
-/// Whether a building stands on tile `t`: one of its quarters holds it, or it is anchored there.
-fn building_on(world: &World, t: usize) -> bool {
-    let is = |e: usize| world.zoo.entities[e].class == "building";
-    let anchored = (world.zoo.entities.iter()).any(|e| {
-        e.class == "building"
-            && e.common.as_ref().is_some_and(|c| {
-                world.tile_index(c.x.div_euclid(64), c.y.div_euclid(64)) == Some(t)
-            })
-    });
-    (0..4).any(|q| world.quadrant(t, q).is_some_and(is)) || anchored
+/// The position in the entity list of the building on tile `t`: the one anchored there, else the
+/// one a quarter of the tile holds.
+fn building_on(world: &World, t: usize) -> Option<usize> {
+    let is = |e: &usize| world.zoo.entities[*e].class == "building";
+    let anchored = |e: &usize| {
+        let c = world.zoo.entities[*e].common.as_ref();
+        c.is_some_and(|c| world.tile_index(c.x.div_euclid(64), c.y.div_euclid(64)) == Some(t))
+    };
+    (0..world.zoo.entities.len())
+        .find(|e| is(e) && anchored(e))
+        .or_else(|| (0..4).filter_map(|q| world.quadrant(t, q)).find(is))
+}
+
+/// Whether the record of building `b` lists the unit `id` as a user.
+fn listed(world: &World, b: usize, id: u32) -> bool {
+    let record = (world.zoo.entities[b].common.as_ref()).and_then(|c| c.building.as_ref());
+    record.is_some_and(|r| r.users.iter().any(|u| u.0 == id))
 }
 
 /// A path, its levels and its destination.
@@ -54,7 +61,8 @@ pub(crate) fn saved_way(world: &World, block: &UnitBlock) -> Way {
 /// the 3D target name (whatever the task); or stops it when its saved task is in a building and
 /// the stored tile of that building holds none (shown, goal reset, path emptied, set and pending
 /// name cleared). A unit whose building is there is the building's: its users pair decides
-/// ([`crate::building::users::restore`], which runs after this).
+/// ([`crate::building::users::restore`], which runs after this). An animal the building does not list
+/// yet goes on with its own record, the building its target.
 pub(crate) fn load(world: &mut World, now: u32) {
     for at in 0..world.zoo.entities.len() {
         let Some(c) = world.zoo.entities[at].common.as_ref() else {
@@ -87,7 +95,11 @@ pub(crate) fn load(world: &mut World, now: u32) {
             .all(|&n| n >= 0)
             .then(|| world.tile_index(tile[0], tile[1]))
             .flatten();
-        let present = here.is_some_and(|t| building_on(world, t));
+        let target = here.and_then(|t| building_on(world, t));
+        let target_id = target.and_then(|b| Some(world.zoo.entities[b].common.as_ref()?.id));
+        // An animal on its way into the building is no user yet: its own record takes it on.
+        let animal = world.zoo.entities[at].class == "animals";
+        let user = target.is_some_and(|b| !animal || listed(world, b, id));
         // The heal hold is the base block's first byte (staff 7.7, zoo format 6.14).
         if let Some(unit) = world.units.get_mut(id) {
             (unit.held, unit.show, unit.trick) = (held, show, trick);
@@ -100,6 +112,9 @@ pub(crate) fn load(world: &mut World, now: u32) {
             // The need being served comes back as it was saved (shows 32.1 point 3).
             if let Part::Animal(a) = &mut unit.part {
                 (a.need, a.slot) = (need, usize::from(slot));
+                a.building = target_id.unwrap_or(0);
+                // The file has no entrance: the target of the walk to it is on its tile.
+                a.entrance = (goal.target[0], goal.target[1]);
             }
             // The position is read; the tile is the one under it (shows 32.2 point 6, staff 19
             // point 3): nothing is claimed by it.
@@ -112,18 +127,22 @@ pub(crate) fn load(world: &mut World, now: u32) {
                 unit.mover.word = Some(cost);
             }
         }
-        if inside && present {
+        if inside && user {
             continue;
         }
         let Some(unit) = world.units.get_mut(id) else {
             continue;
         };
-        if inside {
+        if inside && target.is_none() {
             stop_use(unit);
             unit.hidden = false;
         } else {
             unit.runner.restore(&set);
             (unit.path, unit.levels, unit.destination) = way;
+            // A walk towards an entrance the file does not name sets out again.
+            if animal && target.is_some() && task == Some(GO_BUILDING) {
+                unit.path.clear();
+            }
             // The pending call as saved: the hook starts it when no set runs (behaviours 4.6, 4.7).
             unit.runner.keep(&pending, flag);
             goal_back(world, id, now, &goal, world.zoo.version, &name);
