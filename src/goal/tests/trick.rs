@@ -381,6 +381,72 @@ fn tank() -> World {
     w
 }
 
+/// The world of [`tank`] with a toy at the surface, the swimmer two levels lower, its target, and
+/// the toy's id.
+fn toy_tank() -> (World, u32) {
+    let mut w = tank();
+    let mut toy = entity("building", "building", 9, centre((4, 3)), 0);
+    toy.subtype = "sealwav".into();
+    toy.common.as_mut().unwrap().z = 64;
+    let shape = crate::unit::testing::shape(&toy);
+    let id = w.add(toy, shape).unwrap();
+    let at = w.find(1).unwrap();
+    w.place_unit(at, (3 * 64 + 32, 3 * 64 + 32, 32), 0);
+    w.zoo.entities[at].common.as_mut().unwrap().movement_mode = 3;
+    if let Part::Animal(a) = &mut w.units.get_mut(1).unwrap().part {
+        (a.building, a.need, a.slot) = (id, crate::guest::TOY_NEED, 0);
+    }
+    (w, id)
+}
+
+/// The seal and a toy with the characteristics `keys` and one entrance.
+fn types_of(keys: &str) -> Catalogue {
+    let toy = format!(
+        "[Characteristics/Integers]\n{keys}\n[Satisfies]\nbuilding\nshowtrick\n[slots]\nname=slot\n\
+        [slot]\nentrpos=0\nentrpos=48\ncapacity=1\n"
+    );
+    let mut cat = Catalogue::default();
+    cat.push(ty("animals", "seal", "m", SEAL, ""));
+    cat.push(ty("building", "building", "sealwav", TOY, &toy));
+    cat
+}
+
+#[test]
+fn the_walks_of_a_swimmer_to_an_entrance_aim_at_the_level_of_the_building() {
+    // Goals 8.1 and 8.2: to the entrance (0x67) and out again (0x69), at 64, the floor being at 0.
+    let direct = types_of("cUserStaysOutside=0\ncDirectEntrance=1");
+    let (cat, sets) = (direct, Sets::walking());
+    for out in [false, true] {
+        let ((mut w, toy), mut rng) = (toy_tank(), Rng::default());
+        on(&cat, &mut w, &mut rng, &sets, |cx| {
+            let taken = cx.set_out(toy);
+            assert!(taken, "out {out}");
+            if out {
+                cx.set_task(EXIT_BUILDING, 1, toy, None);
+                cx.exit_decide();
+            }
+        });
+        let u = unit(&w);
+        assert_eq!(u.destination.map(|d| d.2), Some(64), "out {out}");
+        assert_eq!(u.goal.record.target.pos, u.destination, "out {out}");
+    }
+}
+
+#[test]
+fn a_swimmer_served_where_it_stands_has_arrived_at_any_depth() {
+    // A type whose users stay outside (goals 11.3: the target is the unit's own position).
+    let (cat, sets) = (types_of(""), Sets::walking());
+    let ((mut w, toy), mut rng) = (toy_tank(), Rng::default());
+    on(&cat, &mut w, &mut rng, &sets, |cx| {
+        cx.set_task(ENTER_BUILDING, 0, toy, None);
+        cx.enter_decide();
+        assert!(cx.reached(false));
+        cx.set_task(EXIT_BUILDING, 1, toy, None);
+        cx.exit_decide();
+        assert!(cx.reached(false));
+    });
+}
+
 #[test]
 fn the_food_trick_walks_to_the_platform_and_gives_the_treat_there() {
     let (cat, mut w, mut rng) = (types(""), tank(), Rng::default());

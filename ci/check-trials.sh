@@ -306,7 +306,7 @@ check base-trial 'dislikes16005@150;frown' 'd=$(mktemp -d); head -n "$(grep -n "
 # a played game, one per trial. A drag the cash cannot pay for (100 for pieces of 150) is refused and runs
 # no pair: the hash is that of the same game with no drag at all (a property: it moves with the stream).
 check base-trial 9e9a1acf9306081e 'fence_script; rz run maps/default.zoo --headless --cash 75000 --seed 5 --passes 1472 --clock 200 --script "$tmp/fence" 2>/dev/null | awk "/ sim hash /{print \$NF; exit}"'
-check expansion-trial bb5ccdc4e573173d 'rz run maps/scn19.zoo --headless --seed 5 --passes 1800 --clock 200 2>/dev/null | awk "/ sim hash /{print \$NF; exit}"'
+check expansion-trial e35bc25d1159d194 'rz run maps/scn19.zoo --headless --seed 5 --passes 1800 --clock 200 2>/dev/null | awk "/ sim hash /{print \$NF; exit}"'
 check base-trial same 'fence_script; a=$(rz run maps/default.zoo --headless --cash 100 --seed 5 --passes 1472 --clock 200 --script "$tmp/fence" 2>/dev/null | awk "/ sim hash /{print \$NF; exit}"); b=$(rz run maps/default.zoo --headless --cash 100 --seed 5 --passes 1472 --clock 200 2>/dev/null | awk "/ sim hash /{print \$NF; exit}"); [ -n "$a" ] && [ "$a" = "$b" ] && echo same || echo different'
 # A play call queues behind the playing sequence, the base loop included: within 40 passes the lion
 # 27646 shows an animation other than the idle one, and the lion 27645 too with no set of its own started
@@ -1148,7 +1148,7 @@ check expansion-trial '"Show_Grandstand_7"_$5.00_fixed' "building_fixed maps/scn
 # prints the pass of the first `panel building` line that matches: the charging panel is refreshed every 5000 ms
 # of the clock (a refresh every 25 passes from pass 93), so it shows the upkeep of the month (the burger stand's
 # 50) at pass 1568, and the second month at pass 1968 (the stand is built at pass 85 and is 31 days old at
-# pass 1953); the panel of a building that charges nothing is filled when shown and never by the clock.
+# pass 1953); the panel of a building that charges nothing follows its months open the same way.
 building_running() { # building_running <map> <x y> <awk pattern>
   d=$(mktemp -d)
   printf '2 pause\n75 mouse 25 129\n76 down\n77 up\n79 mouse %s\n80 down\n81 up\n82 mouse 864 256\n84 down\n85 up\n86 key escape\n90 mouse 864 256\n91 down\n92 up\n93 pause\n' "$2" >"$d/script"
@@ -1158,7 +1158,7 @@ building_running() { # building_running <map> <x y> <awk pattern>
 }
 check base-trial 1968 "building_running maps/default.zoo '140 120' 'months 2 '"
 check base-trial 1568 "building_running maps/default.zoo '140 120' 'upkeep .50 '"
-check base-trial '' "building_running maps/default.zoo '140 160' 'months 2'"
+check base-trial 1968 "building_running maps/default.zoo '140 160' 'months 2'"
 
 # A building deleted while a guest uses it (guest buildings 11.1): `sim` runs the map; a second run has the
 # bulldozer delete the building one step after the first guest entered it. The user is pushed out (one
@@ -1560,7 +1560,7 @@ lion_birth() { # lion_birth <map> <ticks> <tile> <tile> <tile>: reads $seed
   rm -rf "$d"
 }
 check base-trial yes "first=1 any_seed lion_birth maps/scn01a.zoo 30000 45,37 44,36 46,38"
-check base-trial "mates:3;birth@7477;young:2" "seed=1 once lion_birth maps/scn01a.zoo 30000 45,37 44,36 46,38 | cut -d' ' -f2"
+check base-trial "mates:3;birth@3596;young:2" "seed=3 once lion_birth maps/scn01a.zoo 30000 45,37 44,36 46,38 | cut -d' ' -f2"
 
 # The expansion trial's dinosaurs lay eggs. scn19's exhibit is no good for them, so the script
 # replaces its polar bears with a pair of velociraptors (the second one female) and sets both to

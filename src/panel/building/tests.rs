@@ -100,6 +100,8 @@ impl Strings for Texts {
     fn string(&self, id: i32) -> String {
         match id {
             2300 => "Roof".into(),
+            8001 => "Building".into(),
+            8002 => "Stage".into(),
             _ => String::new(),
         }
     }
@@ -136,7 +138,7 @@ fn panel_in(name: &str, layout: i32, ints: &str) -> (Interface, Vfs, World, Cata
             "UIText",
             &[
                 4531, 4533, 4535, 4559, 4561, 4591, 4573, 4563, 4565, 4592, 4664, 4666, 4662, 4668,
-                4696, 4642, 4643, 4644, 4645, 4646, 2451, 2452,
+                4696, 4642, 4643, 4644, 4645, 4646, 2451, 2452, 4620,
             ],
         ),
     ];
@@ -150,7 +152,12 @@ fn panel_in(name: &str, layout: i32, ints: &str) -> (Interface, Vfs, World, Cata
             } else {
                 ""
             };
-            format!("[e{id}]\ntype={kind}\nid={id}\nx=0\ny=0\ndx=10\ndy=4\n{sticky}")
+            let title = if *id == 4620 {
+                "textid=8001\ntextid=8002\n"
+            } else {
+                ""
+            };
+            format!("[e{id}]\ntype={kind}\nid={id}\nx=0\ny=0\ndx=10\ndy=4\n{sticky}{title}")
         })
         .collect();
     // The tabs of the plain panel are a radio set, and the palette is a layout of its own.
@@ -726,4 +733,89 @@ fn a_trailing_mark_with_one_or_two_digits_is_the_decimal_mark_on_every_host() {
     // The group mark before the decimal one is still cut, and the original reads none of it.
     assert_eq!(typed(b"1,234,50", b"$", b",", b"."), 1234.5);
     assert_eq!(typed(b"12,50", b"$", b",", b""), 1250.0);
+}
+
+#[test]
+fn a_type_with_hide_regular_info_shows_only_its_colour_page_and_the_other_title() {
+    let hidden = |ui: &Interface, id| state(ui, id) & HIDDEN != 0;
+    let run = |name: &str, ints: &str| {
+        let (mut ui, vfs, world, cat) = panel_in(name, PLAIN, ints);
+        let mut panel = Panel::default();
+        panel.select(1, PLAIN);
+        panel.refresh(&mut ui, &world, &cat, &vfs, 0);
+        let hides = [PLAIN_SELL, 4675, 4677, PROGRAMS_TAB].map(|id| hidden(&ui, id));
+        let title = ui.text(PLAIN_TITLE).unwrap_or_default();
+        (hides, state(&ui, 4677) & SELECTED != 0, title)
+    };
+    let stage = "cIsColorReplaced = 1\ncHideRegularInfo = 1\ncAlternatePanelTitle = 1\n";
+    assert_eq!(
+        run("building-panel-stage", stage),
+        ([true; 4], true, b"Stage".to_vec())
+    );
+    // Any other value of the flag, or the flag missing, leaves the panel whole; the title is the
+    // one the key names, from 0, and an index outside the list leaves the title alone.
+    for (ints, title) in [
+        (
+            "cIsColorReplaced = 1\ncHideRegularInfo = 2\n",
+            &b"Building"[..],
+        ),
+        (
+            "cIsColorReplaced = 1\ncHideRegularInfo = -1\ncAlternatePanelTitle = 0\n",
+            b"Building",
+        ),
+        ("cAlternatePanelTitle = 1\n", b"Stage"),
+        ("cAlternatePanelTitle = 2\n", b"Building"),
+        ("cAlternatePanelTitle = -1\n", b"Building"),
+        ("cAlternatePanelTitle = 2147483647\n", b"Building"),
+    ] {
+        let (hides, chosen, shown) = run("building-panel-stage-off", ints);
+        assert_eq!(
+            (hides[0], hides[1], chosen, shown.as_slice()),
+            (false, false, false, title),
+            "{ints}"
+        );
+    }
+    // Hidden, and the colour tab chosen though the type has no such colours.
+    let (hides, chosen, _) = run("building-panel-stage-plain", "cHideRegularInfo = 1\n");
+    assert_eq!(
+        (hides[0], hides[1], hides[2], chosen),
+        (true, true, true, true)
+    );
+}
+
+#[test]
+fn the_clocks_refresh_of_the_other_panel_writes_its_figures_only() {
+    let (mut ui, vfs, mut world, cat) = panel_in("building-panel-clocked", PLAIN, "");
+    let mut panel = Panel::default();
+    panel.select(1, PLAIN);
+    panel.refresh(&mut ui, &world, &cat, &vfs, 0).unwrap();
+    // A name being typed, and a tab the player chose.
+    ui.set_text(PLAIN_NAME, b"Typed");
+    ui.set_button(PROGRAMS_TAB, true, true);
+    let shown = state(&ui, PROGRAMS_TAB);
+    let up = upgrade::Upgrade {
+        name: 31,
+        icon: "ui/z/z".into(),
+        upkeep: 0,
+        adult: 5,
+        child: 3,
+    };
+    upgrade::add(&mut world.units.upgrades, 0, up);
+    let kind = Kind::of(type_at(&world, &cat, 0).unwrap(), 1.0);
+    let live = Live {
+        guests: [1, 2, 9],
+        built: 0,
+        ..Live::new(&kind)
+    };
+    world.units.buildings.insert(1, live);
+    panel.clocked = true;
+    let told = panel.refresh(&mut ui, &world, &cat, &vfs, 40 * 86_400_000);
+    assert!(told.unwrap().contains("total 9 months 2"));
+    assert_eq!(ui.text(PLAIN_GUESTS[2]).unwrap(), b"9");
+    assert_eq!(ui.text(PLAIN_MONTHS).unwrap(), b"2");
+    assert_eq!(ui.text(PLAIN_NAME).unwrap(), b"Typed");
+    assert_eq!(state(&ui, PROGRAMS_TAB), shown);
+    // The flag is for one refresh: the next one is a full one and shows the new tab.
+    panel.refresh(&mut ui, &world, &cat, &vfs, 0);
+    assert_ne!(state(&ui, PROGRAMS_TAB), shown);
 }

@@ -124,9 +124,10 @@ impl Cx<'_, '_> {
         self.think(want, None);
         let found = self.nearest(need, i64::from(radius), !energy);
         match found {
-            Ok(b) if self.head_for_at(b, need, energy) => return,
-            // The walk start has cleared the goal and thought what it had to (6.2 point 2).
-            Ok(_) if !energy => return,
+            // The bathroom, hunger, thirst and gift seeks store the target and return; the
+            // ladder starts the walk once the guest's own walk is over (guests 6.4).
+            Ok(b) if !energy => return self.store_target(b, need),
+            Ok(b) if self.head_for_at(b, need, true) => return,
             Err(Some(b)) => self.think(CROWDED, Some(b)),
             _ => self.think(none, None),
         }
@@ -151,9 +152,10 @@ impl Cx<'_, '_> {
             self.unit.levels.clone(),
             self.unit.destination,
         );
+        let level = self.entrance_level(id);
         for (_, slot, p) in list {
             if let Some(t) = self.tile_at(p)
-                && (Some(t) == here || self.path_to(t, false))
+                && (Some(t) == here || self.path_to_level(t, false, level))
             {
                 return Some((slot, p));
             }
@@ -196,14 +198,50 @@ impl Cx<'_, '_> {
         };
         // An entrance on the unit's own tile is a walk like any other: the path becomes that tile
         // (pathfinding 3.1 point 4), so an older walk does not carry the unit away from it.
-        if Some(t) == self.tile() && !self.path_to(t, false) {
+        let level = self.entrance_level(b);
+        if Some(t) == self.tile() && !self.path_to_level(t, false, level) {
             return false;
         }
+        // The step into the building is tested from the entrance tile (guest buildings 6.2
+        // point 3.2).
+        if let Some(inside) = self.inside_tile_from(b, t)
+            && !self.step_open(t, inside)
+        {
+            return false;
+        }
+        // 0x66 ends on the tile before the entrance tile; 0x67 of a direct entrance goes all the
+        // way (guest buildings 6.2 points 3.3 and 3.4).
+        let stop = match kind.direct {
+            true => t,
+            false => self.stop_short().unwrap_or(t),
+        };
         if !self.return_walk(true, false) {
             return false;
         }
-        self.set_task(if kind.direct { ENTRANCE } else { GO }, 0, b, Some(t));
+        self.set_task(if kind.direct { ENTRANCE } else { GO }, 0, b, Some(stop));
+        self.target_destination();
         true
+    }
+
+    /// The level of the entrances of building `id`, its own (shows 23.7 point 2): where the walk
+    /// of a unit in a tank to one of them ends.
+    pub(super) fn entrance_level(&self, id: u32) -> Option<i32> {
+        let e = &self.world.zoo.entities[self.world.find(id)?];
+        Some(e.common.as_ref()?.z.div_euclid(16))
+    }
+
+    /// Goals 8.1: the target is the unit's destination, level included, which a swimmer's arrival
+    /// compares (8.2); for a task set after its walk has started.
+    fn target_destination(&mut self) {
+        let (world, to) = (&*self.world, self.unit.destination);
+        self.unit.goal.record.target.set_pos(world, to);
+    }
+
+    /// The target is the unit's own position: the goal is done where it stands (goals 11.3).
+    fn target_here(&mut self) {
+        let c = self.world.zoo.entities[self.at].common.as_ref();
+        let here = c.map(|c| (c.x, c.y, c.z));
+        self.unit.goal.record.target.set_pos(self.world, here);
     }
 
     /// The unit has no building target and a guest serves no need; a guest forgets its slot (goals
@@ -307,8 +345,7 @@ impl Cx<'_, '_> {
         if !self.may_add(id, slot) {
             return self.crowded(id);
         }
-        let here = self.tile();
-        self.set_task(ENTRANCE, 0, id, here);
+        self.set_task(ENTRANCE, 0, id, None);
     }
 
     /// 0x67 complete: with its slot taken the building is crowded, whatever its price; a charging
@@ -344,35 +381,6 @@ impl Cx<'_, '_> {
             return;
         }
         self.set_task(ENTER_BUILDING, 0, id, None);
-    }
-
-    /// 0x68 decide (goals 11.3, 11.3.2): a user that stays outside or is put inside is done on its
-    /// own tile, at the entrance; any other walks to the inside tile found from its own tile (the
-    /// slot is not read), and a refused walk, a result off the map or a building that is gone ends
-    /// the goal.
-    pub(in crate::goal) fn enter_decide(&mut self) {
-        let id = self.target().0;
-        let Some((_, kind)) = self.building(id) else {
-            return self.clear_goal();
-        };
-        let own = self.tile();
-        if kind.outside || kind.teleports {
-            return self.unit.goal.record.target.set_tile(self.world, own);
-        }
-        let Some(t) = self.inside_tile(id) else {
-            return self.clear_goal();
-        };
-        // The step from the unit's tile towards it must be open (goals 11.3.2 point 8).
-        if !self.first_step_open(t) {
-            return self.clear_goal();
-        }
-        // The walk into the building looks at the edge cost only (pathfinding 4.2).
-        self.unit.through_building = true;
-        if !(self.path_to(t, false) && self.return_walk(false, false)) {
-            self.unit.through_building = false;
-            return self.clear_goal();
-        }
-        self.unit.goal.record.target.set_tile(self.world, Some(t));
     }
 
     /// 0x68 check done: one time in 15 the goal ends when the building is gone or no longer
@@ -743,7 +751,8 @@ impl Cx<'_, '_> {
             .as_ref()
             .is_some_and(|(_, k)| k.uses_exit || k.outside)
         {
-            return self.set_task(EXIT_BUILDING, 1, id, own);
+            self.set_task(EXIT_BUILDING, 1, id, own);
+            return self.target_here();
         }
         let entrance = found.and_then(|(e, k)| {
             let list = &k.slots.get(slot)?.entrances;
@@ -755,8 +764,10 @@ impl Cx<'_, '_> {
         let Some(t) = tile else {
             return;
         };
-        if self.path_to(t, false) && self.start_walk(false, false, false) {
+        let level = self.entrance_level(id);
+        if self.path_to_level(t, false, level) && self.start_walk(false, false, true) {
             self.set_task(EXIT_BUILDING, 1, id, Some(t));
+            self.target_destination();
         }
     }
 
