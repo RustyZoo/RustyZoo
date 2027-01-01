@@ -15,8 +15,9 @@ impl Build {
     pub(crate) fn set_scenario(&mut self, off: [bool; 4], selection: Option<i32>) {
         self.off = off;
         self.rowed = false;
+        // A scenario file knows nothing of the Mods row: its number there is one of no entry.
         if let Some(value) = selection {
-            self.set(value);
+            self.set(if value == MODS { 0 } else { value });
         }
     }
 
@@ -26,8 +27,45 @@ impl Build {
         self.selector
     }
 
+    /// The selector's value for the research panel, whose list on Mods is the one of All: no
+    /// category is a mod's to show.
+    pub(crate) fn research_value(&self) -> i32 {
+        match self.selector {
+            MODS => 0,
+            value => value,
+        }
+    }
+
+    /// The text of the selector in the research panel: the one of All on Mods.
+    pub(crate) fn research_label(&self, ui: &Interface) -> String {
+        match self.selector {
+            MODS => ui.string(ALL),
+            _ => self.label(ui),
+        }
+    }
+
+    /// The game has the types `mods` (positions in the catalogue) from the mods in use: the
+    /// selector gets its Mods row, the last, when one of them can be bought. The row is chosen when
+    /// it is the value `stored` in the file.
+    pub(crate) fn add_mods(&mut self, cat: &Catalogue, mods: HashSet<usize>, stored: u32) {
+        let filter = Filter::from(self.expansions);
+        let buyable_any = mods.iter().any(|&i| buyable(&cat.types[i], filter)); // order-free: any one is enough
+        if !self.mods.is_empty() || !buyable_any {
+            return;
+        }
+        self.mods = mods;
+        self.rowed = false;
+        self.entries.push(Expansion {
+            id: MODS - 1,
+            list: MODS_ROW,
+        });
+        if stored == MODS as u32 {
+            self.selector = MODS;
+        }
+    }
+
     /// What the purchase lists filter by now.
-    pub(super) fn filter(&self) -> Filter {
+    pub(super) fn filter(&self) -> Filter<'_> {
         let mut on = 0;
         for (i, (_, bit)) in EXPANSIONS.iter().enumerate() {
             let installed = *bit == EXPANSIONS[0].1 || self.expansions & bit != 0;
@@ -35,9 +73,13 @@ impl Build {
                 on |= bit;
             }
         }
+        // On Mods the expansions filter as on All.
+        let mods = self.value() == MODS;
+        let pick = usize::try_from(self.value()).ok();
         Filter {
             on,
-            pick: usize::try_from(self.value()).ok().filter(|&v| v > 0),
+            pick: pick.filter(|&v| v > 0 && !mods),
+            mods: mods.then_some(&self.mods),
         }
     }
 
@@ -48,11 +90,14 @@ impl Build {
     }
 
     /// The selector's list gets its rows: All, then the entries; the selected one is marked.
-    pub(super) fn fill_selector(&mut self, ui: &mut Interface) {
+    pub(super) fn fill_selector(&mut self, ui: &mut Interface, vfs: &Vfs) {
+        if !self.mods.is_empty() {
+            self.name_mods(ui, vfs);
+        }
         // A row of an entry the scenario disables is disabled (entity types 10.5).
         let row = |(id, value): (i32, usize)| Row {
             text: to_cp1252(&ui.string(id)),
-            disabled: self.off[value],
+            disabled: self.off.get(value) == Some(&true),
             ..Row::default()
         };
         let rows = (std::iter::once((ALL, 0)))
@@ -60,7 +105,33 @@ impl Build {
             .map(row)
             .collect();
         ui.refill_rows(SELECTOR_LIST, rows);
+        if !self.mods.is_empty() {
+            ui.fit_pictures_to_rows(SELECTOR_LIST);
+        }
         self.mark_selector(ui);
+    }
+
+    /// The text of the Mods row. An install without expansions has no selector, only the text of
+    /// its value in the title of each panel: it becomes a button that switches between All and Mods.
+    fn name_mods(&self, ui: &mut Interface, vfs: &Vfs) {
+        ui.set_string(MODS_ROW, "Mods".into());
+        if ui.tree.find(SELECTOR).is_some() {
+            return;
+        }
+        let fr = crate::bugreport::french(vfs.root());
+        if ui.template(ALL).is_empty() {
+            ui.set_string(ALL, (if fr { "Tous" } else { "All" }).into());
+        }
+        for id in PANELS.iter().map(|p| p.expansion).filter(|&id| id != 0) {
+            if ui.text_to_button(id) {
+                ui.set_tip(id, (if fr { TIP.1 } else { TIP.0 }).into());
+            }
+        }
+    }
+
+    /// Whether `id` is the button of the open panel `p` that switches between All and Mods.
+    pub(super) fn switches(&self, ui: &Interface, p: usize, id: i32) -> bool {
+        id == PANELS[p].expansion && !self.mods.is_empty() && ui.tree.find(SELECTOR).is_none()
     }
 
     pub(super) fn mark_selector(&self, ui: &mut Interface) {
@@ -166,6 +237,7 @@ impl Build {
     pub(crate) fn adoptable(&self, cat: &Catalogue) -> Vec<usize> {
         let all = Filter {
             pick: None,
+            mods: None,
             ..self.filter()
         };
         items_of(cat, &self.avail, "animals", all, |ty| {

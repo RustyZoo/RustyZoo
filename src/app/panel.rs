@@ -395,7 +395,7 @@ impl App<'_> {
         }
         game.research.shown = shown;
         if shown && game.research.clock.due(now, ticking, research::PERIOD) {
-            let selector = (game.build.value(), game.build.label(ui));
+            let selector = (game.build.research_value(), game.build.research_label(ui));
             let line =
                 game.research
                     .refresh(ui, self.sim.research(), vfs, (selector.0, &selector.1));
