@@ -503,6 +503,85 @@ fn the_animals_of_a_loaded_zoo_join_the_show_in_file_order_with_the_first_step()
     assert_eq!(loaded.zoo.shows.scripts.len(), 1);
 }
 
+/// A world holding the show of the dolphins in `animals`, saved in the state `set` gives and
+/// opened again (the unit lists are not stored) without the animals `gone`, then loaded by a sim.
+fn reopened(
+    (animals, gone): (&[(u32, &str, (i32, i32))], &[u32]),
+    set: impl FnOnce(&mut crate::zoo::ShowInfo),
+) -> (World, Catalogue) {
+    let (made, cat) = world(animals);
+    // The zoo as a running game holds it: the lists made and the scripts given.
+    let mut w = World::new(made.zoo.clone(), shape);
+    settle(&mut w, &cat);
+    let mut zoo = w.zoo.clone();
+    zoo.shows = zoo.shows.saved_and_read();
+    let info = zoo.shows.infos[0].as_mut().unwrap();
+    assert!(info.records.iter().all(|r| r.units.is_empty()));
+    info.next = 100_000;
+    set(info);
+    let id = |e: &crate::zoo::Entity| e.common.as_ref().map(|c| c.id);
+    zoo.entities
+        .retain(|e| !id(e).is_some_and(|i| gone.contains(&i)));
+    let mut loaded = World::new(zoo, shape);
+    loaded.units.show = w.units.show.clone();
+    let mut sim = crate::sim::Sim::new(b"");
+    sim.set_seed(1);
+    sim.start_game(64, crate::zoo::Clocks::default());
+    sim.load(&mut loaded, &cat);
+    (loaded, cat)
+}
+
+/// One step of the show manager.
+fn step(w: &mut World, cat: &Catalogue, now: u32) {
+    let mut events = crate::sim::Events::default();
+    crate::show::update(
+        w,
+        cat,
+        (
+            &mut events,
+            &mut crate::sim::Rng::default(),
+            &crate::behaviour::NoData,
+        ),
+        now,
+    );
+}
+
+#[test]
+fn a_show_saved_in_any_state_has_its_animals_listed_as_the_load_ends() {
+    // Shows 26 point 3: waiting, announced and running.
+    for state in 0..3 {
+        let dolphins = [(41, "dolphin", (7, 3)), (40, "dolphin", (6, 3))];
+        let (w, _) = reopened((&dolphins, &[]), |i| {
+            i.show.species = 5402;
+            i.show.ready = state > 0;
+            i.show.running = state > 1;
+            i.show.stopped = state < 2;
+        });
+        assert_eq!(units(&w), [41, 40], "state {state}");
+        let i = w.zoo.shows.infos[0].as_ref().unwrap();
+        assert_eq!((i.show.ready, i.show.running), (state > 0, state > 1));
+    }
+}
+
+#[test]
+fn an_announced_show_is_not_called_off_at_the_first_step_after_a_load() {
+    let (mut w, cat) = reopened((&[(41, "dolphin", (7, 3))], &[]), |i| {
+        (i.show.species, i.show.ready) = (5402, true);
+    });
+    step(&mut w, &cat, 10);
+    assert!(w.zoo.shows.infos[0].as_ref().unwrap().show.ready);
+}
+
+#[test]
+fn an_announced_show_whose_tank_holds_no_animal_is_still_called_off() {
+    let (mut w, cat) = reopened((&[(41, "dolphin", (7, 3))], &[41]), |i| {
+        (i.show.species, i.show.ready) = (5402, true);
+    });
+    assert!(units(&w).is_empty());
+    step(&mut w, &cat, 10);
+    assert!(!w.zoo.shows.infos[0].as_ref().unwrap().show.ready);
+}
+
 #[test]
 fn a_loaded_world_starts_with_no_news_and_the_new_numbers_read_from_the_file() {
     let (w, _) = world(&[(40, "dolphin", (7, 3))]);
