@@ -54,7 +54,7 @@ pub(super) fn catalogue() -> Catalogue {
 }
 
 /// Polar bears 1 in the tank and 3 on the land, shark 2 in the tank.
-fn linked() -> World {
+pub(super) fn linked() -> World {
     amphibious_world(
         2,
         &[
@@ -66,12 +66,12 @@ fn linked() -> World {
 }
 
 /// The number of the tank and of the land exhibit.
-fn pair(w: &World) -> (u32, u32) {
+pub(super) fn pair(w: &World) -> (u32, u32) {
     let region = |t: usize| w.exhibits().region(t).unwrap();
     (region(2 * WIDE + 2), region(2 * WIDE + 6))
 }
 
-fn rock(at: (i32, i32)) -> (crate::zoo::Entity, Option<Shape>) {
+pub(super) fn rock(at: (i32, i32)) -> (crate::zoo::Entity, Option<Shape>) {
     let shape = Shape {
         kind: Kind::Fixed,
         footprint: (1, 1),

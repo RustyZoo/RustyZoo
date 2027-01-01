@@ -1139,6 +1139,7 @@ mod filter;
 mod neighbours;
 mod portal;
 mod rating;
+mod report;
 mod save;
 mod show;
 mod tank;

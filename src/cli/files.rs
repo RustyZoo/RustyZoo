@@ -99,14 +99,15 @@ pub fn dump_strings(dir: PathBuf, dll: &str, text: Option<&str>) -> Result<(), C
     ignore_closed_pipe(written)
 }
 
-/// Prints the report of the web tools on a saved zoo, a file of the disk (`rustyzoo::zoo::report`).
-pub fn save_report(file: &Path) -> Result<(), CliError> {
+/// Prints the report of the web tools on a saved zoo, a file of the disk (`rustyzoo::zoo::report`),
+/// with the `game` block made from the game files `vfs` when they are given.
+pub fn save_report(file: &Path, vfs: Option<&Vfs>) -> Result<(), CliError> {
     let bytes = std::fs::read(file).map_err(|e| format!("cannot read {}: {e}", file.display()))?;
-    ignore_closed_pipe(writeln!(
-        io::stdout().lock(),
-        "{}",
-        rustyzoo::zoo::report(&bytes)
-    ))
+    let text = match vfs {
+        Some(vfs) => rustyzoo::zoo::report_with_game(&bytes, vfs),
+        None => rustyzoo::zoo::report(&bytes),
+    };
+    ignore_closed_pipe(writeln!(io::stdout().lock(), "{text}"))
 }
 
 /// Prints the merged view of the `lang*.dll` libraries of the install folder and of the mods in use.
