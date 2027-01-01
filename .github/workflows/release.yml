@@ -141,7 +141,7 @@ jobs:
       # The notices of the crates compiled into the program (about.toml accepts the licences of
       # deny.toml). It fails on a licence outside that list; the packages below copy the file, so
       # none ships without it.
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+      - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
         with:
           tool: cargo-about@0.9.3
       - name: Generate the third-party notices
@@ -517,7 +517,7 @@ jobs:
         if: steps.secrets.outputs.enabled == 'true'
         run: rustup toolchain install --profile minimal
 
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+      - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
         if: steps.secrets.outputs.enabled == 'true'
         with:
           tool: cargo-about@0.9.3
@@ -648,7 +648,7 @@ jobs:
         if: steps.secrets.outputs.enabled == 'true'
         run: rustup target add aarch64-apple-ios
 
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+      - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
         if: steps.secrets.outputs.enabled == 'true'
         with:
           tool: cargo-about@0.9.3
@@ -752,7 +752,7 @@ jobs:
           fi
           ~/emsdk/emsdk activate "$EMSDK_VERSION"
 
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+      - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
         with:
           tool: cargo-about@0.9.3
       - name: Generate the third-party notices
