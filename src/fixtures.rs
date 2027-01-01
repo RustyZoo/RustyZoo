@@ -192,6 +192,60 @@ pub(crate) fn with_expansions(test: &str, dir: &std::ffi::OsStr) -> bool {
     found
 }
 
+/// A ZIP file as `zip -` writes it to a pipe and the Finder writes it: the local headers say flag
+/// bit 3 and sizes of 0, a data descriptor follows each member, the central directory has the
+/// sizes. The members are stored and deflated alternately.
+pub(crate) fn streaming_zip(members: &[(&str, &str)]) -> Vec<u8> {
+    fn words(out: &mut Vec<u8>, values: &[u16]) {
+        values.iter().for_each(|v| out.extend(v.to_le_bytes()));
+    }
+    fn longs(out: &mut Vec<u8>, values: &[u32]) {
+        values.iter().for_each(|v| out.extend(v.to_le_bytes()));
+    }
+    let (mut out, mut central) = (Vec::new(), Vec::new());
+    for (i, (name, content)) in members.iter().enumerate() {
+        let method = if i % 2 == 0 { 0 } else { 8 };
+        let data = if method == 0 {
+            content.as_bytes().to_vec()
+        } else {
+            let mut deflate =
+                flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+            deflate.write_all(content.as_bytes()).unwrap();
+            deflate.finish().unwrap()
+        };
+        let mut crc = flate2::Crc::new();
+        crc.update(content.as_bytes());
+        let (offset, crc, packed, size) = (
+            out.len() as u32,
+            crc.sum(),
+            data.len() as u32,
+            content.len() as u32,
+        );
+        out.extend(b"PK\x03\x04");
+        words(&mut out, &[20, 8, method, 0, 0]);
+        longs(&mut out, &[0, 0, 0]);
+        words(&mut out, &[name.len() as u16, 0]);
+        out.extend(name.as_bytes());
+        out.extend(&data);
+        out.extend(b"PK\x07\x08");
+        longs(&mut out, &[crc, packed, size]);
+        central.extend(b"PK\x01\x02");
+        words(&mut central, &[20, 20, 8, method, 0, 0]);
+        longs(&mut central, &[crc, packed, size]);
+        words(&mut central, &[name.len() as u16, 0, 0, 0, 0]);
+        longs(&mut central, &[0, offset]);
+        central.extend(name.as_bytes());
+    }
+    let (at, len) = (out.len() as u32, central.len() as u32);
+    out.extend(central);
+    out.extend(b"PK\x05\x06");
+    let n = members.len() as u16;
+    words(&mut out, &[0, 0, n, n]);
+    longs(&mut out, &[len, at]);
+    words(&mut out, &[0]);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

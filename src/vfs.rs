@@ -28,6 +28,10 @@
 //! entries. Members of size 0 are not indexed, so a later source can supply the name. A damaged
 //! central directory ends the index at the last good record.
 //!
+//! A member written in streaming mode (flag bit 3, sizes of 0 in its local header) makes the
+//! original refuse the name. The archives of the game folder do the same; those of a mod (see
+//! `vfs/mods.rs`) are read with the sizes of the central directory.
+//!
 //! The CRC-32 of a member is not checked. That the original does not check it either is an
 //! assumption, not something we have established; every member that supplies a name in the full
 //! game and the two trials has a matching CRC.
@@ -46,12 +50,13 @@ use std::io::{self, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use flate2::read::DeflateDecoder;
-
 use crate::config::{Config, MAX_INPUT_LEN, TooLarge};
+#[cfg(test)]
+use member::deflate_limit;
+use member::read_member;
 use mods::archives_of;
 pub(crate) use mods::is_macos_note;
-pub use mods::{Unusable, check_archive, is_archive};
+pub use mods::{Unusable, check_archive, is_archive, is_streamed};
 use patches::Patch;
 pub(crate) use patches::{patch_target, patchable};
 #[cfg(test)]
@@ -98,6 +103,8 @@ fn error<T>(message: String) -> Result<T, VfsError> {
 struct Member {
     /// The position of the local header of the member.
     offset: u64,
+    /// The sizes of the central directory: the compressed one, and the one of the content.
+    compressed: u64,
     size: u64,
 }
 
@@ -112,6 +119,9 @@ enum Source {
         path: PathBuf,
         file: Option<Mutex<File>>,
         members: HashMap<String, Member>,
+        /// Whether a member written in streaming mode is read (an archive of a mod): see
+        /// [`read_member`].
+        streaming: bool,
     },
 }
 
@@ -178,6 +188,7 @@ impl Source {
                 path,
                 file,
                 members,
+                streaming,
             } => {
                 let Some(member) = members.get(name) else {
                     return Ok(None);
@@ -186,11 +197,12 @@ impl Source {
                 let read = match file {
                     Some(file) => {
                         let mut file = file.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-                        read_member(&mut file, member)
+                        read_member(&mut file, member, *streaming)
                     }
                     None => read_member(
                         &mut File::open(path).map_err(|e| within(io_failure(e)))?,
                         member,
+                        *streaming,
                     ),
                 };
                 read.map(Some).map_err(within)
@@ -328,7 +340,7 @@ impl Vfs {
             let archives = archives_of(&files);
             vfs.sources.push(Source::Directory(files));
             for path in archives {
-                match open_archive(&path, &mut vfs.warnings) {
+                match open_archive(&path, &mut vfs.warnings, false) {
                     Ok(source) => vfs.push_archive(source, &mut kept),
                     Err(Failure::Damaged(why)) => vfs
                         .warnings
@@ -567,11 +579,6 @@ fn buffer(size: u64) -> Result<Vec<u8>, Failure> {
     Ok(data)
 }
 
-/// The most that deflate can expand its input: 1032 to 1, plus a little for the framing.
-fn deflate_limit(compressed: u64) -> u64 {
-    compressed * 1032 + 64
-}
-
 const LOCAL_SIGNATURE: [u8; 4] = *b"PK\x03\x04";
 const CENTRAL_SIGNATURE: [u8; 4] = *b"PK\x01\x02";
 const END_SIGNATURE: [u8; 4] = *b"PK\x05\x06";
@@ -585,71 +592,16 @@ fn le32(bytes: &[u8], at: usize) -> u32 {
     u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
 }
 
-/// Reads a member by its local header, like the game: the sizes, method and flags there decide,
-/// not those of the central directory.
-fn read_member(file: &mut File, member: &Member) -> Result<Vec<u8>, Failure> {
-    let length = file.metadata().map_err(io_failure)?.len();
-    file.seek(SeekFrom::Start(member.offset))
-        .map_err(io_failure)?;
-    let mut header = [0u8; 30];
-    file.read_exact(&mut header).map_err(io_failure)?;
-    if header[..4] != LOCAL_SIGNATURE {
-        return Err(Failure::Damaged("bad local header".to_string()));
-    }
-    let (flags, method) = (le16(&header, 6), le16(&header, 8));
-    let (compressed, size) = (le32(&header, 18) as u64, le32(&header, 22) as u64);
-    let skip = le16(&header, 26) as u64 + le16(&header, 28) as u64;
-    if flags & 1 != 0 {
-        return Err(Failure::Stop("the member is encrypted".to_string()));
-    }
-    if method != 0 && method != 8 {
-        return Err(Failure::Stop(format!("unsupported method {method}")));
-    }
-    if compressed == 0 || size == 0 {
-        let streamed = if flags & 8 != 0 {
-            " (written in streaming mode: the sizes follow the data, and the original cannot read it)"
-        } else {
-            ""
-        };
-        return Err(Failure::Stop(format!(
-            "its local header declares size 0{streamed}"
-        )));
-    }
-    check_size(size)?;
-    if member.offset + 30 + skip + compressed > length {
-        return Err(Failure::Damaged(
-            "its data runs past the end of the file".to_string(),
-        ));
-    }
-    if method == 8 && size > deflate_limit(compressed) {
-        return Err(Failure::Damaged(
-            "it declares more bytes than its data can inflate to".to_string(),
-        ));
-    }
-    file.seek(SeekFrom::Current(skip as i64))
-        .map_err(io_failure)?;
-    let raw = file.take(compressed);
-    let mut data = buffer(size)?;
-    // `take` keeps a lying header from producing more than the declared size.
-    if method == 0 {
-        raw.take(size).read_to_end(&mut data)
-    } else {
-        DeflateDecoder::new(raw).take(size).read_to_end(&mut data)
-    }
-    .map_err(io_failure)?;
-    if data.len() as u64 != size {
-        return Err(Failure::Damaged(
-            "it is shorter than its declared size".to_string(),
-        ));
-    }
-    Ok(data)
-}
-
 /// Accepts the ZIP file or says why not, and indexes its members.
 ///
 /// `Damaged` if the file is not an acceptable ZIP file, `Stop` if the system failed to let us
-/// read it.
-fn open_archive(path: &Path, warnings: &mut Vec<String>) -> Result<Source, Failure> {
+/// read it. `streaming`: the archive is one of a mod, and its members written in streaming mode
+/// are read (see [`read_member`]).
+fn open_archive(
+    path: &Path,
+    warnings: &mut Vec<String>,
+    streaming: bool,
+) -> Result<Source, Failure> {
     let bad = |why: &str| Err(Failure::Damaged(why.to_string()));
     let mut file = File::open(path).map_err(io_failure)?;
     let length = file.metadata().map_err(io_failure)?.len();
@@ -689,7 +641,8 @@ fn open_archive(path: &Path, warnings: &mut Vec<String>) -> Result<Source, Failu
         if !complete(reader.read_exact(&mut record))? || record[..4] != CENTRAL_SIGNATURE {
             break;
         }
-        let (size, offset) = (le32(&record, 24) as u64, le32(&record, 42) as u64);
+        let (compressed, size) = (le32(&record, 20) as u64, le32(&record, 24) as u64);
+        let offset = le32(&record, 42) as u64;
         let (name_length, rest) = (
             le16(&record, 28) as usize,
             le16(&record, 30) as i64 + le16(&record, 32) as i64,
@@ -704,7 +657,11 @@ fn open_archive(path: &Path, warnings: &mut Vec<String>) -> Result<Source, Failu
             continue;
         }
         let name = normalise(&name_from_bytes(&name));
-        let member = Member { offset, size };
+        let member = Member {
+            offset,
+            compressed,
+            size,
+        };
         match members.entry(name) {
             Entry::Vacant(slot) => {
                 slot.insert(member);
@@ -728,6 +685,7 @@ fn open_archive(path: &Path, warnings: &mut Vec<String>) -> Result<Source, Failu
         path: path.to_path_buf(),
         file: Some(Mutex::new(reader.into_inner())),
         members,
+        streaming,
     })
 }
 
@@ -867,6 +825,7 @@ fn index_directory(root: &Path, warnings: &mut Vec<String>) -> HashMap<String, P
 
 #[cfg(test)]
 mod counts;
+mod member;
 mod mods;
 mod patches;
 mod path;

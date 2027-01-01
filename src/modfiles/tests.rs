@@ -745,3 +745,46 @@ fn names_are_composed_and_a_mod_on_disk_apart_is_the_one_found_and_replaced() {
     assert_eq!(added.options, ["V\u{e9}g\u{e9}, x b.ztd"]);
     assert!(s.mods.join(&added.options[0]).is_file());
 }
+
+#[test]
+fn a_finder_zip_of_a_folder_is_added_unpacked_without_its_folder_and_without_the_notes() {
+    use crate::fixtures::streaming_zip;
+    // The Finder: the folder at the top, its notes beside it, every size after the data.
+    let finder = streaming_zip(&[
+        ("flower-tub/", ""),
+        ("flower-tub/objects/", ""),
+        ("flower-tub/objects/flower-tub.ucs", "[Member]\nscenery\n"),
+        ("flower-tub/scenery/pics/tub.ani", "animation"),
+        ("flower-tub/.DS_Store", "junk"),
+        ("__MACOSX/", ""),
+        ("__MACOSX/flower-tub/", ""),
+        ("__MACOSX/flower-tub/._objects", "junk"),
+        ("__MACOSX/flower-tub/objects/._flower-tub.ucs", "junk"),
+    ]);
+    let s = Setup::new("finder");
+    assert_eq!(
+        s.add("flower-tub.zip", &finder).as_deref(),
+        Ok("flower-tub")
+    );
+    assert_eq!(s.files_in("flower-tub"), ["objects", "scenery"]);
+    let file = s.mods.join("flower-tub/objects/flower-tub.ucs");
+    assert_eq!(read(&file), b"[Member]\nscenery\n");
+    assert_eq!(s.names(), ["flower-tub"]);
+    // The folders at the top, the same notes: the file is copied as it is and the game reads it.
+    let flat = streaming_zip(&[
+        ("objects/flower-tub.ucs", "[Member]\nscenery\n"),
+        ("scenery/pics/tub.ani", "animation"),
+        ("__MACOSX/objects/._flower-tub.ucs", "junk"),
+    ]);
+    let s = Setup::new("finder-flat");
+    assert_eq!(
+        s.add("flower-tub.zip", &flat).as_deref(),
+        Ok("flower-tub.zip")
+    );
+    let vfs = crate::vfs::Vfs::of_mod(&s.mods.join("flower-tub.zip"));
+    assert_eq!(
+        vfs.list(None),
+        ["objects/flower-tub.ucs", "scenery/pics/tub.ani"]
+    );
+    assert_eq!(vfs.read("scenery/pics/tub.ani").unwrap(), b"animation");
+}

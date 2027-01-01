@@ -6,7 +6,7 @@ const TEST_AI: &str = "animals/test.ai";
 
 /// An install with `./dlupdate;.` and a base archive that holds `C` for `animals/test.ai`, and a
 /// mods folder of its own.
-fn game(name: &str) -> (TempDir, TempDir) {
+pub(super) fn game(name: &str) -> (TempDir, TempDir) {
     let install = TempDir::new(name);
     install.ini("./dlupdate;.");
     install.archive("base.ztd", &[(TEST_AI, "C")]);
@@ -14,7 +14,7 @@ fn game(name: &str) -> (TempDir, TempDir) {
     (install, TempDir::new(&format!("{name}-mods")))
 }
 
-fn open(install: &TempDir, mods: &TempDir, saved: &str) -> Vfs {
+pub(super) fn open(install: &TempDir, mods: &TempDir, saved: &str) -> Vfs {
     let mut warnings = Vec::new();
     let list = crate::mods::list(&mods.0, &crate::mods::parse(saved), &mut warnings);
     assert!(warnings.is_empty(), "{warnings:?}");
