@@ -1453,3 +1453,58 @@ fn a_loaded_zoo_lists_its_exhibits_by_their_closing_piece() {
     assert_eq!(region(&world, 2, 6), 1);
     assert_eq!(region(&world, 2, 2), 2);
 }
+
+#[test]
+fn the_popularity_is_the_average_guests_watching_times_fifteen_up_to_100() {
+    let start = Date {
+        year: 2001,
+        month: 1,
+        day: 1,
+        weekday: 0,
+        hour: 0,
+        minute: 0,
+        second: 0,
+        millisecond: 0,
+    };
+    let day = 86_400_000_i64;
+    // Made on day 2 of the calendar, read on day 12: ten days, in units of 100 ns.
+    let made = Date {
+        day: 3,
+        weekday: 2,
+        ..start
+    };
+    let age = 10 * day as u64 * 10_000;
+    let watched = |guests: u64, now: i64| {
+        let stats = Stats {
+            created: Some(made),
+            viewing: guests * age,
+            ..Stats::default()
+        };
+        stats.popularity(now)
+    };
+    let now = 12 * day;
+    let shown: Vec<u32> = [0, 1, 3, 7, 1000].map(|g| watched(g, now)).to_vec();
+    assert_eq!(shown, [0, 15, 45, 100, 100]);
+    assert_eq!(watched(1, 2 * day), 0, "the instant it is made");
+    assert_eq!(watched(1, day), 0, "a clock before its date");
+    assert_eq!(watched(1, i64::MIN), 0, "huge");
+    assert_eq!(watched(1, i64::MAX), 0, "huge, the other way");
+    let unknown = Stats {
+        viewing: u64::MAX,
+        ..Stats::default()
+    };
+    assert_eq!(unknown.popularity(now), 0, "no creation date");
+    let huge = Stats {
+        created: Some(made),
+        viewing: u64::MAX,
+        ..Stats::default()
+    };
+    assert_eq!(huge.popularity(now), 100);
+    // Truncated, not rounded: 1.99 shows 1.
+    let part = Stats {
+        created: Some(made),
+        viewing: age * 199 / 1500,
+        ..Stats::default()
+    };
+    assert_eq!(part.popularity(now), 1);
+}
