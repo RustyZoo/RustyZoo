@@ -202,7 +202,7 @@ pub(super) fn catalogue() -> Catalogue {
     cat.push(ty("animals", b"zebra", b"m", zebra, [1, 1, 1]));
     cat.push(ty("guests", b"man", b"", "", [1, 1, 1]));
     // 15: a cart (60, moveable), a building the player can pick up.
-    let cart = format!("{}cMoveable=1\n[Satisfies]\nbuilding\n", cost(60));
+    let cart = format!("{}cMoveable=1\ncSelectable=1\n[Satisfies]\nbuilding\n", cost(60));
     cat.push(ty("building", b"cart", b"", &cart, [2, 2, 1]));
     // 16: a dock (2000) the bulldozer cannot remove.
     let dock = format!("{}cNeedsConfirm=1\ncDeletable=0\n", cost(2000));

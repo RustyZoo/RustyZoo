@@ -42,6 +42,12 @@ pub(crate) fn drt_base(ty: &EntityType) -> bool {
     ty.class == "building" && ty.name_id == HELICOPTER_BASE
 }
 
+/// Whether an object of the type can be selected (`cSelectable` exactly 1, default 0; unit placing
+/// 8.1 point 3, guest buildings 10.3.2 point 1).
+pub(crate) fn selectable(ty: &EntityType) -> bool {
+    number(ty, "cSelectable") == Some(1.0)
+}
+
 /// Whether the type is on a purchase list, whatever its availability.
 pub(super) fn buyable(ty: &EntityType, filter: Filter) -> bool {
     TAGS.iter().any(|tag| listed(ty, tag, filter))

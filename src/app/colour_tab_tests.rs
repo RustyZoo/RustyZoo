@@ -17,7 +17,7 @@ const AI: &str = "[cr_a]\nncolors=4\npal=p/a.pal\nui_info=ra\npal=p/b.pal\nui_in
     pal=p/c.pal\nui_info=rc\n[ra]\nforecolor=200\nforecolor=0\nforecolor=0\n\
     [rb]\nforecolor=10\nforecolor=50\nforecolor=0\n[rc]\nforecolor=10\nforecolor=20\nforecolor=99\n";
 /// The building of the type with the colour group and the one of a type with none.
-const PAINTED: &str = "[Characteristics/Integers]\ncPurchaseCost=100\ncIsColorReplaced=1\n\
+const PAINTED: &str = "[Characteristics/Integers]\ncPurchaseCost=100\ncIsColorReplaced=1\ncSelectable=1\n\
     [Satisfies]\nbuilding\n[colorrep]\ncolor=cr_color\nreplace=cr_a\ntitle=2300\ndefaultpal=p/b.pal\n";
 
 fn with_paint(name: &str, body: impl FnOnce(&mut Session)) {

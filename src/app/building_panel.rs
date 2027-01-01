@@ -27,16 +27,20 @@ pub(super) fn typed_number(ui: &Interface, id: i32) -> f64 {
 }
 
 impl App<'_> {
-    /// The panel of entity `id`, if it is a guest building or a tank filter: the charging layout
-    /// for a building that charges, the other one for the rest, the filter's own for a filter.
+    /// The panel of entity `id`, if it opens one (guest buildings 10.3.2): a tank filter has its own;
+    /// a selectable building (`cSelectable` 1) has the charging layout when it has `cCommerce` 1
+    /// and the other one otherwise. The helicopter base and the zoo entrances have none here.
     pub(super) fn building_layout(&self, id: u32) -> Option<i32> {
         let (game, cat) = (self.game.as_ref()?, self.renderer.catalogue());
         let ty = type_of(cat, &game.world.zoo.entities[game.world.find(id)?])?;
         if ty.class == "filter" {
             return Some(panel::FILTER);
         }
-        let charging = Kind::of(ty, game.world.units.prices.default).commerce;
-        crate::month::is_guest_building(ty).then_some(match charging {
+        let opens = ty.class == "building"
+            && crate::build::selectable(ty)
+            && !crate::build::drt_base(ty)
+            && !crate::minimap::ENTRANCES.contains(&ty.name_id);
+        opens.then_some(match Kind::of(ty, game.world.units.prices.default).commerce {
             true => panel::CHARGING,
             false => panel::PLAIN,
         })

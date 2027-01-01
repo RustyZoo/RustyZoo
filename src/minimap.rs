@@ -13,7 +13,7 @@ use crate::timing::ini_whole;
 use crate::world::World;
 
 /// The name ids of the zoo entrances of the base game, Dinosaur Digs and Marine Mania (10.3 4.3).
-const ENTRANCES: [i32; 3] = [6002, 6430, 6483];
+pub(crate) const ENTRANCES: [i32; 3] = [6002, 6430, 6483];
 
 /// The colour names of the terrain types 0 to 17 (10.2 point 5).
 const TERRAIN: [&str; 18] = [
