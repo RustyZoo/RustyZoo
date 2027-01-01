@@ -49,7 +49,8 @@ impl Build {
     /// it is the value `stored` in the file.
     pub(crate) fn add_mods(&mut self, cat: &Catalogue, mods: HashSet<usize>, stored: u32) {
         let filter = Filter::from(self.expansions);
-        if !self.mods.is_empty() || !mods.iter().any(|&i| buyable(&cat.types[i], filter)) {
+        let buyable_any = mods.iter().any(|&i| buyable(&cat.types[i], filter)); // order-free: any one is enough
+        if !self.mods.is_empty() || !buyable_any {
             return;
         }
         self.mods = mods;
