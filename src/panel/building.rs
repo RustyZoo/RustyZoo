@@ -4,8 +4,9 @@
 //! that charges nothing, with the guests and the upkeep; both show the type's information image
 //! and the building's name; the sell button is on for every building and the pick-up button shows
 //! for a moveable type only. A type with `cHideCommerceInfo` has nothing filled below the price.
-//! The charging panel is refreshed every 5 s of the interface clock while shown and the game
-//! runs; the other one is filled when shown, never by the clock.
+//! Both panels are refreshed every 5 s of the interface clock while shown and the game runs; the
+//! clock's refresh of the other one writes its figures only (guests, months open, monthly upkeep),
+//! not the name, the picture, the buttons or the tabs.
 //!
 //! [`Panel`] holds the selected building and the clock; [`Panel::refresh`] writes the layout from
 //! the world and returns the `panel` log line when what it shows changed. The tank filter's panel
@@ -41,7 +42,7 @@ pub(crate) const PLAIN: i32 = 20;
 pub(crate) const UP: i32 = 4557;
 pub(crate) const DOWN: i32 = 4556;
 pub(crate) const TABS: [i32; 6] = [4575, 4576, 4577, 4675, 4678, 4677];
-/// The period of the interface clock between two refreshes of the charging panel (ms; guest
+/// The period of the interface clock between two refreshes of a building panel (ms; guest
 /// buildings 10.3).
 pub(crate) const PERIOD: u64 = 5000;
 /// The period of the filter panel's refresh (information panels 18.5).
@@ -209,7 +210,11 @@ pub(crate) struct Panel {
     pub clock: Clock,
     /// Just selected: the next refresh also sets the name field and the buttons.
     fresh: bool,
+    /// The next refresh of the other panel is the clock's: its figures only.
+    pub clocked: bool,
     told: String,
+    /// The part of the log line the tabs gave at the last full refresh of the other panel.
+    tabs_told: String,
     /// The colour group whose palette is open (guest buildings 20 point 4).
     choosing: Option<usize>,
 }
@@ -262,6 +267,7 @@ impl Panel {
             None => ui.string(ty.name_id),
         };
         let fresh = std::mem::take(&mut self.fresh);
+        let clocked = std::mem::take(&mut self.clocked) && !fresh;
         let name_field = if charging { NAME } else { PLAIN_NAME };
         if fresh {
             ui.set_text(name_field, &to_cp1252(&name));
@@ -313,8 +319,10 @@ impl Panel {
                 ui.set_text(PLAIN_UPKEEP, &to_cp1252(&upkeep));
                 told += &format!(" upkeep {upkeep}");
             }
-            told += &Self::programs(ui, world, vfs, (ty, id), kind.hide_regular);
-            told
+            if !clocked {
+                self.tabs_told = Self::programs(ui, world, vfs, (ty, id), kind.hide_regular);
+            }
+            told + &self.tabs_told
         };
         let told = format!("building {id} {name:?} {told}");
         match told == self.told {

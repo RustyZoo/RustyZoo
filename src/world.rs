@@ -333,8 +333,8 @@ impl World {
         world.name_loaded(&named);
         world.reach_all();
         world.relink(false);
-        // The loaded animals are placed in file order and join the show lists with the first step
-        // (shows 26 point 3); the first rating of their exhibits then finds them listed.
+        // The loaded animals are placed in file order and join the show lists as the load ends
+        // (shows 26 point 3, `Sim::load`); the first rating of their exhibits then finds them listed.
         world.show_moves.clear();
         for at in 0..world.zoo.entities.len() {
             world.filter_added(at);
