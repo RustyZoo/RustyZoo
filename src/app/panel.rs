@@ -404,14 +404,14 @@ impl App<'_> {
         game.awards_page
             .refresh(ui, &game.world.zoo.awards, &cat.awards, vfs);
         let layout = game.building.layout;
-        // The panel of a building that charges nothing is filled when shown, never by the clock.
-        // The filter panel refreshes every second (information panels 18.5).
-        let (ticks, period) = match layout {
-            building::CHARGING => (ticking, building::PERIOD),
-            building::FILTER => (ticking, building::FILTER_PERIOD),
-            _ => (false, building::PERIOD),
+        // The filter panel refreshes every second (information panels 18.5), the others every 5 s.
+        let period = match layout {
+            building::FILTER => building::FILTER_PERIOD,
+            _ => building::PERIOD,
         };
-        if ui.shown(layout) && game.building.clock.due(now, ticks, period) {
+        if ui.shown(layout) && game.building.clock.due(now, ticking, period) {
+            // The clock's refresh of the other panel writes its figures only (guest buildings 10.3).
+            game.building.clocked = !game.building.clock.forced;
             let when = self.sim.calendar().elapsed_ms();
             self.lines
                 .panel

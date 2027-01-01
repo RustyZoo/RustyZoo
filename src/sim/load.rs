@@ -106,6 +106,9 @@ impl Sim {
         // whatever the order of the file.
         crate::unit::resume::load(world, self.ai_ticks);
         crate::goal::rides_loaded(world, cat, self.ai_ticks);
+        // The animals are placed in file order and join their show at once (shows 26 point 3),
+        // before the first step of the show manager; the specialists rejoin after them.
+        crate::show::settle(world, cat);
         crate::show::rejoin(world, cat);
         crate::show::associate(world, cat);
         crate::building::users::restore(world, cat, self.ai_ticks);

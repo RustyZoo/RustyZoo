@@ -91,8 +91,7 @@ pub(crate) fn diagonal(m: &Mover, s: &Settings) -> bool {
 }
 
 /// The step cost of going from `a` to its neighbour `b` in direction `d` when the step is allowed
-/// (4.2), else `None`. A unit at a building (`building`) is held to the edge cost alone and passes
-/// every quarter but those of another building (4.3 point 1).
+/// (4.2), else `None`. A unit at a building (`building`) is held to the edge cost alone.
 pub(crate) fn open(
     w: &World,
     m: &Mover,
@@ -103,10 +102,8 @@ pub(crate) fn open(
 ) -> Option<u32> {
     let cost = step(w, m, a, b, d, goal);
     let fits = if building { edge(w, m, a, d) } else { cost };
-    (w.tank_at(b).is_none()
-        && fits < MAX
-        && (building && !other_building(w, m, b) || clear(w, m, (a, b), d, diagonal(m, s), None)))
-    .then_some(cost)
+    let free = passes(w, m, s, (a, b, d), building, None);
+    (w.tank_at(b).is_none() && fits < MAX && free).then_some(cost)
 }
 
 /// 4.2 in a depth search: the step cost from level `za` of `a` to level `zb` of `b` when the unit's
@@ -121,10 +118,23 @@ pub(crate) fn open_deep(
 ) -> Option<u32> {
     let cost = step(w, m, a, b, d, goal);
     let fits = if building { edge(w, m, a, d) } else { cost };
-    (clear(w, m, (a, b), d, diagonal(m, s), Some((za, zb)))
+    (passes(w, m, s, (a, b, d), building, Some((za, zb)))
         && elevated(w, m, (a, za), (b, zb))
         && fits < MAX)
         .then_some(cost)
+}
+
+/// 4.3: whether the objects let the unit step from `a` to `b`, in a depth search at `levels`. A
+/// unit at a building passes every quarter but those of another building (point 1).
+fn passes(
+    w: &World,
+    m: &Mover,
+    s: &Settings,
+    (a, b, d): (usize, usize, usize),
+    building: bool,
+    levels: Option<(i32, i32)>,
+) -> bool {
+    building && !other_building(w, m, b) || clear(w, m, (a, b), d, diagonal(m, s), levels)
 }
 
 /// Tank fauna 7.1: whether the unit may be at level `zb` of tile `b` after level `za` of `a`.

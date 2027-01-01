@@ -12,6 +12,7 @@ mod lookups;
 mod panel;
 mod performer;
 mod relay;
+mod toy;
 mod validate;
 
 use super::*;

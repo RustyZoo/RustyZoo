@@ -96,11 +96,17 @@ fn the_building_tasks_are_read_from_the_wanted_goal_not_the_active_number() {
 
 #[test]
 fn a_unit_in_a_building_that_is_there_is_left_to_the_users() {
-    // The tile of the hall, by its quarter or its anchor: nothing is taken here.
+    // The tile of the hall, by its quarter or its anchor: nothing is taken here, but for the animal
+    // (3): the hall does not list it as a user, so it is on its way in and goes on, the hall its
+    // target.
     let w = loaded([104, 105, 106, 106], [0, 1], [1, 0, 1, 0]);
     for id in 1..=4 {
         let u = w.units.get(id).unwrap();
-        assert!(u.hidden && !u.runner.running(), "{id}");
+        assert_eq!(u.runner.running(), id == 3, "{id}");
+        assert!(u.hidden, "{id}");
+        if let Part::Animal(a) = &u.part {
+            assert_eq!((a.building, u.goal.record.task), (9, 106));
+        }
     }
 }
 

@@ -372,8 +372,11 @@ impl World {
         // The position of the own target tile, of every unit; the tile is rebuilt at load
         // (shows 32.2 point 6, staff 19 point 2), and an animal's need being served.
         block.p1 = u.own_pos;
+        // The tile of the building it aims at too, so that a toy trick goes on after the load.
         if let Part::Animal(a) = &u.part {
             block.need = a.need;
+            let target = (self.find(a.building)).and_then(|e| self.zoo.entities[e].common.as_ref());
+            block.building = target.map_or([-1; 2], |c| [c.x.div_euclid(64), c.y.div_euclid(64)]);
         }
         (block.b5, block.b6) = (u8::from(u.called), u8::from(u.back));
         // The trick id and the show id are read only when their flag is exactly 1; a block that

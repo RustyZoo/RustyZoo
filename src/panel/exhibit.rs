@@ -519,7 +519,7 @@ impl Panel {
             Some(_) => ui.string(YES + 1 - i32::from(keeper.is_some())),
             None => String::new(),
         };
-        let star = stars(stats.map_or(0, |s| s.popularity));
+        let star = stars(stats.map_or(0, |s| s.popularity(world.units.now)));
         ui.set_text(DATE, &to_cp1252(&date));
         for (id, text) in UPKEEP
             .iter()

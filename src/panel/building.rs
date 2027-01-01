@@ -4,8 +4,9 @@
 //! that charges nothing, with the guests and the upkeep; both show the type's information image
 //! and the building's name; the sell button is on for every building and the pick-up button shows
 //! for a moveable type only. A type with `cHideCommerceInfo` has nothing filled below the price.
-//! The charging panel is refreshed every 5 s of the interface clock while shown and the game
-//! runs; the other one is filled when shown, never by the clock.
+//! Both panels are refreshed every 5 s of the interface clock while shown and the game runs; the
+//! clock's refresh of the other one writes its figures only (guests, months open, monthly upkeep),
+//! not the name, the picture, the buttons or the tabs.
 //!
 //! [`Panel`] holds the selected building and the clock; [`Panel::refresh`] writes the layout from
 //! the world and returns the `panel` log line when what it shows changed. The tank filter's panel
@@ -41,7 +42,7 @@ pub(crate) const PLAIN: i32 = 20;
 pub(crate) const UP: i32 = 4557;
 pub(crate) const DOWN: i32 = 4556;
 pub(crate) const TABS: [i32; 6] = [4575, 4576, 4577, 4675, 4678, 4677];
-/// The period of the interface clock between two refreshes of the charging panel (ms; guest
+/// The period of the interface clock between two refreshes of a building panel (ms; guest
 /// buildings 10.3).
 pub(crate) const PERIOD: u64 = 5000;
 /// The period of the filter panel's refresh (information panels 18.5).
@@ -61,6 +62,8 @@ const MONTHS: i32 = 4573;
 /// panel has none of them; the other one has its own.
 const GUESTS: [i32; 3] = [4563, 4565, 4592];
 const ITEMS: [i32; 5] = [4567, 4568, 4569, 4570, 4571];
+/// The group of the item icons and its label, hidden when the type sells nothing (10.3).
+const ITEMS_GROUP: i32 = 4512;
 /// The elements of the panel of a building that charges nothing: the guests last month, this
 /// month and since construction, and the months open; the layout of the full game also has an
 /// upkeep field.
@@ -76,6 +79,11 @@ const PROGRAMS_TAB: i32 = 4678;
 pub(crate) const UPGRADES: [i32; 5] = [4631, 4632, 4633, 4634, 4635];
 const UPGRADE_UPKEEP: i32 = 4642;
 const BONUS: [[i32; 3]; 2] = [[4644, 4643, 4647], [4646, 4645, 4648]];
+
+/// The title of the other panel, whose `textid` list holds one text for each title, and its tabs
+/// (status, colour, programs), hidden with the sell button for a type with `cHideRegularInfo`.
+const PLAIN_TITLE: i32 = 4620;
+const PLAIN_TABS: [i32; 3] = [4675, 4677, PROGRAMS_TAB];
 
 /// The status and finance tab buttons, hidden when the type hides its commerce info.
 const HIDDEN_TABS: [i32; 2] = [4575, 4576];
@@ -202,7 +210,11 @@ pub(crate) struct Panel {
     pub clock: Clock,
     /// Just selected: the next refresh also sets the name field and the buttons.
     fresh: bool,
+    /// The next refresh of the other panel is the clock's: its figures only.
+    pub clocked: bool,
     told: String,
+    /// The part of the log line the tabs gave at the last full refresh of the other panel.
+    tabs_told: String,
     /// The colour group whose palette is open (guest buildings 20 point 4).
     choosing: Option<usize>,
 }
@@ -255,6 +267,7 @@ impl Panel {
             None => ui.string(ty.name_id),
         };
         let fresh = std::mem::take(&mut self.fresh);
+        let clocked = std::mem::take(&mut self.clocked) && !fresh;
         let name_field = if charging { NAME } else { PLAIN_NAME };
         if fresh {
             ui.set_text(name_field, &to_cp1252(&name));
@@ -280,6 +293,9 @@ impl Panel {
                 .as_ref()
                 .map(|c| &c.colors[..]);
             self.colours(ui, vfs, (ty, colors.unwrap_or_default()), charging);
+            if !charging {
+                Self::regular(ui, &kind);
+            }
         }
         let told = if charging {
             self.charging(ui, world, cat, vfs, (&kind, &live), now)
@@ -303,8 +319,10 @@ impl Panel {
                 ui.set_text(PLAIN_UPKEEP, &to_cp1252(&upkeep));
                 told += &format!(" upkeep {upkeep}");
             }
-            told += &Self::programs(ui, world, vfs, ty, id);
-            told
+            if !clocked {
+                self.tabs_told = Self::programs(ui, world, vfs, (ty, id), kind.hide_regular);
+            }
+            told + &self.tabs_told
         };
         let told = format!("building {id} {name:?} {told}");
         match told == self.told {
@@ -316,18 +334,55 @@ impl Panel {
         }
     }
 
+    /// The other panel when it is shown (guest buildings 10.3.2 point 7): its title is the
+    /// `cAlternatePanelTitle`-th text of the title element (an index outside the list leaves the
+    /// title), and a type with `cHideRegularInfo` hides the sell button and the three tabs, yet
+    /// the colour tab is the chosen one, so the colour page shows.
+    fn regular(ui: &mut Interface, kind: &Kind) {
+        let text = ui.tree.find(PLAIN_TITLE).and_then(|i| {
+            let ids = &ui.tree.elements[i].look.text_id;
+            usize::try_from(kind.alt_title)
+                .ok()
+                .and_then(|n| ids.get(n).copied())
+        });
+        if let Some(id) = text {
+            ui.set_text(PLAIN_TITLE, &to_cp1252(&ui.string(id)));
+        }
+        // The colour and programs tabs are shown by their own rules; this one only hides them.
+        let (always, hide_only) = ([PLAIN_SELL, PLAIN_TABS[0]], &PLAIN_TABS[1..]);
+        let hide = kind.hide_regular;
+        for button in always
+            .into_iter()
+            .chain(hide_only.iter().copied().filter(|_| hide))
+        {
+            ui.set_hidden(button, hide);
+            ui.set_enabled(button, !hide);
+        }
+        if kind.hide_regular {
+            ui.select_member(PLAIN_TABS[1]);
+        }
+    }
+
     /// The Programs tab (research 6.3): one button for each of the first five upgrades of the
     /// type, the current one pressed, and the current upgrade's upkeep and bonuses; a bonus of -1
     /// is hidden with its label and icon. With no upgrade the tab is hidden. Returns the part of
     /// the log line.
-    fn programs(ui: &mut Interface, world: &World, vfs: &Vfs, ty: &EntityType, id: u32) -> String {
+    fn programs(
+        ui: &mut Interface,
+        world: &World,
+        vfs: &Vfs,
+        (ty, id): (&EntityType, u32),
+        hidden: bool,
+    ) -> String {
         let held = world
             .units
             .upgrades
             .get(&ty.name_id)
             .map_or(&[][..], Vec::as_slice);
-        ui.set_hidden(PROGRAMS_TAB, held.is_empty());
-        ui.set_enabled(PROGRAMS_TAB, !held.is_empty());
+        // A type with `cHideRegularInfo` hides the tab whatever it holds (10.3.2 point 7).
+        let tab = !held.is_empty() && !hidden;
+        ui.set_hidden(PROGRAMS_TAB, !tab);
+        ui.set_enabled(PROGRAMS_TAB, tab);
         let now = upgrade::current(&world.units, ty.name_id, id);
         let index = world.units.upgrade_index.get(&id).copied().unwrap_or(0) as usize;
         for (n, &button) in UPGRADES.iter().enumerate() {
@@ -412,6 +467,7 @@ impl Panel {
         }
         // The item icons are part of the block `cHideCommerceInfo` leaves alone.
         if !kind.hide_info {
+            ui.set_hidden(ITEMS_GROUP, kind.sells.is_empty());
             // One picture per item sold, from the left, each with its name as tooltip.
             for (n, &element) in ITEMS.iter().enumerate() {
                 let item = kind.sells.get(n).and_then(|name| cat.items.get(name));
