@@ -63,8 +63,6 @@ pub struct Exhibit {
 pub(crate) struct Stats {
     /// The calendar date it was made.
     pub created: Option<Date>,
-    /// 0 to 100.
-    pub popularity: u32,
     /// The donations: last month, this month, in total.
     pub donations: [f32; 3],
     /// The exhibit's spending (the keepers' food and healing costs; the panel calls it upkeep),
@@ -78,6 +76,19 @@ pub(crate) struct Stats {
 }
 
 impl Stats {
+    /// The popularity, 0 to 100 (habitat rating 13.2): the guests' viewing time over the time since
+    /// the exhibit was made, times 15 (the key `popularityScaleFactor` is not read), in single
+    /// precision and truncated. `now` is the calendar in game milliseconds; both times are in units
+    /// of 100 ns. 0 when the exhibit has no date or no time has passed.
+    pub(crate) fn popularity(&self, now: i64) -> u32 {
+        let age = self.created.map_or(0, |d| now.saturating_sub(d.game_ms()));
+        if age <= 0 {
+            return 0;
+        }
+        let age = age.saturating_mul(10_000) as f32;
+        (self.viewing as f32 / age * 15.0).clamp(0.0, 100.0) as u32
+    }
+
     /// The month ends (habitat rating 13.3): this month's figures become last month's and this
     /// month starts from 0; the totals keep running.
     pub(crate) fn enter_new_month(&mut self) {

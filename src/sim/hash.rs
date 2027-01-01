@@ -220,7 +220,6 @@ impl Fnv {
                 self.u32(v);
             }
         }
-        self.u32(s.popularity);
         self.u64(s.viewing);
         for v in s.donations.into_iter().chain(s.upkeep) {
             self.f32(v);
