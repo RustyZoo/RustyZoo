@@ -108,7 +108,7 @@ Over the main menu the game says that objects made by players are installed. Thi
 
 Open the folder of the mod, select `objects` and `scenery`, and make a ZIP file of them. `pictures` can stay out: the game does not read it. The name of the ZIP file is the name of the mod in the launcher.
 
-On a Mac, make the ZIP file with a command. The Finder adds hidden files, which RustyZoo ignores but the 2001 game can take for objects:
+On a Mac, the ZIP file of the Finder works in RustyZoo, but the 2001 game cannot read it. To make one that both read, use this command, which also leaves out the hidden files that the Finder adds:
 
 ```
 zip -r flower-tub.zip objects scenery
