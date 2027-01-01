@@ -147,6 +147,9 @@ pub(crate) struct Species {
     pub large: bool,
     /// The tile it stands on (`x / 64`, `y / 64`): its exhibit is the one its place must be in.
     pub tile: Option<(i32, i32)>,
+    /// The exhibit it counts in instead: the show's, while a show validates a trick (shows 23.7
+    /// point 1).
+    pub home: Option<u32>,
     /// A guest whose need being served is `grandstand`: a grandstand with no show soon refuses it
     /// (6.1 point 6).
     pub grandstand: bool,
@@ -171,6 +174,7 @@ impl Species {
                 .common
                 .as_ref()
                 .map(|c| (c.x.div_euclid(64), c.y.div_euclid(64))),
+            home: None,
             grandstand: false,
             unit: e.common.as_ref().map_or(0, |c| c.id),
             returning: None,

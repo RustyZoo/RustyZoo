@@ -8,6 +8,7 @@ use crate::sim::Rng;
 use crate::zoo::Item;
 
 const TOY: u32 = 9100;
+const TOY_ID: u32 = 40;
 
 /// A toy that holds one seal, a toy item for it and a world with the toy in the tank.
 fn toy_world(mut items: Vec<Item>) -> (World, Catalogue) {
@@ -25,13 +26,13 @@ fn toy_world(mut items: Vec<Item>) -> (World, Catalogue) {
     });
     w.zoo
         .entities
-        .push(entity("building", "toy", 40, centre((6, 2)), 4));
+        .push(entity("building", "toy", TOY_ID, centre((6, 2)), 4));
     let all = w.zoo.entities.clone();
     w.units.sync(&all);
     (w, cat)
 }
 
-/// Puts animal `id` on tile `tile`.
+/// Puts the animal or the toy `id` on tile `tile`.
 fn place(w: &mut World, id: u32, tile: (i32, i32)) {
     let at = w.find(id).unwrap();
     let (x, y) = centre(tile);
@@ -62,14 +63,19 @@ fn drawn(n: usize) -> Rng {
 }
 
 #[test]
-fn the_start_asks_the_first_animal_of_the_list_and_keeps_the_items_it_can_do() {
-    // The toy is in the show tank: a seal in the tank can reach it, one on the grounds cannot.
-    for (first, last, runs) in [(21, 22, false), (22, 21, true)] {
-        let (mut w, cat) = toy_world(vec![item(1, 3, 5)]);
-        place(&mut w, 21, (1, 3));
-        info_mut(&mut w).records[0].units = vec![first, last];
-        assert_eq!(start(&mut w, &cat, &mut seeded()), runs, "first {first}");
-        assert_eq!(w.zoo.shows.scripts[0].items.len(), usize::from(runs));
+fn the_start_keeps_a_toy_item_wherever_the_first_animal_stands_if_the_toy_is_in_the_show_tank() {
+    // Shows 23.7 point 1: the animal counts in the show's exhibit, in its holding tank (column 7)
+    // or on the grounds too; a toy beside the show tank is no toy of the show.
+    for (toy, runs) in [((6, 2), true), ((8, 2), false), ((2, 3), false)] {
+        for first in [(6, 1), (8, 1), (1, 3)] {
+            let (mut w, cat) = toy_world(vec![item(1, 3, 5)]);
+            tank_mut(&mut w).gate = Some(500);
+            place(&mut w, 21, first);
+            place(&mut w, TOY_ID, toy);
+            let ran = start(&mut w, &cat, &mut seeded());
+            assert_eq!(ran, runs, "toy {toy:?}, first {first:?}");
+            assert_eq!(w.zoo.shows.scripts[0].items.len(), usize::from(runs));
+        }
     }
 }
 

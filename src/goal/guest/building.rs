@@ -152,9 +152,10 @@ impl Cx<'_, '_> {
             self.unit.levels.clone(),
             self.unit.destination,
         );
+        let level = self.entrance_level(id);
         for (_, slot, p) in list {
             if let Some(t) = self.tile_at(p)
-                && (Some(t) == here || self.path_to(t, false))
+                && (Some(t) == here || self.path_to_level(t, false, level))
             {
                 return Some((slot, p));
             }
@@ -197,7 +198,8 @@ impl Cx<'_, '_> {
         };
         // An entrance on the unit's own tile is a walk like any other: the path becomes that tile
         // (pathfinding 3.1 point 4), so an older walk does not carry the unit away from it.
-        if Some(t) == self.tile() && !self.path_to(t, false) {
+        let level = self.entrance_level(b);
+        if Some(t) == self.tile() && !self.path_to_level(t, false, level) {
             return false;
         }
         // The step into the building is tested from the entrance tile (guest buildings 6.2
@@ -217,7 +219,29 @@ impl Cx<'_, '_> {
             return false;
         }
         self.set_task(if kind.direct { ENTRANCE } else { GO }, 0, b, Some(stop));
+        self.target_destination();
         true
+    }
+
+    /// The level of the entrances of building `id`, its own (shows 23.7 point 2): where the walk
+    /// of a unit in a tank to one of them ends.
+    pub(super) fn entrance_level(&self, id: u32) -> Option<i32> {
+        let e = &self.world.zoo.entities[self.world.find(id)?];
+        Some(e.common.as_ref()?.z.div_euclid(16))
+    }
+
+    /// Goals 8.1: the target is the unit's destination, level included, which a swimmer's arrival
+    /// compares (8.2); for a task set after its walk has started.
+    fn target_destination(&mut self) {
+        let (world, to) = (&*self.world, self.unit.destination);
+        self.unit.goal.record.target.set_pos(world, to);
+    }
+
+    /// The target is the unit's own position: the goal is done where it stands (goals 11.3).
+    fn target_here(&mut self) {
+        let c = self.world.zoo.entities[self.at].common.as_ref();
+        let here = c.map(|c| (c.x, c.y, c.z));
+        self.unit.goal.record.target.set_pos(self.world, here);
     }
 
     /// The unit has no building target and a guest serves no need; a guest forgets its slot (goals
@@ -727,7 +751,8 @@ impl Cx<'_, '_> {
             .as_ref()
             .is_some_and(|(_, k)| k.uses_exit || k.outside)
         {
-            return self.set_task(EXIT_BUILDING, 1, id, own);
+            self.set_task(EXIT_BUILDING, 1, id, own);
+            return self.target_here();
         }
         let entrance = found.and_then(|(e, k)| {
             let list = &k.slots.get(slot)?.entrances;
@@ -739,8 +764,10 @@ impl Cx<'_, '_> {
         let Some(t) = tile else {
             return;
         };
-        if self.path_to(t, false) && self.start_walk(false, false, true) {
+        let level = self.entrance_level(id);
+        if self.path_to_level(t, false, level) && self.start_walk(false, false, true) {
             self.set_task(EXIT_BUILDING, 1, id, Some(t));
+            self.target_destination();
         }
     }
 

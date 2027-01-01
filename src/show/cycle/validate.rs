@@ -83,7 +83,12 @@ impl Cycle<'_> {
                     return 3;
                 };
                 let egg = matches!(&self.world.units.get(a).map(|u| &u.part), Some(Part::Animal(x)) if x.egg);
-                let who = Species::of(self.cat, e, egg);
+                let mut who = Species::of(self.cat, e, egg);
+                // While validating, the animal counts in the show's exhibit, wherever it stands
+                // (shows 23.7 point 1).
+                if let Some(w) = &mut who {
+                    w.home = self.exhibit;
+                }
                 let (world, cat) = (&*self.world, self.cat);
                 let found = find_toy(
                     world,

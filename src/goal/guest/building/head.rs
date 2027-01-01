@@ -83,10 +83,11 @@ impl Cx<'_, '_> {
         let Some(t) = entrance.and_then(|e| self.tile_at(e)) else {
             return self.clear_goal();
         };
-        if !(self.path_to(t, false) && self.return_walk(true, false)) {
-            return self.clear_goal();
+        let id = self.target().0;
+        let level = self.entrance_level(id);
+        if !(self.path_to_level(t, false, level) && self.return_walk(true, false)) {
+            self.clear_goal();
         }
-        self.unit.goal.record.target.set_tile(self.world, Some(t));
     }
 
     /// 0x68 decide (goals 11.3, 11.3.2): a user that stays outside or is put inside is done on its
@@ -98,9 +99,8 @@ impl Cx<'_, '_> {
         let Some((_, kind)) = self.building(id) else {
             return self.clear_goal();
         };
-        let own = self.tile();
         if kind.outside || kind.teleports {
-            return self.unit.goal.record.target.set_tile(self.world, own);
+            return self.target_here();
         }
         let Some(t) = self.inside_tile(id) else {
             return self.clear_goal();
@@ -113,8 +113,7 @@ impl Cx<'_, '_> {
         self.unit.through_building = true;
         if !(self.path_to(t, false) && self.return_walk(true, false)) {
             self.unit.through_building = false;
-            return self.clear_goal();
+            self.clear_goal();
         }
-        self.unit.goal.record.target.set_tile(self.world, Some(t));
     }
 }
