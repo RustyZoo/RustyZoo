@@ -101,6 +101,18 @@ fn a_table_taken_while_the_guest_walks_refuses_it_before_the_entrance_tile_with_
     assert_ne!(task(&w), EXIT_BUILDING);
 }
 
+/// Starts a `bWalk` that cannot be interrupted.
+fn busy(cx: &mut Cx) {
+    let mut rng = Rng::default();
+    let env = crate::goal::Env {
+        data: cx.data,
+        unit: &cx.world.zoo.entities[0],
+        rng: &mut rng,
+    };
+    let (anim, runner) = (&mut cx.unit.animation, &mut cx.unit.runner);
+    assert!(runner.start(anim, &env, "bWalk", false, false, true));
+}
+
 #[test]
 fn every_start_of_the_building_chain_replaces_a_set_that_cannot_be_interrupted() {
     let (cat, mut w) = (types(), zoo_with(true));
@@ -113,14 +125,7 @@ fn every_start_of_the_building_chain_replaces_a_set_that_cannot_be_interrupted()
             cx.guest().unwrap().building = 9;
             cx.guest().unwrap().slot = 0;
             cx.guest().unwrap().entrance = (5 * 64 + 16, 4 * 64 + 16);
-            let mut rng = Rng::default();
-            let env = crate::goal::Env {
-                data: cx.data,
-                unit: &cx.world.zoo.entities[0],
-                rng: &mut rng,
-            };
-            let (anim, runner) = (&mut cx.unit.animation, &mut cx.unit.runner);
-            assert!(runner.start(anim, &env, "bWalk", false, false, true));
+            busy(cx);
             match step {
                 0 => cx.entrance_decide(),
                 1 => cx.enter_decide(),
