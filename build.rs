@@ -96,7 +96,7 @@ fn main() {
         .unwrap();
 }
 
-/// The link flags of the two programs of the web build (docs/web.md).
+/// The link flags of the three programs of the web build (docs/web.md).
 ///
 /// The game: the window loop is a turn that the browser's timer calls; the paint order recursion,
 /// which runs on a big thread elsewhere, needs a big stack; IDBFS keeps the settings in the browser;
@@ -106,7 +106,10 @@ fn main() {
 ///
 /// The tools: a function that makes the module, for a page or a worker, with one call added
 /// (`web/tools/api.js`), and no file system.
-const WEB: [(&str, &[&str]); 2] = [
+///
+/// The tools with game files: the same, for a worker only, with the file system that mounts the
+/// game files (`web/tools/game_api.js`).
+const WEB: [(&str, &[&str]); 3] = [
     (
         "rustyzoo",
         &[
@@ -133,6 +136,18 @@ const WEB: [(&str, &[&str]); 2] = [
             "-sEXPORTED_FUNCTIONS=_main,_rustyzoo_save_report,_malloc,_free",
             "-sFILESYSTEM=0",
             "--post-js=web/tools/api.js",
+        ],
+    ),
+    (
+        "rustyzoo_tools_game",
+        &[
+            "-sMODULARIZE",
+            "-sEXPORT_NAME=RustyzooToolsGame",
+            "-sSTACK_SIZE=1048576",
+            "-sENVIRONMENT=worker",
+            "-sEXPORTED_FUNCTIONS=_main,_rustyzoo_save_report_game,_malloc,_free",
+            "-sEXPORTED_RUNTIME_METHODS=FS,UTF8ToString,HEAPU8",
+            "--post-js=web/tools/game_api.js",
         ],
     ),
 ];

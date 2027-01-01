@@ -37,7 +37,7 @@ Each release ships the web build as `rustyzoo-<version>-web.zip` (the job `web` 
 
 - `worker.js`: the module in a Web Worker. Post it a saved zoo (a File, a Blob or an ArrayBuffer) and it posts back the report on it, a JSON text (`zoo::report`, the one `rustyzoo save-report` prints). A module that cannot load or that stops is the worker's `error` event.
 - `rustyzoo_tools.js`, `rustyzoo_tools.wasm`: the module. `RustyzooTools()` gives a promise of an object with the one call, `saveReport(bytes)` (`web/tools/api.js`), for a page or a worker of its own; the option `locateFile` tells where the `.wasm` is when it is not beside the script.
-- `format.json`: `{"format": N}`, the format of the report. A site that does not know the number hides its tools.
+- `format.json`: `{"format": N, "game": true}`, the format of the report, and that the tools with game files (below) are there. A site that does not know the number hides its tools; the `game` key is for the site that wants the block.
 
 ```js
 const worker = new Worker('tools/worker.js');
@@ -46,6 +46,23 @@ worker.postMessage(file);
 ```
 
 The module is 409 KB (223 KB gzipped, 183 KB with Brotli) and its scripts 11 KB (4 KB gzipped); CI holds the whole under 300 KB gzipped, a limit that a new tool may raise up to 1.5 MB.
+
+### With game files
+
+A third program, `src/bin/rustyzoo_tools_game.rs`, gives the same report with its `game` block (`zoo::report_with_game`, the one `rustyzoo save-report --game` prints): what the game files lack and, for each animal in an exhibit, its suitability and advice. It is a program of its own because it carries the game's types and rules and a file system: 1.4 MB (655 KB gzipped, 672 KB with its scripts; CI holds it under 750 KB), which the page loads only when the visitor has given game files. The small program keeps its flags and its size. Like it, it is built for the browser only and is in no native package. Its files, in `tools/` too: `game_worker.js`, `rustyzoo_tools_game.js`, `rustyzoo_tools_game.wasm`; the worker loads `../files.js`, so `files.js` must be beside `tools/`.
+
+Post `game_worker.js` one message at a time, `{ save, game }`: `save` is a saved zoo (File, Blob or ArrayBuffer) and `game` is the source of the game files, one of
+
+- `'stored'`: the copy that the play page keeps in OPFS (`importedFiles` of `files.js`). It is only read: the worker never imports, and never writes, so the player's copy is the same after. The play page has no lock on it; a copy being imported is not ready (`ready.json` is written last) and counts as none.
+- `[{ path, file }, ...]`: a picked folder, each `File` with its path below what the visitor picked (`webkitRelativePath`). The folder with the shortest `zoo.ini` or `zoodemo.ini` is the game's; the files are read in place, in 256 KB blocks, by `FileReaderSync` under `lazyFs`: nothing is copied or stored.
+
+It answers once for each message, in order, `{ report }` (the JSON text, with `game` filled: `rules`, `missing`, `mods_missing`, `animals`; `game.error` is `types` when the save's types cannot load, and `animals` is `null` when a fence type is missing) or `{ error }`:
+
+- `no-game-files`: no stored copy, or no `zoo.ini` or `zoodemo.ini` in the folder.
+- `not-recognised`: the files are not a game's: they do not open, hold no `.ai` file, or their types cannot be read.
+- `stopped`: the module did not load, or failed (a panic, no memory). The worker answers `stopped` to every later message: start a new one.
+
+On the full game files of a machine (333 files, 1.1 GB, a picked folder, Chromium and Firefox) a cold worker answers in 1.5 s, reads 75 MB of them, holds 94 MB of wasm memory and up to 64 MB of read blocks.
 
 ## How it works
 
@@ -77,6 +94,6 @@ The module is 409 KB (223 KB gzipped, 183 KB with Brotli) and its scripts 11 KB 
 
 `node web/langs.cjs <built folder> <packed folder> [code ...]` checks the language choice on a folder made by `web/pack-langs.sh`: the page lists the languages and remembers the choice, each language starts and draws its main menu, which differs from the first language's, and no request is a 404 or leaves the folder. It takes a few minutes.
 
-`node web/tools.cjs <built folder> [save.zoo]` needs no game files: it checks the tools module in its worker, on a saved zoo made up by the script (the report, each error, a file of 300 MB, the file changed byte by byte), or prints the report on the save given.
+`node web/tools.cjs <built folder> [save.zoo] [--game <game folder>]` needs no game files: it checks the tools module in its worker, on a saved zoo made up by the script (the report, each error, a file of 300 MB, the file changed byte by byte), and the errors of the worker with game files; or prints the report on the save given. With `--game` it also gives the worker a picked folder and the copy the player keeps (made as an import makes it, in the page's OPFS), a map of the game folder (or the save) as the zoo, and checks that the `game` block is the same for both, that a second call answers the same and that the stored copy's names and sizes are unchanged.
 
 All nine need `playwright-core` (found through `NODE_PATH`) and its Chromium, or another one named by `CHROME`. CI never runs them: most need game files.
