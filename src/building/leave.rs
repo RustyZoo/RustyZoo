@@ -261,8 +261,8 @@ pub(crate) fn show(world: &mut World, at: usize, unit: &mut Unit) {
 }
 
 /// Guest buildings 6.7: the user at position `at` of the entity list is put at the exit of its
-/// slot ([`exit_of`]), on the ground there with its own facing, and shown. With no exit it is
-/// only taken off its tile's unit list (6.7.1): it stays where it is, hidden or not, and false is
+/// slot ([`exit_of`]), on the ground there (in a tank at the height of the exit, 6.7 point 4) with
+/// its own facing, and shown. With no exit it is only taken off its tile's unit list (6.7.1): it stays where it is, hidden or not, and false is
 /// returned.
 pub(crate) fn put_out(
     world: &mut World,
@@ -283,9 +283,17 @@ pub(crate) fn put_out(
         world.unlist_unit(at);
         return false;
     };
-    let z = (world.tile_index(x.div_euclid(64), y.div_euclid(64))).map_or(z, |t| {
-        ground_height(&world.zoo.tiles[t], x.rem_euclid(64), y.rem_euclid(64))
-    });
+    let base = e.common.as_ref().map_or(z, |c| c.z);
+    let rise = match kind.uses_exit {
+        true => kind.slots[slot].exit_height,
+        false => 0,
+    };
+    let z = match world.tile_index(x.div_euclid(64), y.div_euclid(64)) {
+        Some(t) if world.tank_at(t).is_none() => {
+            ground_height(&world.zoo.tiles[t], x.rem_euclid(64), y.rem_euclid(64))
+        }
+        _ => base.saturating_add(rise),
+    };
     unit.hidden = false;
     world.place_unit(at, (x, y, z), facing);
     true

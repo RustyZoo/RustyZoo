@@ -8,8 +8,8 @@ use crate::zoo::Entity;
 /// The place a user of slot `slot` of the building is put at when it leaves by force or by the
 /// exit (guest buildings 6.3, 6.7): the slot's exit for a type whose users use it, else the first
 /// entrance, whose place passes [`fits`]. `who` is the animal that leaves, which its own place
-/// rules apply to too (6.3 point 5), its exhibit being the one of the tile it stands on; `None`
-/// for a guest. `None` when there is none, and the slot cannot be used.
+/// rules apply to too (6.3 point 5), its exhibit being its `home`, else the one of the tile it
+/// stands on; `None` for a guest. `None` when there is none, and the slot cannot be used.
 pub(crate) fn exit_of(
     world: &World,
     e: &Entity,
@@ -18,10 +18,10 @@ pub(crate) fn exit_of(
     who: Option<&Species>,
 ) -> Option<Point> {
     let s = kind.slots.get(slot)?;
-    let home = who
-        .and_then(|w| w.tile)
-        .and_then(|(x, y)| world.tile_index(x, y))
-        .and_then(|t| world.exhibits().region(t));
+    let home = who.and_then(|w| {
+        let here = || world.tile_index(w.tile?.0, w.tile?.1);
+        w.home.or_else(|| world.exhibits().region(here()?))
+    });
     let exempt = kind.name_id == SHELTER_OF_ANY_EXHIBIT;
     let animal = |t: usize| who.is_none_or(|w| animal_place(world, t, w, home, exempt));
     match kind.uses_exit {
@@ -50,7 +50,7 @@ fn fits(world: &World, (x, y): Point, exit: Option<&Slot>, animal: &dyn Fn(usize
 }
 
 /// Guest buildings 6.3 point 5, the place of an animal on tile `t`: in its own exhibit, which is
-/// the exhibit of the tile it stands on (`home`) unless the type is `exempt`; not a large animal on
+/// `home`, unless the type is `exempt`; not a large animal on
 /// a tile that is not flat or raised along one side (the path shapes of placing 5.3); and not water
 /// for a non-swimmer.
 fn animal_place(world: &World, t: usize, who: &Species, home: Option<u32>, exempt: bool) -> bool {
