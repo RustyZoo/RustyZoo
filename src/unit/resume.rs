@@ -5,7 +5,7 @@
 //! start, duration) and the 3D target name, whatever the task (behaviours 4.7), and the frightened
 //! flag and the kept predator.
 
-use crate::goal::{ENTER_BUILDING, EXIT_BUILDING, USE, stop_use};
+use crate::goal::{BUILDING, ENTER_BUILDING, EXIT_BUILDING, USE, stop_use};
 use crate::unit::Part;
 use crate::world::World;
 use crate::zoo::UnitBlock;
@@ -26,6 +26,27 @@ fn building_on(world: &World, t: usize) -> Option<usize> {
     (0..world.zoo.entities.len())
         .find(|e| is(e) && anchored(e))
         .or_else(|| (0..4).filter_map(|q| world.quadrant(t, q)).find(is))
+}
+
+/// The building a guest's block aims at and the need being served (guest buildings 4.3). The building
+/// is the one under the point stored inside the tile, two benches sharing one, else any of the tile.
+/// A block whose target id names another building comes from an engine that wrote the id but kept
+/// the tile, need and entrance it was loaded with: the id wins, with no need, so the walk ends.
+fn guest_aim(world: &World, block: &UnitBlock) -> (Option<usize>, Option<&'static str>) {
+    let is = |e: &usize| world.zoo.entities[*e].class == "building";
+    let tile = world.tile_index(block.building[0], block.building[1]);
+    let under = tile
+        .filter(|_| block.w2 < 64 && block.w3 < 64)
+        .and_then(|t| world.quadrant(t, (block.w3 / 32 * 2 + block.w2 / 32) as usize))
+        .filter(is);
+    let stored = under.or_else(|| building_on(world, tile?));
+    let chain = u8::try_from(block.target.goal).is_ok_and(|t| BUILDING.contains(&t));
+    let named = (world.find(block.target.words[0])).filter(|e| chain && is(e));
+    if named.is_some() && named != stored {
+        return (named, None);
+    }
+    let need = crate::guest::NEED_LIST.get(usize::from(block.need));
+    (stored, need.copied())
 }
 
 /// Whether the record of building `b` lists the unit `id` as a user.
@@ -60,8 +81,8 @@ pub(crate) fn saved_way(world: &World, block: &UnitBlock) -> Way {
 /// Gives every loaded unit its saved set, path, pending set name, goal task with its target and
 /// the 3D target name (whatever the task); or stops it when its saved task is in a building and
 /// the stored tile of that building holds none (shown, goal reset, path emptied, set and pending
-/// name cleared). A unit whose building is there is the building's: its users pair decides
-/// ([`crate::building::users::restore`], which runs after this). An animal the building does not list
+/// name cleared). A user its building lists is the building's: its users pair decides
+/// ([`crate::building::users::restore`], which runs after this). A unit the building does not list
 /// yet goes on with its own record, the building its target.
 pub(crate) fn load(world: &mut World, now: u32) {
     for at in 0..world.zoo.entities.len() {
@@ -95,11 +116,15 @@ pub(crate) fn load(world: &mut World, now: u32) {
             .all(|&n| n >= 0)
             .then(|| world.tile_index(tile[0], tile[1]))
             .flatten();
-        let target = here.and_then(|t| building_on(world, t));
+        let guest = (world.zoo.entities[at].class == "guests").then(|| guest_aim(world, block));
+        let entrance = (block.p2[0], block.p2[1]);
+        let target = match guest {
+            Some((building, _)) => building,
+            None => here.and_then(|t| building_on(world, t)),
+        };
         let target_id = target.and_then(|b| Some(world.zoo.entities[b].common.as_ref()?.id));
-        // An animal on its way into the building is no user yet: its own record takes it on.
-        let animal = world.zoo.entities[at].class == "animals";
-        let user = target.is_some_and(|b| !animal || listed(world, b, id));
+        // A unit on its way into the building is no user yet: its own record takes it on.
+        let user = target.is_some_and(|b| listed(world, b, id));
         // The heal hold is the base block's first byte (staff 7.7, zoo format 6.14).
         if let Some(unit) = world.units.get_mut(id) {
             (unit.held, unit.show, unit.trick) = (held, show, trick);
@@ -115,6 +140,12 @@ pub(crate) fn load(world: &mut World, now: u32) {
                 a.building = target_id.unwrap_or(0);
                 // The file has no entrance: the walk saved ends on its tile or the one before.
                 a.entrance = (goal.target[0], goal.target[1]);
+            }
+            if let (Part::Guest(g), Some((_, need))) = (&mut unit.part, guest) {
+                // With no need no building takes it: the goal ends. One sent out has none.
+                let aims = need.is_some() || task == Some(EXIT_BUILDING);
+                g.building = target_id.filter(|_| aims).unwrap_or(0);
+                (g.need, g.entrance) = (need, entrance);
             }
             // The position is read; the tile is the one under it (shows 32.2 point 6, staff 19
             // point 3): nothing is claimed by it.
