@@ -524,8 +524,7 @@ impl Painter {
 
     /// The picture `picture` as an element shows it from its top left corner, made `height` pixels
     /// high by repeating its second quarter; `None` when it is that high already or `height` is
-    /// over the largest side. A transparent pixel
-    /// takes the colour `back`.
+    /// over the largest side. A transparent pixel takes the colour `back`.
     pub(crate) fn stretched(
         &mut self,
         pictures: &Pictures,

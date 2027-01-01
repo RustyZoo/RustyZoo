@@ -27,12 +27,20 @@ impl Build {
         self.selector
     }
 
-    /// The selector's value for the research panel, which has no selector in an install without
-    /// expansions: its list then shows everything.
+    /// The selector's value for the research panel, whose list on Mods is the one of All: no
+    /// category is a mod's to show.
     pub(crate) fn research_value(&self) -> i32 {
         match self.selector {
-            MODS if self.entries.len() == 1 => 0,
+            MODS => 0,
             value => value,
+        }
+    }
+
+    /// The text of the selector in the research panel: the one of All on Mods.
+    pub(crate) fn research_label(&self, ui: &Interface) -> String {
+        match self.selector {
+            MODS => ui.string(ALL),
+            _ => self.label(ui),
         }
     }
 

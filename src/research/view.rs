@@ -54,8 +54,7 @@ impl Branch {
 
 impl Tree {
     /// The categories of branch `b` the panel lists: those whose expansion is not off and, with
-    /// the selector on an expansion (`pick`, its value; 0 for All), those of that expansion (8.3),
-    /// or on Mods those of the mods.
+    /// the selector on an expansion (`pick`, its value; 0 for All), those of that expansion (8.3).
     pub(crate) fn listed(&self, b: usize, pick: i32) -> Vec<usize> {
         let categories = self.branches.get(b).map_or(&[][..], |b| &b.categories);
         let shown = categories.iter().enumerate();
@@ -64,7 +63,6 @@ impl Tree {
                 !c.skipped(&self.off)
                     && match pick {
                         0 => true,
-                        crate::build::MODS => c.modded,
                         _ => c.expansion.checked_add(1) == Some(pick),
                     }
             })

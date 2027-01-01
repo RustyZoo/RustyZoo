@@ -2311,6 +2311,26 @@ fn the_mods_row_is_the_last_and_lists_only_what_the_mods_bring() {
 }
 
 #[test]
+fn on_mods_the_research_panel_lists_and_says_what_it_does_on_all() {
+    let (ui, _vfs, _install) = interface("mods-research");
+    let category = |expansion| crate::research::Category {
+        expansion,
+        ..Default::default()
+    };
+    let tree = crate::research::Tree {
+        branches: vec![crate::research::Branch {
+            categories: [0, 1, 3].map(category).to_vec(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let build = mods_selector(4);
+    assert_eq!(build.value(), 4);
+    assert_eq!(tree.listed(0, build.research_value()), tree.listed(0, 0));
+    assert_eq!(build.research_label(&ui), "All");
+}
+
+#[test]
 fn an_expansion_a_scenario_turns_off_is_off_on_mods_too() {
     let (mut ui, vfs, _install) = interface("mods-off");
     let ((cat, _), mut log) = (modded(), vec![]);
@@ -2363,7 +2383,7 @@ fn without_expansions_the_title_switches_between_all_and_mods() {
             build.selected(&mut ui, &vfs, &cat, id, &mut log);
         }
         assert_eq!((build.list.clone(), text(&ui, 3204)), (list, title.into()));
-        assert_eq!(build.research_value(), 0, "its panel has no selector");
+        assert_eq!(build.research_value(), 0, "its panel lists all");
     }
     // Without mods the title stays a text.
     let (mut ui, vfs, _install) = interface_of("mods-title-none", false);

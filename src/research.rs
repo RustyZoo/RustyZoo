@@ -84,8 +84,6 @@ pub(crate) struct Category {
     /// `helpid`: the string of the tooltip of its row.
     pub help: i32,
     pub expansion: i32,
-    /// Its file is a mod's, not one that replaces a file of the game.
-    pub modded: bool,
     /// The tick of the panel; it starts set.
     pub tick: bool,
     pub programs: Vec<Program>,
@@ -670,7 +668,6 @@ impl Category {
             name: int(section, "name", 0),
             help: int(section, "helpid", 0),
             expansion: int(section, "expansion", 0),
-            modded: vfs.mod_owner(&String::from_utf8_lossy(path)).is_some(),
             tick: true,
             programs,
         })
