@@ -1,7 +1,7 @@
 //! The check of the mods, on small mods that the tests write themselves.
 
 use super::*;
-use crate::fixtures::TempDir;
+use crate::fixtures::{TempDir, streaming_zip};
 use crate::mods;
 use crate::pe::tests::library;
 
@@ -534,4 +534,47 @@ fn patches_that_change_nothing_or_break_a_file_are_found() {
     mods.write("C/food/none.cfg", b"[a]\nb=2\n");
     let got = lines(&run(&game, &mods, ""));
     assert!(!got.iter().any(|l| l.contains("food/none.cfg")), "{got:?}");
+}
+
+/// An ordinary archive of `files`.
+fn zip_of(files: &[(&str, &str)]) -> Vec<u8> {
+    use std::io::Write;
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for (name, content) in files {
+        zip.start_file(*name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(content.as_bytes()).unwrap();
+    }
+    zip.finish().unwrap().into_inner()
+}
+
+#[test]
+fn an_archive_written_in_streaming_mode_is_said_once_for_its_mod_and_is_no_error() {
+    let (game, mods) = (game(), TempDir::new("mc-streaming"));
+    let definition = definition(5000, "");
+    let files = [
+        ("food_zeb.cfg", "[food]\nzeb = food/zeb.cfg\n"),
+        ("food/zeb.cfg", definition.as_str()),
+        (
+            "food/zeb/idle/idle.ani",
+            "[animation]\ndir0=food\ndir1=zeb\nanimation=spr\n",
+        ),
+        ("food/zeb/spr", "sprite"),
+    ];
+    let said = "written in streaming mode: the 2001 game cannot read it, this game can";
+    // An archive, and a folder with two archives: one line each. Nothing else is wrong.
+    mods.write("Zebras.zip", &streaming_zip(&files));
+    mods.write("Folder/a.zip", &streaming_zip(&files[..1]));
+    mods.write("Folder/b.ztd", &streaming_zip(&files[1..]));
+    mods.write("Plain.zip", &zip_of(&files));
+    let report = run(&game, &mods, "-Plain.zip");
+    let got = lines(&report);
+    assert_eq!(
+        got,
+        [format!("Folder: {said}"), format!("Zebras: {said}")],
+        "{got:?}"
+    );
+    assert!(report.findings.iter().all(|f| !f.is_error()));
+    // The same files in an ordinary archive say nothing.
+    assert!(lines(&run(&game, &mods, "-Zebras.zip|-Folder")).is_empty());
 }

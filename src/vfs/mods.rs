@@ -6,9 +6,10 @@
 //! out with one warning that names it, and the game goes on.
 
 use std::collections::HashMap;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
-use super::{Failure, Source, Vfs, index_directory, normalise, open_archive};
+use super::{Failure, Source, Vfs, index_directory, le16, le32, normalise, open_archive};
 
 /// The archives directly in a folder (`files` is its index), the greatest lower-cased name first.
 pub(super) fn archives_of(files: &HashMap<String, PathBuf>) -> Vec<PathBuf> {
@@ -41,11 +42,30 @@ pub struct Unusable {
 
 /// Opens the archive at `path` as the game does and says whether it can be used.
 pub fn check_archive(path: &Path) -> Result<(), Unusable> {
-    match open_archive(path, &mut Vec::new()) {
+    match open_archive(path, &mut Vec::new(), true) {
         Ok(_) => Ok(()),
         Err(Failure::Damaged(why)) => Err(Unusable { system: false, why }),
         Err(Failure::Stop(why) | Failure::System(why)) => Err(Unusable { system: true, why }),
     }
+}
+
+/// Whether the archive at `path` holds a member that the 2001 game cannot read because it was
+/// written in streaming mode (flag bit 3, sizes of 0 in its local header). This game reads it.
+pub fn is_streamed(path: &Path) -> bool {
+    let Ok(Source::Archive { members, .. }) = open_archive(path, &mut Vec::new(), true) else {
+        return false;
+    };
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return false;
+    };
+    members.values().any(|member| {
+        let mut header = [0u8; 30];
+        file.seek(SeekFrom::Start(member.offset))
+            .and_then(|_| file.read_exact(&mut header))
+            .is_ok()
+            && le16(&header, 6) & 8 != 0
+            && (le32(&header, 18) == 0 || le32(&header, 22) == 0)
+    })
 }
 
 impl Vfs {
@@ -131,7 +151,7 @@ impl Vfs {
 
     /// Whether the archive was added.
     fn add_archive(&mut self, name: &str, path: &Path, kept: &mut usize) -> bool {
-        match open_archive(path, &mut self.warnings) {
+        match open_archive(path, &mut self.warnings, true) {
             Ok(mut source) => {
                 if let Source::Archive { members, .. } = &mut source {
                     members.retain(|name, _| !is_macos_note(name));

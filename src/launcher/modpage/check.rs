@@ -127,6 +127,7 @@ fn of_report(report: &Report) -> Vec<(String, Problem)> {
             | Finding::GoalOrder { .. }
             | Finding::IdlePatch { .. }
             | Finding::NewKeys { .. }
+            | Finding::Streamed { .. }
             | Finding::TextEnding { .. } => {}
         }
     }

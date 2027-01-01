@@ -17,7 +17,9 @@ use crate::config::Config;
 use crate::entity::{Catalogue, EntityType, is_of_class, is_registry, who};
 use crate::mods::Mod;
 use crate::strings::{StringTables, is_user_id};
-use crate::vfs::{Vfs, check_archive, is_archive, is_macos_note, normalise, patch_target};
+use crate::vfs::{
+    Vfs, check_archive, is_archive, is_macos_note, is_streamed, normalise, patch_target,
+};
 pub use hints::Hint;
 
 /// The longest path of a picture the original takes (entity-types 9.2, `mods` 18).
@@ -140,6 +142,9 @@ pub enum Finding {
     /// Sections (`<file> [<section>]`) and keys (`<file> [<section>] <key>`) of patches that the
     /// file they change does not have: they are added, which may be a slip.
     NewKeys { name: String, keys: Vec<String> },
+    /// An archive of the mod written in streaming mode (a Mac's ZIP file): this game reads it, the
+    /// 2001 game cannot.
+    Streamed { name: String },
     /// Files with `.txt` after an ending that the game reads.
     TextEnding { name: String, files: Vec<String> },
     /// Added types with the same three names: only the first is used.
@@ -246,6 +251,11 @@ pub fn check(
             } else if empty {
                 report.findings.push(Finding::Empty { name });
             }
+        }
+        if mod_archives(m).iter().any(|(_, path)| is_streamed(path)) {
+            report
+                .findings
+                .push(Finding::Streamed { name: name.clone() });
         }
         let files_as_text = hints::text_endings(&all);
         if !files_as_text.is_empty() {
@@ -359,21 +369,27 @@ pub fn check(
     Ok(report)
 }
 
+/// The archives of the mod `m` that the game opens, each with its file name: the mod itself when it
+/// is an archive, else those directly in its folder.
+fn mod_archives(m: &Mod) -> Vec<(String, std::path::PathBuf)> {
+    if !m.folder {
+        return vec![(m.name.clone(), m.path.clone())];
+    }
+    let entries = std::fs::read_dir(&m.path).into_iter().flatten().flatten();
+    let paths = entries.map(|e| (e.file_name().to_string_lossy().into_owned(), e.path()));
+    (paths.filter(|(name, path)| is_archive(name) && !is_macos_note(name) && path.is_file()))
+        .collect()
+}
+
 /// What the mod `m` holds that cannot be read, each with why: the archives of a folder that the
 /// game leaves out, then the definition files of `held` that the copy of the mod (`vfs`) gives no
 /// text for.
 fn damaged(m: &Mod, vfs: &Vfs, held: &BTreeSet<String>) -> Vec<(String, String)> {
-    let mut bad = Vec::new();
-    if m.folder {
-        let entries = std::fs::read_dir(&m.path).into_iter().flatten().flatten();
-        let paths = entries.map(|e| (e.file_name().to_string_lossy().into_owned(), e.path()));
-        let archives =
-            paths.filter(|(name, path)| is_archive(name) && !is_macos_note(name) && path.is_file());
-        bad.extend(
-            archives.filter_map(|(name, path)| Some((name, check_archive(&path).err()?.why))),
-        );
-        bad.sort();
-    }
+    let mut bad: Vec<(String, String)> = mod_archives(m)
+        .into_iter()
+        .filter_map(|(name, path)| Some((name, check_archive(&path).err()?.why)))
+        .collect();
+    bad.sort();
     let read_by_keys = |n: &str| DEFINITIONS.iter().any(|e| n.ends_with(e));
     let definitions = (held.iter()).filter(|n| read_by_keys(patch_target(n).unwrap_or(n)));
     bad.extend(definitions.filter_map(|n| {
@@ -735,6 +751,10 @@ impl fmt::Display for Finding {
                     "sections or keys"
                 },
                 some(keys)
+            ),
+            Finding::Streamed { name } => write!(
+                f,
+                "{name}: written in streaming mode: the 2001 game cannot read it, this game can"
             ),
             Finding::TextEnding { name, files } => write!(
                 f,

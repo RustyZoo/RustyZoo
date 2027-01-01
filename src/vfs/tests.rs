@@ -9,6 +9,7 @@ use crate::fixtures::TempDir;
 mod mods;
 mod patches;
 mod player_mods;
+mod streaming;
 
 impl TempDir {
     /// Writes an archive whose members are stored and deflated alternately.
