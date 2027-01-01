@@ -132,11 +132,12 @@ impl App<'_> {
         let water = place::water(&types);
         let reset = self.sim.ai.animal_reset_interval;
         world.set_install(self.renderer.vfs(), water.clone(), reset);
+        // The show numbers come first: the load gives the animals their show lists.
+        world.units.show = crate::show::Params::load(self.renderer.vfs());
         self.sim.load(&mut world, self.renderer.catalogue());
         self.sim
             .fences_loaded(&mut world, self.renderer.catalogue());
         self.settle_units(&mut world);
-        world.units.show = crate::show::Params::load(self.renderer.vfs());
         let exhibits = world.exhibits().list().len();
         // The terrain brush starts at the size the file stores (terrain editing 4.1); a size
         // outside 1 to 5 leaves the default.
