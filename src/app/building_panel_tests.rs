@@ -187,7 +187,14 @@ fn the_panel_of_a_building_that_charges_nothing_follows_its_figures_every_5_s() 
             guests: [3, 2, 9],
             ..crate::building::Live::new(&kind)
         };
-        s.app.game.as_mut().unwrap().world.units.buildings.insert(hall, live);
+        s.app
+            .game
+            .as_mut()
+            .unwrap()
+            .world
+            .units
+            .buildings
+            .insert(hall, live);
         // Not at once, but within 5 s.
         (0..50).for_each(|_| _ = s.pass(&[]));
         assert_eq!(text(s, 4662), "0");
