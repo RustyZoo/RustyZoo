@@ -493,7 +493,7 @@ fn removing_an_animal_that_never_joined_makes_an_empty_record_and_a_land_animal_
 }
 
 #[test]
-fn the_animals_of_a_loaded_zoo_join_the_show_in_file_order_with_the_first_step() {
+fn the_animals_of_a_loaded_zoo_join_the_show_in_file_order_when_settled() {
     let (w, cat) = world(&[(41, "dolphin", (7, 3)), (40, "dolphin", (6, 3))]);
     // The load places the entities in file order; the tiles would give 40 first.
     let mut loaded = World::new(w.zoo.clone(), shape);
@@ -503,10 +503,13 @@ fn the_animals_of_a_loaded_zoo_join_the_show_in_file_order_with_the_first_step()
     assert_eq!(loaded.zoo.shows.scripts.len(), 1);
 }
 
+/// An animal's id, type and tile.
+type Placed = (u32, &'static str, (i32, i32));
+
 /// A world holding the show of the dolphins in `animals`, saved in the state `set` gives and
 /// opened again (the unit lists are not stored) without the animals `gone`, then loaded by a sim.
 fn reopened(
-    (animals, gone): (&[(u32, &str, (i32, i32))], &[u32]),
+    (animals, gone): (&[Placed], &[u32]),
     set: impl FnOnce(&mut crate::zoo::ShowInfo),
 ) -> (World, Catalogue) {
     let (made, cat) = world(animals);
@@ -523,7 +526,7 @@ fn reopened(
     zoo.entities
         .retain(|e| !id(e).is_some_and(|i| gone.contains(&i)));
     let mut loaded = World::new(zoo, shape);
-    loaded.units.show = w.units.show.clone();
+    loaded.units.show = w.units.show;
     let mut sim = crate::sim::Sim::new(b"");
     sim.set_seed(1);
     sim.start_game(64, crate::zoo::Clocks::default());
