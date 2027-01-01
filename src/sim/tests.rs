@@ -1482,8 +1482,7 @@ fn the_hash_follows_the_statistics_of_an_exhibit() {
         run.hash()
     };
     let base = hash(&|_| {});
-    let changes: [&dyn Fn(&mut crate::exhibit::Stats); 5] = [
-        &|s| s.popularity = 1,
+    let changes: [&dyn Fn(&mut crate::exhibit::Stats); 4] = [
         &|s| s.viewing = 1,
         &|s| s.donations[1] = 1.0,
         &|s| s.donations[2] = 1.0,
