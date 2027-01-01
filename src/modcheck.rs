@@ -17,7 +17,7 @@ use crate::config::Config;
 use crate::entity::{Catalogue, EntityType, is_of_class, is_registry, who};
 use crate::mods::Mod;
 use crate::strings::{StringTables, is_user_id};
-use crate::vfs::{Vfs, check_archive, is_archive, normalise};
+use crate::vfs::{Vfs, check_archive, is_archive, normalise, patch_target};
 
 /// The longest path of a picture the original takes (entity-types 9.2, `mods` 18).
 const MAX_PICTURE_PATH: usize = 63;
@@ -41,6 +41,8 @@ pub struct ModSummary {
     pub files: usize,
     /// How many of its files have the name of a file of the game.
     pub replaces: usize,
+    /// How many of its files are patches, which change some keys of a file.
+    pub patches: usize,
 }
 
 /// What kind of file two mods share.
@@ -52,6 +54,17 @@ pub enum Clash {
     Definition,
     /// Any other file: pictures, sounds.
     Other,
+}
+
+/// Why a patch changes nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Idle {
+    /// Neither the game nor a mod that is on has the file it patches.
+    NoFile,
+    /// It holds no section.
+    NoSection,
+    /// The file it patches is not one that is read by sections and keys.
+    Kind,
 }
 
 /// What is wrong with a definition file of a mod.
@@ -106,6 +119,18 @@ pub enum Finding {
     SameFile {
         mods: Vec<String>,
         clash: Clash,
+        files: Vec<String>,
+    },
+    /// Keys that the patches of two or more mods give different values, the first mod's winning.
+    /// Each key is `<file> [<section>] <key>`.
+    SameKey {
+        mods: Vec<String>,
+        keys: Vec<String>,
+    },
+    /// Patches that change nothing.
+    IdlePatch {
+        name: String,
+        why: Idle,
         files: Vec<String>,
     },
     /// Added types with the same three names: only the first is used.
@@ -194,6 +219,7 @@ pub fn check(
             name: name.clone(),
             files: all.len(),
             replaces: held.iter().filter(|n| base_names.contains(*n)).count(),
+            patches: held.iter().filter(|n| patch_target(n).is_some()).count(),
         });
         if used {
             let bad = damaged(m, &vfs, &held);
@@ -218,7 +244,11 @@ pub fn check(
     // The first mod that holds a name is the one the game reads it from.
     let file_owner = |name: &str| files.iter().position(|held| held.contains(name));
 
+    // The mod to blame for a definition: the one it comes from, else the first that patches it.
+    let changed_by = |name: &str| file_owner(name).or_else(|| file_owner(&format!("{name}.patch")));
+
     let registries = same_files(&alone, &files, &names, &mut report);
+    patches::check(with, &alone, &files, &names, &mut report);
 
     // The types: what each mod adds, and what the game makes of them all.
     let (base_cat, cat) = (
@@ -271,7 +301,7 @@ pub fn check(
     let mut old = BTreeSet::new();
     let mut seen = BTreeMap::new();
     for ty in &base_cat.types {
-        if ty.file.as_deref().and_then(file_owner).is_some() {
+        if ty.file.as_deref().and_then(changed_by).is_some() {
             for p in problems(base, &base_cat, ty, &mut seen) {
                 old.insert((key(ty), p.kind()));
             }
@@ -280,7 +310,7 @@ pub fn check(
     let mut found: BTreeMap<(usize, String), BTreeMap<_, Problem>> = BTreeMap::new();
     let mut seen = BTreeMap::new();
     for ty in &cat.types {
-        let Some((file, i)) = (ty.file.as_deref()).and_then(|f| Some((f, file_owner(f)?))) else {
+        let Some((file, i)) = (ty.file.as_deref()).and_then(|f| Some((f, changed_by(f)?))) else {
             continue;
         };
         // A file that cannot be read is said to be so, not what it seems to lack.
@@ -327,7 +357,8 @@ fn damaged(m: &Mod, vfs: &Vfs, held: &BTreeSet<String>) -> Vec<(String, String)>
         );
         bad.sort();
     }
-    let definitions = (held.iter()).filter(|n| DEFINITIONS.iter().any(|e| n.ends_with(e)));
+    let read_by_keys = |n: &str| DEFINITIONS.iter().any(|e| n.ends_with(e));
+    let definitions = (held.iter()).filter(|n| read_by_keys(patch_target(n).unwrap_or(n)));
     bad.extend(definitions.filter_map(|n| {
         let read = vfs.read(n).map_err(|e| e.to_string());
         let why = read.and_then(|b| Config::parse(&b).map_err(|e| e.to_string()));
@@ -346,7 +377,8 @@ fn same_files(
 ) -> Vec<Vec<usize>> {
     let mut owners: BTreeMap<&String, Vec<usize>> = BTreeMap::new();
     for (i, held) in files.iter().enumerate() {
-        held.iter()
+        // The patches of one file are all used.
+        (held.iter().filter(|n| patch_target(n).is_none()))
             .for_each(|n| owners.entry(n).or_default().push(i));
     }
     let mut groups: BTreeMap<(Vec<usize>, Clash), Vec<String>> = BTreeMap::new();
@@ -655,6 +687,26 @@ impl fmt::Display for Finding {
                     }
                 }
             }
+            Finding::SameKey { mods, keys } => write!(
+                f,
+                "{} {} change {} ({}): only {}'s values are used",
+                join(mods),
+                if mods.len() == 2 { "both" } else { "all" },
+                plural(keys.len(), "key"),
+                some(keys),
+                mods[0]
+            ),
+            Finding::IdlePatch { name, why, files } => write!(
+                f,
+                "{name}: {} without effect ({}): {}",
+                plural(files.len(), "patch file"),
+                some(files),
+                match why {
+                    Idle::NoFile => "the file to change is not in the game or in a mod that is on",
+                    Idle::NoSection => "it holds no [section]",
+                    Idle::Kind => "this kind of file cannot be patched",
+                }
+            ),
             Finding::SameType { mods, types } => write!(
                 f,
                 "{}: {} with the same class, type and subtype names as another ({}): only the first is used",
@@ -733,6 +785,8 @@ impl fmt::Display for Problem {
         }
     }
 }
+
+mod patches;
 
 #[cfg(test)]
 mod tests;

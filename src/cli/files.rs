@@ -18,17 +18,16 @@ pub fn which(vfs: Vfs, member: &str) -> Result<(), CliError> {
     if copies.is_empty() {
         return Err(format!("no such member: {member}").into());
     }
+    let kind = |copy: &vfs::Location| match copy.in_archive {
+        true => "archive",
+        false => "loose file",
+    };
     let mut out = io::BufWriter::new(io::stdout().lock());
     let written = copies
         .iter()
         .enumerate()
         .try_for_each(|(i, copy)| {
             let label = if i == 0 { "supplied by" } else { "shadowed" };
-            let kind = if copy.in_archive {
-                "archive"
-            } else {
-                "loose file"
-            };
             let empty = if copy.size == 0 && !copy.in_archive {
                 ", empty: reading fails"
             } else {
@@ -36,10 +35,17 @@ pub fn which(vfs: Vfs, member: &str) -> Result<(), CliError> {
             };
             writeln!(
                 out,
-                "{label:<11} {kind} {} ({} bytes{empty})",
+                "{label:<11} {} {} ({} bytes{empty})",
+                kind(copy),
                 escape(&copy.path.to_string_lossy()),
                 copy.size
             )
+        })
+        .and_then(|()| {
+            vfs.patches_of(member).iter().try_for_each(|patch| {
+                let (path, size) = (escape(&patch.path.to_string_lossy()), patch.size);
+                writeln!(out, "patched by  {} {path} ({size} bytes)", kind(patch))
+            })
         })
         .and_then(|()| out.flush());
     ignore_closed_pipe(written)
@@ -281,7 +287,9 @@ pub fn mods_report(
     keep: usize,
 ) -> Result<modcheck::Report, CliError> {
     let base = open_keeping(install, &[], false, Some(keep))?;
-    let with = open_keeping(install, &mods::enabled(on), false, Some(keep))?;
+    let mut with = open_keeping(install, &mods::enabled(on), false, Some(keep))?;
+    // The check says itself which patches cannot be read.
+    with.apply_patches();
     Ok(modcheck::check(&base, &with, on, name)?)
 }
 
@@ -302,8 +310,12 @@ pub fn check_mods(install: PathBuf) -> Result<(), CliError> {
             modcheck::plural(files, "file"),
             modcheck::plural(replaces, "file"),
         );
+        let patches = match m.patches {
+            0 => String::new(),
+            n => format!(", with {}", modcheck::plural(n, "patch file")),
+        };
         report.line(format_args!(
-            "{name}: {files}, replacing {replaces} of the game"
+            "{name}: {files}, replacing {replaces} of the game{patches}"
         ));
     }
     let errors = found.findings.iter().filter(|f| f.is_error()).count();

@@ -26,7 +26,7 @@ use rustyzoo::vfs::Vfs;
 use rustyzoo::zoo::Zoo;
 
 use super::boot::boot;
-use crate::cli::{CliError, Report};
+use crate::cli::{CliError, Report, apply_patches};
 
 pub(crate) mod gamefiles;
 
@@ -581,7 +581,7 @@ fn crash_test() {
 /// Plays `member`, or, without one, starts up to the main menu, where `open` is the saved game of
 /// the command line (main menu 3.5 point 4).
 pub fn run(
-    vfs: &Vfs,
+    vfs: &mut Vfs,
     member: Option<&str>,
     open: Option<&str>,
     words: &[&str],
@@ -596,15 +596,14 @@ pub fn run(
         return Err(CliError::Usage);
     }
     let read = |file: &str| std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"));
-    let (logged, size, seeds, logged_profile) = match &flags.replay {
-        Some(file) => {
-            let log = read(file)?;
+    let log = flags.replay.as_deref().map(read).transpose()?;
+    let (logged, size, seeds, logged_profile) = match (&log, &flags.replay) {
+        (Some(log), Some(file)) => {
             let (size, (passes, seeds, profile)) =
-                replay(&log).map_err(|e| format!("{file}: {e}"))?;
-            gamefiles::check(&log, vfs);
+                replay(log).map_err(|e| format!("{file}: {e}"))?;
             (Some(passes), Some(size), seeds, Some(profile))
         }
-        None => (None, flags.size, Vec::new(), None),
+        _ => (None, flags.size, Vec::new(), None),
     };
     // A replay repeats the profile of its log. The setting of the tests' machine is not read.
     let setting = userdir::dir()
@@ -612,6 +611,14 @@ pub fn run(
         .and_then(|d| userdir::setting(&d, profile::SECTION, profile::KEY));
     let profile =
         logged_profile.unwrap_or_else(|| profile::resolve(flags.profile, setting.as_deref()));
+    // Nothing of the game is read before this: the profile of a run never changes afterwards.
+    if profile == Profile::Enhanced {
+        apply_patches(vfs);
+    }
+    let vfs = &*vfs;
+    if let Some(log) = &log {
+        gamefiles::check(log, vfs);
+    }
     let commands = match &flags.script {
         Some(file) => script(&read(file)?)?,
         None => Vec::new(),
