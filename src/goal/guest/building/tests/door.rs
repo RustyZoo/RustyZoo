@@ -29,11 +29,20 @@ fn until_task(s: &mut Sim, cat: &Catalogue, w: &mut World, money: &mut Money, t:
     panic!("task {t} not reached, at {}", task(w));
 }
 
+/// A guest that comes to rest (need `energy`), four tiles from a free bench: its walk is cut at once.
+fn resting() -> (Catalogue, World) {
+    let (cat, mut w) = (types(), zoo_of(Some("bench")));
+    if let Part::Guest(g) = &mut w.units.get_mut(1).unwrap().part {
+        (g.countdowns, g.saw_animal) = ([1000; 11], 1000);
+    }
+    with_cx(&cat, &mut w, |cx| cx.seek("energy"));
+    (cat, w)
+}
+
 #[test]
-fn the_walk_to_a_table_ends_a_tile_short_and_the_last_tile_is_walked_on_its_own() {
-    let (cat, mut w, mut money) = (types(), zoo_with(true), Money::default());
+fn the_walk_to_a_bench_ends_a_tile_short_and_the_last_tile_is_walked_on_its_own() {
+    let ((cat, mut w), mut money) = (resting(), Money::default());
     let mut s = game();
-    holding(&mut w);
     until_task(&mut s, &cat, &mut w, &mut money, GO);
     let door = entrance(&w);
     until_task(&mut s, &cat, &mut w, &mut money, ENTRANCE);
@@ -75,10 +84,9 @@ fn a_guest_on_the_entrance_tile_is_done_with_both_walks_at_once_and_enters_witho
 }
 
 #[test]
-fn a_table_taken_while_the_guest_walks_refuses_it_before_the_entrance_tile_and_sends_nobody_out() {
-    let (cat, mut w, mut money) = (types(), zoo_with(true), Money::default());
+fn a_bench_taken_while_the_guest_walks_refuses_it_before_the_entrance_tile_and_sends_nobody_out() {
+    let ((cat, mut w), mut money) = (resting(), Money::default());
     let mut s = game();
-    holding(&mut w);
     until_task(&mut s, &cat, &mut w, &mut money, GO);
     let door = entrance(&w);
     // Another guest sits in the only seat.
@@ -137,4 +145,29 @@ fn every_start_of_the_building_chain_replaces_a_set_that_cannot_be_interrupted()
             );
         });
     }
+}
+
+#[test]
+fn an_eater_is_in_the_entrance_walk_within_two_updates_at_its_starting_tile_and_walks_the_whole_way()
+ {
+    let (cat, mut w, mut money) = (types(), zoo_with(true), Money::default());
+    let mut s = game();
+    holding(&mut w);
+    with_cx(&cat, &mut w, |cx| cx.set_task(crate::goal::EAT, 4, 0, None));
+    let start = tile(&w);
+    let mut seen = vec![];
+    for _ in 0..30 {
+        run(&mut s, &cat, &mut w, &mut money, 1, "never");
+        if seen.last() != Some(&task(&w)) {
+            seen.push(task(&w));
+        }
+        if task(&w) == ENTRANCE {
+            break;
+        }
+    }
+    assert_eq!(seen.last(), Some(&ENTRANCE), "{seen:?}");
+    assert_eq!(tile(&w), start);
+    // The last walk goes to the entrance tile itself, in one piece.
+    until_task(&mut s, &cat, &mut w, &mut money, ENTER_BUILDING);
+    assert_eq!(tile(&w), entrance(&w));
 }

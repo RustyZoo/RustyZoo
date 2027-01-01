@@ -15,14 +15,18 @@ impl Cx<'_, '_> {
         self.record().done = true;
     }
 
-    /// 0x6b complete: with a place to eat the guest goes there; else it stands to eat.
+    /// 0x6b complete: with a place to eat the guest goes there; else it stands to eat. The 0x66 the
+    /// step sets is done before its first update, so it completes where the guest stands and the
+    /// whole way is walked in 0x67 (goals 11.4.1).
     pub(in crate::goal) fn eat_done(&mut self) {
         let b = self.target().0;
-        if b == 0 || !self.head_for(b, "eat") {
-            self.reset();
-            if let Some(g) = self.guest() {
-                g.stand = true;
-            }
+        if b != 0 && self.head_for(b, "eat") {
+            self.record().done = true;
+            return;
+        }
+        self.reset();
+        if let Some(g) = self.guest() {
+            g.stand = true;
         }
     }
 
