@@ -50,9 +50,10 @@ use std::io::{self, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use flate2::read::DeflateDecoder;
-
 use crate::config::{Config, MAX_INPUT_LEN, TooLarge};
+#[cfg(test)]
+use member::deflate_limit;
+use member::read_member;
 use mods::archives_of;
 pub(crate) use mods::is_macos_note;
 pub use mods::{Unusable, check_archive, is_archive, is_streamed};
@@ -578,11 +579,6 @@ fn buffer(size: u64) -> Result<Vec<u8>, Failure> {
     Ok(data)
 }
 
-/// The most that deflate can expand its input: 1032 to 1, plus a little for the framing.
-fn deflate_limit(compressed: u64) -> u64 {
-    compressed * 1032 + 64
-}
-
 const LOCAL_SIGNATURE: [u8; 4] = *b"PK\x03\x04";
 const CENTRAL_SIGNATURE: [u8; 4] = *b"PK\x01\x02";
 const END_SIGNATURE: [u8; 4] = *b"PK\x05\x06";
@@ -594,94 +590,6 @@ fn le16(bytes: &[u8], at: usize) -> u16 {
 
 fn le32(bytes: &[u8], at: usize) -> u32 {
     u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
-}
-
-/// Reads a member by its local header, like the game: the sizes, method and flags there decide,
-/// not those of the central directory.
-///
-/// With `streaming` (an archive of a mod) a member whose local header has flag bit 3, written in
-/// streaming mode, which the game cannot read, is read with the sizes of the central directory. They
-/// are as untrusted as the others: the same limits apply, and a member that is shorter or longer
-/// than they say is damaged.
-fn read_member(file: &mut File, member: &Member, streaming: bool) -> Result<Vec<u8>, Failure> {
-    let length = file.metadata().map_err(io_failure)?.len();
-    file.seek(SeekFrom::Start(member.offset))
-        .map_err(io_failure)?;
-    let mut header = [0u8; 30];
-    file.read_exact(&mut header).map_err(io_failure)?;
-    if header[..4] != LOCAL_SIGNATURE {
-        return Err(Failure::Damaged("bad local header".to_string()));
-    }
-    let (flags, method) = (le16(&header, 6), le16(&header, 8));
-    let (mut compressed, mut size) = (le32(&header, 18) as u64, le32(&header, 22) as u64);
-    let skip = le16(&header, 26) as u64 + le16(&header, 28) as u64;
-    if flags & 1 != 0 {
-        return Err(Failure::Stop("the member is encrypted".to_string()));
-    }
-    if method != 0 && method != 8 {
-        return Err(Failure::Stop(format!("unsupported method {method}")));
-    }
-    let streamed = streaming && flags & 8 != 0;
-    if streamed {
-        (compressed, size) = (member.compressed, member.size);
-        if compressed == 0 || (method == 0 && compressed != size) {
-            return Err(Failure::Damaged(
-                "its sizes in the central directory do not fit".to_string(),
-            ));
-        }
-    } else if compressed == 0 || size == 0 {
-        let streamed = if flags & 8 != 0 {
-            " (written in streaming mode: the sizes follow the data, and the original cannot read it)"
-        } else {
-            ""
-        };
-        return Err(Failure::Stop(format!(
-            "its local header declares size 0{streamed}"
-        )));
-    }
-    check_size(size)?;
-    if member.offset + 30 + skip + compressed > length {
-        return Err(Failure::Damaged(
-            "its data runs past the end of the file".to_string(),
-        ));
-    }
-    if method == 8 && size > deflate_limit(compressed) {
-        return Err(Failure::Damaged(
-            "it declares more bytes than its data can inflate to".to_string(),
-        ));
-    }
-    file.seek(SeekFrom::Current(skip as i64))
-        .map_err(io_failure)?;
-    let raw = file.take(compressed);
-    let mut data = buffer(size)?;
-    // `take` keeps a lying header from producing more than the declared size.
-    if method == 0 {
-        raw.take(size).read_to_end(&mut data)
-    } else {
-        let mut inflated = DeflateDecoder::new(raw);
-        (&mut inflated)
-            .take(size)
-            .read_to_end(&mut data)
-            .and_then(|n| {
-                // A size of the central directory that is too small would cut the member short.
-                let more = if streamed {
-                    inflated.read(&mut [0u8])?
-                } else {
-                    0
-                };
-                if more != 0 {
-                    return Err(io::Error::from(io::ErrorKind::InvalidData));
-                }
-                Ok(n)
-            })
-    }
-    .map_err(io_failure)?;
-    if data.len() as u64 != size {
-        return Err(Failure::Damaged(
-            "it is shorter than its declared size".to_string(),
-        ));
-    }
-    Ok(data)
 }
 
 /// Accepts the ZIP file or says why not, and indexes its members.
@@ -917,6 +825,7 @@ fn index_directory(root: &Path, warnings: &mut Vec<String>) -> HashMap<String, P
 
 #[cfg(test)]
 mod counts;
+mod member;
 mod mods;
 mod patches;
 mod path;
