@@ -30,7 +30,7 @@ fn until_task(s: &mut Sim, cat: &Catalogue, w: &mut World, money: &mut Money, t:
 }
 
 #[test]
-fn the_walk_to_a_table_ends_a_tile_short_and_the_last_tile_is_walked_in_0x67() {
+fn the_walk_to_a_table_ends_a_tile_short_and_the_last_tile_is_walked_on_its_own() {
     let (cat, mut w, mut money) = (types(), zoo_with(true), Money::default());
     let mut s = game();
     holding(&mut w);
@@ -49,7 +49,7 @@ fn the_walk_to_a_table_ends_a_tile_short_and_the_last_tile_is_walked_in_0x67() {
 }
 
 #[test]
-fn a_guest_on_the_entrance_tile_is_done_with_0x66_and_0x67_at_once_and_enters_without_waiting() {
+fn a_guest_on_the_entrance_tile_is_done_with_both_walks_at_once_and_enters_without_waiting() {
     let (cat, mut w, mut money) = (types(), zoo_with(true), Money::default());
     let mut s = game();
     holding(&mut w);
@@ -75,7 +75,7 @@ fn a_guest_on_the_entrance_tile_is_done_with_0x66_and_0x67_at_once_and_enters_wi
 }
 
 #[test]
-fn a_table_taken_while_the_guest_walks_refuses_it_before_the_entrance_tile_with_no_0x69() {
+fn a_table_taken_while_the_guest_walks_refuses_it_before_the_entrance_tile_and_sends_nobody_out() {
     let (cat, mut w, mut money) = (types(), zoo_with(true), Money::default());
     let mut s = game();
     holding(&mut w);
