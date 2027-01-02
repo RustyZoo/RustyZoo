@@ -699,6 +699,24 @@ fn the_enhanced_edge_band_is_symmetric_and_as_wide_as_mouse_scroll_threshold() {
 }
 
 #[test]
+fn the_smooth_speed_follows_the_keys_first_then_the_edge_and_their_steps() {
+    let mut c = camera(0, 0, (1888, -384), 1, BEACH);
+    (c.settings.mouse, c.settings.mouse_y) = (10, 20);
+    c.set_fixes(true);
+    let middle = Some((512, 384));
+    assert_eq!(c.scroll_speed((0, 0), middle), (0.0, 0.0));
+    assert_eq!(c.scroll_speed((0, 0), None), (0.0, 0.0));
+    assert_eq!(c.scroll_speed((-1, 1), middle), (-960.0, 960.0));
+    assert_eq!(c.scroll_speed((0, 0), Some((1023, 0))), (300.0, -600.0));
+    assert_eq!(c.scroll_speed((-1, 0), Some((1023, 0))), (-960.0, 0.0));
+    assert_eq!(
+        c.scroll_speed((0, 0), Some((1024, 0))),
+        (0.0, 0.0),
+        "outside"
+    );
+}
+
+#[test]
 fn the_enhanced_full_screen_band_is_never_narrower_than_two_pixels() {
     let beach = map(75, 75, 0);
     let start = (1888, -384);

@@ -35,6 +35,11 @@ impl<'a> App<'a> {
         self.timers.next_due(now)
     }
 
+    /// Whether a pass at `now` draws: what moves the view by itself moves it then, once a picture.
+    pub fn draw_due(&self, now: u64) -> bool {
+        self.timers.draw_due(now)
+    }
+
     /// Whether the last pass started the menu music again: the player plays it from the start.
     pub fn music_restarted(&self) -> bool {
         self.music_restarted

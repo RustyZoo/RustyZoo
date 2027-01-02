@@ -19,6 +19,16 @@ pub fn command(event: &Event) -> Option<Command> {
     }
 }
 
+/// The direction that the scroll keys among `held` ask for with `keymod`, -1, 0 or 1 on each axis:
+/// opposite keys cancel out.
+pub fn scroll_held(held: impl Iterator<Item = Scancode>, keymod: Mod) -> (i32, i32) {
+    let (x, y) = held.fold((0, 0), |at, key| match key_command(key, keymod) {
+        Some(Command::Scroll(x, y)) => (at.0 + x, at.1 + y),
+        _ => at,
+    });
+    (x.signum(), y.signum())
+}
+
 /// The command for the interface of one key-down: the keys its widgets read. Alt makes system
 /// keys (4.1). The map view's own keys are [`command`]'s.
 pub fn interface_command(event: &Event) -> Option<Command> {
@@ -188,6 +198,19 @@ mod tests {
             which: 0,
             raw: 0,
         })
+    }
+
+    #[test]
+    fn the_held_scroll_keys_add_up_and_ctrl_or_alt_makes_them_other_keys() {
+        use Scancode::{A, Down, Left, PageUp, Right, Up};
+        let held = |keys: &[Scancode], keymod| scroll_held(keys.iter().copied(), keymod);
+        assert_eq!(held(&[], Mod::NOMOD), (0, 0));
+        assert_eq!(held(&[A, Left], Mod::NOMOD), (-1, 0));
+        assert_eq!(held(&[Right, Down], Mod::NOMOD), (1, 1));
+        assert_eq!(held(&[Left, Right, Up], Mod::NOMOD), (0, -1));
+        assert_eq!(held(&[PageUp, Right], Mod::NOMOD), (1, -1));
+        assert_eq!(held(&[Left], Mod::LCTRLMOD), (0, 0), "rotates");
+        assert_eq!(held(&[Left], Mod::LALTMOD), (0, 0), "a system key");
     }
 
     #[test]

@@ -110,6 +110,8 @@ pub struct State {
     pub no_mouse: bool,
     /// The gamepads of the enhanced profile, which add to the mouse messages and the commands.
     pub pad: Option<super::pad::Pad>,
+    /// The smooth scrolling, when it is on: the scroll keys are then read as held, not as events.
+    pub glide: Option<super::glide::Glide>,
     /// The fingers on a touch screen.
     pub touch: Touch,
     /// The Apple Pencil, as one finger of its own. It reads the pen events when `pen` is set.
@@ -241,7 +243,10 @@ impl State {
     /// Turns an event into a command or a change of state.
     pub fn note(&mut self, event: Event, commands: &mut Vec<Command>) {
         let _ = crate::opened::note(&event);
-        if let Some(command) = input::command(&event) {
+        let smooth = self.glide.is_some();
+        if let Some(command) =
+            input::command(&event).filter(|c| !(smooth && matches!(c, Command::Scroll(..))))
+        {
             commands.push(command);
         }
         if let Some(on) = input::shift(&event).filter(|_| self.interface) {

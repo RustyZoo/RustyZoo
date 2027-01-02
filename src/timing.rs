@@ -145,14 +145,11 @@ impl Timers {
     /// factor. The first pass fires all three timers; its step is the cap, as the original's
     /// is when the clock is far from its zero.
     pub fn pass(&mut self, now: u64, speed: f64) -> Pass {
-        let due = |last: Option<u64>, period: u32| {
-            last.is_none_or(|last| now.saturating_sub(last) >= u64::from(period))
-        };
-        let draw = due(self.last_draw, self.draw_period);
+        let draw = self.draw_due(now);
         if draw {
             self.last_draw = Some(now);
         }
-        let interface = due(self.last_interface, self.update_period);
+        let interface = due(self.last_interface, self.update_period, now);
         if interface {
             self.last_interface = Some(now);
         }
@@ -171,6 +168,11 @@ impl Timers {
             interface: interface.then_some(self.update_period),
             step,
         }
+    }
+
+    /// Whether a pass at `now` fires the draw timer.
+    pub(crate) fn draw_due(&self, now: u64) -> bool {
+        due(self.last_draw, self.draw_period, now)
     }
 
     /// Forgets when the simulation last ran: its next step is the cap, as after a load that took
@@ -196,6 +198,11 @@ impl Timers {
             .min()
             .unwrap_or(0)
     }
+}
+
+/// Whether a timer that fired at `last` fires again at `now`.
+fn due(last: Option<u64>, period: u32, now: u64) -> bool {
+    last.is_none_or(|last| now.saturating_sub(last) >= u64::from(period))
 }
 
 /// The value of a key of a section of the ini file; section and key names ignore case.
