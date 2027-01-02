@@ -28,10 +28,10 @@ fn building_on(world: &World, t: usize) -> Option<usize> {
         .or_else(|| (0..4).filter_map(|q| world.quadrant(t, q)).find(is))
 }
 
-/// The building a guest's block aims at and the need being served (guest buildings 4.3). The building
-/// is the one under the point stored inside the tile, two benches sharing one, else any of the tile.
-/// A block whose target id names another building comes from an engine that wrote the id but kept
-/// the tile, need and entrance it was loaded with: the id wins, with no need, so the walk ends.
+/// The building a guest's block aims at and the need being served (guest buildings 4.3). Two benches
+/// can share the stored tile: the point inside it tells them apart. Our earlier versions wrote the
+/// target id but kept the tile, entrance and need of the last load: an id that names another
+/// building wins over the tile, and there is no need, which ends the goal.
 fn guest_aim(world: &World, block: &UnitBlock) -> (Option<usize>, Option<&'static str>) {
     let is = |e: &usize| world.zoo.entities[*e].class == "building";
     let tile = world.tile_index(block.building[0], block.building[1]);
