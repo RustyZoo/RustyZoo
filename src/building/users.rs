@@ -123,6 +123,10 @@ fn seat(world: &mut World, id: u32, kind: &Kind, unit: u32, slot: usize, now: u3
         None if inside && guest => Some(i32::from(EXIT_BUILDING)),
         _ => saved,
     };
+    let need = match &u.part {
+        Part::Guest(g) => g.need,
+        _ => None,
+    };
     crate::goal::resume_use(u, id, slot, now, saved);
     // A user that keeps its task goes on with its saved set: the current call again from its
     // start, then the rest; for a user visible inside the set's `fExitBuilding` releases it
@@ -132,6 +136,10 @@ fn seat(world: &mut World, id: u32, kind: &Kind, unit: u32, slot: usize, now: u3
     if let (true, Some(set), Some((name, flag))) = (kept, &set, &pending) {
         u.runner.restore(set);
         u.runner.keep(name, *flag != 0);
+    }
+    // A guest that keeps its task keeps the need it came for (guest buildings 4.2).
+    if let (true, Part::Guest(g)) = (kept, &mut u.part) {
+        g.need = need;
     }
     // Its path and destination too: the record is left as it made them (save games 15.8).
     if let (true, Some(way)) = (kept, way) {

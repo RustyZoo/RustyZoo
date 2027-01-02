@@ -378,6 +378,24 @@ impl World {
             let target = (self.find(a.building)).and_then(|e| self.zoo.entities[e].common.as_ref());
             block.building = target.map_or([-1; 2], |c| [c.x.div_euclid(64), c.y.div_euclid(64)]);
         }
+        // A guest's building, the point inside its tile, the entrance and the need (guest buildings
+        // 4.3).
+        if let Part::Guest(g) = &u.part {
+            let target = (self.find(g.building)).and_then(|e| self.zoo.entities[e].common.as_ref());
+            (block.building, block.w2, block.w3) =
+                target.map_or(([-1; 2], u32::MAX, u32::MAX), |c| {
+                    let tile = [c.x.div_euclid(64), c.y.div_euclid(64)];
+                    let inside = |n: i32| n.rem_euclid(64) as u32;
+                    (tile, inside(c.x), inside(c.y))
+                });
+            if let Some(c) = target {
+                block.p2 = [g.entrance.0, g.entrance.1, c.z];
+            }
+            let need = g
+                .need
+                .and_then(|n| guest::NEED_LIST.iter().position(|l| *l == n));
+            block.need = need.map_or(guest::NO_NEED, |n| n as u8);
+        }
         (block.b5, block.b6) = (u8::from(u.called), u8::from(u.back));
         // The trick id and the show id are read only when their flag is exactly 1; a block that
         // reads as the live value is left as it is (shows 26 point 2).

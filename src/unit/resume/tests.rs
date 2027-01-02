@@ -95,19 +95,113 @@ fn the_building_tasks_are_read_from_the_wanted_goal_not_the_active_number() {
 }
 
 #[test]
-fn a_unit_in_a_building_that_is_there_is_left_to_the_users() {
-    // The tile of the hall, by its quarter or its anchor: nothing is taken here, but for the animal
-    // (3): the hall does not list it as a user, so it is on its way in and goes on, the hall its
-    // target.
+fn a_unit_its_building_does_not_list_goes_on_with_its_own_record() {
+    // The tile of the hall, by its quarter or its anchor: the hall lists none of them, so each is on
+    // its way in, or was sent out, and goes on with its saved set, the hall the target of a guest
+    // and an animal.
     let w = loaded([104, 105, 106, 106], [0, 1], [1, 0, 1, 0]);
     for id in 1..=4 {
         let u = w.units.get(id).unwrap();
-        assert_eq!(u.runner.running(), id == 3, "{id}");
-        assert!(u.hidden, "{id}");
-        if let Part::Animal(a) = &u.part {
-            assert_eq!((a.building, u.goal.record.task), (9, 106));
+        assert!(u.runner.running() && u.hidden, "{id}");
+        match &u.part {
+            Part::Animal(a) => assert_eq!((a.building, u.goal.record.task), (9, 106)),
+            Part::Guest(g) => assert_eq!((g.building, g.need), (9, Some("bathroom"))),
+            _ => {}
         }
     }
+}
+
+#[test]
+fn a_user_its_building_lists_is_left_to_the_users() {
+    let mut w = world_with((12, 4), |zoo| {
+        let mut hall = entity("building", "hall", 9, centre((0, 1)), 0);
+        hall.common.as_mut().unwrap().building = Some(crate::zoo::BuildingRecord {
+            users: vec![(1, 0)],
+            ..crate::zoo::fresh::building_new(0.0, 0)
+        });
+        zoo.entities.push(hall);
+        let mut man = entity("guests", "x", 1, centre((3, 1)), 0);
+        let mut block = UnitBlock::default();
+        (block.target.goal, block.building) = (106, [0, 1]);
+        block.behaviour.levels[0] = Level {
+            name: "bWalk".into(),
+            list_b: vec!["fWalk(0,0)".into()],
+            tail: [1, 0, 1, 0],
+            ..Default::default()
+        };
+        man.common.as_mut().unwrap().unit = Some(Box::new(block));
+        zoo.entities.push(man);
+    });
+    load(&mut w, 0);
+    assert!(!w.units.get(1).unwrap().runner.running());
+}
+
+/// The building, the need and the entrance of guest 1 loaded with `block`; two benches 8 and 9 share
+/// the tile (5, 1), 8 on its left quarters.
+fn aim_of(block: UnitBlock) -> (u32, Option<&'static str>, (i32, i32)) {
+    let mut w = world_with((12, 4), |zoo| {
+        for (id, x) in [(8, 16), (9, 48)] {
+            let e = entity("building", "bench", id, (5 * 64 + x, 64 + 32), 0);
+            zoo.entities.push(e);
+        }
+        let mut man = entity("guests", "x", 1, centre((1, 1)), 0);
+        man.common.as_mut().unwrap().unit = Some(Box::new(block));
+        zoo.entities.push(man);
+    });
+    load(&mut w, 0);
+    match &w.units.get(1).unwrap().part {
+        Part::Guest(g) => (g.building, g.need, g.entrance),
+        _ => unreachable!(),
+    }
+}
+
+#[test]
+fn a_guest_takes_its_building_need_and_entrance_from_any_values_without_a_panic() {
+    let aimed = |goal: i32, tile, (x, y), need| {
+        let mut block = UnitBlock {
+            building: tile,
+            w2: x,
+            w3: y,
+            need,
+            p2: [i32::MAX, i32::MIN, 0],
+            ..Default::default()
+        };
+        block.target.goal = goal;
+        aim_of(block)
+    };
+    let far = (i32::MAX, i32::MIN);
+    // The point inside the tile tells the two benches apart; one outside it gives the first.
+    assert_eq!(aimed(102, [5, 1], (16, 32), 5), (8, Some("energy"), far));
+    assert_eq!(aimed(102, [5, 1], (48, 32), 5), (9, Some("energy"), far));
+    for point in [(0, 0), (64, 0), (u32::MAX, u32::MAX)] {
+        assert_eq!(aimed(102, [5, 1], point, 0), (8, Some("bathroom"), far));
+    }
+    // A target stored in another task comes back too (guests 6.4).
+    assert_eq!(aimed(1, [5, 1], (48, 32), 15), (9, Some("fungift"), far));
+    // No need: no building, but for a guest sent out of one.
+    for need in [16, 200, 255] {
+        assert_eq!(aimed(102, [5, 1], (48, 32), need), (0, None, far));
+        assert_eq!(aimed(105, [5, 1], (48, 32), need), (9, None, far));
+    }
+    for tile in [[-1, -1], [0, 0], [i32::MIN, 1], [i32::MAX, i32::MAX]] {
+        assert_eq!(aimed(102, tile, (48, 32), 5).0, 0, "{tile:?}");
+    }
+}
+
+#[test]
+fn a_guest_with_no_building_writes_no_tile_and_no_need() {
+    let mut block = UnitBlock::default();
+    (block.building, block.need) = ([5, 1], 5);
+    let mut w = block_of("guests", 106, block);
+    read_unit(&mut w);
+    let b = saved_of("guests", &w);
+    assert_eq!((b.building, b.w2, b.w3), ([-1; 2], u32::MAX, u32::MAX));
+    // The need is written live, with or without a building.
+    assert_eq!(b.need, 5);
+    if let Part::Guest(g) = &mut w.units.get_mut(1).unwrap().part {
+        g.need = None;
+    }
+    assert_eq!(saved_of("guests", &w).need, 255);
 }
 
 /// A keeper saved at tile (1, 1) in the set `bWalk` (one move call, running) with these path
