@@ -367,6 +367,7 @@ The launcher's "Settings" button ("Réglages" in French) opens a page with the s
 
 | Tab | On the page | Key under `[RustyZoo]` |
 | --- | --- | --- |
+| Game | Camera style: Traditional, or Smooth, where the arrow keys and the screen edge glide (Traditional) | `smoothScroll` |
 | Game | Autosave: off, or every 1, 2, 3, 6 or 12 months of the game | `autosaveMonths` |
 | Game | Button and text size: small, automatic or large, as in the options window | `uiScale` (`1`, `auto`, `max`) |
 | Gamepad | Pointer speed, 10% to 1000% | `padSpeed` |
@@ -508,7 +509,7 @@ The viewers' guests and animals are kept in `viewers.json` in the user folder (o
 
 ## Smooth scrolling
 
-In the enhanced profile, in a player's window (no `--headless`, script, log, picture or seed run), `smoothScroll=1` under `[RustyZoo]` in the `zoo.ini` of the user folder (off when missing) makes the held scroll keys and the screen edge move the view by pixels, at a speed that eases in and out, instead of in steps. The speed follows `keyScrollX`, `keyScrollY` and the scroll speed of the options window. The gamepad keeps its steps.
+In the enhanced profile, in a player's window (no `--headless`, script, log, picture or seed run), the camera style "Smooth" on the launcher's Settings page, or `smoothScroll=1` under `[RustyZoo]` in the `zoo.ini` of the user folder (off when missing), makes the held scroll keys and the screen edge move the view by pixels, at a speed that eases in and out, instead of in steps. The speed follows `keyScrollX`, `keyScrollY` and the scroll speed of the options window. The gamepad keeps its steps.
 
 ## Autosaves
 

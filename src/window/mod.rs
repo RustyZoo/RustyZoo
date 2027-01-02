@@ -18,7 +18,7 @@ mod display;
 mod events;
 mod fullscreen;
 mod game;
-mod glide;
+pub(crate) mod glide;
 mod intro;
 pub(crate) mod pad;
 mod screen;
