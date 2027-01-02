@@ -78,6 +78,11 @@ const BAND: i32 = 7;
 /// The width of the edge band in full screen (9.2).
 const FULL_BAND: i32 = 2;
 
+/// How many steps of a key and of the edge the smooth scrolling goes in a second: both 960 pixels
+/// with the shipped steps.
+const KEY_RATE: f32 = 15.0;
+const EDGE_RATE: f32 = 30.0;
+
 /// The width of the view at which full screen does not offer zoom 2 (8.3).
 const NARROW: i32 = 800;
 
@@ -591,22 +596,9 @@ impl Camera {
             return;
         }
         if self.fixes {
-            // Symmetric band of `threshold` pixels, never narrower than the original's right and
-            // bottom band, a step per axis.
-            let t = self
-                .settings
-                .threshold
-                .max(if self.fullscreen { FULL_BAND } else { BAND });
-            let axis = |p: i32, len: i32, step: i32| match p {
-                _ if p < t => -step,
-                _ if p >= len.saturating_sub(t.max(0)) => step,
-                _ => 0,
-            };
-            let (dx, dy) = (
-                axis(x, w, self.settings.mouse),
-                axis(y, h, self.settings.mouse_y),
-            );
-            self.scroll_by(map, dx, dy);
+            let (dx, dy) = self.edge_at((x, y));
+            let (mx, my) = (self.settings.mouse, self.settings.mouse_y);
+            self.scroll_by(map, dx.wrapping_mul(mx), dy.wrapping_mul(my));
             return;
         }
         let step = self.settings.mouse;
@@ -618,6 +610,42 @@ impl Camera {
         };
         let (dx, dy) = (axis(x, w), axis(y, h));
         self.scroll_by(map, dx, dy);
+    }
+
+    /// The edge of the view at `(x, y)` in it, -1, 0 or 1 on each axis, by the rule of the fixes: a
+    /// symmetric band of `threshold` pixels, never narrower than the original's right and bottom
+    /// band.
+    fn edge_at(&self, (x, y): (i32, i32)) -> (i32, i32) {
+        let band = if self.fullscreen { FULL_BAND } else { BAND };
+        let t = self.settings.threshold.max(band);
+        let axis = |p: i32, len: i32| match p {
+            _ if p < t => -1,
+            _ if p >= len.saturating_sub(t) => 1,
+            _ => 0,
+        };
+        (axis(x, self.size.0), axis(y, self.size.1))
+    }
+
+    /// The speed of the smooth scrolling, in pixels a second: that of the held keys `keys` (-1, 0
+    /// or 1 on each axis), else that of the edge under `pointer`. It follows the steps of the
+    /// settings, so the scroll speed slider acts on the edge.
+    pub(crate) fn scroll_speed(&self, keys: (i32, i32), pointer: Option<(i32, i32)>) -> (f32, f32) {
+        let s = &self.settings;
+        let (w, h) = self.size;
+        let speed = |dir: (i32, i32), step: (i32, i32), rate: f32| {
+            (
+                dir.0 as f32 * step.0 as f32 * rate,
+                dir.1 as f32 * step.1 as f32 * rate,
+            )
+        };
+        if keys != (0, 0) {
+            return speed(keys, s.key, KEY_RATE);
+        }
+        pointer
+            .filter(|&(x, y)| x >= 0 && y >= 0 && x < w && y < h)
+            .map_or((0.0, 0.0), |at| {
+                speed(self.edge_at(at), (s.mouse, s.mouse_y), EDGE_RATE)
+            })
     }
 
     /// A quarter turn: clockwise is rotation + 1 (8.2). `selected` is the world position

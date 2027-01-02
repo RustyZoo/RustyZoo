@@ -27,6 +27,7 @@ use sdl3::video::WindowContext;
 
 use super::cursor::Cursors;
 use super::events::{State, asleep, focused, own_pen};
+use super::glide::Glide;
 use super::intro::{self, Movies, Step};
 use super::pad::Pad;
 use super::screen::{self, Screen};
@@ -36,11 +37,12 @@ use super::typing::Typing;
 use super::wait::Wait;
 use super::{
     Flags, LOADING_FRAME, Script, busy_number, drop_start_input, follow_mode, follow_pointer,
-    follows, make_app, open_log, open_pad, options, present, run_script, shot, show_busy,
+    follows, make_app, open_log, open_pad, options, player, present, run_script, shot, show_busy,
     sound_and_log, take_events,
 };
 use crate::CliError;
 use crate::boot::{Boot, Booted};
+use crate::input;
 
 /// Whether a turn may block, for the next event or timer. The browser's turns may not.
 const BLOCKS: bool = !cfg!(target_os = "emscripten");
@@ -404,11 +406,14 @@ impl<'v> Shell<'v> {
             alternate: self.alternate,
             scripted: self.scripted,
             pad: self.pad.take(),
+            // A log is replayed headless, which scrolls at the edge in steps: only a player glides.
+            glide: Glide::open(&self.ini, self.flags.profile).filter(|_| player(&self.flags)),
             pen: own_pen(),
             // The browser tells no position before the first event of a mouse.
             no_mouse: cfg!(target_os = "emscripten"),
             ..State::default()
         };
+        app.smooth_scroll(state.glide.is_some());
         let seen_alternate = show_busy(&mut app, &self.cursors, self.alternate);
         // The window gets typed characters as text input events.
         let typing = Typing::new(
@@ -462,6 +467,21 @@ impl Drop for Shell<'_> {
             }
             drop(Box::from_raw(std::ptr::from_ref(self.textures).cast_mut()));
         }
+    }
+}
+
+/// The smooth scrolling, when it is on, by the scroll keys held and the screen edge: one move for
+/// each picture of the draw timer.
+fn smooth_scroll(
+    state: &mut State,
+    (pump, sdl): (&EventPump, &sdl3::Sdl),
+    (app, now): (&App, u64),
+    commands: &mut Vec<Command>,
+) {
+    if let Some(glide) = state.glide.as_mut().filter(|_| app.draw_due(now)) {
+        let keymod = sdl.keyboard().mod_state();
+        let keys = input::scroll_held(pump.keyboard_state().pressed_scancodes(), keymod);
+        commands.extend(glide.tick(now, app.scroll_speed(keys)));
     }
 }
 
@@ -536,6 +556,8 @@ impl Play<'_> {
                 println!("saved games list refreshed {n}");
             }
         }
+        let now = sdl3::timer::ticks() - self.start;
+        smooth_scroll(state, (pump, sdl), (&self.app, now), commands);
         follow_mode(screen, state, commands, &mut self.seen);
         options(
             &mut self.app,
@@ -567,7 +589,6 @@ impl Play<'_> {
         {
             *notice = None;
         }
-        let now = sdl3::timer::ticks() - self.start;
         // Fingers move and scale the view between two draws too; all else waits for the draw timer.
         let moved = (commands.iter()).any(|c| matches!(c, Command::Pan(..) | Command::Scale(..)));
         let painted =

@@ -719,3 +719,12 @@ fn skipping_to_the_month_end_leaves_the_next_step_to_change_the_month() {
     let date = calendar.date();
     assert_eq!((date.year, date.month, date.day), (2003, 1, 1));
 }
+
+#[test]
+fn draw_due_tells_whether_a_pass_draws() {
+    let mut timers = Timers::new(33, 8, 200);
+    for now in [0, 5, 8, 15, 30, 37, 38] {
+        let due = timers.draw_due(now);
+        assert_eq!(timers.pass(now, 1.0).draw, due, "{now}");
+    }
+}

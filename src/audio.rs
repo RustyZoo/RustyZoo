@@ -87,42 +87,40 @@ impl Sound {
     /// lowers the left channel by that many hundredths of a decibel, a negative one the right
     /// channel. The samples become stereo 16 bit, also for a pan of 0; a format that is not 8 or 16
     /// bit mono or stereo leaves the sound as it is.
-    pub fn panned(self, pan: i32) -> Sound {
-        let samples: Vec<i16> = match (self.format, self.channels) {
-            (AudioFormat::U8, 1 | 2) => (self.data.iter())
-                .map(|&b| (i16::from(b) - 128) << 8)
-                .collect(),
-            (AudioFormat::S16LE, 1 | 2) => (self.data.as_chunks::<2>().0.iter())
-                .map(|&c| i16::from_le_bytes(c))
-                .collect(),
-            _ => return self,
+    pub fn panned(&self, pan: i32) -> Sound {
+        let left = if pan > 0 { gain(pan) } else { 1.0 };
+        let right = if pan < 0 {
+            gain(pan.saturating_neg())
+        } else {
+            1.0
         };
-        let (left, right) = (
-            if pan > 0 { gain(pan) } else { 1.0 },
-            if pan < 0 {
-                gain(pan.saturating_neg())
-            } else {
-                1.0
-            },
-        );
-        let frames: Vec<[i16; 2]> = match self.channels {
-            1 => samples.iter().map(|&s| [s, s]).collect(),
-            _ => samples.as_chunks::<2>().0.to_vec(),
+        // A view that moves pans every loop again at each picture: one pass, no other allocation.
+        let frame = |l: i16, r: i16| {
+            let [a, b] = ((f32::from(l) * left) as i16).to_le_bytes();
+            let [c, d] = ((f32::from(r) * right) as i16).to_le_bytes();
+            [a, b, c, d]
         };
-        let data = (frames.iter())
-            .flat_map(|[l, r]| {
-                let (l, r) = (
-                    (f32::from(*l) * left) as i16,
-                    (f32::from(*r) * right) as i16,
-                );
-                [l.to_le_bytes(), r.to_le_bytes()].concat()
-            })
-            .collect();
+        let wide = |b: u8| (i16::from(b) - 128) << 8;
+        let word = |a: u8, b: u8| i16::from_le_bytes([a, b]);
+        let data = &self.data;
+        let frames: Vec<[u8; 4]> = match (self.format, self.channels) {
+            (AudioFormat::U8, 1) => data.iter().map(|&b| frame(wide(b), wide(b))).collect(),
+            (AudioFormat::U8, 2) => (data.as_chunks().0.iter())
+                .map(|&[l, r]| frame(wide(l), wide(r)))
+                .collect(),
+            (AudioFormat::S16LE, 1) => (data.as_chunks().0.iter())
+                .map(|&[a, b]| frame(word(a, b), word(a, b)))
+                .collect(),
+            (AudioFormat::S16LE, 2) => (data.as_chunks().0.iter())
+                .map(|&[a, b, c, d]| frame(word(a, b), word(c, d)))
+                .collect(),
+            _ => return self.clone(),
+        };
         Sound {
+            freq: self.freq,
             channels: 2,
             format: AudioFormat::S16LE,
-            data,
-            ..self
+            data: frames.into_flattened(),
         }
     }
 
@@ -138,11 +136,10 @@ impl Sound {
 
     /// The last `bytes` of the sound, rounded up to whole frames: what is left to play of a
     /// sound that has `bytes` still queued.
-    fn tail(mut self, bytes: usize) -> Sound {
+    fn tail(&self, bytes: usize) -> &[u8] {
         let frame = self.frame_size().max(1);
         let keep = bytes.div_ceil(frame).saturating_mul(frame);
-        self.data.drain(..self.data.len().saturating_sub(keep));
-        self
+        &self.data[self.data.len().saturating_sub(keep)..]
     }
 
     fn spec(&self) -> AudioSpec {
@@ -264,7 +261,7 @@ impl Audio {
         if sum > START_LIMIT {
             return Ok(None);
         }
-        let mut voice = self.start(sound.clone().panned(pan), sum, looping, false)?;
+        let mut voice = self.start(sound.panned(pan), sum, looping, false)?;
         voice.x.set(x);
         voice.pan.set(pan);
         voice.source = Some(sound);
@@ -384,15 +381,14 @@ impl Voice {
         if pan == self.pan.replace(pan) {
             return Ok(());
         }
-        let panned = source.clone().panned(pan);
+        let panned = Arc::new(source.panned(pan));
         if let Some(shared) = &self.shared {
             // Not held across a call into SDL, which the audio thread's callback is called from.
-            *shared.lock().unwrap_or_else(|e| e.into_inner()) = Arc::new(panned.clone());
+            *shared.lock().unwrap_or_else(|e| e.into_inner()) = panned.clone();
         }
         if let Ok(left @ 1..) = usize::try_from(self.queued_bytes()?) {
-            let rest = panned.tail(left);
             self.stream.clear()?;
-            self.stream.put_data(&rest.data)?;
+            self.stream.put_data(panned.tail(left))?;
         }
         Ok(())
     }
@@ -652,7 +648,7 @@ mod tests {
     #[test]
     fn the_tail_of_a_sound_is_what_is_left_in_whole_frames() {
         let stereo = Sound::decode(&wav(1, 2, 22050, 16, &(0..32).collect::<Vec<u8>>())).unwrap();
-        let tail = |n| stereo.clone().tail(n).data;
+        let tail = |n| stereo.tail(n).to_vec();
         assert_eq!(tail(12), (20..32).collect::<Vec<u8>>());
         assert_eq!(
             tail(10),
