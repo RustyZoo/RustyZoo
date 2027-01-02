@@ -446,7 +446,9 @@ fn played_with(n: &str, seed: u32) -> Played {
     if n == "scn19" {
         play.sub = 200;
     }
-    if !play.until(600, |p| p.ended) {
+    // A scientist that is gone ends the try: the tutorial cannot end any more.
+    play.until(600, |p| p.ended || p.lost);
+    if !play.ended {
         return if play.lost {
             Played::Eaten
         } else {
