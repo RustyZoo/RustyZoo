@@ -116,6 +116,8 @@ pub(crate) struct Options {
     pub(super) fixes: bool,
     /// The rules profile (see [`World::profile`]).
     pub(super) profile: crate::profile::Profile,
+    /// The window scrolls the view smoothly: no steps at the screen edge.
+    pub(super) smooth: bool,
     /// Outside events are applied (the enhanced profile's `external_commands`).
     pub(super) external: bool,
     /// The speed button and its key are there (the enhanced profile's `game_speed`).
@@ -147,6 +149,7 @@ impl Options {
             size: None,
             follows: false,
             in_map: false,
+            smooth: false,
             fixes: false,
             profile: crate::profile::Profile::Faithful,
             external: false,
@@ -516,6 +519,11 @@ impl App<'_> {
         if let Some(game) = &mut self.game {
             game.camera.set_inside(&game.world.zoo, on);
         }
+    }
+
+    /// The window moves the view at [`App::scroll_speed`] itself: the screen edge makes no steps.
+    pub fn smooth_scroll(&mut self, on: bool) {
+        self.options.smooth = on;
     }
 
     /// The `external_commands` switch: the commands of the outside world are applied, else

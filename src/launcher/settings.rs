@@ -18,7 +18,7 @@ use super::{
     AMBER, CREAM, FIELD, Fonts, GREY, Hit, INK, LEAF, Look, NOTE, Profile, RED, Rgb, SAND, State,
     W, bevel, button, checkbox, fit, height, place, write,
 };
-use crate::window::{self, UiScale, pad};
+use crate::window::{self, UiScale, glide, pad};
 
 mod viewers;
 pub(super) use viewers::{typed, typed_at};
@@ -54,6 +54,7 @@ pub(super) enum Set {
     VoteExpense,
     VoteName,
     VoteExhibit,
+    Smooth,
 }
 
 /// What a button copies to the clipboard.
@@ -84,7 +85,10 @@ impl Tab {
     /// Its settings, from the top, and its line of help.
     fn sets(self) -> (&'static [Set], &'static Tr) {
         match self {
-            Tab::Game => (&[Set::Autosave, Set::Size], &text::AUTOSAVE_NOTE),
+            Tab::Game => (
+                &[Set::Smooth, Set::Autosave, Set::Size],
+                &text::AUTOSAVE_NOTE,
+            ),
             Tab::Pad => (&[Set::Speed, Set::Invert], &text::PAD_NOTE),
             Tab::Viewers => (
                 &[Set::Guests, Set::Wait, Set::Approval],
@@ -183,6 +187,7 @@ impl Set {
             Set::VoteExpense => &text::VOTE_EXPENSE,
             Set::VoteName => &text::VOTE_NAME,
             Set::VoteExhibit => &text::VOTE_EXHIBIT,
+            Set::Smooth => &text::CAMERA,
         }
     }
 
@@ -191,6 +196,7 @@ impl Set {
         match self {
             Set::Autosave => &[0, 1, 2, 3, 6, 12],
             Set::Size => &[SMALL, AUTO, LARGE],
+            Set::Smooth => &[0, 1],
             Set::Speed => &[10, 25, 50, 75, 100, 125, 150, 200, 300, 500, 1000],
             Set::Guests => &[0, 5, 10, 20, 30, 50, 100, 200],
             Set::Wait => &[0, 30, 60, 120, 300, 600, 1800, 3600],
@@ -206,6 +212,7 @@ impl Set {
             Set::Size => profile::UI_SCALE_KEY,
             Set::Speed => pad::SPEED_KEY,
             Set::Invert => pad::INVERT_KEY,
+            Set::Smooth => glide::KEY,
             Set::Bots => streaming::KEYS[0],
             Set::Guests => streaming::KEYS[1],
             Set::Wait => streaming::KEYS[2],
@@ -225,7 +232,7 @@ const LARGE: u32 = 3;
 pub(super) struct Page {
     tab: Tab,
     /// The value of each [`Set`]; 0 or 1 for a box.
-    values: [u32; 16],
+    values: [u32; 17],
     /// The interface scale read, for one set by hand.
     scale: UiScale,
     /// The port of the bots, the one of the file if it has one.
@@ -284,6 +291,7 @@ impl Page {
                 votes[5],
                 votes[6],
                 votes[7],
+                glide::wanted(&ini).into(),
             ],
             scale,
             port: port.unwrap_or(PORT),
@@ -333,6 +341,8 @@ impl Page {
             (Set::Size, AUTO) => text::AUTO,
             (Set::Size, LARGE) => text::LARGE,
             (Set::Size, _) => return text::TIMES.fill(french, &[&self.scale.to_string()]),
+            (Set::Smooth, 0) => text::TRADITIONAL,
+            (Set::Smooth, _) => text::SMOOTH,
             (Set::Speed, _) => return fill(text::PERCENT, n),
             (Set::Guests, 0) => text::NOBODY,
             (Set::Wait, 0) => text::NO_WAIT,

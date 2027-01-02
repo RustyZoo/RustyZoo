@@ -503,6 +503,23 @@ fn the_interface_pass_scrolls_at_the_edge_where_the_pointer_is() {
 }
 
 #[test]
+fn smooth_scrolling_takes_the_steps_off_the_screen_edge() {
+    for smooth in [false, true] {
+        with_app("app-smooth", |app, _| {
+            app.smooth_scroll(smooth);
+            app.pass(0, &[]);
+            let start = app.camera().unwrap().scroll;
+            for n in 1..5 {
+                app.pass(n * 100, &[Command::Pointer(Some((0, 0)))]);
+            }
+            assert_eq!(app.camera().unwrap().scroll == start, smooth);
+            let (x, y) = app.scroll_speed((0, 0));
+            assert!(x < 0.0 && y < 0.0, "the window moves the view: {x} {y}");
+        });
+    }
+}
+
+#[test]
 fn pan_moves_by_exact_pixels_and_repaints_between_draw_ticks_without_changing_draw_logs() {
     with_app("app-pan", |app, _| {
         // First draw at t=0.

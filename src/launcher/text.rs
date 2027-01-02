@@ -118,6 +118,9 @@ table! {
     EACH_MONTH = "Every month", "Tous les mois";
     EACH_MONTHS = "Every {} months", "Tous les {} mois";
     AUTOSAVE_NOTE = "Counted in game months. Each zoo keeps its last 3 autosaves.", "En mois du jeu. Chaque zoo garde ses 3 dernières sauvegardes automatiques.";
+    CAMERA = "Camera style", "Style de caméra";
+    TRADITIONAL = "Traditional", "Traditionnel";
+    SMOOTH = "Smooth", "Fluide";
     UI_SIZE = "Button and text size", "Taille des boutons et du texte";
     SMALL = "Small", "Petite";
     AUTO = "Automatic", "Automatique";

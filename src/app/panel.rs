@@ -248,11 +248,23 @@ impl App<'_> {
     /// edge while the map view has the keys (camera 6.2, 10.3).
     pub(super) fn scroll_view(&mut self, now: u64) {
         self.follow();
-        if self.map_keys()
+        if !self.options.smooth
+            && self.map_keys()
             && !self.following()
             && let Some(game) = &mut self.game
         {
             game.camera.edge_scroll(&game.world.zoo, now, self.pointer);
+        }
+    }
+
+    /// The speed of the smooth scrolling, in pixels a second, for the direction `keys` of the held
+    /// scroll keys and the screen edge the pointer is at: none where neither would scroll.
+    pub fn scroll_speed(&self, keys: (i32, i32)) -> (f32, f32) {
+        match &self.game {
+            Some(game) if self.map_keys() && !self.following() => {
+                game.camera.scroll_speed(keys, self.pointer)
+            }
+            _ => (0.0, 0.0),
         }
     }
 

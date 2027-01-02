@@ -367,6 +367,7 @@ The launcher's "Settings" button ("Réglages" in French) opens a page with the s
 
 | Tab | On the page | Key under `[RustyZoo]` |
 | --- | --- | --- |
+| Game | Camera style: Traditional, or Smooth, where the arrow keys and the screen edge glide (Traditional) | `smoothScroll` |
 | Game | Autosave: off, or every 1, 2, 3, 6 or 12 months of the game | `autosaveMonths` |
 | Game | Button and text size: small, automatic or large, as in the options window | `uiScale` (`1`, `auto`, `max`) |
 | Gamepad | Pointer speed, 10% to 1000% | `padSpeed` |
@@ -505,6 +506,10 @@ Your own style goes in `overlay.css` in the user folder, loaded after the built-
 For example, everything on the left with blue panels: `body { align-items: flex-start; --overlay-back: #123c }`.
 
 The viewers' guests and animals are kept in `viewers.json` in the user folder (on Unix only its owner can read it): the viewer's id, the name, the id and own name of the guest or the animal, and the date. A row goes after 30 days, at a start of the game with or without the API or while the API or the chat runs. The list is in no save, log, crash report or statistic, but the name itself is a real name: it is in the saved games and logs made while the guest or the animal had it, so give the names back before you share a save. `forget` and `restore` rename only a guest or an animal of the open zoo that still has the viewer's name, and clear their rows even when it is in another zoo or an older save, where it then keeps the name. A proposed name is no viewer's: it is not in the list, and the animal that took it keeps it.
+
+## Smooth scrolling
+
+In the enhanced profile, in a player's window (no `--headless`, script, log, picture or seed run), the camera style "Smooth" on the launcher's Settings page, or `smoothScroll=1` under `[RustyZoo]` in the `zoo.ini` of the user folder (off when missing), makes the held scroll keys and the screen edge move the view by pixels, at a speed that eases in and out, instead of in steps. The speed follows `keyScrollX`, `keyScrollY` and the scroll speed of the options window. The gamepad keeps its steps.
 
 ## Autosaves
 
