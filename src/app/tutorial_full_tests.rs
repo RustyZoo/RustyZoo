@@ -169,6 +169,12 @@ struct Play<'a, 'b> {
     after: Vec<Command>,
     /// The player builds, adopts and hires; else it only presses.
     build: bool,
+    /// The longest pass: a longer one is played in passes of this length or less (a game never
+    /// passes more than 200 ms at once).
+    sub: u64,
+    /// The most scientists there were at once, and whether one of them is gone since.
+    scientists: usize,
+    lost: bool,
 }
 
 impl<'a, 'b> Play<'a, 'b> {
@@ -186,13 +192,26 @@ impl<'a, 'b> Play<'a, 'b> {
             bad: Vec::new(),
             after: Vec::new(),
             build: false,
+            sub: STEP,
+            scientists: 0,
+            lost: false,
         }
     }
 
-    /// One pass `ms` later with these commands; its lines are kept.
+    /// One pass `ms` later with these commands; its lines are kept. A longer one than `sub` is
+    /// split in equal passes, the commands going in the first.
     fn tick(&mut self, ms: u64, commands: &[Command]) {
+        if ms > self.sub {
+            let n = ms.div_ceil(self.sub);
+            self.tick(ms / n, commands);
+            for _ in 1..n {
+                self.tick(ms / n, &[]);
+            }
+            return;
+        }
         (self.pass, self.now) = (self.pass + 1, self.now + ms);
         self.app.pass(self.now, commands);
+        self.count_scientists();
         let lead = format!("pass {} t={} ", self.pass, self.now);
         for line in self.app.log_lines(self.pass, self.now) {
             let Some(rest) = line.strip_prefix(&lead) else {
@@ -209,6 +228,19 @@ impl<'a, 'b> Play<'a, 'b> {
                 self.log.push((self.pass, rest.to_string()));
             }
         }
+    }
+
+    /// Notes that a scientist is gone (eaten).
+    fn count_scientists(&mut self) {
+        let Some(game) = self.app.game.as_ref() else {
+            return;
+        };
+        let zoo = &game.world.zoo;
+        let now = (zoo.entities.iter())
+            .filter(|e| e.type_name.starts_with("scient"))
+            .count();
+        self.lost |= now < self.scientists;
+        self.scientists = now;
     }
 
     /// One pass of a step: a popup that is open gets its answer (OK), the end dialog none, else the
@@ -361,20 +393,34 @@ fn the_shipped_tutorials_start_locked_and_advance_with_presses_and_answers() {
 }
 
 /// The tutorial `n` played by script from its first popup to the end dialog, and Yes (or No after
-/// the last) answered. In `scn19` the chance decides whether the escaped animals are caught in
-/// time (about one seed in four never gets there): one of three seeds in a row has to.
+/// the last) answered. In `scn19` the escaped animals may eat a scientist, and the tutorial then
+/// cannot end (as in the original): the next seed is tried, and only then. Any other failure
+/// fails the test.
 fn played(n: &str) {
-    let tries = if n == "scn19" { 3 } else { 1 };
-    let ended = (SEED..SEED + tries).any(|seed| played_with(n, seed));
-    assert!(ended, "{n}: no end with {tries} seeds");
+    let seeds = if n == "scn19" { 8 } else { 1 };
+    for seed in SEED..SEED + seeds {
+        match played_with(n, seed) {
+            Played::Ended => return,
+            Played::Eaten => eprintln!("{n}, seed {seed}: a scientist was eaten"),
+            Played::Stuck(goal) => panic!("{n}, seed {seed}: no end, next goal {goal}"),
+        }
+    }
+    panic!("{n}: a scientist was eaten with each of {seeds} seeds");
 }
 
-/// The same with one seed: false when the end dialog does not come.
-fn played_with(n: &str, seed: u32) -> bool {
+/// How a play with one seed went.
+enum Played {
+    Ended,
+    Eaten,
+    Stuck(String),
+}
+
+/// The same with one seed. The step of the dinosaur tutorial is 200 ms, the longest of a game.
+fn played_with(n: &str, seed: u32) -> Played {
     let mut rig = rig(&format!("tutorial-end-{n}"));
     rig.seed = seed;
     if !rig.measured(n) {
-        return true;
+        return Played::Ended;
     }
     let full = installed_expansions(&rig.vfs) == 3;
     let next = [
@@ -388,7 +434,7 @@ fn played_with(n: &str, seed: u32) -> bool {
     let file = path(n);
     let Some(cfg) = read(&rig, &file) else {
         eprintln!("skipped {n}: the install lacks it");
-        return true;
+        return Played::Ended;
     };
     let layout = goals(&cfg);
     // The triggers that run in the game, in the order of the file, and their popups.
@@ -397,9 +443,17 @@ fn played_with(n: &str, seed: u32) -> bool {
     start(&mut app, &file);
     let mut play = Play::new(&mut app, layout.clone());
     play.build = true;
-    if !play.until(600, |p| p.ended) {
-        eprintln!("{n}, seed {seed}: {:?}", play.next_goal());
-        return false;
+    if n == "scn19" {
+        play.sub = 200;
+    }
+    // A scientist that is gone ends the try: the tutorial cannot end any more.
+    play.until(600, |p| p.ended || p.lost);
+    if !play.ended {
+        return if play.lost {
+            Played::Eaten
+        } else {
+            Played::Stuck(format!("{:?}", play.next_goal()))
+        };
     }
     // The triggers came in the order of the file (a goal that is not sticky runs again).
     let mut ran: Vec<&str> = Vec::new();
@@ -458,7 +512,7 @@ fn played_with(n: &str, seed: u32) -> bool {
         }
         _ => {}
     }
-    true
+    Played::Ended
 }
 
 macro_rules! tutorials {
